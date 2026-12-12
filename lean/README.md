@@ -874,7 +874,7 @@ LimitedSeq`, is the definition written in its place (`overrides`). Where
 the module is not of the fragment, it names the first part that is not
 (`fragmentWhy`): in the initial predicate or the next-state action, the
 least expression the checkers refuse, followed into the definitions it
-calls (`coreWhy`). `make test-ref` pins its answer for each model of
+calls (`coreWhy`); of an invariant not proved, the same (`atomWhy`). `make test-ref` pins its answer for each model of
 `tests/ref` (`proofs.out`).
 
 `ref` evaluates the initial predicate as enumeration does, the state as

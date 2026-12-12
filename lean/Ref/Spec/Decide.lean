@@ -1288,6 +1288,26 @@ partial def coreWhy (θ : Kinds) (defs : List (_root_.String × List _root_.Stri
     | some (x, ps, d) => coreWhy θ (defs.filter (·.1 != x)) (opsIn ps (θ x) ++ O) R d ++ [e]
     | none => [e]
 
+/-- Of `e`, which `atomOk?` refuses, where it stops, as `coreWhy`: through
+the connectives, quantifiers and `ENABLED` it takes, and the definition a
+name stands for. -/
+partial def atomWhy (θ : Kinds) (defs : List (_root_.String × List _root_.String × Expr))
+    (O R : List _root_.String) (e : Expr) : List Expr :=
+  let inner : List Expr := match e with
+    | .op "ENABLED" [y] => coreWhy θ defs O R y
+    | .op "~" [a] => atomWhy θ defs O R a
+    | .op o [a, b] =>
+      if !atomOk? θ O R a && ["<=>", "/\\", "\\/", "=>", "[A]_", "<<A>>_"].contains o then atomWhy θ defs O R a
+      else if ["<=>", "/\\", "\\/", "=>"].contains o then atomWhy θ defs O R b
+      else coreWhy θ defs O R e
+    | .bind .all _ s body | .bind .ex _ s body =>
+      if setE? θ O R s then atomWhy θ defs O R body else coreWhy θ defs O R s
+    | .name y => match defs.lookup y with
+      | some ([], d) => atomWhy θ (defs.filter (·.1 != y)) O R d
+      | _ => []
+    | _ => coreWhy θ defs O R e
+  inner ++ [e]
+
 /-- The first of `es` TLA⁺ writes, cut short. -/
 def shortly (es : List Expr) : _root_.String :=
   match es.findSome? print with
@@ -1357,7 +1377,8 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
       " its recursive operators have solutions" else ""
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     md.invariants.map (fun (x, e) =>
-      if invOk? θ O Rs defs e then s!"invariant {x} {proved}" else s!"invariant {x} not proved") ++
+      if invOk? θ O Rs defs e then s!"invariant {x} {proved}"
+      else s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment") ++
     (if md.deadlock then
       [if nextOk? θ O Rs md then s!"deadlock {proved}" else "deadlock not proved"] else []) ++
     md.properties.map fun (x, e) =>
