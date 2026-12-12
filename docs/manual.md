@@ -66,6 +66,7 @@ its file without it.
 | `-config FILE` | the model configuration; `SPEC.cfg` by default |
 | `-deadlock` | do not report deadlock, as TLC's `-deadlock` |
 | `-workers N` | expand states with N processes; `auto` uses one per core |
+| `-jit` | once a few thousand states are expanded, compile the checks and guards to native code with the system's C compiler (`cc`, or `MANYAN_JIT_CC`) and load it; the same report, faster where they dominate. Without a compiler, or on Windows without Cygwin and WebAssembly, Manyan warns and checks as without it |
 | `-dump dot FILE` | write the state graph to `FILE.dot` (FILE if it ends in `.dot`) in Graphviz dot format, as TLC does, with one worker; `-dump dot,actionlabels FILE` labels each step with its action |
 | `-dump FILE` | write each state found to `FILE.dump` (FILE if it ends in `.dump`), `State N:` and the state as a trace prints it, numbered in the order written, as TLC does, with one worker; with temporal properties each state again after its successors |
 | `-simulate [num=N]` | check N random behaviors (no limit by default) instead of every state |

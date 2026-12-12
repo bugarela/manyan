@@ -19,6 +19,7 @@ include = [
     "build.rs",
     "README.md",
     "manyan/manyan.c",
+    "manyan/manyan-jit.c",
     "manyan/manyan.h",
     "manyan/manyan-std.c",
     "manyan/manyan-std.h",

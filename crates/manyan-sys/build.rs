@@ -2,7 +2,7 @@ use std::path::Path;
 
 fn main() {
     let dir = if Path::new("../../manyan.c").exists() { Path::new("../..") } else { Path::new("manyan") };
-    for f in ["manyan.c", "manyan-std.c", "manyan.h", "manyan-std.h"] {
+    for f in ["manyan.c", "manyan-jit.c", "manyan-std.c", "manyan.h", "manyan-std.h"] {
         println!("cargo:rerun-if-changed={}", dir.join(f).display());
     }
     cc::Build::new()

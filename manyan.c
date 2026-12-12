@@ -19813,11 +19813,14 @@ FRUN(fr_interp) {
     return eval(f->e, (Ctx){env, f->inst});
 }
 
+#include "manyan-jit.c"
+
 static Fast *fast_node(FastFn run, int n) {
     Fast *f = xcalloc(1, sizeof *f);
     f->run = run;
     f->n = n;
     f->a = n ? xcalloc((size_t)n, sizeof *f->a) : NULL;
+    if (jit_on) jit_note(f);
     return f;
 }
 
@@ -23354,6 +23357,7 @@ static int expand_successors(int idx) {
 }
 
 static int expand_one(int idx) {
+    if (jit_on) jit_expanding(idx);
     expansion_printed = 0;
     expanding = idx;
     expanded = idx + 1;
@@ -39056,7 +39060,7 @@ static void reset_check(void) {
     if (user_file) fclose(user_file);
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
-    Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
+    Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
     Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(in_worker); Z(exit_requested); Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);
@@ -40457,6 +40461,10 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
         else if (!strcmp(argv[i], "-teSpecOutDir") && i + 1 < argc) o->te_spec_out = argv[++i];
         else if (!strcmp(argv[i], "-generateSpecTE")) o->te_spec = 1, i += i + 1 < argc && !strcmp(argv[i + 1], "nomonolith");
         else if (!strcmp(argv[i], "-noGenerateSpecTE") || !strcasecmp(argv[i], "-noTE")) o->no_te_spec = 1;
+        else if (!strcmp(argv[i], "-jit")) {
+            jit_on = 1;
+            if (getenv("MANYAN_JIT_AFTER")) jit_after = atol(getenv("MANYAN_JIT_AFTER"));
+        }
         else if (!strcmp(argv[i], "-noGenerateSpecTEBin") || !strcasecmp(argv[i], "-noTEBin")) o->no_te_json = 1;
         else if (!strcasecmp(argv[i], "-loadTrace") && i + 2 < argc) {
             if (strcasecmp(argv[i + 1], "json")) {
