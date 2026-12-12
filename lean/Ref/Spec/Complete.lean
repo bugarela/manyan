@@ -391,6 +391,7 @@ theorem var_M_set {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Sc
         (rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg)
     | ite => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | recordSet | filter => simp [Gen.var] at hg
+    | unionMap | unionEnum => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | @call _ _ f args _ hargs hlam hka hfR =>
       simp only [Gen.var] at hg
       split at hg
@@ -539,6 +540,8 @@ theorem target_M_set {n} {s : Option State} {m : _root_.String → U} : ∀ fuel
       rcases ho with rfl | rfl | rfl <;> (unfold Gen.target at hg; exact viaVar (.setBin (by simp) ca cb) hg)
     | ite cp ca cb => unfold Gen.target at hg; exact viaVar (.ite cp ca cb) hg
     | recordSet | filter => simp [Gen.target] at hg
+    | unionMap h1 h2 c1 c2 => unfold Gen.target at hg; exact viaVar (.unionMap h1 h2 c1 c2) hg
+    | unionEnum cbs => unfold Gen.target at hg; exact viaVar (.unionEnum cbs) hg
     | @call _ _ f args ho hargs hlam hka hfR =>
       have cs : SetE θ O R (.op f args) := .call ho hargs hlam hka hfR
       unfold Gen.target at hg

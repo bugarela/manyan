@@ -296,7 +296,11 @@ def setE? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
     (decide (o ∈ O) && !decide (o ∈ R) && kindsFit? θ O R o args && args.attach.all fun ⟨a, _⟩ =>
       if opArgLike O a then (match a with | .lambda _ b => core? θ O R b | _ => true) else core? θ O R a) ||
     match args with
-    | [a] => (o == "SUBSET" || o == "Seq") && setE? θ O R a
+    | [a] => (o == "SUBSET" || o == "Seq") && setE? θ O R a ||
+        o == "UNION" && match a with
+          | .bind .map y s b => !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s && setE? θ O R b
+          | .op "{}" bs => bs.attach.all fun ⟨b, _⟩ => setE? θ O R b
+          | _ => false
     | [a, b] => (o == "->" && core? θ O R a && setE? θ O R b) ||
         (decide (o ∈ ["\\cup", "\\cap", "\\"]) && setE? θ O R a && setE? θ O R b)
     | [p, a, b] => o == "IF" && core? θ O R p && setE? θ O R a && setE? θ O R b
@@ -314,6 +318,7 @@ decreasing_by
     | (apply Prod.Lex.left; have := List.sizeOf_lt_of_mem ‹_ ∈ args›; omega)
     | (apply Prod.Lex.left; have := List.sizeOf_lt_of_mem ‹_ ∈ args›; simp at *; omega)
     | (apply Prod.Lex.left; have := List.sizeOf_lt_of_mem ‹_ ∈ fs›; cases fe; simp at *; omega)
+    | (apply Prod.Lex.left; have := List.sizeOf_lt_of_mem ‹_ ∈ bs›; simp at *; omega)
 end
 
 theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? θ O R e = true → Core θ O R e) ∧
@@ -507,9 +512,18 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
       · split at h
         · rename_i a
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨ho | ho, ha⟩ := h <;> subst ho
-          · exact .subset (ihs O R a (by simp at hn; omega) ha)
-          · exact .seq (ihs O R a (by simp at hn; omega) ha)
+          rcases h with ⟨ho | ho, ha⟩ | ⟨rfl, h⟩
+          · subst ho; exact .subset (ihs O R a (by simp at hn; omega) ha)
+          · subst ho; exact .seq (ihs O R a (by simp at hn; omega) ha)
+          · split at h
+            · rename_i y s b
+              simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
+              obtain ⟨⟨⟨h1, h2⟩, hs⟩, hb⟩ := h
+              exact .unionMap h1 h2 (ihs O R s (by simp at hn; omega) hs) (ihs O R b (by simp at hn; omega) hb)
+            · rename_i bs
+              simp only [List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
+              exact .unionEnum fun b hm => ihs O R b (by have := List.sizeOf_lt_of_mem hm; simp at hn; omega) (h b hm)
+            · cases h
         · rename_i a b
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
           rcases h with ⟨⟨rfl, ha⟩, hb⟩ | ⟨⟨ho, ha⟩, hb⟩

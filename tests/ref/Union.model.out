@@ -1,0 +1,4 @@
+states 15
+init 1
+depth 4
+invariant Bits 4

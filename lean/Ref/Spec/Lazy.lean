@@ -1654,4 +1654,211 @@ theorem isFinite_rep {k : _root_.Nat} {a r : Val} {A : U} (ra : Rep M ι a A)
     rw [ofVal_set]; simp only [iff_true]; exact isFinite_enum h _
   | _ => unfold Ctx.strict1 at e'; simp [boolean, undef, throw, throwThe, MonadExceptOf.throw] at e'
 
+
+/-! ## `UNION` of a set of sets kept unevaluated -/
+
+omit h in
+/-- Values, each standing for a set, of the members of a set of sets `X`:
+each value for one of them, and each of them stood for by one. -/
+def SetsRep (M : Model U) (ι : _root_.String → U) (w : World) (K : _root_.Nat) (vs : List Val) (X : U) : Prop :=
+  (∀ v ∈ vs, ∃ Y, M.holds (M.mem Y X) ∧ SetRep M ι w K v Y) ∧ ∀ Y, M.holds (M.mem Y X) → ∃ v ∈ vs, SetRep M ι w K v Y
+
+theorem memRep_union (hι : ∀ x y, ι x = ι y → x = y) {vs : List Val} {X : U} (r : SetsRep M ι w K vs X) :
+    MemRep M ι w (K + 1) (.lazy (.union vs)) (M.UNION X) := fun n hn z t gz wz e => by
+  cases n with
+  | zero => exact (tie_mem_zero e).elim
+  | succ k =>
+    rw [tie_mem_succ] at e
+    unfold Ctx.member at e
+    rw [holds_mem_UNION h]
+    cases t with
+    | true =>
+      simp only [true_iff]
+      obtain ⟨m, hm, em⟩ := anyOf_true e
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hm
+      obtain ⟨Y, hY, rv⟩ := r.1 v hv
+      exact ⟨Y, hY, ((rv.memRep h hι) k (by omega) z true gz wz em).1 rfl⟩
+    | false =>
+      simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
+      intro Y hY hz
+      obtain ⟨v, hv, rv⟩ := r.2 Y hY
+      have ev := anyOf_false e _ (List.mem_map_of_mem (f := (tie Oracle.exec w k).mem z) hv)
+      exact absurd (((rv.memRep h hι) k (by omega) z false gz wz ev).2 hz) (by simp)
+
+omit h in
+/-- What `distinct` keeps: values of the list, each of those before it,
+and of every value it drops, one `=` finds equal to it. -/
+theorem distinct_cover (c : Ctx) : ∀ (vs acc out : List Val),
+    vs.foldlM (fun out v => distinctStep c out v) acc = .ok out →
+    (∀ u ∈ out, u ∈ acc ∨ u ∈ vs) ∧ (∀ v ∈ acc, v ∈ out) ∧ ∀ v ∈ vs, v ∈ out ∨ ∃ u ∈ out, c.eq v u = .ok true
+  | [], acc, out, e => by
+    cases e; exact ⟨fun u hu => .inl hu, fun v hv => hv, fun v hv => nomatch hv⟩
+  | v :: vs, acc, out, e => by
+    rw [List.foldlM_cons] at e
+    rcases es' : distinctStep c acc v with _ | acc'
+    · rw [es'] at e; cases e
+    rw [es'] at e; simp only [bind, Except.bind] at e
+    unfold distinctStep at es'
+    rcases es : settle (anyOf (acc.map (c.eq v))) with _ | b
+    · simp [es, bind, Except.bind] at es'
+    simp only [es, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at es'
+    subst es'
+    cases b
+    · simp only [Bool.false_eq_true, ↓reduceIte] at e
+      have ih := distinct_cover c vs (acc ++ [v]) out e
+      refine ⟨fun u hu => ?_, fun u hu => ih.2.1 u (by simp [hu]), fun u hu => ?_⟩
+      · rcases ih.1 u hu with h1 | h1
+        · simp at h1; rcases h1 with h1 | rfl
+          · exact .inl h1
+          · exact .inr (.head _)
+        · exact .inr (.tail _ h1)
+      · rcases List.mem_cons.1 hu with rfl | hu
+        · exact .inl (ih.2.1 u (by simp))
+        · exact ih.2.2 u hu
+    · simp only [↓reduceIte] at e
+      have ih := distinct_cover c vs acc out e
+      refine ⟨fun u hu => (ih.1 u hu).imp id (.tail _), ih.2.1, fun u hu => ?_⟩
+      rcases List.mem_cons.1 hu with rfl | hu
+      · obtain ⟨m, hm, em⟩ := anyOf_true (settle_ok es)
+        obtain ⟨u', hu', rfl⟩ := List.mem_map.1 hm
+        exact .inr ⟨u', ih.2.1 u' hu', em⟩
+      · exact ih.2.2 u hu
+
+omit h in
+/-- Under `exec`, a value with nothing kept unevaluated is never equal to a
+lazy set. -/
+theorem equal_ground_lazy {k : _root_.Nat} {a : Val} (ga : Ground a) {L : Lazy} (hs : (Val.lazy L).isSet) :
+    (tie Oracle.exec w k).equal a (.lazy L) ≠ .ok true ∧ (tie Oracle.exec w k).equal (.lazy L) a ≠ .ok true := by
+  have hO : (tie Oracle.exec w k).O = Oracle.exec := by cases k <;> rfl
+  have hf : (Val.lazy L).isFcn = false := by cases L <;> simp_all [Val.isSet, Val.isFcn]
+  have hk : ∀ a b, (tie Oracle.exec w k).kinds a b ≠ .ok true := fun a b e =>
+    nomatch (tie Oracle.exec w k).kinds_false (fun why r e' => apart_exec why r (hO ▸ e')) e
+  cases ga <;> refine ⟨fun e => ?_, fun e => ?_⟩ <;> unfold Ctx.equal at e <;> split at e <;> (try simp_all) <;>
+    split at e <;> (try exact hk _ _ e) <;> (try split at e) <;> (try split at e) <;>
+    simp_all [Oracle.exec, pure, Except.pure]
+
+omit h in
+/-- Under `exec`, `=` finds a lazy set equal only to itself. -/
+theorem equal_lazy_lazy {k : _root_.Nat} {L L' : Lazy} (hs : (Val.lazy L).isSet) (hs' : (Val.lazy L').isSet)
+    (e : (tie Oracle.exec w k).equal (.lazy L) (.lazy L') = .ok true) : L = L' := by
+  have hO : (tie Oracle.exec w k).O = Oracle.exec := by cases k <;> rfl
+  have hf : (Val.lazy L).isFcn = false := by cases L <;> simp_all [Val.isSet, Val.isFcn]
+  unfold Ctx.equal at e
+  split at e <;> (try simp_all) <;> split at e <;> (try split at e) <;> (try split at e) <;>
+    simp_all [Oracle.exec, pure, Except.pure]
+
+/-- Where `=` finds a set value equal to another, it stands for what the
+other does: of values with nothing kept unevaluated, as every model has
+them; of two kept unevaluated, `=` finds only `Nat`, `Int` and `STRING`
+each equal to itself, and leaves open the rest. -/
+theorem eq_true_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b : Val} {A B : U}
+    (ra : SetRep M ι w K a A) (rb : SetRep M ι w K b B) (e : (tie Oracle.exec w k).eq a b = .ok true) :
+    SetRep M ι w K b A := by
+  have deep : ∀ {a b}, (tie Oracle.exec w 0).eq a b ≠ .ok true := fun e => by
+    simp [tie, unknown, throw, throwThe, MonadExceptOf.throw] at e
+  rcases ra with ra | ra <;> rcases rb with rb | rb
+  · obtain ⟨ga, wa, rfl⟩ := ra
+    obtain ⟨gb, wb, -⟩ := rb
+    exact .inl ⟨gb, wb, (eq_sound h hι w k ga gb wa wb e).1 rfl⟩
+  · obtain ⟨⟨L, rfl⟩, hs, -⟩ := rb
+    cases k with
+    | zero => exact absurd e deep
+    | succ k => exact absurd e (equal_ground_lazy ra.1 hs).1
+  · obtain ⟨⟨L, rfl⟩, hs, -⟩ := ra
+    cases k with
+    | zero => exact absurd e deep
+    | succ k => exact absurd e (equal_ground_lazy rb.1 hs).2
+  · obtain ⟨⟨L, rfl⟩, hs, -⟩ := id ra
+    obtain ⟨⟨L', rfl⟩, hs', -⟩ := rb
+    cases k with
+    | zero => exact absurd e deep
+    | succ k => obtain rfl := equal_lazy_lazy hs hs' e; exact .inr ra
+
+/-- `{vs}` of values standing for sets, where each member of `X` some value
+stands for: the values it keeps stand for the members of `X`. -/
+theorem mkSet_setsRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {vs : List Val} {X : U} {r : Val}
+    (hv : ∀ v ∈ vs, ∃ Y, M.holds (M.mem Y X) ∧ SetRep M ι w K v Y)
+    (hX : ∀ Y, M.holds (M.mem Y X) → ∃ v ∈ vs, SetRep M ι w K v Y)
+    (e : (tie Oracle.exec w k).mkSet vs = .ok r) : ∃ out, r = .set out ∧ SetsRep M ι w K out X := by
+  unfold Ctx.mkSet at e
+  split at e
+  · simp [unknown, throw, throwThe, MonadExceptOf.throw] at e
+  rcases ed : (tie Oracle.exec w k).distinct vs with _ | out
+  · rw [ed] at e; cases e
+  rw [ed] at e; cases e
+  rw [distinct_eq] at ed
+  obtain ⟨h1, -, h3⟩ := distinct_cover _ vs [] out ed
+  have h1 : ∀ u ∈ out, u ∈ vs := fun u hu => (h1 u hu).resolve_left (by simp)
+  refine ⟨out, rfl, fun u hu => hv u (h1 u hu), fun Y hY => ?_⟩
+  obtain ⟨v, hv', rv⟩ := hX Y hY
+  rcases h3 v hv' with hv'' | ⟨u, hu, eu⟩
+  · exact ⟨v, hv'', rv⟩
+  · obtain ⟨Y', -, ru⟩ := hv u (h1 u hu)
+    exact ⟨u, hu, eq_true_setRep h hι rv ru eu⟩
+
+omit h in
+theorem sets_of_some : ∀ {vs : List Val} {ls : List (List Val)},
+    vs.mapM (fun m => match m with | .set l => some l | _ => none) = some ls →
+    (∀ v ∈ vs, ∃ l ∈ ls, v = .set l) ∧ ∀ l ∈ ls, .set l ∈ vs
+  | [], ls, e => by simp at e; subst e; simp
+  | v :: vs, ls, e => by
+    rw [List.mapM_cons] at e
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at e
+    obtain ⟨l, hl, ls', hls, rfl⟩ := e
+    have ih := sets_of_some hls
+    cases v with
+    | set l0 =>
+      simp only [Option.some.injEq] at hl; subst hl
+      refine ⟨fun u hu => ?_, fun l' hl' => ?_⟩
+      · rcases List.mem_cons.1 hu with rfl | hu
+        · exact ⟨_, .head _, rfl⟩
+        · obtain ⟨l', hl', e⟩ := ih.1 u hu; exact ⟨l', .tail _ hl', e⟩
+      · rcases List.mem_cons.1 hl' with rfl | hl'
+        · exact .head _
+        · exact .tail _ (ih.2 l' hl')
+    | _ => simp at hl
+
+/-- `UNION` of an enumerated set whose members are values standing for
+sets: of those values all enumerated, enumerated; else kept unevaluated. -/
+theorem union_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {vs : List Val} {r : Val} {S : U}
+    (rs : SetsRep M ι w K vs S) (e : (tie Oracle.exec w k).strict1 "UNION" (.set vs) = .ok r) :
+    SetRep M ι w (K + 1) r (M.UNION S) := by
+  rw [strict1_union] at e
+  simp only [asSet, pure, Except.pure, bind, Except.bind] at e
+  split at e
+  · simp [unknown, throw, throwThe, MonadExceptOf.throw] at e
+  split at e
+  · rename_i ls hm
+    obtain ⟨hvl, hlv⟩ := sets_of_some hm
+    -- each value enumerated, so of what it stands for
+    have rep : ∀ v ∈ vs, ∀ Y, SetRep M ι w K v Y → Rep M ι v Y := fun v hv Y rv => by
+      obtain ⟨l, -, rfl⟩ := hvl v hv; exact rv.rep_of_set
+    have hu : ∀ u ∈ ls.flatten, Ground u ∧ M.Wf ι u := fun u hu => by
+      obtain ⟨l, hl, hu⟩ := List.mem_flatten.1 hu
+      obtain ⟨Y, -, rv⟩ := rs.1 _ (hlv l hl)
+      obtain ⟨gl, wl, -⟩ := rep _ (hlv l hl) Y rv
+      cases gl with
+      | set g => exact ⟨g u hu, wf_set.1 wl u hu⟩
+    have := mkSet_rep h hι hu e
+    refine .inl ⟨this.1, this.2.1, ?_⟩
+    rw [← this.2.2]
+    apply ext h; intro z
+    rw [holds_mem_UNION h, holds_mem_enum h]
+    constructor
+    · rintro ⟨Y, hY, hz⟩
+      obtain ⟨v, hv, rv⟩ := rs.2 Y hY
+      obtain ⟨l, hl, rfl⟩ := hvl v hv
+      obtain ⟨-, -, rfl⟩ := rep _ hv Y rv
+      rw [ofVal_set, holds_mem_enum h] at hz
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hz
+      exact List.mem_map_of_mem (List.mem_flatten.2 ⟨l, hl, hu⟩)
+    · intro hz
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hz
+      obtain ⟨l, hl, hu⟩ := List.mem_flatten.1 hu
+      obtain ⟨Y, hY, rv⟩ := rs.1 _ (hlv l hl)
+      obtain ⟨-, -, rfl⟩ := rep _ (hlv l hl) Y rv
+      exact ⟨_, hY, by rw [ofVal_set, holds_mem_enum h]; exact List.mem_map_of_mem hu⟩
+  · cases e
+    exact setRep_lazy rfl (memRep_union h hι rs) (fun hi => by simp [Lazy.infinite] at hi)
+
 end Ref.Spec.Model
