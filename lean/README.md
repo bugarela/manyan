@@ -49,7 +49,7 @@ one of them false.
 ## Models
 
 ```sh
-.lake/build/bin/ref model M.tla M.cfg [U] [TRACE]
+.lake/build/bin/ref model [-DTLA-Library=DIRS] M.tla M.cfg [U] [TRACE]
 ```
 
 checks the model `M.tla` with `M.cfg` as TLA⁺ means it. With no `U` (or
@@ -73,7 +73,9 @@ temporal logic over the state graph: its negation's tableau and the
 graph have a product with a fair cycle, or not. With `TRACE`, a
 behavior Manyan prints, it also says whether that is a behavior of the
 specification that shows the error. Modules beside `M.tla` that it
-extends or instantiates are read too: `I!D` is `D` with the
+extends or instantiates are read too, and then, as TLC finds
+CommunityModules on its class path, those of a directory of
+`-DTLA-Library=d1:d2...` that are not SANY's own: `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 `I(k) == INSTANCE N WITH v <- e` with `p` for `k`. But an `ENABLED`,
 `WF_v` or `SF_v` of `N` takes `N`'s variables as its own, as

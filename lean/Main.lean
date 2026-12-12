@@ -146,32 +146,41 @@ def ends (md : Model) (what : String) (s : State) : M Bool :=
     | none => pure false
   | _ => pure true
 
-/-- The modules `m` uses that are files beside it, each with the modules
-inside it, and theirs. -/
-partial def uses (dir : System.FilePath) (m : Module) (seen : List Module := []) : IO (List Module) := do
+/-- The modules `m` uses that are files in `dirs`, the first that has
+one, each with the modules inside it, and theirs: SANY's own modules only
+from the first. -/
+partial def uses (dirs : List System.FilePath) (m : Module) (seen : List Module := []) : IO (List Module) := do
   let mut seen := seen
   for x in m.extends_ ++ m.instances.map (·.module) do
-    let path := dir / (x ++ ".tla")
     if seen.any (·.name == x) then continue
-    -- the file beside, else a standard module ref reads as TLA⁺
+    -- a file beside, else one of SANY's own, else a file in the library
+    let dirs := if libraryModules.contains x then dirs.take 1 else dirs
+    let path ← dirs.findM? fun d => (d / (x ++ ".tla")).pathExists
+    let path := (path.getD ".") / (x ++ ".tla")
     let text ← if ← path.pathExists then IO.FS.readFile path else match libraryText x with
       | some t => pure t
       | none => continue
     match parseModules text with
     | .ok (n :: ns) =>
       let ns := ns.filter (·.name.startsWith (n.name ++ "/"))   -- not those after it
-      seen ← (n :: ns).foldlM (fun seen n => uses dir n seen) (seen ++ n :: ns)
+      seen ← (n :: ns).foldlM (fun seen n => uses dirs n seen) (seen ++ n :: ns)
     | .ok [] => throw (IO.userError s!"{path}: no module")
     | .error why => throw (IO.userError s!"{path}: {why}")
   pure seen
 
+/-- The directories of `-DTLA-Library=d1:d2...`: searched in order after
+the module's own, for a module not of SANY's own, as TLC finds
+CommunityModules on its class path. -/
+initialize library : IO.Ref (List System.FilePath) ← IO.mkRef []
+
 /-- The modules `m` uses, `own` the others of its file, in SANY's order:
-one inside a module where it is seen (`moduleP`), a file in `dir`, one
-of SANY's own, then one after `m` in its file. -/
+one inside a module where it is seen (`moduleP`), a file in `dir` or the
+library, one of SANY's own, then one after `m` in its file. -/
 def modules (dir : System.FilePath) (m : Module) (own : List Module) : IO (List Module) := do
+  let dirs := dir :: (← library.get)
   let inner := own.filter (·.name.startsWith (m.name ++ "/"))
   let after := own.filter fun n => !inner.any (·.name == n.name)
-  let files ← (m :: inner ++ after).foldlM (fun seen n => uses dir n seen) inner
+  let files ← (m :: inner ++ after).foldlM (fun seen n => uses dirs n seen) inner
   pure (files ++ after.filter fun n =>
     !files.any (·.name == n.name) && !libraryModules.contains n.name)
 
@@ -445,7 +454,9 @@ def nextStates (args : List String) : IO UInt32 :=
     pure ("\n".intercalate (ts.map fun t => (Lean.Json.mkObj (t.map fun (x, v) => (x, v.itf))).compress))
 
 def main (args : List String) : IO UInt32 := do
-  match args with
+  let opt := "-DTLA-Library="
+  library.set (args.filter (·.startsWith opt) |>.flatMap fun a => System.SearchPath.parse (a.drop opt.length).toString)
+  match args.filter (!·.startsWith opt) with
   | "model" :: rest => model rest
   | "proof" :: rest => proof rest
   | "trace" :: rest => checkTrace rest
