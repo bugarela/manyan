@@ -20,6 +20,10 @@
   modules that extend, and a faster compiled evaluator and tableau.
 - The oracle is TLC 1.8.0 at 5b5eae3, the v1.8.0 release's jar rebuilt
   again (a change of its USE.md alone); `TLCGet("revision")` is 5b5eae3's.
+- A SPECIFICATION with `TRUE` or `FALSE` written as a conjunct is read as
+  TLC reads it: `TRUE` dropped, `FALSE` TLC's error "The spec is trivially
+  false"; before, `FALSE` gave no state and no error. A SPECIFICATION that
+  is itself a constant is TLC's error "The value of Spec is equal to ...".
 
 2026-12-13 0.26.2:
 
