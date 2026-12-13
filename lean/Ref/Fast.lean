@@ -67,6 +67,229 @@ theorem before_trans {x y z : List Int} (h1 : Before x y) (h2 : Before y z) : Be
   subst e
   exact List.le_antisymm h1.1 h2.1
 
+/-! ## Codes compared without building them -/
+
+/-- `Ordering` of two integers. -/
+def cmpInt (x y : Int) : Ordering := if x < y then .lt else if x = y then .eq else .gt
+
+/-- The order of `Val.enc`'s first code, the kind of a value. -/
+def Val.kind : Val → Int
+  | .bool _ => 0 | .int _ => 1 | .str _ => 2 | .model _ => 3 | .set _ => 4 | .fcn _ => 5 | .lazy _ => 6
+
+/-- The order of two strings' character codes, each followed by -1. -/
+def cmpChars : List Char → List Char → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | c :: x, d :: y => match cmpInt c.toNat d.toNat with
+    | .eq => cmpChars x y
+    | o => o
+
+mutual
+/-- The order of `Val.enc` of two values with nothing kept unevaluated,
+without building it. -/
+def Val.cmp : Val → Val → Ordering
+  | .bool x, .bool y => cmpInt (if x then 1 else 0) (if y then 1 else 0)
+  | .int x, .int y => cmpInt x y
+  | .str x, .str y => cmpChars x.toList y.toList
+  | .model x, .model y => cmpChars x.toList y.toList
+  | .set l, .set m => cmpSets l m
+  | .fcn g, .fcn h => cmpFcns g h
+  | a, b => cmpInt a.kind b.kind
+termination_by a b => sizeOf a + sizeOf b
+def cmpSets : List Val → List Val → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | a :: l, b :: m => match Val.cmp a b with
+    | .eq => cmpSets l m
+    | o => o
+termination_by l m => sizeOf l + sizeOf m
+def cmpFcns : List (Val × Val) → List (Val × Val) → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | (a, x) :: g, (b, y) :: h => match Val.cmp a b with
+    | .eq => match Val.cmp x y with
+      | .eq => cmpFcns g h
+      | o => o
+    | o => o
+termination_by g h => sizeOf g + sizeOf h
+end
+
+/-- What an `Ordering` of two codes says, whatever follows each. -/
+def Ord3 (o : Ordering) (x y : List Int) : Prop :=
+  match o with
+  | .lt => ∀ r s, x ++ r < y ++ s
+  | .eq => x = y
+  | .gt => ∀ r s, y ++ s < x ++ r
+
+theorem ord3_int {x y : Int} : Ord3 (cmpInt x y) [x] [y] := by
+  by_cases h : x < y
+  · simp only [cmpInt, h, ite_true, Ord3]; intro r s; exact List.cons_lt_cons_iff.2 (.inl h)
+  · by_cases e : x = y
+    · subst e; simp [cmpInt, Ord3]
+    · simp only [cmpInt, h, e, ite_false, Ord3]; intro r s; exact List.cons_lt_cons_iff.2 (.inl (by omega))
+
+theorem ord3_cons {t : Int} {o : Ordering} {x y : List Int} (h : Ord3 o x y) : Ord3 o (t :: x) (t :: y) := by
+  cases o <;> simp only [Ord3] at h ⊢
+  · intro r s; exact List.cons_lt_cons_iff.2 (.inr ⟨rfl, h r s⟩)
+  · rw [h]
+  · intro r s; exact List.cons_lt_cons_iff.2 (.inr ⟨rfl, h r s⟩)
+
+theorem ord3_append {o : Ordering} {x y : List Int} (t : List Int) (h : Ord3 o x y) : Ord3 o (t ++ x) (t ++ y) := by
+  induction t with
+  | nil => simpa using h
+  | cons a t ih => simpa using ord3_cons (t := a) ih
+
+/-- Each code is one `Ord3` relates. -/
+def chars (x : List Char) : List Int := x.map fun ch => (ch.toNat : Int)
+
+theorem ord3_chars : ∀ x y : List Char, ∃ o, cmpChars x y = o ∧
+    (o = .eq → x = y) ∧ Ord3 o (chars x ++ [-1]) (chars y ++ [-1])
+  | [], [] => ⟨.eq, rfl, fun _ => rfl, rfl⟩
+  | [], d :: y => ⟨.lt, rfl, nofun, fun r s => by
+      simp only [chars, List.map_cons, List.map_nil, List.nil_append, List.cons_append]
+      exact List.cons_lt_cons_iff.2 (.inl (by omega))⟩
+  | c :: x, [] => ⟨.gt, rfl, nofun, fun r s => by
+      simp only [chars, List.map_cons, List.map_nil, List.nil_append, List.cons_append]
+      exact List.cons_lt_cons_iff.2 (.inl (by omega))⟩
+  | c :: x, d :: y => by
+    obtain ⟨o, ho, he, hr⟩ := ord3_chars x y
+    by_cases h : (c.toNat : Int) < d.toNat
+    · refine ⟨.lt, by simp [cmpChars, cmpInt, h], nofun, fun r s => ?_⟩
+      simp only [chars, List.map_cons, List.cons_append]; exact List.cons_lt_cons_iff.2 (.inl h)
+    · by_cases e : (c.toNat : Int) = d.toNat
+      · have e' : c = d := Char.toNat_inj.mp (by omega)
+        subst e'
+        refine ⟨o, by simp [cmpChars, cmpInt, ho], fun h => by rw [he h], ?_⟩
+        simpa [chars] using ord3_cons (t := (c.toNat : Int)) hr
+      · refine ⟨.gt, by simp [cmpChars, cmpInt, h, e], nofun, fun r s => ?_⟩
+        simp only [chars, List.map_cons, List.cons_append]; exact List.cons_lt_cons_iff.2 (.inl (by omega))
+
+/-- Two codes in order, else two that follow equal ones. -/
+def Ordering.then' (o o' : Ordering) : Ordering := match o with
+  | .eq => o'
+  | o => o
+
+theorem ord3_seq {o o' : Ordering} {x y r' s' : List Int} (h : Ord3 o x y) (h' : Ord3 o' r' s') :
+    Ord3 (o.then' o') (x ++ r') (y ++ s') := by
+  cases o <;> simp only [Ord3] at h ⊢
+  · intro r s; simpa only [List.append_assoc] using h (r' ++ r) (s' ++ s)
+  · subst h; exact ord3_append x h'
+  · intro r s; simpa only [List.append_assoc] using h (r' ++ r) (s' ++ s)
+
+theorem enc_kind : ∀ v : Val, ∃ r, v.enc = v.kind :: r := by
+  intro v; cases v <;> rw [Val.enc] <;> exact ⟨_, rfl⟩
+
+theorem ord3_kind {a b : Val} (h : a.kind ≠ b.kind) : Ord3 (cmpInt a.kind b.kind) a.enc b.enc := by
+  obtain ⟨ra, ea⟩ := enc_kind a
+  obtain ⟨rb, eb⟩ := enc_kind b
+  rw [ea, eb]
+  by_cases hl : a.kind < b.kind
+  · simp only [cmpInt, hl, ite_true, Ord3]; intro r s; exact List.cons_lt_cons_iff.2 (.inl hl)
+  · simp only [cmpInt, hl, h, ite_false, Ord3]; intro r s; exact List.cons_lt_cons_iff.2 (.inl (by omega))
+
+theorem ord3_nil {b : Val} {x : List Int} (hb : b.ground) : Ord3 .lt [-1] (b.enc ++ x) := by
+  obtain ⟨t, u, e, ht, -⟩ := enc_cons b hb
+  rw [e]; intro r s; exact List.cons_lt_cons_iff.2 (.inl (by omega))
+
+theorem ord3_nil' {a : Val} {x : List Int} (ha : a.ground) : Ord3 .gt (a.enc ++ x) [-1] := by
+  obtain ⟨t, u, e, ht, -⟩ := enc_cons a ha
+  rw [e]; intro r s; exact List.cons_lt_cons_iff.2 (.inl (by omega))
+
+theorem ord3_cmp_n : ∀ n,
+    (∀ a b : Val, sizeOf a + sizeOf b < n → a.ground → b.ground → Ord3 (a.cmp b) a.enc b.enc) ∧
+    (∀ l m : List Val, sizeOf l + sizeOf m < n → (∀ a ∈ l, a.ground) → (∀ b ∈ m, b.ground) →
+      Ord3 (cmpSets l m) ((l.map Val.enc).flatten ++ [-1]) ((m.map Val.enc).flatten ++ [-1])) ∧
+    (∀ g h : List (Val × Val), sizeOf g + sizeOf h < n → (∀ p ∈ g, p.1.ground ∧ p.2.ground) →
+      (∀ p ∈ h, p.1.ground ∧ p.2.ground) →
+      Ord3 (cmpFcns g h) ((g.map fun p => p.1.enc ++ p.2.enc).flatten ++ [-1])
+        ((h.map fun p => p.1.enc ++ p.2.enc).flatten ++ [-1]))
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨iv, il, ifn⟩ := ord3_cmp_n n
+    refine ⟨fun a b hn ga gb => ?_, fun l m hn gl gm => ?_, fun g h hn gg gh => ?_⟩
+    · cases a <;> cases b
+      all_goals try (simp [Val.ground] at ga; done)
+      all_goals try (simp [Val.ground] at gb; done)
+      all_goals try (simp only [Val.cmp]; exact ord3_kind (by simp [Val.kind]))
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]; exact ord3_cons ord3_int
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]; exact ord3_cons ord3_int
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]
+        have := (ord3_chars x.toList y.toList)
+        obtain ⟨o, ho, -, h⟩ := this
+        rw [ho]; simpa [chars] using ord3_cons (t := 2) h
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]
+        obtain ⟨o, ho, -, h⟩ := ord3_chars x.toList y.toList
+        rw [ho]; simpa [chars] using ord3_cons (t := 3) h
+      · rename_i x y; simp only [Val.cmp]; rw [enc_set, enc_set]
+        exact ord3_cons (il x y (by simp at hn; omega) ((ground_set x).1 ga) ((ground_set y).1 gb))
+      · rename_i x y; simp only [Val.cmp]; rw [enc_fcn, enc_fcn]
+        exact ord3_cons (ifn x y (by simp at hn; omega) ((ground_fcn x).1 ga) ((ground_fcn y).1 gb))
+    · cases l <;> cases m
+      · rw [cmpSets]; rfl
+      · rename_i b m; rw [cmpSets]
+        simpa only [List.map_cons, List.flatten_cons, List.append_assoc, List.map_nil, List.flatten_nil, List.nil_append]
+          using ord3_nil (x := (m.map Val.enc).flatten ++ [-1]) (gm b (.head _))
+      · rename_i a l; rw [cmpSets]
+        simpa only [List.map_cons, List.flatten_cons, List.append_assoc, List.map_nil, List.flatten_nil, List.nil_append]
+          using ord3_nil' (x := (l.map Val.enc).flatten ++ [-1]) (gl a (.head _))
+      · rename_i a l b m
+        simp only [List.cons.sizeOf_spec] at hn
+        have h := ord3_seq (iv a b (by omega) (gl a (.head _)) (gm b (.head _)))
+          (il l m (by omega) (fun a h => gl a (.tail _ h)) (fun b h => gm b (.tail _ h)))
+        have e : cmpSets (a :: l) (b :: m) = (a.cmp b).then' (cmpSets l m) := by
+          rw [cmpSets]; cases a.cmp b <;> rfl
+        rw [e]; simpa only [List.map_cons, List.flatten_cons, List.append_assoc] using h
+    · cases g <;> cases h
+      · rw [cmpFcns]; rfl
+      · rename_i q h; rw [cmpFcns]
+        simpa only [List.map_cons, List.flatten_cons, List.append_assoc, List.map_nil, List.flatten_nil, List.nil_append]
+          using ord3_nil (x := q.2.enc ++ ((h.map fun p => p.1.enc ++ p.2.enc).flatten ++ [-1])) (gh q (.head _)).1
+      · rename_i p g; rw [cmpFcns]
+        simpa only [List.map_cons, List.flatten_cons, List.append_assoc, List.map_nil, List.flatten_nil, List.nil_append]
+          using ord3_nil' (x := p.2.enc ++ ((g.map fun p => p.1.enc ++ p.2.enc).flatten ++ [-1])) (gg p (.head _)).1
+      · rename_i p g q h
+        obtain ⟨a, x⟩ := p
+        obtain ⟨b, y⟩ := q
+        simp only [List.cons.sizeOf_spec, Prod.mk.sizeOf_spec] at hn
+        have hh := ord3_seq (iv a b (by omega) (gg _ (.head _)).1 (gh _ (.head _)).1)
+          (ord3_seq (iv x y (by omega) (gg _ (.head _)).2 (gh _ (.head _)).2)
+            (ifn g h (by omega) (fun p h => gg p (.tail _ h)) (fun p h => gh p (.tail _ h))))
+        have e : cmpFcns ((a, x) :: g) ((b, y) :: h) = (a.cmp b).then' ((x.cmp y).then' (cmpFcns g h)) := by
+          rw [cmpFcns]; cases a.cmp b <;> cases x.cmp y <;> rfl
+        rw [e]; simpa only [List.map_cons, List.flatten_cons, List.append_assoc] using hh
+
+theorem ord3_cmp {a b : Val} (ga : a.ground) (gb : b.ground) : Ord3 (a.cmp b) a.enc b.enc :=
+  (ord3_cmp_n _).1 a b (Nat.lt_succ_self _) ga gb
+
+/-- `before a.code b.code`, without building either code. -/
+def beforeV (a b : Val) : Bool :=
+  if a.ground then (if b.ground then a.cmp b == .lt else true) else !b.ground
+
+theorem beforeV_eq (a b : Val) : beforeV a b = before a.code b.code := by
+  have ne : ∀ {x y : List Int}, x < y → x ≠ y := fun h e => List.lt_irrefl _ (e ▸ h)
+  unfold beforeV before
+  by_cases ga : a.ground <;> by_cases gb : b.ground
+  · have h := ord3_cmp ga gb
+    have six := code_lt_six ga
+    simp only [Val.code, ga, gb, ite_true] at six ⊢
+    cases e : a.cmp b <;> rw [e] at h <;> simp only [Ord3] at h
+    · have h := h [] []; simp only [List.append_nil] at h
+      simp [List.le_of_lt h, ne h]
+    · rw [h] at six ⊢; simp [ne six]
+    · have h := h [] []; simp only [List.append_nil] at h
+      simp [List.not_le.2 h]
+  · have six := code_lt_six ga
+    simp only [Val.code, ga, gb, ite_true] at six ⊢
+    simp [List.le_of_lt six, ne six]
+  · have six := code_lt_six gb
+    simp only [Val.code, ga, gb, ite_true] at six ⊢
+    simp [List.not_le.2 six]
+  · simp [Val.code, ga, gb]
+
 /-- Each member of `l` in relation `r` to the next. -/
 def inChain {α} (r : α → α → Bool) : List α → Bool
   | a :: b :: l => r a b && inChain r (b :: l)
@@ -86,8 +309,8 @@ theorem inChain_pairwise {α} {R : α → α → Prop} {r : α → α → Bool} 
 
 /-- `Canon v`, decided: the order is checked before the members are. -/
 def Val.inOrder : Val → Bool
-  | .set l => inChain (fun a b => before a.code b.code) l && l.attach.all fun ⟨a, _⟩ => a.inOrder
-  | .fcn g => inChain (fun p q => before p.1.code q.1.code) g &&
+  | .set l => inChain beforeV l && l.attach.all fun ⟨a, _⟩ => a.inOrder
+  | .fcn g => inChain (fun p q => beforeV p.1 q.1) g &&
       g.attach.all fun ⟨p, _⟩ => p.1.inOrder && p.2.inOrder
   | _ => true
 decreasing_by
@@ -105,14 +328,14 @@ theorem inOrder_canon : ∀ v : Val, v.inOrder = true → Canon v
   | .set l, h => by
     rw [Val.inOrder] at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    refine .set (fun a ha => ?_) (inChain_pairwise (α := Val) (R := fun a b => Before a.code b.code) (fun _ _ e => before_iff.1 e) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
+    refine .set (fun a ha => ?_) (inChain_pairwise (α := Val) (R := fun a b => Before a.code b.code) (fun _ _ e => before_iff.1 (beforeV_eq _ _ ▸ e)) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
     have := List.sizeOf_lt_of_mem ha
     exact inOrder_canon a (h.2 ⟨a, ha⟩ (List.mem_attach _ _))
   | .fcn g, h => by
     rw [Val.inOrder] at h
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     refine .fcn (fun p hp => ?_) (fun p hp => ?_)
-      (inChain_pairwise (α := Val × Val) (R := fun p q => Before p.1.code q.1.code) (fun _ _ e => before_iff.1 e) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
+      (inChain_pairwise (α := Val × Val) (R := fun p q => Before p.1.code q.1.code) (fun _ _ e => before_iff.1 (beforeV_eq _ _ ▸ e)) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
     · have := List.sizeOf_lt_of_mem hp
       exact inOrder_canon p.1 (h.2 ⟨p, hp⟩ (List.mem_attach _ _)).1
     · have := List.sizeOf_lt_of_mem hp
