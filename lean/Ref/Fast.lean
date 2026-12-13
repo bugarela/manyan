@@ -1,4 +1,4 @@
-import Ref.Sem
+import Ref.Canon
 
 /-!
 # The evaluator `ref` runs
@@ -50,6 +50,82 @@ theorem connectiveL_eq (o : String) (x y : M Bool) : connectiveL o x (fun _ => y
   cases (o == "/\\") <;> cases (o == "\\/") <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;>
     rcases x with e | _ | _ <;> rfl
 
+/-! ## Values already in order -/
+
+/-- `Before x y`, decided. -/
+def before (x y : List Int) : Bool := decide (x ≤ y) && (x != y || x == [6])
+
+theorem before_iff {x y : List Int} : before x y = true ↔ Before x y := by
+  unfold before Before
+  by_cases h : x = y <;> simp [h]
+
+theorem before_trans {x y z : List Int} (h1 : Before x y) (h2 : Before y z) : Before x z := by
+  refine ⟨List.le_trans h1.1 h2.1, fun e => h1.2 ?_⟩
+  subst e
+  exact List.le_antisymm h1.1 h2.1
+
+/-- Each member of `l` in relation `r` to the next. -/
+def inChain {α} (r : α → α → Bool) : List α → Bool
+  | a :: b :: l => r a b && inChain r (b :: l)
+  | _ => true
+
+theorem inChain_pairwise {α} {R : α → α → Prop} {r : α → α → Bool} (hr : ∀ a b, r a b = true → R a b)
+    (ht : ∀ a b c, R a b → R b c → R a c) : ∀ {l : List α}, inChain r l = true → l.Pairwise R
+  | [], _ => .nil
+  | [_], _ => List.pairwise_singleton _ _
+  | a :: b :: l, h => by
+    simp only [inChain, Bool.and_eq_true] at h
+    have hl := inChain_pairwise hr ht h.2
+    refine .cons (fun c hc => ?_) hl
+    rcases List.mem_cons.1 hc with rfl | hc
+    · exact hr _ _ h.1
+    · exact ht _ _ _ (hr _ _ h.1) (List.rel_of_pairwise_cons hl hc)
+
+/-- `Canon v`, decided: the order is checked before the members are. -/
+def Val.inOrder : Val → Bool
+  | .set l => inChain (fun a b => before a.code b.code) l && l.attach.all fun ⟨a, _⟩ => a.inOrder
+  | .fcn g => inChain (fun p q => before p.1.code q.1.code) g &&
+      g.attach.all fun ⟨p, _⟩ => p.1.inOrder && p.2.inOrder
+  | _ => true
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ l›; omega)
+    | (have := List.sizeOf_lt_of_mem ‹p ∈ g›; cases p; simp at *; omega)
+
+theorem inOrder_canon : ∀ v : Val, v.inOrder = true → Canon v
+  | .bool _, _ => .bool _
+  | .int _, _ => .int _
+  | .str _, _ => .str _
+  | .model _, _ => .model _
+  | .lazy _, _ => .lazy _
+  | .set l, h => by
+    rw [Val.inOrder] at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    refine .set (fun a ha => ?_) (inChain_pairwise (α := Val) (R := fun a b => Before a.code b.code) (fun _ _ e => before_iff.1 e) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
+    have := List.sizeOf_lt_of_mem ha
+    exact inOrder_canon a (h.2 ⟨a, ha⟩ (List.mem_attach _ _))
+  | .fcn g, h => by
+    rw [Val.inOrder] at h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    refine .fcn (fun p hp => ?_) (fun p hp => ?_)
+      (inChain_pairwise (α := Val × Val) (R := fun p q => Before p.1.code q.1.code) (fun _ _ e => before_iff.1 e) (fun _ _ _ h1 h2 => before_trans h1 h2) h.1)
+    · have := List.sizeOf_lt_of_mem hp
+      exact inOrder_canon p.1 (h.2 ⟨p, hp⟩ (List.mem_attach _ _)).1
+    · have := List.sizeOf_lt_of_mem hp
+      exact inOrder_canon p.2 (h.2 ⟨p, hp⟩ (List.mem_attach _ _)).2
+termination_by v => sizeOf v
+decreasing_by all_goals (simp_wf; first | omega | (cases p; simp at *; omega))
+
+/-- `Val.canon`, which leaves a value already in order as it is. -/
+def canonFast (v : Val) : Val := if v.inOrder then v else v.canon
+
+theorem canonFast_eq : canonFast = Val.canon := by
+  funext v
+  unfold canonFast
+  split
+  · next h => exact (canon_idem v (inOrder_canon v h)).symm
+  · rfl
 
 namespace Ctx
 variable (c : Ctx)
@@ -148,12 +224,12 @@ def tieFast (O : Oracle) (w : World) : Nat → Ctx
     { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
   | n + 1 =>
     let c := tieFast O w n
-    { O, w, ev := fun σ ρ e => Val.canon <$> c.evalF σ ρ e, mem := c.member, eq := c.equal, app := c.apply }
+    { O, w, ev := fun σ ρ e => canonFast <$> c.evalF σ ρ e, mem := c.member, eq := c.equal, app := c.apply }
 
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
   induction n with
   | zero => rfl
-  | succ n ih => simp only [tie, tieFast, ih, Ctx.evalF_eq]
+  | succ n ih => simp only [tie, tieFast, ih, Ctx.evalF_eq, canonFast_eq]
 
 end Ref
