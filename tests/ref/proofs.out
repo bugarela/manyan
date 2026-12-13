@@ -270,3 +270,5 @@ invariant Some proved
 invariant Small proved
 PassSet
 invariant Small proved
+PassValue
+invariant Small proved

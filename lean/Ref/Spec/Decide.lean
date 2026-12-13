@@ -1234,28 +1234,28 @@ def fixpoint {α} [BEq α] (f : α → α) : _root_.Nat → α → α
   | 0, a => a
   | n + 1, a => let b := f a; if b == a then a else fixpoint f n b
 
-/-- Each operator's parameters, whether each is an operator: those its
-body applies, or passes on where what it calls takes an operator, or a
-call passes an operator, a set or such a parameter; and
-whether it is a set, its body a set expression but not `Core`. Each
-guessed again until no more become one, as one may through another. A
+/-- Each operator's parameters, whether each is an operator, and whether
+it is a set, its body a set expression but not `Core`: guessed again until
+no more become one, as one may through another. A parameter is an
+operator where the body applies it, and along each call `o(.., q, ..)` in
+`y`: where `q` names an operator, a set or an operator parameter of `y`,
+`o`'s parameter is one; where `o`'s parameter is one, so is `y`'s `q`. A
 guess the checkers above check. -/
 def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds :=
   let all := defs ++ defs.flatMap fun q => (subs q.2.2).filterMap fun
     | .letIn y ps d _ => some (y, ps, d)
     | _ => none
-  -- the names a call may pass where an operator is: operators' and sets'
-  let named := fixpoint (fun N => (all.filter fun q =>
-    !q.2.1.isEmpty || !core? { params := fun _ => [] } N [] q.2.2).map (·.1)) (all.length + 1) []
+  -- the names of operators and of sets
+  let named := fixpoint (fun N => (all.filter fun q => let θ₀ : Kinds := { params := fun _ => [] }
+    !q.2.1.isEmpty || !core? θ₀ N [] q.2.2 && setE? θ₀ N [] q.2.2).map (·.1)) (all.length + 1) []
   let calls := all.map fun (y, qs, d) => (y, qs, subs d)
   let params (ks : List (_root_.String × List Bool)) := all.map fun (x, ps, d) => (x, ps.zipIdx.map fun (p, i) =>
-    (subs d).any (fun
-      | .op o args@(_ :: _) => o == p || (List.range args.length).any fun j =>
-          (match args[j]? with | some (.name q) => q == p | _ => false) && ((ks.lookup o).getD []).getD j false
-      | _ => false) ||
+    (subs d).any (fun | .op o (_ :: _) => o == p | _ => false) ||
     calls.any fun (y, qs, es) => es.any fun
-      | .op o args => o == x && match args[i]? with
-        | some (.name g) => named.contains g || (((ks.lookup y).getD []).zip qs).any fun (k, q) => k && q == g
+      | .op o args => (List.range args.length).any fun j => match args[j]? with
+        | some (.name q) =>
+          (o == x && j == i && (named.contains q || (((ks.lookup y).getD []).zip qs).any fun (k, q') => k && q' == q)) ||
+          (y == x && q == p && ((ks.lookup o).getD []).getD j false)
         | _ => false
       | _ => false)
   let ks := fixpoint params (all.foldl (· + ·.2.1.length) 1) []
