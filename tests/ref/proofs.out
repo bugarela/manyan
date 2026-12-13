@@ -265,3 +265,6 @@ invariant Inv proved
 LetSet
 invariant TypeOK proved
 invariant Few proved
+EqSet
+invariant Some proved
+invariant Small proved

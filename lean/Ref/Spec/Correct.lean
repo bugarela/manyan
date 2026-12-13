@@ -84,6 +84,12 @@ theorem op_prime (c : Ctx) {σ ρ e} (hl : c.lookup ρ "'" = none) :
   unfold Ctx.op; rw [hl]; rfl
 
 omit h in
+theorem op_eq (c : Ctx) {σ ρ o a v} (hl : c.lookup ρ o = none) (ho : o = "=" ∨ o = "#") :
+    c.op σ ρ o [a, v] = if a.same v then pure (.bool (o == "=")) else predicate o <|
+      bothOpen (operand o (c.ev σ ρ a)) (operand o (c.ev σ ρ v)) (fun x y => do c.strict o (← [x, y].mapM c.force)) := by
+  unfold Ctx.op; rw [hl]; rcases ho with rfl | rfl <;> rfl
+
+omit h in
 theorem op_unchanged (c : Ctx) {σ ρ e} (hl : c.lookup ρ "UNCHANGED" = none) :
     c.op σ ρ "UNCHANGED" [e] = (do .bool <$> c.unchanged σ ρ e) := by
   unfold Ctx.op; rw [hl]; rfl
@@ -230,6 +236,14 @@ theorem strict_in (c : Ctx) (a b : Val) : c.strict "\\in" [a, b] = .bool <$> c.m
 
 omit h in
 theorem strict_notin (c : Ctx) (a b : Val) : c.strict "\\notin" [a, b] = .bool <$> (! ·) <$> c.mem a b := by
+  unfold Ctx.strict; rfl
+
+omit h in
+theorem strict_eq (c : Ctx) (a b : Val) : c.strict "=" [a, b] = .bool <$> c.eq a b := by
+  unfold Ctx.strict; rfl
+
+omit h in
+theorem strict_ne (c : Ctx) (a b : Val) : c.strict "#" [a, b] = .bool <$> (! ·) <$> c.eq a b := by
   unfold Ctx.strict; rfl
 
 /-- The operators of sets ref may keep unevaluated. -/
@@ -380,6 +394,7 @@ inductive Core (θ : Kinds) : List _root_.String → List _root_.String → Expr
   | angleSet {O R a x} : Core θ O R a → x ∈ ["Nat", "Int", "STRING"] → Core θ O R (.op "<<A>>_" [a, .name x])
   | memSet {O R o a S} : (o = "\\in" ∨ o = "\\notin") → Core θ O R a → SetE θ O R S → Core θ O R (.op o [a, S])
   | subSet {O R a S} : SetE θ O R a → SetE θ O R S → Core θ O R (.op "\\subseteq" [a, S])
+  | eqSet {O R o a b} : (o = "=" ∨ o = "#") → SetE θ O R a → SetE θ O R b → Core θ O R (.op o [a, b])
   | pre {O R o} {args : List Expr} : (o, args.length) ∈ preOps → (∀ a ∈ args, Core θ O R a) → Core θ O R (.op o args)
   | preSet {O R o a} : (o = "Cardinality" ∨ o = "IsFiniteSet") → SetE θ O R a → Core θ O R (.op o [a])
   | letOp {O R} {x : _root_.String} {ps : List _root_.String} {d body : Expr} : x ∉ reserved → ps ≠ [] →
@@ -1008,7 +1023,7 @@ theorem den_pred {O R : List _root_.String} {e : Expr} (ce : Core θ O R e) {k f
   | .memSet _ ca cs =>
     exact den_pred_op2 a hp (fun h' => den_pred ca h' a) (fun h' => den_pred_set cs h' a) ca.not_lambda cs.not_lambda
   | .preSet _ cs => exact den_pred_op1 a hp (fun h' => den_pred_set cs h' a) cs.not_lambda
-  | .subSet ca cs =>
+  | .subSet ca cs | .eqSet _ ca cs =>
     exact den_pred_op2 a hp (fun h' => den_pred_set ca h' a) (fun h' => den_pred_set cs h' a) ca.not_lambda cs.not_lambda
   | .appSelf _ _ ca =>
     exact den_pred_op2 a hp (fun h' => by cases h' with | name h1 h2 => rw [den, den, a.other _ h1 h2])
@@ -1691,6 +1706,13 @@ theorem const_den {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' e} (hr : EnvRe
       rw [den_coreOp (by decide) l2, den_coreOp (by decide) l2]
       simp only [List.map_cons, List.map_nil]
       rw [const_den_set n hr ca (hk.2 a (by simp)) m₁ m₂, const_den_set n hr cs (hk.2 S (by simp)) m₁ m₂]
+    | @eqSet _ _ o a b ho' ca cb =>
+      have ho : o ∈ coreOps := by rcases ho' with rfl | rfl <;> simp [coreOps]
+      have ⟨l1, l2⟩ := hr.lookup_core ho
+      simp only [Ctx.constLevel, lookup_eq, hw, l1, Bool.and_eq_true, List.all_eq_true] at hk
+      rw [den_coreOp ho l2, den_coreOp ho l2]
+      simp only [List.map_cons, List.map_nil]
+      rw [const_den_set n hr ca (hk.2 a (by simp)) m₁ m₂, const_den_set n hr cb (hk.2 b (by simp)) m₁ m₂]
     | @pre _ _ o args ho hargs =>
       obtain ⟨l1, -⟩ := hr.lookup_prelude (pre_reserved _ ho) (pre_ne_self ho)
       rw [den_pre hr ho (denArgs_exp hr hargs), den_pre hr ho (denArgs_exp hr hargs)]
@@ -2912,6 +2934,47 @@ theorem eval_rep {n N : _root_.Nat}
     have mS := (ihS σ m hs ρ ρ' S vS hr cs eS).memRep h hι
     subst hc
     exact subseteq_setRep h (Nat.le_refl _) hι ra mS e3
+  | @eqSet _ _ o a b ho' ca cb =>
+    have ho : o ∈ coreOps := by rcases ho' with rfl | rfl <;> simp [coreOps]
+    have ⟨l1, l2⟩ := hr.lookup_core ho
+    have hl : (tie Oracle.exec w n).lookup ρ o = none := by rw [lookup_eq, hw, l1]
+    simp only [Ctx.eval] at ev
+    rw [den_coreOp ho l2]
+    simp only [List.map_cons, List.map_nil]
+    rw [op_eq _ hl ho'] at ev
+    split at ev
+    · rename_i hs
+      cases Expr.eq_of_same a hs
+      cases ev
+      rcases ho' with rfl | rfl
+      · show Rep M ι _ (M.eq _ _); rw [M.refl]; exact rep_ofBool (by simp)
+      · show Rep M ι _ (M.not (M.eq _ _)); rw [M.refl, not, cond_pos rfl]; exact rep_ofBool (by simp)
+    replace ev := predicate_ok ev
+    rcases bothOpen_eq (operand o ((tie Oracle.exec w n).ev σ ρ a)) (operand o ((tie Oracle.exec w n).ev σ ρ b))
+      (fun x y => do (tie Oracle.exec w n).strict o (← [x, y].mapM (tie Oracle.exec w n).force)) with e2 | ⟨why, e2⟩
+    · rw [e2] at ev
+      rcases ea : operand o ((tie Oracle.exec w n).ev σ ρ a) with _ | va
+      · rw [ea] at ev; cases ev
+      rcases eb : operand o ((tie Oracle.exec w n).ev σ ρ b) with _ | vb
+      · rw [ea, eb] at ev; cases ev
+      rw [ea, eb] at ev; simp only [bind, Except.bind] at ev
+      have ra := ihS σ m hs ρ ρ' a va hr ca (operand_ok_iff.1 ea)
+      have rb := ihS σ m hs ρ ρ' b vb hr cb (operand_ok_iff.1 eb)
+      rw [mapM_forced _ (by simp; exact ⟨ra.force _, rb.force _⟩)] at ev
+      dsimp only at ev
+      rcases ho' with rfl | rfl
+      · rw [strict_eq] at ev
+        obtain ⟨r, er, rfl⟩ := bool_map_ok ev
+        exact eq_setRep h hι ra rb er
+      · rw [strict_ne] at ev
+        rcases er : (tie Oracle.exec w n).eq va vb with _ | r
+        · rw [er] at ev; cases ev
+        rw [er] at ev; cases ev
+        have re := eq_setRep h hι ra rb er
+        refine rep_of_holds isBool_not ?_
+        show M.holds (M.not (M.eq _ _)) ↔ _
+        rw [holds_not, holds_of_rep re]; cases r <;> simp
+    · rw [e2] at ev; cases ev
   | @recfcn _ _ x f s b hx hxR hf cs cb =>
     simp only [Ctx.eval] at ev
     obtain ⟨S, eS, ev⟩ := bind_ok ev

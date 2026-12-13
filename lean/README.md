@@ -765,7 +765,8 @@ whose body is one, applied where a set may be: `SetE.call`; `UNION` of
 `{e : x \in S}` and of `{S1, ..., Sn}` of set expressions, as in
 `LimitedSeq(S) == UNION {[1..n -> S] : n \in 0..3}`: `SetE.unionMap`,
 `SetE.unionEnum`; a set expression primed: `SetE.prime`; `LET` of a set
-expression: `SetE.letIn`, `SetE.letSet`, `SetE.letOp`; a subscript `[A]_v` and
+expression: `SetE.letIn`, `SetE.letSet`, `SetE.letOp`; `=` and `#` of set
+expressions, as `CC(G) = {}`: `Core.eqSet`; a subscript `[A]_v` and
 `<<A>>_v`, `WF_v` and `SF_v` too may be `Nat`, `Int` or `STRING`, which
 no step changes), and the invariant is of
 it, or `ENABLED` of an action of it, or `~`, `<=>`, `/\`, `\/` and `=>` of such,
@@ -867,7 +868,10 @@ Not proved there yet:
   bodies, must be first-order: a `LAMBDA` or a name with no operator
   parameter, `OpArgOk`); `UNION` of a set other than `{e : x \in S}` or
   `{S1, ..., Sn}`; a set operator applied where
-  a value is (`Nbrs(n) = {}`), or passed as an operator.
+  a value is but `\in`, `\subseteq`, `=` and `#` (`<<Nbrs(n)>>`), or passed
+  as an operator; `=` of two sets kept unevaluated, which `ref` leaves
+  open, as a value kept unevaluated stands for a set only as `\in` answers
+  of it.
 
 `ref proof M.tla M.cfg` says which of `ref model`'s verdicts (with no
 universe) these theorems cover, one line for each invariant, for
