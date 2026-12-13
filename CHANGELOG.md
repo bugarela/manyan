@@ -1,3 +1,26 @@
+2026-12-14 0.27.0:
+
+- `-jit`: once a check has run about twice as long as compiling would
+  take, the checks, guards and actions are compiled to native code with
+  the system's C compiler (`cc`, or `MANYAN_JIT_CC`) and loaded; the check
+  goes on while it compiles, and code the same for many parts of a spec
+  (one per process, say) is compiled once. With `-workers`, the workers
+  run it too. The report is the same; a short check compiles nothing.
+  Without a compiler, or on Windows without Cygwin and WebAssembly, Manyan
+  warns and checks as without it. On the tlaplus/Examples models with one
+  worker, `-jit` takes 9.9% less CPU in all (MCBoulanger 32.1 -> 26.1 s,
+  PaxosCommit 14.0 -> 11.4 s).
+- With `-workers`, the workers expand states with the compiled forms, as
+  one worker does: on the tlaplus/Examples models with `-workers 4`, 24%
+  less CPU and 14% less time in all (SlushMedium 27.8 -> 16.9 s,
+  PaxosCommit 14.3 -> 8.3 s).
+- The reference semantics (`lean/`): more of TLA+ in the fragment its
+  proofs cover (set expressions in `=`, LET, primes, `[S -> T]`, UNION,
+  operator parameters), `-DTLA-Library`, LOCAL INSTANCE hidden from
+  modules that extend, and a faster compiled evaluator and tableau.
+- The oracle is TLC 1.8.0 at 5b5eae3, the v1.8.0 release's jar rebuilt
+  again (a change of its USE.md alone); `TLCGet("revision")` is 5b5eae3's.
+
 2026-12-13 0.26.2:
 
 - Faster checking with one worker: much more of a spec runs compiled
