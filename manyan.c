@@ -19069,6 +19069,7 @@ struct Fast {
     unsigned stamp; /* a definition's: the checks of the state it was found TRUE or FALSE for */
     Def **defs;     /* what the interpreter's part reads */
     Inst *inst;     /* the instance it is in */
+    void **jt;      /* -jit's: the nodes its code reads */
 };
 
 /* What a name stands for as a check compiles: a node, or an operator of
@@ -20878,6 +20879,7 @@ struct GNode {
     Inst *inst;     /* the instance it is in */
     GNode *rest;    /* \E: its body past the conjuncts tested before its bindings (nhoist) */
     int nhoist;     /* \E: those conjuncts, -1 until found */
+    void **jt, **jg; /* -jit's: the nodes and the generator's its code reads */
 };
 
 static int fg_assigned;     /* the variables with a value */

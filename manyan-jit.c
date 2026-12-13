@@ -64,8 +64,7 @@ static void jit_expanding(long idx) {
 
 /* What generated code reads and calls in here. */
 typedef struct {
-    Value *t, *f, ***cur, ***next, **consts;
-    Fast **nodes;
+    Value *t, *f, ***cur, ***next;
     int (*eq)(Value *, Value *);
     int (*in)(Value *, Value *);
     Value *(*mk_int)(int64_t);
@@ -75,7 +74,6 @@ typedef struct {
     Value **small;
     int *assigned, *nvars;
     Value ***succ;
-    GNode **gn;
     int (*cont)(Value **, GCont *);
     int (*holds)(GNode *, Value **);
     int (*formulas)(GNode *, int, Value **, GCont *);
@@ -212,7 +210,18 @@ static int jit_number(Fast *f) {
     return njit_built++;
 }
 
-typedef struct { Buf *b; int tmp, label; } JitOut;
+/* Where code goes, its next temporary and label, and the nodes it reads,
+   in a table of its own, T, and the generator's, G: so that roots, and
+   conjunctions, of the same code share it. */
+typedef struct { Buf *b; int tmp, label, nloc, caploc, ngloc, capgloc; Fast **loc; GNode **gloc; } JitOut;
+
+static int jit_ref(JitOut *o, Fast *f) {
+    jit_number(f);
+    for (int i = 0; i < o->nloc; i++) if (o->loc[i] == f) return i;
+    if (o->nloc == o->caploc) o->caploc = o->caploc ? 2 * o->caploc : 16, o->loc = xrealloc(o->loc, sizeof *o->loc * (size_t)o->caploc);
+    o->loc[o->nloc] = f;
+    return o->nloc++;
+}
 
 static int jit_expr(JitOut *o, Fast *f);
 
@@ -239,13 +248,13 @@ static int jit_at(JitOut *o, Fast *val, const char *old, int l) {
    where the node's FRUN returns NULL. */
 static int jit_expr(JitOut *o, Fast *f) {
     Buf *b = o->b;
-    int t = o->tmp++, k = jit_number(f);
+    int t = o->tmp++, k = jit_ref(o, f);
     FastFn r = f->run;
     if (!jit_known(f)) {
         buf_printf(b, "V *t%d = RUN(%d);\n", t, k);
         return t;
     }
-    if (r == fr_const) buf_printf(b, "V *t%d = A->consts[%d];\n", t, k);
+    if (r == fr_const) buf_printf(b, "V *t%d = CV(%d);\n", t, k);
     else if (r == fr_var) buf_printf(b, "V *t%d = (*A->cur)[%d];\n", t, f->i);
     else if (r == fr_slot) buf_printf(b, "V *t%d = s[%d];\n", t, f->i);
     else if (r == fr_and || r == fr_or) {
@@ -287,8 +296,8 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_eq_atom) {   /* the right operand an atom, known now */
         Value *c = f->a[1]->v;
         int x = jit_expr(o, f->a[0]);
-        buf_printf(b, "V *t%d = !t%d ? 0 : BOOL((K(t%d) == %d ? I(t%d) == INT64_C(%" PRId64 ") : EQ(t%d, A->consts[%d])) == %d);\n",
-                   t, x, x, c->kind, x, c->u.i, x, jit_number(f->a[1]), !f->i);
+        buf_printf(b, "V *t%d = !t%d ? 0 : BOOL((K(t%d) == %d ? I(t%d) == INT64_C(%" PRId64 ") : EQ(t%d, CV(%d))) == %d);\n",
+                   t, x, x, c->kind, x, c->u.i, x, jit_ref(o, f->a[1]), !f->i);
     } else if (r == fr_if) {
         int l = o->label++, x = jit_expr(o, f->a[0]);
         buf_printf(b, "V *t%d = 0;\nif (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) {\n", t, x, x, l, x);
@@ -327,7 +336,7 @@ static int jit_expr(JitOut *o, Fast *f) {
             for (int i = 0; i < set->n; i++) buf_printf(b, " || I(t%d) == INT64_C(%" PRId64 ")", x, set->u.set.elems[i]->u.i);
             buf_printf(b, ") == %d);\nelse ", !f->i);
         }
-        buf_printf(b, "t%d = BOOL(A->in(t%d, A->consts[%d]) == %d);\n}\n", t, x, jit_number(f->a[1]), !f->i);
+        buf_printf(b, "t%d = BOOL(A->in(t%d, CV(%d)) == %d);\n}\n", t, x, jit_ref(o, f->a[1]), !f->i);
     } else if (jit_intk(r)) {   /* x op k, k known now */
         int64_t c = f->a[1]->v->u.i;
         int x = jit_expr(o, f->a[0]);
@@ -347,14 +356,14 @@ static int jit_expr(JitOut *o, Fast *f) {
         buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\n", t, g, l);
         if (r == fr_apply_var_slot) x = o->tmp++, buf_printf(b, "V *t%d = s[%d];\n", x, f->a[1]->i);
         else x = jit_expr(o, f->a[1]);
-        buf_printf(b, "if (t%d) t%d = AP(A->nodes[%d], t%d, t%d);\nL%d:;\n", x, t, k, g, x, l);
+        buf_printf(b, "if (t%d) t%d = AP(T[%d], t%d, t%d);\nL%d:;\n", x, t, k, g, x, l);
     } else if (r == fr_dot || r == fr_dot_slot) {   /* r.a: the field's place kept for the next record */
         int x;
         if (r == fr_dot) x = jit_expr(o, f->a[0]);
         else x = o->tmp++, buf_printf(b, "V *t%d = s[%d];\n", x, f->a[0]->i);
         buf_printf(b, "V *t%d = 0;\nif (t%d && K(t%d) == %d && MADE(t%d) == %d) {\n", t, x, x, V_FCN, x, MADE_RECORD);
         buf_printf(b, "static int at = -1; int i = at;\n");
-        buf_printf(b, "if (i < 0 || i >= N(t%d) || KEYS(t%d)[i] != A->consts[%d]) at = i = A->index(t%d, A->consts[%d]);\n", x, x, k, x, k);
+        buf_printf(b, "if (i < 0 || i >= N(t%d) || KEYS(t%d)[i] != CV(%d)) at = i = A->index(t%d, CV(%d));\n", x, x, k, x, k);
         buf_printf(b, "if (i >= 0) t%d = VALS(t%d)[i];\n}\n", t, x);
     } else if (r == fr_except) {   /* each clause as fast_update: down its keys, @ its value, the functions remade up */
         int l = o->label++, g = jit_expr(o, f->a[0]);
@@ -407,7 +416,7 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_tuple || r == fr_record) {   /* made, then each value in its place */
         int l = o->label++;
         if (r == fr_tuple) buf_printf(b, "V *t%d = A->mk_tuple(%d);\n", t, f->n);
-        else buf_printf(b, "V *t%d = A->record(A->nodes[%d]);\n", t, k);
+        else buf_printf(b, "V *t%d = A->record(T[%d]);\n", t, k);
         for (int i = 0; i < f->n; i++) {
             int x = jit_expr(o, f->a[i]);
             buf_printf(b, "if (!t%d) { t%d = 0; goto L%d; }\nVALSW(t%d)[%d] = t%d;\n", x, t, l, t, r == fr_tuple ? i : f->slot[i], x);
@@ -416,10 +425,10 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_primed) {   /* x': NULL until assigned */
         buf_printf(b, "V *t%d = *A->next ? (*A->next)[%d] : 0;\n", t, f->i);
     } else if (r == fr_kept) {   /* the definition's value for this state, else its body, by its run, in slots of its own */
-        buf_printf(b, "V *t%d;\nif (STAMP(%d) == *A->stamp) t%d = KEPT(%d);\nelse {\nV *own[%d];\nt%d = RUNS(%d, own);\n", t, k, t, k, f->i + 1, t, jit_number(f->a[0]));
+        buf_printf(b, "V *t%d;\nif (STAMP(%d) == *A->stamp) t%d = KEPT(%d);\nelse {\nV *own[%d];\nt%d = RUNS(%d, own);\n", t, k, t, k, f->i + 1, t, jit_ref(o, f->a[0]));
         buf_printf(b, "if (t%d && K(t%d) == 0) STAMP(%d) = *A->stamp, KEPT(%d) = t%d;\n}\n", t, t, k, k, t);
     } else if (r == fr_letdef) {   /* computed where first used, by its run */
-        buf_printf(b, "V *t%d = s[%d];\nif (!t%d) t%d = s[%d] = RUN(%d);\n", t, f->i, t, t, f->i, jit_number(f->a[0]));
+        buf_printf(b, "V *t%d = s[%d];\nif (!t%d) t%d = s[%d] = RUN(%d);\n", t, f->i, t, t, f->i, jit_ref(o, f->a[0]));
     } else if (r == fr_let) {
         for (int j = 0; j < f->i; j++) buf_printf(b, "s[%d] = 0;\n", f->slot[j]);
         buf_printf(b, "V *t%d = t%d;\n", t, jit_expr(o, f->a[0]));
@@ -445,7 +454,7 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_filter) {   /* over a set held as its elements or an interval; any other the interpreter's */
         int l = o->label++, x = jit_expr(o, f->a[0]);
         buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\nif (K(t%d) != %d && (K(t%d) != %d || MADE(t%d) == %d)) { t%d = RUN(%d); goto L%d; }\n",
-                   t, x, l, x, V_INTERVAL, x, V_SET, x, MADE_HELD, t, jit_number(f->a[2]), l);
+                   t, x, l, x, V_INTERVAL, x, V_SET, x, MADE_HELD, t, jit_ref(o, f->a[2]), l);
         buf_printf(b, "LIST out%d = {0};\nint64_t n%d = K(t%d) == %d ? (HI(t%d) >= LO(t%d) ? HI(t%d) - LO(t%d) + 1 : 0) : N(t%d);\n", t, t, x, V_INTERVAL, x, x, x, x, x);
         buf_printf(b, "for (int64_t j%d = 0; j%d < n%d; j%d++) {\nV *x%d = s[%d] = K(t%d) == %d ? A->mk_int(LO(t%d) + j%d) : ELEMS(t%d)[j%d];\n",
                    t, t, t, t, t, f->i, x, V_INTERVAL, x, t, x, t);
@@ -498,12 +507,19 @@ static void jit_gen_walk(GNode *g, int depth, int body) {
     jit_gen_walk(g->rest, depth + 1, 1);
 }
 
+static int jit_gref(JitOut *o, GNode *g) {
+    for (int i = 0; i < o->ngloc; i++) if (o->gloc[i] == g) return i;
+    if (o->ngloc == o->capgloc) o->capgloc = o->capgloc ? 2 * o->capgloc : 16, o->gloc = xrealloc(o->gloc, sizeof *o->gloc * (size_t)o->capgloc);
+    o->gloc[o->ngloc] = g;
+    return o->ngloc++;
+}
+
 /* Code testing conjunct c as a formula, as gn_formula: returning 0 where FALSE. */
 static void jit_gen_holds(JitOut *o, GNode *c) {
     if (c->f && c->f != &fast_none) {
         int t = jit_expr(o, c->f);
         buf_printf(o->b, "if (!t%d || K(t%d) != 0) A->bail();\nif (!I(t%d)) return 0;\n", t, t, t);
-    } else buf_printf(o->b, "if (!A->holds(A->gn[%d], s)) return 0;\n", jit_gnumber(c));
+    } else buf_printf(o->b, "if (!A->holds(G[%d], s)) return 0;\n", jit_gref(o, c));
 }
 
 /* Code running conjunct c, none of those jit_gen runs, as its gen does:
@@ -521,11 +537,11 @@ static void jit_gen_other(JitOut *o, GNode *c, const char *next, const char *kc)
                    c->var, next, c->var);
     } else if (c->gen == gn_if || c->gen == gn_implies) {   /* the branch its condition picks; =>, the rest where FALSE */
         int t = jit_expr(o, c->x);
-        buf_printf(b, "if (!t%d || K(t%d) != 0) A->bail();\nif (I(t%d)) return GEN(%d, %s);\n", t, t, t, jit_gnumber(c->a[0]), kc);
-        if (c->gen == gn_if) buf_printf(b, "return GEN(%d, %s);\n", jit_gnumber(c->a[1]), kc);
+        buf_printf(b, "if (!t%d || K(t%d) != 0) A->bail();\nif (I(t%d)) return GEN(%d, %s);\n", t, t, t, jit_gref(o, c->a[0]), kc);
+        if (c->gen == gn_if) buf_printf(b, "return GEN(%d, %s);\n", jit_gref(o, c->a[1]), kc);
         else buf_printf(b, "return %s;\n", next);
     } else if (c->gen == gn_or) {   /* each disjunct, up to one that stops */
-        for (int i = 0; i < c->n; i++) buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gnumber(c->a[i]), kc);
+        for (int i = 0; i < c->n; i++) buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gref(o, c->a[i]), kc);
         buf_puts(b, "return 0;\n");
     } else if (c->gen == gn_exists && c->nhoist >= 0) {   /* the sets, each with elements, the conjuncts hoisted, then each binding as fast_quant orders them */
         int nb = c->n, q[16];
@@ -539,35 +555,36 @@ static void jit_gen_other(JitOut *o, GNode *c, const char *next, const char *kc)
         buf_puts(b, "for (;;) {\n");
         if (nb == 1) buf_printf(b, "s[%d] = K(t%d) == %d ? INT(LO(t%d) + i%d) : ELEMS(t%d)[i%d];\n", c->slot[0], q[0], V_INTERVAL, q[0], q[0], q[0], q[0]);
         else for (int j = 0; j < nb; j++) buf_printf(b, "s[%d] = ELEMS(t%d)[i%d];\n", c->slot[j], q[j], q[j]);
-        buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gnumber(c->nhoist ? c->rest : c->a[0]), kc);
+        buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gref(o, c->nhoist ? c->rest : c->a[0]), kc);
         for (int j = 0; j < nb; j++) buf_printf(b, "if (++i%d < N(t%d)) continue;\ni%d = 0;\n", q[j], q[j], q[j]);
         buf_puts(b, "return 0;\n}\n");
-    } else buf_printf(b, "return GEN(%d, %s);\n", jit_gnumber(c), kc);
+    } else buf_printf(b, "return GEN(%d, %s);\n", jit_gref(o, c), kc);
 }
 
-/* Conjunction g, number G, as gn_and: a function of each conjunct, which
-   goes on to the next as fg_cont would (G_i the conjuncts from i, G_n k);
-   aG, gn_and_after's; rR, a conjunct's own gen goes on to as node R. */
-static void jit_gen(Buf *b, GNode *g, int G) {
-    int n = g->n;
-    for (int i = 0; i <= n; i++) buf_printf(b, "static int g%d_%d(V **s, GC *k);\n", G, i);
-    buf_printf(b, "int g%d(void *g, V **s, GC *k) {\n(void)g;\nreturn g%d_0(s, k);\n}\n", G, G);
-    buf_printf(b, "int a%d(void *g, V **s) {\n(void)g;\nreturn g%d_1(s, 0);\n}\n", G, G);
+/* Conjunction g as gn_and, its code in o, named @ for its shape: a
+   function of each conjunct, which goes on to the next as fg_cont would
+   (@_i the conjuncts from i, @_n k); a@, gn_and_after's; r@_i, a
+   conjunct's own gen goes on to as the node of the conjuncts from i. */
+static void jit_gen(JitOut *o, GNode *g) {
+    Buf *b = o->b;
+    int n = g->n, self = jit_gref(o, g);
+    for (int i = 0; i <= n; i++) buf_printf(b, "static int g@_%d(void *const *T, void *const *G, V **s, GC *k);\n", i);
+    buf_puts(b, "int g@(void *g, V **s, GC *k) {\nreturn g@_0(GT(g), GG(g), s, k);\n}\n");
+    buf_puts(b, "int a@(void *g, V **s) {\nreturn g@_1(GT(g), GG(g), s, 0);\n}\n");
     for (int i = 0; i < n; i++) {
         GNode *c = g->a[i];
-        JitOut o = {b, 0, 0};
         char next[64];
-        snprintf(next, sizeof next, "g%d_%d(s, k)", G, i + 1);
-        buf_printf(b, "static int g%d_%d(V **s, GC *k) {\n", G, i);
-        if (i) buf_printf(b, "if (*A->assigned == *A->nvars) return A->formulas(A->gn[%d], %d, s, k);\n", G, i);
+        snprintf(next, sizeof next, "g@_%d(T, G, s, k)", i + 1);
+        buf_printf(b, "static int g@_%d(void *const *T, void *const *G, V **s, GC *k) {\n", i);
+        if (i) buf_printf(b, "if (*A->assigned == *A->nvars) return A->formulas(G[%d], %d, s, k);\n", self, i);
         if (c->gen == gn_formula) {
-            jit_gen_holds(&o, c);
+            jit_gen_holds(o, c);
             buf_printf(b, "return %s;\n", next);
         } else if (c->gen == gn_assign) {   /* x' = e: e assigned to x, or the formula once x has a value */
             buf_printf(b, "if (SUCC[%d]) {\n", c->var);
-            jit_gen_holds(&o, c);
+            jit_gen_holds(o, c);
             buf_printf(b, "return %s;\n}\n", next);
-            int t = jit_expr(&o, c->x);
+            int t = jit_expr(o, c->x);
             buf_printf(b, "if (!t%d) A->bail();\nSUCC[%d] = t%d;\n(*A->assigned)++;\nint r = %s;\nSUCC[%d] = 0;\n(*A->assigned)--;\nreturn r;\n",
                        t, c->var, t, next, c->var);
         } else if (c->gen == gn_kept_all) {   /* UNCHANGED <<x, ...>>: each kept, or compared once it has a value */
@@ -578,27 +595,43 @@ static void jit_gen(Buf *b, GNode *g, int G) {
                            v, v, v, v, v, v);
             }
             buf_printf(b, "*A->assigned += m;\nr = %s;\n*A->assigned -= m;\nout:\nwhile (m) SUCC[set[--m]] = 0;\nreturn r;\n", next);
-        } else if (i == n - 1 || c->gen == gn_member) jit_gen_other(&o, c, next, "k");
-        else {   /* the conjuncts after it given to gens as node R */
-            int R = jit_gnumber(jit_rest(g, i + 1));
-            buf_printf(b, "GC c = {A->gn[%d], k, 0};\n", R);
-            jit_gen_other(&o, c, next, "&c");
-            buf_printf(b, "}\nint r%d(void *g, V **s, GC *k) {\n(void)g;\nreturn g%d_%d(s, k);\n", R, G, i + 1);
+        } else if (i == n - 1 || c->gen == gn_member) jit_gen_other(o, c, next, "k");
+        else {   /* the conjuncts after it given to gens as a node of their own */
+            int R = jit_gref(o, jit_rest(g, i + 1));
+            buf_printf(b, "GC c = {G[%d], k, 0};\n", R);
+            jit_gen_other(o, c, next, "&c");
+            buf_printf(b, "}\nint r@_%d(void *r, V **s, GC *k) {\nreturn g@_%d(GT(r), GG(r), s, k);\n", i + 1, i + 1);
         }
         buf_puts(b, "}\n");
     }
-    buf_printf(b, "static int g%d_%d(V **s, GC *k) {\nreturn A->cont(s, k);\n}\n", G, n);
+    buf_printf(b, "static int g@_%d(void *const *T, void *const *G, V **s, GC *k) {\nreturn A->cont(s, k);\n}\n", n);
 }
 
 /* Builds and loads the nodes noted since the last time: each known node
    that is not below another (a region's root) becomes a function, and so
    does each conjunction of the generator not built before. */
+/* A root, or a conjunction: its code's number, the nodes the code reads. */
+typedef struct { Fast *f; GNode *g; int shape, ngloc; Fast **loc; GNode **gloc; } JitUnit;
+static void jit_units_free(JitUnit *u, int n) {
+    for (int i = 0; i < n; i++) xfree(u[i].loc), xfree(u[i].gloc);
+    xfree(u);
+}
+
+/* code's number among the shapes, n of them: a new one added, new set. */
+static int jit_shape(Buf *shapes, int *n, Buf *code, int *new) {
+    int sh = 0;
+    while (sh < *n && (shapes[sh].n != code->n || memcmp(shapes[sh].s, code->s, code->n))) sh++;
+    *new = sh == *n;
+    if (*new) shapes[(*n)++] = *code;
+    else xfree(code->s);
+    return sh;
+}
+
 /* A build cc is making: what loading it changes. */
 typedef struct {
     pid_t pid, owner;
-    int *roots, nroots, ngen, ngn, all;
-    Fast **nodes;
-    GNode **gn;
+    JitUnit *units;
+    int nunits;
     char dir[4096], src[4200], lib[4200];
 } JitBuild;
 static JitBuild *jit_pending;
@@ -639,8 +672,8 @@ static void jit_compile(void) {
     buf_puts(&b, "#include <stdint.h>\ntypedef struct V V;\ntypedef V *(*Fn)(void *, V **);\n");
     buf_puts(&b, "typedef struct GC { void *g; struct GC *next; V **vals; } GC;\ntypedef int (*GenF)(void *, V **, GC *);\n");
     buf_puts(&b, "typedef struct { V **v; int n, cap; } LIST;\n");
-    buf_printf(&b, "typedef struct { V *t, *f, ***cur, ***next, **consts; void **nodes; int (*eq)(V *, V *); int (*in)(V *, V *); V *(*mk_int)(int64_t); int *wide;\n"
-               "  V *(*apply)(void *, V *, V *); int (*index)(V *, V *); V **small; int *assigned, *nvars; V ***succ; void **gn;\n"
+    buf_printf(&b, "typedef struct { V *t, *f, ***cur, ***next; int (*eq)(V *, V *); int (*in)(V *, V *); V *(*mk_int)(int64_t); int *wide;\n"
+               "  V *(*apply)(void *, V *, V *); int (*index)(V *, V *); V **small; int *assigned, *nvars; V ***succ;\n"
                "  int (*cont)(V **, GC *); int (*holds)(void *, V **); int (*formulas)(void *, int, V **, GC *); void (*bail)(void);\n"
                "  V *(*quant)(V *, int);\n"
                "  V **at, **at_value; V *(*update)(V *, int, V *, V *); int (*member)(V *, V *); V *(*domain)(V *); V *(*mk_tuple)(int);\n"
@@ -657,10 +690,12 @@ static void jit_compile(void) {
     buf_printf(&b, "#define HI(v) (*(const int64_t *)((const char *)(v) + %zu))\n", offsetof(Value, u.range.hi));
     buf_printf(&b, "#define RANGE(v) (((const unsigned char *)(v))[%zu])\n#define VALSW(v) (*(V ***)((char *)(v) + %zu))\n",
                offsetof(Value, range), offsetof(Value, u.fcn.vals));
-    buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUNS(k, s) ((*(Fn *)A->nodes[k])(A->nodes[k], s))\n#define RUN(k) RUNS(k, s)\n");
-    buf_printf(&b, "#define STAMP(k) (*(unsigned *)((char *)A->nodes[k] + %zu))\n#define KEPT(k) (*(V **)((char *)A->nodes[k] + %zu))\n",
+    buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUNS(k, s) ((*(Fn *)T[k])(T[k], s))\n#define RUN(k) RUNS(k, s)\n");
+    buf_printf(&b, "#define STAMP(k) (*(unsigned *)((char *)T[k] + %zu))\n#define KEPT(k) (*(V **)((char *)T[k] + %zu))\n#define CV(k) KEPT(k)\n",
                offsetof(Fast, stamp), offsetof(Fast, v));
-    buf_puts(&b, "#define GEN(c, k) ((*(GenF *)A->gn[c])(A->gn[c], s, k))\n#define SUCC (*A->succ)\n");
+    buf_printf(&b, "#define TABLE(f) (*(void *const **)((char *)(f) + %zu))\n#define GT(g) (*(void *const **)((char *)(g) + %zu))\n"
+               "#define GG(g) (*(void *const **)((char *)(g) + %zu))\n", offsetof(Fast, jt), offsetof(GNode, jt), offsetof(GNode, jg));
+    buf_puts(&b, "#define GEN(c, k) ((*(GenF *)G[c])(G[c], s, k))\n#define SUCC (*A->succ)\n");
     buf_puts(&b, "#define INT(v) ((v) >= -1 && (v) < 1023 && A->small[(v) + 1] ? A->small[(v) + 1] : A->mk_int(v))\n");
     buf_puts(&b, "#define EQ(x, y) ((x) == (y) || (K(x) == K(y) && K(x) <= 3 ? I(x) == I(y) : A->eq(x, y)))\n");
     /* apply_node: a tuple's, consecutive numbers' or model values', a key of x's kind of at most 64, else its own */
@@ -686,26 +721,40 @@ static void jit_compile(void) {
     buf_printf(&b, "static inline int SAMEKEYS(V *x, V *g) {\nif (KEYS(x) == KEYS(g)) return 1;\n"
                    "for (int i = 0; i < N(x); i++) { V *a = KEYS(x)[i], *b = KEYS(g)[i]; if (a != b && (K(a) != K(b) || K(a) > %d || I(a) != I(b))) return 0; }\n"
                    "return 1;\n}\n", V_MODEL);
-    int *roots = xcalloc((size_t)n, sizeof *roots), nroots = 0;
+    /* each code once, of the roots, or conjunctions, whose code by their own tables is the same: jS, gS */
+    JitUnit *units = xcalloc((size_t)(n + ngen), sizeof *units);
+    int nunits = 0, nshapes = 0, new;
+    Buf *shapes = xcalloc((size_t)(n + ngen), sizeof *shapes);
     for (int i = 0; i < n; i++) {
         Fast *f = jit_built[i];
         if (below[i] == 1 || !jit_known(f) || f->run == fr_const || f->run == fr_var || f->run == fr_slot || f->run == fr_kept) continue;   /* fr_kept's run stays: kept_true tests it */
-        JitOut o = {&b, 0, 0};
-        buf_printf(&b, "V *j%d(void *f, V **s) {\n(void)f;\n", i);
-        int t = jit_expr(&o, f);
-        buf_printf(&b, "return t%d;\n}\n", t);
-        roots[nroots++] = i;
+        Buf code = {0};
+        JitOut o = {.b = &code};
+        buf_printf(&code, "return t%d;\n", jit_expr(&o, f));
+        int sh = jit_shape(shapes, &nshapes, &code, &new);
+        if (new) {
+            buf_printf(&b, "V *j%d(void *f, V **s) {\nvoid *const *T = TABLE(f);\n", sh);
+            buf_add(&b, code.s, code.n);
+            buf_puts(&b, "}\n");
+        }
+        units[nunits++] = (JitUnit){f, NULL, sh, 0, o.loc, NULL};
     }
     xfree(below);
-    for (int i = 0; i < ngen; i++) jit_gen(&b, jit_gn[i], i);
-    GNode **gn = jit_gn;
-    int ngn = njit_gn;
-    jit_gn = NULL, capjit_gn = 0;
-    Fast **nodes = jit_built;
-    int all = njit_built;
-    xfree(jit_index);
-    jit_index = NULL, jit_built = NULL;
-    if (!nroots && !ngen) { xfree(roots), xfree(nodes), xfree(gn), xfree(b.s); return; }
+    for (int i = 0; i < ngen; i++) {
+        Buf code = {0};
+        JitOut o = {.b = &code};
+        jit_gen(&o, jit_gn[i]);
+        int sh = jit_shape(shapes, &nshapes, &code, &new);
+        for (size_t j = 0; new && j < code.n; j++)
+            if (code.s[j] == '@') buf_printf(&b, "%d", sh);
+            else buf_add(&b, code.s + j, 1);
+        units[nunits++] = (JitUnit){NULL, jit_gn[i], sh, o.ngloc, o.loc, o.gloc};
+    }
+    for (int i = 0; i < nshapes; i++) xfree(shapes[i].s);
+    xfree(shapes);
+    xfree(jit_gn), xfree(jit_built), xfree(jit_index);
+    jit_gn = NULL, capjit_gn = 0, jit_index = NULL, jit_built = NULL;
+    if (!nunits) { xfree(units), xfree(b.s); return; }
     /* built in a directory of its own, removed once loaded */
     const char *tmp = getenv("TMPDIR");
     char dir[4096], src[4200], lib[4200];
@@ -724,8 +773,7 @@ static void jit_compile(void) {
             if (pid > 0) {
                 xfree(b.s);
                 JitBuild *p = jit_pending = xcalloc(1, sizeof *p);
-                p->pid = pid, p->owner = getpid(), p->roots = roots, p->nroots = nroots, p->ngen = ngen, p->ngn = ngn, p->all = all;
-                p->nodes = nodes, p->gn = gn;
+                p->pid = pid, p->owner = getpid(), p->units = units, p->nunits = nunits;
                 memcpy(p->dir, dir, sizeof dir), memcpy(p->src, src, sizeof src), memcpy(p->lib, lib, sizeof lib);
                 static int registered;
                 if (!registered) registered = 1, atexit(jit_abandon);
@@ -734,7 +782,7 @@ static void jit_compile(void) {
         } else if (fp) fclose(fp);
         jit_files_gone(dir, src, lib);
     }
-    xfree(b.s), xfree(roots), xfree(nodes), xfree(gn);
+    xfree(b.s), jit_units_free(units, nunits);
     fprintf(stderr, "manyan: -jit: the generated code was not built or loaded; checking without it\n");
 }
 
@@ -751,7 +799,7 @@ static void jit_abandon(void) {
     kill(p->pid, SIGKILL);
     waitpid(p->pid, NULL, 0);
     jit_files_gone(p->dir, p->src, p->lib);
-    xfree(p->roots), xfree(p->nodes), xfree(p->gn), xfree(p);
+    jit_units_free(p->units, p->nunits), xfree(p);
 }
 
 /* The build being made, once cc is done (wait, until it is): its code in
@@ -763,50 +811,51 @@ static int jit_load(int wait) {
     jit_pending = NULL;
     void *h = WIFEXITED(status) && !WEXITSTATUS(status) ? dlopen(p->lib, RTLD_NOW | RTLD_LOCAL) : NULL;
     jit_files_gone(p->dir, p->src, p->lib);
-    int *roots = p->roots, nroots = p->nroots, ngen = p->ngen, ngn = p->ngn, all = p->all;
-    Fast **nodes = p->nodes;
-    GNode **gn = p->gn;
+    JitUnit *u = p->units;
+    int n = p->nunits;
     xfree(p);
     void (*init)(JitApi *) = h ? (void (*)(JitApi *))dlsym(h, "jit_init") : NULL;
     if (!init) {
         fprintf(stderr, "manyan: -jit: the generated code was not built or loaded; checking without it\n");
-        xfree(roots), xfree(nodes), xfree(gn);
+        jit_units_free(u, n);
         return 0;
     }
     JitApi *api = xcalloc(1, sizeof *api);
-    Value **consts = xcalloc((size_t)all, sizeof *consts);
-    for (int i = 0; i < all; i++) consts[i] = nodes[i]->v;
-    *api = (JitApi){TRUEV, FALSEV, &cur_state, &next_state, consts, nodes, jit_eq, fast_in, mk_int, &wide_ints, jit_apply, fcn_index, small_ints,
-                    &fg_assigned, &nvars, &succ, gn, fg_cont, jit_holds, jit_formulas, fg_bail, jit_quant,
+    *api = (JitApi){TRUEV, FALSEV, &cur_state, &next_state, jit_eq, fast_in, mk_int, &wide_ints, jit_apply, fcn_index, small_ints,
+                    &fg_assigned, &nvars, &succ, fg_cont, jit_holds, jit_formulas, fg_bail, jit_quant,
                     &fast_at, &at_value, fcn_update, set_member, fcn_domain, mk_tuple, jit_record, jit_elements,
                     &fast_stamp, &shifted, &cur_level, list_add, jit_bounded, list_set};
     init(api);
-    for (int r = 0; r < nroots; r++) {
-        char name[32];
-        snprintf(name, sizeof name, "j%d", roots[r]);
-        FastFn fn = (FastFn)dlsym(h, name);
-        if (fn) nodes[roots[r]]->run = fn;
-    }
-    for (int i = ngen; i < ngn; i++) {   /* the conjuncts' rests first: a conjunction's code goes on to them */
-        char name[32];
-        snprintf(name, sizeof name, "r%d", i);
-        GenFn fn = gn[i]->gen == jit_rest_gen ? (GenFn)dlsym(h, name) : NULL;
-        if (fn) gn[i]->gen = fn;
-    }
-    for (int i = 0; i < ngen; i++) {
-        char name[32];
-        snprintf(name, sizeof name, "g%d", i);
+    char name[64];
+    for (int i = 0; i < n; i++) {   /* each unit's code in place, its tables kept, which the code reads */
+        if (u[i].f) {
+            snprintf(name, sizeof name, "j%d", u[i].shape);
+            FastFn fn = (FastFn)dlsym(h, name);
+            if (fn) u[i].f->jt = (void **)u[i].loc, u[i].f->run = fn, u[i].loc = NULL;
+            continue;
+        }
+        GNode *g = u[i].g;
+        snprintf(name, sizeof name, "g%d", u[i].shape);
         GenFn fn = (GenFn)dlsym(h, name);
-        snprintf(name, sizeof name, "a%d", i);
+        snprintf(name, sizeof name, "a%d", u[i].shape);
         int (*after)(GNode *, Value **) = (int (*)(GNode *, Value **))dlsym(h, name);
         if (!fn || !after) continue;
+        g->jt = (void **)u[i].loc, g->jg = (void **)u[i].gloc;
+        for (GNode **r = u[i].gloc; r < u[i].gloc + u[i].ngloc; r++) {   /* its conjuncts' rests first: its code goes on to them */
+            JitRest *q = (*r)->gen == jit_rest_gen ? (JitRest *)(*r)->f : NULL;
+            if (!q || q->g != g) continue;
+            snprintf(name, sizeof name, "r%d_%d", u[i].shape, q->i);
+            GenFn rf = (GenFn)dlsym(h, name);
+            if (rf) (*r)->jt = g->jt, (*r)->jg = g->jg, (*r)->gen = rf;
+        }
         for (int a = 0; a < nactions; a++) {   /* fast_expand's, where the guard holds */
             FastAct *fa = actions[a].fast;
-            if (fa && fa->root == gn[i] && fa->after) fa->after = after;
+            if (fa && fa->root == g && fa->after) fa->after = after;
         }
-        gn[i]->gen = fn;
+        g->gen = fn;
+        u[i].loc = NULL, u[i].gloc = NULL;
     }
-    xfree(roots);
+    jit_units_free(u, n);
     jit_loads++;
     return 1;
 }
