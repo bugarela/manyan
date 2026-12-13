@@ -393,6 +393,7 @@ theorem var_M_set {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Sc
     | recordSet | filter => simp [Gen.var] at hg
     | unionMap | unionEnum => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | prime => rw [viaOp (by simp [reserved]) (by decide) (by decide)] at hg; cases hg
+    | letIn | letSet | letOp => simp [Gen.var] at hg
     | @call _ _ f args _ hargs hlam hka hfR =>
       simp only [Gen.var] at hg
       split at hg
@@ -543,6 +544,18 @@ theorem target_M_set {n} {s : Option State} {m : _root_.String → U} : ∀ fuel
     | recordSet | filter => simp [Gen.target] at hg
     | unionMap h1 h2 c1 c2 => unfold Gen.target at hg; exact viaVar (.unionMap h1 h2 c1 c2) hg
     | unionEnum cbs => unfold Gen.target at hg; exact viaVar (.unionEnum cbs) hg
+    | letIn hx hR cd cb =>
+      simp only [Gen.target, List.isEmpty_nil, ↓reduceIte] at hg
+      rw [den]; exact target_M_set fuel _ x (.expr hx hR cd hr hr) cb hg
+    | letSet hx hR cd cb =>
+      simp only [Gen.target, List.isEmpty_nil, ↓reduceIte] at hg
+      rw [den]; exact target_M_set fuel _ x (.setExpr hx hR cd hr hr) cb hg
+    | @letOp _ _ y ps d body hx hps hp hpR hfo cd cb =>
+      have e : ps.isEmpty = false := by cases ps; exact absurd rfl hps; rfl
+      simp only [Gen.target, e, Bool.false_eq_true, ↓reduceIte] at hg
+      rw [den, e]
+      exact target_M_set fuel _ x
+        (.op hx hps hp hpR (ks := θ y) (fun _ => rfl) hfo (fun _ _ => rfl) (.of_core cd) hr hr) cb hg
     | @prime _ _ e ce =>
       simp only [Gen.target, Bool.and_eq_true, Option.isNone_iff_eq_none] at hg
       split at hg

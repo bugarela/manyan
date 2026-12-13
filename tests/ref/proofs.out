@@ -262,3 +262,6 @@ invariant TypeOK proved
 invariant Small proved
 Forward
 invariant Inv proved
+LetSet
+invariant TypeOK proved
+invariant Few proved
