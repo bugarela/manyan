@@ -286,7 +286,8 @@ proofs-ref: $(TLA_JAR)
 # ref trace on traces TLC prints and ITF: each line of tests/ref/cases is
 # a module M, a trace T and maybe a universe U; M.TU.out what ref prints. ref model
 # on each line of tests/ref/models, a module M and maybe a universe U; MU.model.out,
-# and on LibraryPath, whose module is in the directory -DTLA-Library names.
+# and on LibraryPath, whose module is in the directory -DTLA-Library names
+# (without it, LibraryPath.nolib.out: a module not found is an error).
 # ref on each expression of tests/ref/exprs; exprs.out its values.
 # Then what tests/spec expects: its traces, its models' verdicts, the values it prints.
 test-ref: $(REF) proofs-ref
@@ -295,6 +296,7 @@ test-ref: $(REF) proofs-ref
 	done < cases; while read -r m u; do \
 	  ../../$(REF) model $$m.tla $$m.cfg $$u | diff -u $$m$$u.model.out - || fail=1; \
 	done < models; ../../$(REF) model -DTLA-Library=lib LibraryPath.tla LibraryPath.cfg | diff -u LibraryPath.model.out - || fail=1; \
+	../../$(REF) model LibraryPath.tla LibraryPath.cfg 2>&1 | diff -u LibraryPath.nolib.out - || fail=1; \
 	while read -r m u; do [ -z "$$u" ] && { echo "$$m"; ../../$(REF) proof $$m.tla $$m.cfg; }; \
 	done < models | diff -u proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
 	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \

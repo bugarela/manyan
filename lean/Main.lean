@@ -148,8 +148,10 @@ def ends (md : Model) (what : String) (s : State) : M Bool :=
 
 /-- The modules `m` uses that are files in `dirs`, the first that has
 one, each with the modules inside it, and theirs: SANY's own modules only
-from the first. -/
-partial def uses (dirs : List System.FilePath) (m : Module) (seen : List Module := []) : IO (List Module) := do
+from the first. One neither there, nor of SANY's own, nor of `own` (the
+others of `m`'s file) is an error, as SANY has it. -/
+partial def uses (dirs : List System.FilePath) (own : List String) (m : Module) (seen : List Module := []) :
+    IO (List Module) := do
   let mut seen := seen
   for x in m.extends_ ++ m.instances.map (·.module) do
     if seen.any (·.name == x) then continue
@@ -159,11 +161,12 @@ partial def uses (dirs : List System.FilePath) (m : Module) (seen : List Module 
     let path := (path.getD ".") / (x ++ ".tla")
     let text ← if ← path.pathExists then IO.FS.readFile path else match libraryText x with
       | some t => pure t
-      | none => continue
+      | none => if libraryModules.contains x || own.contains x then continue else
+        throw (IO.userError s!"cannot find the module {x}")
     match parseModules text with
     | .ok (n :: ns) =>
       let ns := ns.filter (·.name.startsWith (n.name ++ "/"))   -- not those after it
-      seen ← (n :: ns).foldlM (fun seen n => uses dirs n seen) (seen ++ n :: ns)
+      seen ← (n :: ns).foldlM (fun seen n => uses dirs own n seen) (seen ++ n :: ns)
     | .ok [] => throw (IO.userError s!"{path}: no module")
     | .error why => throw (IO.userError s!"{path}: {why}")
   pure seen
@@ -180,7 +183,7 @@ def modules (dir : System.FilePath) (m : Module) (own : List Module) : IO (List 
   let dirs := dir :: (← library.get)
   let inner := own.filter (·.name.startsWith (m.name ++ "/"))
   let after := own.filter fun n => !inner.any (·.name == n.name)
-  let files ← (m :: inner ++ after).foldlM (fun seen n => uses dirs n seen) inner
+  let files ← (m :: inner ++ after).foldlM (fun seen n => uses dirs (own.map (·.name)) n seen) inner
   pure (files ++ after.filter fun n =>
     !files.any (·.name == n.name) && !libraryModules.contains n.name)
 
