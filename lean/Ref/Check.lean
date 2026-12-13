@@ -708,22 +708,64 @@ edge within a rank putting off the `<>` `block` names for it. Then a
 behavior of `g` keeps to one rank, and puts off that `<>` for ever, so
 none satisfies the formula (`tableau_none`). Each atom is evaluated on
 each step, and where one has no value, neither has the formula. -/
-def checkNone (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (find : Nat × List Nat → Option Nat)
+def checkNoneWith (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (find : Nat × List Nat → Option Nat)
     (nodes : Array (Nat × List Nat)) (edges : Array (List (Nat × List Nat))) (comp : Array Nat)
-    (block : Array (Option Nat)) : M Bool := do
+    (block : Array (Option Nat)) (rows : Array (List (Nat × Array (M Bool)))) : M Bool := do
   let n := nodes.size
   let ranked := edges.size == n && (List.range n).all fun v => edges[v]!.all fun (u, d) =>
     u < n && comp[u]! ≤ comp[v]! && (comp[u]! != comp[v]! || block[comp[v]!]!.any d.contains)
   let rooted := g.init.all fun s => (find (s, [root])).any fun i => i < n && nodes[i]! == (s, [root])
   if !(ranked && rooted) then return false
-  -- each node's answer on each step of `g`, evaluated once
-  let rows := g.succ.mapIdx fun s ts => ts.map fun t => (t, ns.map (nodeAt c g s t))
   -- each atom has a value on each step of `g`: where one has none, so has the formula
   let _ ← rows.toList.mapM fun r => r.mapM fun p => p.2.toList.mapM id
   (List.range n).allM fun i =>
     (rows.getD nodes[i]!.1 []).allM fun (t, row) => (expandAt ns (rowVal ns row) nodes[i]!.2 ⟨[], [], []⟩).allM fun w => do
       let met ← w.atoms.allM fun a => row.getD a (nodeAt c g nodes[i]!.1 t ns[a]!)
       pure (!met || edges[i]!.any fun (j, d) => d == w.deferred && j < n && nodes[j]! == (t, w.next))
+
+/-- Each node's answer (`nodeAt`) on each step of `g`: from each state,
+each successor with its row. -/
+def naiveRows (c : Ctx) (g : Graph) (ns : Array Node) : Array (List (Nat × Array (M Bool))) :=
+  g.succ.mapIdx fun s ts => ts.map fun t => (t, ns.map (nodeAt c g s t))
+
+/-- `checkNoneWith`, of the rows `nodeAt` gives. -/
+def checkNone (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (find : Nat × List Nat → Option Nat)
+    (nodes : Array (Nat × List Nat)) (edges : Array (List (Nat × List Nat))) (comp : Array Nat)
+    (block : Array (Option Nat)) : M Bool :=
+  checkNoneWith c g ns root find nodes edges comp block (naiveRows c g ns)
+
+/-- An atom of the current state alone, as `c` evaluates it: `ENABLED A`,
+`ENABLED` not redefined. -/
+def stateAtom (c : Ctx) : Node → Bool
+  | .atom (.op "ENABLED" [_], ρ) _ => (ρ.lookup "ENABLED").isNone && (c.w.defs.lookup "ENABLED").isNone
+  | _ => false
+
+/-- `c` evaluates `ENABLED A`, not redefined, alike whatever the next state. -/
+def StateOnly (c : Ctx) : Prop :=
+  ∀ (ρ : Env) A s t t', ρ.lookup "ENABLED" = none → c.w.defs.lookup "ENABLED" = none →
+    c.ev (.mk s (some t) false) ρ (.op "ENABLED" [A]) = c.ev (.mk s (some t') false) ρ (.op "ENABLED" [A])
+
+theorem tie_stateOnly {O : Oracle} {w : World} {n : Nat} : StateOnly (tie O w n) := by
+  intro ρ A s t t' hρ hd
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have hw : (tie O w n).w = w := by cases n <;> rfl
+    have hd : w.defs.lookup "ENABLED" = none := hd
+    simp only [tie, Ctx.eval, Ctx.op, Ctx.lookup, hρ, hd, hw]
+    rfl
+
+/-- `naiveRows`, where `share`, an atom of the current state alone
+(`stateAtom`) evaluated once from each state, on the step to its first
+successor. -/
+def stepRows (c : Ctx) (g : Graph) (ns : Array Node) (share : Bool) : Array (List (Nat × Array (M Bool))) :=
+  g.succ.mapIdx fun s ts =>
+    let once : Array (Option (M Bool)) := match ts with
+      | t0 :: _ => ns.map fun n => if share && stateAtom c n then some (nodeAt c g s t0 n) else none
+      | [] => #[]
+    ts.map fun t => (t, ns.mapIdx fun i n => match once[i]? with
+      | some (some v) => v
+      | _ => nodeAt c g s t n)
 
 /-- What the search of the product of `g` and a formula's tableau finds:
 a lasso, as its states and the position its last state goes back to, or
@@ -736,9 +778,9 @@ inductive Found where
 /-- The search of the product of `g` and the tableau `ns`, `root` the
 formula's node: a run of the product reaching a cycle that fulfils every
 `<>`, or what it built where there is none. -/
-def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) : M Found := do
+def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (rows : Array (List (Nat × Array (M Bool)))) :
+    M Found := do
   let eventualities := (List.range ns.size).filter fun i => match ns[i]! with | .eventually _ => true | _ => false
-  let mut rows : Std.HashMap (Nat × Nat) (Array (M Bool)) := {}
   -- The product: node (state, obligations), numbered as found.
   let mut ids : Std.HashMap (Nat × List Nat) Nat := {}
   let mut nodes : Array (Nat × List Nat) := #[]
@@ -751,13 +793,7 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) : M Found
   while i < nodes.size do
     let (s, obl) := nodes[i]!
     let mut out := []
-    for t in g.succ[s]! do
-      let row ← match rows.get? (s, t) with
-        | some row => pure row
-        | none => do
-          let row := ns.map (nodeAt c g s t)
-          rows := rows.insert (s, t) row
-          pure row
+    for (t, row) in rows.getD s [] do
       for w in expandAt ns (rowVal ns row) obl ⟨[], [], []⟩ do
         if ← w.atoms.allM fun a => row.getD a (nodeAt c g s t ns[a]!) then
           let key := (t, w.next)
@@ -854,12 +890,14 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) : M Found
 /-- A behavior of the graph that satisfies `f`, if there is one: a lasso,
 as its states and the position its last state goes back to. Where the
 search finds none, what it built is checked (`tableau_none`). -/
-def satisfiable (c : Ctx) (g : Graph) (f : Formula) : M (Option (List Nat × Nat)) := do
+def satisfiable (c : Ctx) (g : Graph) (f : Formula) (share : Bool := false) : M (Option (List Nat × Nat)) := do
   let (root, ns) := (number f).run #[]
-  match ← productSearch c g ns root with
+  -- each atom on each step, evaluated once for the search and its check
+  let rows := stepRows c g ns share
+  match ← productSearch c g ns root rows with
   | .lasso run j => pure (some (run, j))
   | .none find nodes edges comp block =>
-    if ← checkNone c g ns root find nodes edges comp block then pure none
+    if ← checkNoneWith c g ns root find nodes edges comp block rows then pure none
     else unknown "the tableau's search does not check: a bug in ref"
 
 /-! ## Checking a model -/
@@ -887,6 +925,8 @@ structure Model where
   deadlock : Bool
   /-- The universe, if there is one; else states are enumerated (`Ref/Gen.lean`). -/
   univ : Option (List State)
+  /-- `ENABLED` reads no next state (`tie_stateOnly`). -/
+  stateOnly : StateOnly c
 
 def holds (c : Ctx) (s : State) (t : Option State) (ρ : Env) (e : Expr) : M Bool :=
   c.ev (.mk s t false) ρ e >>= asBool
@@ -967,7 +1007,7 @@ def mkModel (m : Module) (cfg : Config) (univ : Option Expr) : M Model := do
          invariants := cfg.invariants.map (fun x => (x, .name x)),
          properties := cfg.properties.map (fun x => (x, .name x)),
          constraints := cfg.constraints.map .name, actionConstraints := cfg.actionConstraints.map .name,
-         univ := univ.map fun _ => states }
+         univ := univ.map fun _ => states, stateOnly := tie_stateOnly }
 
 /-- Whether the step from `s` to `t` is one of the specification's: each
 action under `[]` holds of it. -/
@@ -1134,7 +1174,7 @@ which `validate_sound` proves), so a bug in the tableau is unknown, never
 a wrong violation; where it finds none, there is none
 (`Model.violatedIn_false`). -/
 def Model.violatedIn (md : Model) (g : Graph) (e : Expr) : M Bool := do
-  match ← satisfiable md.c g (md.fairness.foldl .and (← toLtl md.c [] false e)) with
+  match ← satisfiable md.c g (md.fairness.foldl .and (← toLtl md.c [] false e)) (share := true) with
   | none => pure false
   | some (run, j) =>
     let trace := run.map (g.states[·]!)

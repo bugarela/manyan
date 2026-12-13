@@ -147,7 +147,10 @@ putting off a `<>` only where it is not met then (`tableau_first`,
 `tableau_next`, by `expand_complete`). The search lists only the ways
 the step's atoms allow (`expandAt`): none through an atom the step does
 not meet, and none putting off a `<>` that its atoms show met
-(`expandAt_complete`). Where the search of the product
+(`expandAt_complete`). The search and its check read one table of each
+atom on each step, `ENABLED A` evaluated once from each state: of a
+model, `ENABLED` reads no next state (`tie_stateOnly`), so the table is
+each atom on each step (`stepRows_eq`, `satisfiable_shared_none`). Where the search of the product
 with the state graph finds no fair cycle, `checkNone` checks what it
 built: the edges from every node, ranks no edge rises along, and for
 each rank a `<>` that its edges all put off. Then no path of the graph

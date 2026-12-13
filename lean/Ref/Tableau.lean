@@ -529,7 +529,7 @@ theorem checkNone_facts (h : checkNone c g ns root find nodes edges comp block =
       (∀ a ∈ w.atoms, ∀ e pos, ns[a]! = .atom e pos → g.atom c e nodes[i]!.1 t = .ok pos) →
       ∃ j < nodes.size, (j, w.deferred) ∈ edges[i]! ∧ nodes[j]! = (t, w.next)) ∧
     (∀ s < g.succ.size, ∀ t ∈ g.succ[s]!, ∀ i < ns.size, ∃ v, nodeAt c g s t ns[i]! = .ok v) := by
-  unfold checkNone at h
+  unfold checkNone checkNoneWith naiveRows at h
   dsimp only at h
   split at h
   · cases h
@@ -737,9 +737,53 @@ theorem Rep.atoms {ns : Array Node} : ∀ {i f}, Rep ns i f → i < ns.size →
   | _, _, .and _ ha hb ra rb, hi | _, _, .or _ ha hb ra rb, hi => ⟨ra.atoms (by omega), rb.atoms (by omega)⟩
   | _, _, .always _ ha ra, hi | _, _, .eventually _ ha ra, hi => ra.atoms (by omega)
 
+/-- An atom of the current state alone has the same answer on each step
+from a state. -/
+theorem stateAtom_nodeAt {c : Ctx} {g : Graph} {n : Node} (hc : StateOnly c) (h : stateAtom c n = true) (s t t' : Nat) :
+    nodeAt c g s t n = nodeAt c g s t' n := by
+  unfold stateAtom at h
+  split at h
+  · next A ρ pos =>
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    simp only [nodeAt, Graph.atom]
+    rw [hc ρ A _ _ _ h.1 h.2]
+  · cases h
+
+/-- Each atom evaluated once from each state where it reads the current
+state alone, the rows are those `nodeAt` gives. -/
+theorem stepRows_eq {c : Ctx} {g : Graph} {ns : Array Node} {share : Bool} (hs : share = true → StateOnly c) :
+    stepRows c g ns share = naiveRows c g ns := by
+  unfold stepRows naiveRows
+  congr 1
+  funext s ts
+  dsimp only
+  refine List.map_congr_left fun t _ => ?_
+  congr 1
+  apply Array.ext (by simp)
+  intro i h1 h2
+  simp only [Array.getElem_mapIdx, Array.getElem_map]
+  split
+  · next v hv =>
+    cases ts with
+    | nil => simp at hv
+    | cons t0 _ =>
+      simp only [Array.getElem?_map] at hv
+      rw [Array.getElem?_eq_getElem (by simpa using h2)] at hv
+      simp only [Option.map_some, Option.some.injEq] at hv
+      split at hv
+      · next hb =>
+        cases hv
+        simp only [Bool.and_eq_true] at hb
+        exact stateAtom_nodeAt (hs hb.1) hb.2 s t0 t
+      · cases hv
+  · rfl
+
 /-- Where `satisfiable` finds no behavior of `g` that satisfies `f`, there
-is none, and each atom of `f` has a value on each step of `g`. -/
-theorem satisfiable_none {c : Ctx} {g : Graph} {f : Formula} (h : satisfiable c g f = .ok none) :
+is none, and each atom of `f` has a value on each step of `g`; of an atom
+of the current state alone evaluated once from each state, where `c`
+evaluates it so (`StateOnly`). -/
+theorem satisfiable_shared_none {c : Ctx} {g : Graph} {f : Formula} {share : Bool} (hs : share = true → StateOnly c)
+    (h : satisfiable c g f share = .ok none) :
     (f.All fun a => ∀ s < g.succ.size, ∀ t ∈ g.succ[s]!, ∃ v, g.atom c a s t = .ok v) ∧
     ∀ {b : Nat → Nat}, b 0 ∈ g.init → (∀ k, b (k + 1) ∈ g.succ[b k]!) →
       ¬ f.Sat (fun a s t pos => g.atom c a s t = .ok pos) b := by
@@ -760,6 +804,7 @@ theorem satisfiable_none {c : Ctx} {g : Graph} {f : Formula} (h : satisfiable c 
     split at h
     · cases h
     next v hv =>
+    rw [stepRows_eq hs] at hv
     cases v with
     | false => simp [unknown, throw, throwThe, MonadExceptOf.throw] at h
     | true =>
@@ -775,5 +820,13 @@ theorem satisfiable_none {c : Ctx} {g : Graph} {f : Formula} (h : satisfiable c 
       rcases hga : g.atom c a s t with _ | u
       · simp [hga, bind, Except.bind] at hv
       · exact ⟨u, rfl⟩
+
+/-- Where `satisfiable` finds no behavior of `g` that satisfies `f`, there
+is none, and each atom of `f` has a value on each step of `g`. -/
+theorem satisfiable_none {c : Ctx} {g : Graph} {f : Formula} (h : satisfiable c g f = .ok none) :
+    (f.All fun a => ∀ s < g.succ.size, ∀ t ∈ g.succ[s]!, ∃ v, g.atom c a s t = .ok v) ∧
+    ∀ {b : Nat → Nat}, b 0 ∈ g.init → (∀ k, b (k + 1) ∈ g.succ[b k]!) →
+      ¬ f.Sat (fun a s t pos => g.atom c a s t = .ok pos) b :=
+  satisfiable_shared_none (fun h => by cases h) h
 
 end Ref
