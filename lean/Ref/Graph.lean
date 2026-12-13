@@ -788,8 +788,8 @@ theorem Model.violatedIn_false {md : Model} {levels outside} {e : Expr}
   obtain ⟨b, hb0, hbs, hbst⟩ := graph_path he hc
     (fun s s' ⟨_, r⟩ ⟨_, r'⟩ e => plain_inj (plain r) (plain r') e) h0 hs
   have hrun : run = fun k => (graph levels).states[b k]! := funext fun k => (hbst k).symm
-  refine ⟨?_, fun hsat => (satisfiable_shared_none (fun _ => md.stateOnly) hr).2 hb0 hbs ?_⟩
-  · refine Ltl.All.imp ?_ (satisfiable_shared_none (fun _ => md.stateOnly) hr).1
+  refine ⟨?_, fun hsat => (satisfiable_none md.stateOnly hr).2 hb0 hbs ?_⟩
+  · refine Ltl.All.imp ?_ (satisfiable_none md.stateOnly hr).1
     intro a ha k
     have hk : b k < (graph levels).succ.size := Classical.byContradiction fun hk => by
       have := hbs k

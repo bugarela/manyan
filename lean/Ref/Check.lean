@@ -735,10 +735,10 @@ def checkNone (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (find : Nat �
     (block : Array (Option Nat)) : M Bool :=
   checkNoneWith c g ns root find nodes edges comp block (naiveRows c g ns)
 
-/-- An atom of the current state alone, as `c` evaluates it: `ENABLED A`,
-`ENABLED` not redefined. -/
-def stateAtom (c : Ctx) : Node → Bool
-  | .atom (.op "ENABLED" [_], ρ) _ => (ρ.lookup "ENABLED").isNone && (c.w.defs.lookup "ENABLED").isNone
+/-- An atom of the current state alone, where `ENABLED` is not defined in
+the world: `ENABLED A`, `ENABLED` not bound. -/
+def stateAtom : Node → Bool
+  | .atom (.op "ENABLED" [_], ρ) _ => (ρ.lookup "ENABLED").isNone
   | _ => false
 
 /-- `c` evaluates `ENABLED A`, not redefined, alike whatever the next state. -/
@@ -756,13 +756,14 @@ theorem tie_stateOnly {O : Oracle} {w : World} {n : Nat} : StateOnly (tie O w n)
     simp only [tie, Ctx.eval, Ctx.op, Ctx.lookup, hρ, hd, hw]
     rfl
 
-/-- `naiveRows`, where `share`, an atom of the current state alone
-(`stateAtom`) evaluated once from each state, on the step to its first
-successor. -/
-def stepRows (c : Ctx) (g : Graph) (ns : Array Node) (share : Bool) : Array (List (Nat × Array (M Bool))) :=
+/-- `naiveRows`, where `ENABLED` is not defined in the world, an atom of
+the current state alone (`stateAtom`) evaluated once from each state, on
+the step to its first successor. -/
+def stepRows (c : Ctx) (g : Graph) (ns : Array Node) : Array (List (Nat × Array (M Bool))) :=
+  let share := (c.w.defs.lookup "ENABLED").isNone
   g.succ.mapIdx fun s ts =>
     let once : Array (Option (M Bool)) := match ts with
-      | t0 :: _ => ns.map fun n => if share && stateAtom c n then some (nodeAt c g s t0 n) else none
+      | t0 :: _ => ns.map fun n => if share && stateAtom n then some (nodeAt c g s t0 n) else none
       | [] => #[]
     ts.map fun t => (t, ns.mapIdx fun i n => match once[i]? with
       | some (some v) => v
@@ -891,10 +892,10 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (rows : A
 /-- A behavior of the graph that satisfies `f`, if there is one: a lasso,
 as its states and the position its last state goes back to. Where the
 search finds none, what it built is checked (`tableau_none`). -/
-def satisfiable (c : Ctx) (g : Graph) (f : Formula) (share : Bool := false) : M (Option (List Nat × Nat)) := do
+def satisfiable (c : Ctx) (g : Graph) (f : Formula) : M (Option (List Nat × Nat)) := do
   let (root, ns) := (number f).run #[]
   -- each atom on each step, evaluated once for the search and its check
-  let rows := stepRows c g ns share
+  let rows := stepRows c g ns
   match ← productSearch c g ns root rows with
   | .lasso run j => pure (some (run, j))
   | .none find nodes edges comp block =>
@@ -1202,7 +1203,7 @@ which `validate_sound` proves), so a bug in the tableau is unknown, never
 a wrong violation; where it finds none, there is none
 (`Model.violatedIn_false`). -/
 def Model.violatedIn (md : Model) (g : Graph) (e : Expr) : M Bool := do
-  match ← satisfiable md.c g (md.fairness.foldl .and (← toLtl md.c [] false e)) (share := true) with
+  match ← satisfiable md.c g (md.fairness.foldl .and (← toLtl md.c [] false e)) with
   | none => pure false
   | some (run, j) =>
     let trace := run.map (g.states[·]!)

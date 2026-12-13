@@ -148,9 +148,10 @@ putting off a `<>` only where it is not met then (`tableau_first`,
 the step's atoms allow (`expandAt`): none through an atom the step does
 not meet, and none putting off a `<>` that its atoms show met
 (`expandAt_complete`). The search and its check read one table of each
-atom on each step, `ENABLED A` evaluated once from each state: of a
-model, `ENABLED` reads no next state (`tie_stateOnly`), so the table is
-each atom on each step (`stepRows_eq`, `satisfiable_shared_none`). Where the search of the product
+atom on each step, `ENABLED A` evaluated once from each state where the
+specification does not define `ENABLED`: of a model, `ENABLED` reads no
+next state (`tie_stateOnly`), so the table is each atom on each step
+(`stepRows_eq`, `satisfiable_none`). Where the search of the product
 with the state graph finds no fair cycle, `checkNone` checks what it
 built: the edges from every node, ranks no edge rises along, and for
 each rank a `<>` that its edges all put off. Then no path of the graph
@@ -423,11 +424,13 @@ values the evaluator computes are the same if they are equal
 can differ, and sorting does not change what a value is (`canon_feq`). The
 compiled `ref` runs `tieFast` (`Ref/Fast.lean`) in place of `tie`: it
 stops at the side or member that decides a connective, quantifier or
-`ENABLED`, leaves a value already in order unsorted, reads the world's
-definitions from a table built once and finds a built-in operator in a
-set. `tie_fast`, a
-`@[csimp]` theorem, proves the two equal, so the proofs about `tie` are
-about what runs.
+`ENABLED`, leaves a value already in order unsorted, compares two values
+in place, not by their codes, reads the world's definitions from a table
+built once and finds a built-in operator in a set; and `ENABLED A`, with
+no universe, lists its states once and stops at the first that allows
+`A` (`enabledByF`). `tie_fast` and `enabledBy_fast`, `@[csimp]`
+theorems, prove each equal to what it replaces, so the proofs about
+`tie` and `enabledBy` are about what runs.
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one
 way: it equals `{0, 1}` (`lt2_eq_pair` in `Ref/Lazy.lean`). For sets,
 `Ref/Lazy.lean` proves that the definition's answers depend only on
