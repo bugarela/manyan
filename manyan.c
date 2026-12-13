@@ -20815,13 +20815,15 @@ static Fast *fast_guards_of(Expr *e) {
     return g;
 }
 
-static int next_emit(void);
+static int next_emit(void), worker_emit(void);
+/* The search's successors, or a worker's: the fast forms find them. */
+static int fast_emitting(void) { return gen_emit == next_emit || gen_emit == worker_emit; }
 
 /* Where the generator goes on in e, a conjunction, from the current state
    in c: -1 if a guard is FALSE, which leaves it nothing, as the interpreter
    would find; past the guards it passes when they are all TRUE; else 0. */
 static int fast_guards(Expr *e, Ctx c) {
-    if (gen_emit != next_emit || gen_init || shifted || slicing || simulating || coverage >= 0 || c.inst) return 0;
+    if (!fast_emitting() || gen_init || shifted || slicing || simulating || coverage >= 0 || c.inst) return 0;
     if (!e->fast) e->fast = fast_guards_of(e);
     Fast *g = e->fast;
     if (g == &fast_none) return 0;
@@ -21497,7 +21499,7 @@ static int *fg_first, *fg_last, fg_capacts;   /* each action's successors in fg_
 static int fast_expand(int from) {
     if (fg_capacts < nactions) fg_first = xrealloc(fg_first, sizeof(int) * (size_t)nactions), fg_last = xrealloc(fg_last, sizeof(int) * (size_t)nactions), fg_capacts = nactions;
     fg_first[from] = -1;
-    if (gen_emit != next_emit || gen_init || shifted || slicing || simulating || coverage >= 0 || tracking) return from + 1;
+    if (!fast_emitting() || gen_init || shifted || slicing || simulating || coverage >= 0 || tracking) return from + 1;
     Value *slots[256];
     volatile int a = from;
     Ctx outer = fast_ctx;
@@ -23711,7 +23713,7 @@ static int worker_emit(void) {
     Found f = {cur_action, CONSTRAINED};
     if (check_list(constraints, nconstraints, succ) < 0 &&
         (gen_init || check_actions(action_constraints, naction_constraints, cur_state, succ) < 0)) {
-        uint64_t fp = fingerprint(succ, cur_level + 1);
+        uint64_t fp = emit_fp_known ? emit_fp : fingerprint(succ, cur_level + 1);   /* fast_emit's */
         if (!fp || (!gen_init && check_actions(action_props, naction_props, cur_state, succ) >= 0)) { w_clean = 0; return 1; }
         f.seen = fp_find(fp);
         if (f.seen < 0) {
@@ -23756,14 +23758,18 @@ static void worker_expand(int idx) {
     } else {
         cur_level = control->level;
         cur_state = decode_state(idx);
+        fast_stamp++;   /* what the fast forms keep is of the state before */
         draw_restart(cur_state);
         succ_count = 0;
-        for (int a = 0; a < nactions && w_clean; a++) {
+        for (int a = 0, ready = 0; a < nactions && w_clean; a++) {
+            if (a == ready) ready = fast_expand(a);
             cur_action = a;
-            memset(succ, 0, sizeof(Value *) * (size_t)nvars);
             next_state = succ;
             gen_target = succ;
-            gen(actions[a].e, actions[a].c, NULL);
+            if (!fast_emit(a)) {
+                memset(succ, 0, sizeof(Value *) * (size_t)nvars);
+                gen(actions[a].e, actions[a].c, NULL);
+            }
         }
         if (succ_count == 0 && check_deadlock) w_clean = 0;
     }
