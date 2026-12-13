@@ -1250,17 +1250,22 @@ def Model.errors (md : Model) (levels : List (List (Visit State (List State)))) 
     | _, _ => pure none
   pure (invariants, deadlock)
 
-/-- The verdict on the model. One value TLA⁺ leaves open need not leave
-it open (`x' = 1 \/ x' = <<>>[1]` reaches 1 whatever the other is), and
-the reference does not tell, so such a verdict is `unknown`. -/
-def Model.check (md : Model) : M Verdict := outcome do
-  let (levels, initOutside) ← md.explore
+/-- The verdict on the model of the levels of its search. -/
+def Model.verdict (md : Model) (levels : List (List (Visit State (List State)))) (initOutside : List State) :
+    M Verdict := do
   let g := graph levels
   let (invariants, deadlock) ← md.errors levels initOutside
   let properties := md.properties.map fun (x, e) => (x, outcome do
     pure !(← if ← boxViolates md.c (md.found levels initOutside) e then pure true else md.violatedIn g e))
   pure { states := g.states.size, init := g.init.length, depth := levels.length,
          invariants, deadlock, properties }
+
+/-- The verdict on the model. One value TLA⁺ leaves open need not leave
+it open (`x' = 1 \/ x' = <<>>[1]` reaches 1 whatever the other is), and
+the reference does not tell, so such a verdict is `unknown`. -/
+def Model.check (md : Model) : M Verdict := outcome do
+  let (levels, initOutside) ← md.explore
+  md.verdict levels initOutside
 
 /-- The first `fuel` levels of the search `Model.explore` makes, whether
 it has more, and the initial states outside the constraints. -/

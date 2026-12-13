@@ -106,7 +106,9 @@ levels, then 256, 4096 and 65536, until the search ends or its levels
 show an invariant violated or a deadlock at a depth they cover; then it
 prints `cut N`, the levels searched, and the errors of those levels, no
 states, depth or properties. An error deeper than `N` may be missing,
-none shallower is.
+none shallower is. A search that ends within its levels is the whole
+search, and the verdict is read off its levels, not searched again
+(`Model.check_of_exploreTo`).
 
 `Ref/Behavior.lean` says what these verdicts mean, over behaviors. A
 behavior is an infinite sequence of states, and a behavior of a system

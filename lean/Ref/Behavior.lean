@@ -357,6 +357,27 @@ theorem levelsTo_of_levels {next : σ → M (List σ × β)} :
     simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
     simp only [levelsTo, bind, Except.bind, hl, levelsTo_of_levels hls, pure, Except.pure]
 
+/-- Where `levelsTo` gives levels not cut, `levels` gives them, with as
+much fuel or more. -/
+theorem levels_of_levelsTo {next : σ → M (List σ × β)} :
+    ∀ {fuel fuel' seen frontier out}, fuel ≤ fuel' → levelsTo key next fuel seen frontier = .ok (out, false) →
+      levels key next fuel' seen frontier = .ok out
+  | 0, 0, _, [], _, _, h | 0, _ + 1, _, [], _, _, h | _ + 1, 0, _, [], _, _, h | _ + 1, _ + 1, _, [], _, _, h => by
+    simp only [levelsTo, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, -⟩ := h; rfl
+  | 0, _, _, _ :: _, _, _, h => by simp [levelsTo, pure, Except.pure] at h
+  | _ + 1, 0, _, _ :: _, _, hf, _ => by omega
+  | fuel + 1, fuel' + 1, seen, s :: ss, out, hf, h => by
+    simp only [levelsTo, bind, Except.bind] at h
+    split at h; · cases h
+    rename_i l hl
+    split at h; · cases h
+    rename_i r hls
+    obtain ⟨ls, cut⟩ := r
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have e : fuel ≤ fuel' := by omega
+    simp only [levels, bind, Except.bind, hl, levels_of_levelsTo e hls, pure, Except.pure]
+
 theorem levels_ok {next : σ → M (List σ × β)} {fuel seen frontier out} (hseen : ∀ s ∈ frontier, key s ∈ seen)
     (h : levels key next fuel seen frontier = .ok out) : Levels key next seen frontier out :=
   have L := levelsTo_ok hseen (levelsTo_of_levels h)

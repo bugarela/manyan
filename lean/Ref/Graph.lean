@@ -397,7 +397,7 @@ theorem Model.check_errors {md : Model} {v} (h : md.check = .ok v) :
     cases hx : x with
     | error => rw [hx] at h; cases h
     | ok a => rw [hx] at h; exact ⟨a, rfl, h⟩
-  unfold Model.check at h
+  unfold Model.check Model.verdict at h
   obtain ⟨⟨levels, init⟩, hx, h⟩ := peel (soft_ok h)
   obtain ⟨⟨invs, dl⟩, he, h⟩ := peel h
   simp only [pure, Except.pure, Except.ok.injEq] at h
@@ -601,6 +601,20 @@ theorem Model.exploreTo_ok {md : Model} {fuel levels cut outside}
       obtain ⟨rfl, rfl, rfl⟩ := h
       exact ⟨init, rfl, he⟩
 
+/-- Where the levels of `Model.exploreTo` are not cut and there is no
+universe, they are the whole search, and `ref model` reads its verdict off
+them: `Model.check` is `Model.verdict` of them. -/
+theorem Model.check_of_exploreTo {md : Model} {fuel levels outside} (hu : md.univ = none)
+    (hf : fuel ≤ 1000000) (h : md.exploreTo fuel = .ok (levels, false, outside)) :
+    md.check = outcome (md.verdict levels outside) := by
+  obtain ⟨init, hi, hs⟩ := Model.exploreTo_ok h
+  have hx : md.explore = .ok (levels, outside) := by
+    simp only [Model.explore, hi, hu, bind, Except.bind, exploreFast_eq, explore, pure, Except.pure]
+    unfold Ref.exploreTo at hs
+    unfold Ref.explore
+    rw [levels_of_levelsTo hf hs]
+  simp only [Model.check, hx, bind, Except.bind]
+
 /-- An invariant reported violated at depth `d` of the levels of a cut
 search is false at a state reachable in `d - 1` steps, or at one TLC
 finds outside the constraints at `d`. -/
@@ -707,7 +721,7 @@ theorem Model.check_prop {md : Model} {v} (h : md.check = .ok v) {x b} (hm : (x,
     cases hx : x with
     | error => rw [hx] at h; cases h
     | ok a => rw [hx] at h; exact ⟨a, rfl, h⟩
-  unfold Model.check at h
+  unfold Model.check Model.verdict at h
   obtain ⟨⟨levels, init⟩, hx, h⟩ := peel (soft_ok h)
   obtain ⟨_, _, h⟩ := peel h
   simp only [pure, Except.pure, Except.ok.injEq] at h

@@ -214,15 +214,21 @@ def model (args : List String) : IO UInt32 := do
       let md ← mkModel m cfg univ
       -- With no universe the levels may never end: deepen the search, and
       -- where its levels show an error, report the errors of those levels.
+      -- A search not cut is the whole one, its verdict `md.check`'s (`Model.check_of_exploreTo`).
+      let mut whole := none
       if md.univ.isNone && tText.isNone then
         for fuel in [16, 256, 4096, 65536] do
           let (levels, cut, outside) ← md.exploreTo fuel
-          if !cut then break
+          if !cut then
+            whole := some (levels, outside)
+            break
           let (invariants, deadlock) ← md.errors levels outside
           if ((invariants.map (·.2) ++ deadlock.toList).min?).any (· ≤ levels.length) then
             return "\n".intercalate (s!"cut {levels.length}" :: invariants.map (fun (x, d) => s!"invariant {x} {d}") ++
               (deadlock.map (fun d => [s!"deadlock {d}"])).getD [])
-      let mut text := report (← md.check)
+      let mut text := report (← match whole with
+        | some (levels, outside) => outcome (md.verdict levels outside)
+        | none => md.check)
       if let some t := tText then
         let (what, states, loopTo, prop) ← readTrace md m.vars t
         let ok ← md.validate states loopTo prop !(what.startsWith "safety ")
