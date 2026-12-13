@@ -1,0 +1,96 @@
+# Fixed layouts
+
+A design for checking a spec on fixed-size, packed states instead of
+boxed values, behind an opt-in option until it has earned the default.
+The rule it may not break: a check with it prints what a check without it
+prints, states, traces and all.
+
+## Why
+
+On the leaderboard the checkers far ahead of Manyan (WarpSpec 0.8 s on
+PaxosCommit to Manyan's 12 s) all do the same thing: they infer a
+fixed-width layout for each variable and compile the actions to code on
+it. Manyan's own profile of PaxosCommit says where that would pay:
+`vcmp` alone takes 12.6% of the samples, and with `fast_in`, `set_member`,
+`encode` and `elem_hash` about 35% goes to comparing, hashing and
+encoding boxed values. `msgs \in SUBSET Message` compares every message
+with the universe; `\E m \in msgs` walks boxed records; `msgs \cup {m}`
+copies a sorted array. On a bitset over `Message` those are a bit test,
+a loop over set bits and a bit set. `-jit` does not get there: its code
+still calls into the boxed values.
+
+## Types and ranks
+
+A layout gives each variable a finite type, inferred from the invariant's
+conjuncts of the form `x \in S` (TypeOK) where `S` is a finite set Manyan
+can enumerate, and from Init where the invariant says nothing:
+
+- an atom: one of a finite set of values (`{"working", "prepared"}`,
+  `Ballot \cup {-1}`, model values);
+- a function with a finite domain to a type: one slot per domain element,
+  in domain order;
+- a record with fixed fields, each of a type;
+- a set of elements of a type, as a subset of it: a bitset.
+
+Every type `T` has its universe enumerated once, sorted in Manyan's value
+order, and a value of `T` is its rank in it. Because ranks follow the
+value order, the bits of a subset taken from low to high are its elements
+in the order the boxed set holds them, so `\E`, `CHOOSE` and every other
+walk over a set visit elements in the order they do now. That is what
+keeps successor order, and with it state numbering and traces, the same.
+A union of record sets (`Message`) is one type, its universe their union.
+A type whose universe would pass a bound (2^16 elements for an atom; a
+bitset's words for a subset) has no layout.
+
+## The packed search
+
+A check runs on layouts only when every variable has one, every action of
+Next and every invariant lowers to code on them, and the check needs
+nothing the packed search does not do (temporal properties, symmetry,
+VIEW, constraints, simulation and `-workers` stay with the engine at
+first). Otherwise the check runs as now. There is no mixed mode: half
+packed, half boxed would pay to convert at every boundary.
+
+The search is the engine's breadth-first search with the state a
+fixed-size array of words: the store keeps the words, the fingerprint
+hashes them, the actions read and write them. A trace's states are
+unpacked to boxed values to print, so they print as now.
+
+The lowering is from the fast tier's trees, the same ones `-jit` compiles,
+to C on ranks, compiled with `cc` and loaded as `-jit` loads its code.
+An expression lowers when its type is known and its operator has a packed
+form: `=` and `#` on ranks, `\in` and `\cup {e}` on bitsets, `f[x]` and
+`EXCEPT` on slots, record construction as a table from field ranks to the
+record's rank, `\E`/`\A` over a set's bits or a domain's slots, `IF`,
+`LET`, the Boolean connectives, and integers in a known range. Anything
+else, in any action or invariant, and the check is not packed.
+
+## Correctness
+
+- **Exact representation.** Packing is a bijection on a type's universe:
+  each value of the universe has one rank, each rank unpacks to its value.
+  A value that falls outside its type's universe (a state that breaks
+  TypeOK, an integer past its range) has no rank: the packed search stops,
+  and the check starts again on the engine, which reports it as TLC does.
+  Nothing is truncated or wrapped.
+- **Same order.** Ranks follow value order, and the lowered code walks
+  sets and domains as the engine does, so successors come in the same
+  order.
+- **Checked against the engine.** A debug mode expands each state both
+  ways and compares the successors, unpacked, one for one. The gates run
+  with layouts forced on: tests/spec, the tlaplus/Examples diff, `make
+  fuzz-model`, and a FuzzTLA leg against TLC.
+
+## Plan
+
+1. **Infer layouts**, and print them with a diagnostic option; count how
+   many tlaplus/Examples models get a layout for every variable. This says
+   how far the packed search would reach before any of it is built.
+2. **Pack states** with the inferred layouts, and check that packing and
+   unpacking every reached state gives it back (the debug mode's first
+   half).
+3. **Lower actions and invariants** for PaxosCommit's operators, and run
+   the packed search with the debug comparison on.
+4. **Measure**, then widen the operators to the next models the leaderboard
+   is slowest on (MCBoulanger, SlushMedium, KVS), and lift the first
+   limits (workers, constraints) in the order they cost models.
