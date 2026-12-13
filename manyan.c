@@ -21408,6 +21408,7 @@ typedef struct {
     GNode *root;
     int slots, guarded, gvar, gkind, gidx;
     int64_t gkey, glabel;
+    int (*after)(GNode *root, Value **s);   /* the guard holding: what follows it, gn_and_after, if the root is a conjunction */
 } FastAct;
 static FastAct fast_act_none;
 
@@ -21462,6 +21463,7 @@ static void guard_find(FastAct *fa, Value **s) {
     if (!k || k->kind > V_MODEL) return;
     fa->gvar = ap->a[0]->i, fa->gkind = k->kind, fa->gkey = k->u.i, fa->glabel = label->v->u.i, fa->gidx = 0;
     fa->guarded = 1;
+    fa->after = fa->root->gen == gn_and ? gn_and_after : NULL;
 }
 
 /* fa's guard in the current state: 1 FALSE, v's value a function with key
@@ -21529,7 +21531,7 @@ static int fast_expand(int from) {
             guard_find(fa, s);
             if (fa->guarded > 0 && (guard = guard_fails(fa)) == 1) continue;
         }
-        if (guard == 2 && fa->root->gen == gn_and) gn_and_after(fa->root, s);   /* the guard holds: the rest */
+        if (guard == 2 && fa->after) fa->after(fa->root, s);   /* the guard holds: the rest */
         else fa->root->gen(fa->root, s, NULL);
         fg_last[a] = fg_nout;
     }
@@ -39064,7 +39066,7 @@ static void reset_check(void) {
     if (user_file) fclose(user_file);
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
-    Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
+    Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(jit_last); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
     Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(in_worker); Z(exit_requested); Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);

@@ -9,8 +9,9 @@
    Part of manyan.c, which includes it after the generator. */
 
 static int jit_on;            /* -jit */
-static long jit_after = 4096; /* the expansions before the first build: MANYAN_JIT_AFTER, 0 in the tests */
-static int jit_builds;        /* of this check: the next is after jit_after * 4^jit_builds expansions */
+static long jit_after = -1;   /* MANYAN_JIT_AFTER, 0 in the tests: the expansions before the first build, which is then made whatever it costs */
+static int jit_builds;        /* of this check */
+static clock_t jit_last;      /* the CPU time at the last build */
 static Fast **jit_nodes;      /* every node made with -jit, until compiled */
 static int njit_nodes, capjit_nodes;
 
@@ -24,14 +25,23 @@ static void jit_note(Fast *f) {
 
 static void jit_compile(void);
 
-/* Builds the nodes noted so far once idx states were expanded, the
-   first time after jit_after of them, then after four times as many. */
+/* Builds the nodes noted so far once idx states were expanded: with
+   MANYAN_JIT_AFTER, after that many, then after four times as many; else
+   once the check has run, since the last build, twice as long as cc would
+   take for them, about 0.1 s and 2 ms a node. A short check builds
+   nothing, and neither does a worker: workers expand by the interpreter,
+   so with them only MANYAN_JIT_AFTER builds, in the process searching. */
 static void jit_expanding(long idx) {
-    long at = jit_after;
-    for (int i = 0; i < jit_builds; i++) at = at ? at * 4 : 1;
-    if (idx != at || jit_builds > 12) return;
+    if (jit_builds > 12 || in_worker) return;
+    if (jit_after >= 0) {
+        long at = jit_after;
+        for (int i = 0; i < jit_builds; i++) at = at ? at * 4 : 1;
+        if (idx != at) return;
+    } else if (nworkers > 1 || idx % 1024 || !njit_nodes ||
+               clock() - jit_last < 2 * (CLOCKS_PER_SEC / 10 + njit_nodes * (CLOCKS_PER_SEC / 500))) return;
     jit_builds++;
     jit_compile();
+    jit_last = clock();
 }
 
 #if FORKS
@@ -62,10 +72,18 @@ typedef struct {
     Value *(*domain)(Value *);
     Value *(*mk_tuple)(int);
     Value *(*record)(Fast *);
+    Value *(*elements)(Value *);
+    unsigned *stamp;
+    int *shifted;
+    int64_t *level;
+    void (*list_add)(List *, Value *);
+    void (*bounded)(int64_t);
+    Value *(*list_set)(List *);
 } JitApi;
 
 static int jit_eq(Value *a, Value *b) { return fast_eq(a, b); }
 static Value *jit_apply(Fast *f, Value *g, Value *x) { return apply_node(f, g, x); }
+static void jit_bounded(int64_t n) { bounded(n); }
 static int jit_holds(GNode *g, Value **s) { return fg_bool(gform(g), s); }
 
 /* A quantifier's set as fast_quant takes it: NULL where it gives up, an
@@ -86,11 +104,48 @@ static Value *jit_record(Fast *f) {
     return r;
 }
 
+/* gn_member's set, its elements. */
+static Value *jit_elements(Value *t) {
+    if (!is_set(t) || user_set(t) || (t->kind == V_LAZY && t->lazy == L_FILTER && !t->u.l.b)) fg_bail();
+    return elements(t);
+}
+
 /* fg_cont once every variable has a value: g's conjuncts from i as
    formulas, then k's. */
 static int jit_formulas(GNode *g, int i, Value **s, GCont *k) {
     for (; i < g->n; i++) if (!fg_bool(gform(g->a[i]), s)) return 0;
     return fg_cont(s, k);
+}
+
+/* Conjunction g's conjuncts from i, as a node of the generator: the code
+   of g's from i its gen, their conjunction its formula, which fg_cont
+   tests once every variable has a value. Its gen is the uncompiled
+   conjuncts' until the code is loaded. */
+typedef struct { Fast f; GNode *g; int i; } JitRest;
+
+static Value *jit_rest_holds(Fast *f, Value **s) {   /* as fg_cont tests them: in order, NULL where one is not a Boolean */
+    JitRest *q = (JitRest *)f;
+    for (int j = q->i; j < q->g->n; j++) {
+        Value *v = RUN(gform(q->g->a[j]));
+        if (!v || v->kind != V_BOOL) return NULL;
+        if (!v->u.i) return FALSEV;
+    }
+    return TRUEV;
+}
+
+static int jit_rest_gen(GNode *r, Value **s, GCont *k) {
+    JitRest *q = (JitRest *)r->f;
+    GCont c[q->g->n];
+    for (int j = q->g->n - 1; j >= q->i; j--) c[j] = (GCont){q->g->a[j], k, NULL}, k = &c[j];
+    return fg_cont(s, k);
+}
+
+static GNode *jit_rest(GNode *g, int i) {
+    JitRest *q = xcalloc(1, sizeof *q);
+    q->f.run = jit_rest_holds, q->g = g, q->i = i;
+    GNode *r = gnode(jit_rest_gen, 0);
+    r->f = &q->f, r->inst = g->inst;
+    return r;
 }
 
 /* The nodes the generated code knows, and how many it inlines. */
@@ -99,12 +154,13 @@ static int jit_apply_kind(FastFn r) { return r == fr_apply || r == fr_apply_var 
 
 static int jit_known(Fast *f) {
     FastFn r = f->run;
-    for (int i = 0; i < f->n; i++) if (!f->a[i]) return 0;   /* of a compilation given up */
+    for (int i = 0; i < f->n; i++) if (!f->a[i] && (r != fr_case || i % 2)) return 0;   /* of a compilation given up; a CASE's OTHER has none */
     if (jit_intk(r) || jit_apply_kind(r) || r == fr_dot || r == fr_dot_slot || r == fr_kept_var) return 1;
     if (r == fr_intop) return f->i == '<' || f->i == 'l' || f->i == '>' || f->i == 'g' || f->i == '+' || f->i == '-' || f->i == '*';
     return r == fr_const || r == fr_var || r == fr_slot || r == fr_and || r == fr_or || r == fr_not || r == fr_implies ||
            r == fr_equiv || r == fr_eq || r == fr_eq_atom || r == fr_if || r == fr_in || r == fr_in_const ||
            r == fr_forall || r == fr_exists || r == fr_except || r == fr_indomain || r == fr_tuple || r == fr_record ||
+           r == fr_kept || r == fr_let || r == fr_letdef || r == fr_case || r == fr_choose || r == fr_primed || r == fr_primed_expr || r == fr_filter ||
            (r == fr_eq_except && f->a[1]->run == fr_except && jit_known(f->a[1]));
 }
 
@@ -342,6 +398,51 @@ static int jit_expr(JitOut *o, Fast *f) {
             buf_printf(b, "if (!t%d) { t%d = 0; goto L%d; }\nVALSW(t%d)[%d] = t%d;\n", x, t, l, t, r == fr_tuple ? i : f->slot[i], x);
         }
         buf_printf(b, "L%d:;\n", l);
+    } else if (r == fr_primed) {   /* x': NULL until assigned */
+        buf_printf(b, "V *t%d = *A->next ? (*A->next)[%d] : 0;\n", t, f->i);
+    } else if (r == fr_kept) {   /* the definition's value for this state, else its body, by its run, in slots of its own */
+        buf_printf(b, "V *t%d;\nif (STAMP(%d) == *A->stamp) t%d = KEPT(%d);\nelse {\nV *own[%d];\nt%d = RUNS(%d, own);\n", t, k, t, k, f->i + 1, t, jit_number(f->a[0]));
+        buf_printf(b, "if (t%d && K(t%d) == 0) STAMP(%d) = *A->stamp, KEPT(%d) = t%d;\n}\n", t, t, k, k, t);
+    } else if (r == fr_letdef) {   /* computed where first used, by its run */
+        buf_printf(b, "V *t%d = s[%d];\nif (!t%d) t%d = s[%d] = RUN(%d);\n", t, f->i, t, t, f->i, jit_number(f->a[0]));
+    } else if (r == fr_let) {
+        for (int j = 0; j < f->i; j++) buf_printf(b, "s[%d] = 0;\n", f->slot[j]);
+        buf_printf(b, "V *t%d = t%d;\n", t, jit_expr(o, f->a[0]));
+    } else if (r == fr_case) {   /* each condition then its value, OTHER's at once; none TRUE, NULL */
+        int l = o->label++;
+        buf_printf(b, "V *t%d = 0;\n", t);
+        for (int i = 0; i + 1 < f->n; i += 2) {
+            if (!f->a[i]) {
+                buf_printf(b, "t%d = t%d;\ngoto L%d;\n", t, jit_expr(o, f->a[i + 1]), l);
+                break;
+            }
+            int x = jit_expr(o, f->a[i]);
+            buf_printf(b, "if (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) {\n", x, x, l, x);
+            buf_printf(b, "t%d = t%d;\ngoto L%d;\n}\n", t, jit_expr(o, f->a[i + 1]), l);
+        }
+        buf_printf(b, "L%d:;\n", l);
+    } else if (r == fr_choose) {   /* the first element in its set's order for which P holds; none, NULL */
+        int l = o->label++, x = jit_expr(o, f->a[0]), q = o->tmp++;
+        buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\nV *t%d = A->quant(t%d, 0);\nif (!t%d) goto L%d;\n", t, x, l, q, x, q, l);
+        buf_printf(b, "for (int i%d = 0; i%d < N(t%d); i%d++) {\ns[%d] = ELEMS(t%d)[i%d];\n", q, q, q, q, f->i, q, q);
+        int v = jit_expr(o, f->a[1]);
+        buf_printf(b, "if (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) { t%d = ELEMS(t%d)[i%d]; goto L%d; }\n}\nL%d:;\n", v, v, l, v, t, q, q, l, l);
+    } else if (r == fr_filter) {   /* over a set held as its elements or an interval; any other the interpreter's */
+        int l = o->label++, x = jit_expr(o, f->a[0]);
+        buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\nif (K(t%d) != %d && (K(t%d) != %d || MADE(t%d) == %d)) { t%d = RUN(%d); goto L%d; }\n",
+                   t, x, l, x, V_INTERVAL, x, V_SET, x, MADE_HELD, t, jit_number(f->a[2]), l);
+        buf_printf(b, "LIST out%d = {0};\nint64_t n%d = K(t%d) == %d ? (HI(t%d) >= LO(t%d) ? HI(t%d) - LO(t%d) + 1 : 0) : N(t%d);\n", t, t, x, V_INTERVAL, x, x, x, x, x);
+        buf_printf(b, "for (int64_t j%d = 0; j%d < n%d; j%d++) {\nV *x%d = s[%d] = K(t%d) == %d ? A->mk_int(LO(t%d) + j%d) : ELEMS(t%d)[j%d];\n",
+                   t, t, t, t, t, f->i, x, V_INTERVAL, x, t, x, t);
+        int p = jit_expr(o, f->a[1]);
+        buf_printf(b, "if (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) A->list_add(&out%d, x%d), A->bounded(out%d.n);\n}\nt%d = A->list_set(&out%d);\nL%d:;\n",
+                   p, p, l, p, t, t, t, t, t, l);
+    } else if (r == fr_primed_expr) {   /* e in the next state, as fast_primed: once it has every value */
+        buf_printf(b, "V *t%d = 0;\nint n%d = 0;\nif (*A->next) while (n%d < *A->nvars && (*A->next)[n%d]) n%d++;\n", t, t, t, t, t);
+        buf_printf(b, "if (*A->next && n%d == *A->nvars) {\nV **cur%d = *A->cur, **next%d = *A->next;\n", t, t, t);
+        buf_printf(b, "*A->cur = next%d, *A->next = 0, (*A->shifted)++, (*A->level)++, (*A->stamp)++;\n", t);
+        int y = jit_expr(o, f->a[0]);
+        buf_printf(b, "*A->cur = cur%d, *A->next = next%d, (*A->shifted)--, (*A->level)--, (*A->stamp)++;\nt%d = t%d;\n}\n", t, t, t, y);
     }
     return t;
 }
@@ -390,12 +491,53 @@ static void jit_gen_holds(JitOut *o, GNode *c) {
     } else buf_printf(o->b, "if (!A->holds(A->gn[%d], s)) return 0;\n", jit_gnumber(c));
 }
 
+/* Code running conjunct c, none of those jit_gen runs, as its gen does:
+   going on to next, the conjuncts after it, or giving them to another
+   gen as kc. */
+static void jit_gen_other(JitOut *o, GNode *c, const char *next, const char *kc) {
+    Buf *b = o->b;
+    if (c->gen == gn_member) {   /* x' \in S: each element assigned in turn */
+        buf_printf(b, "if (SUCC[%d]) {\n", c->var);
+        jit_gen_holds(o, c);
+        buf_printf(b, "return %s;\n}\n", next);
+        int t = jit_expr(o, c->x);
+        buf_printf(b, "if (!t%d) A->bail();\nV *e = A->elements(t%d);\n", t, t);
+        buf_printf(b, "for (int i = 0; i < N(e); i++) {\nSUCC[%d] = ELEMS(e)[i];\n(*A->assigned)++;\nint r = %s;\nSUCC[%d] = 0;\n(*A->assigned)--;\nif (r) return 1;\n}\nreturn 0;\n",
+                   c->var, next, c->var);
+    } else if (c->gen == gn_if || c->gen == gn_implies) {   /* the branch its condition picks; =>, the rest where FALSE */
+        int t = jit_expr(o, c->x);
+        buf_printf(b, "if (!t%d || K(t%d) != 0) A->bail();\nif (I(t%d)) return GEN(%d, %s);\n", t, t, t, jit_gnumber(c->a[0]), kc);
+        if (c->gen == gn_if) buf_printf(b, "return GEN(%d, %s);\n", jit_gnumber(c->a[1]), kc);
+        else buf_printf(b, "return %s;\n", next);
+    } else if (c->gen == gn_or) {   /* each disjunct, up to one that stops */
+        for (int i = 0; i < c->n; i++) buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gnumber(c->a[i]), kc);
+        buf_puts(b, "return 0;\n");
+    } else if (c->gen == gn_exists && c->nhoist >= 0) {   /* the sets, each with elements, the conjuncts hoisted, then each binding as fast_quant orders them */
+        int nb = c->n, q[16];
+        for (int j = 0; j < nb; j++) {
+            int x = jit_expr(o, c->sets[j]);
+            q[j] = o->tmp++;
+            buf_printf(b, "if (!t%d) A->bail();\nV *t%d = A->quant(t%d, %d);\nif (!t%d) A->bail();\nif (!N(t%d)) return 0;\nint i%d = 0;\n",
+                       x, q[j], x, nb == 1, q[j], q[j], q[j]);
+        }
+        for (int h = 0; h < c->nhoist; h++) jit_gen_holds(o, c->a[0]->a[h]);
+        buf_puts(b, "for (;;) {\n");
+        if (nb == 1) buf_printf(b, "s[%d] = K(t%d) == %d ? INT(LO(t%d) + i%d) : ELEMS(t%d)[i%d];\n", c->slot[0], q[0], V_INTERVAL, q[0], q[0], q[0], q[0]);
+        else for (int j = 0; j < nb; j++) buf_printf(b, "s[%d] = ELEMS(t%d)[i%d];\n", c->slot[j], q[j], q[j]);
+        buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gnumber(c->nhoist ? c->rest : c->a[0]), kc);
+        for (int j = 0; j < nb; j++) buf_printf(b, "if (++i%d < N(t%d)) continue;\ni%d = 0;\n", q[j], q[j], q[j]);
+        buf_puts(b, "return 0;\n}\n");
+    } else buf_printf(b, "return GEN(%d, %s);\n", jit_gnumber(c), kc);
+}
+
 /* Conjunction g, number G, as gn_and: a function of each conjunct, which
-   goes on to the next as fg_cont would (G_i the conjuncts from i, G_n k). */
+   goes on to the next as fg_cont would (G_i the conjuncts from i, G_n k);
+   aG, gn_and_after's; rR, a conjunct's own gen goes on to as node R. */
 static void jit_gen(Buf *b, GNode *g, int G) {
     int n = g->n;
     for (int i = 0; i <= n; i++) buf_printf(b, "static int g%d_%d(V **s, GC *k);\n", G, i);
     buf_printf(b, "int g%d(void *g, V **s, GC *k) {\n(void)g;\nreturn g%d_0(s, k);\n}\n", G, G);
+    buf_printf(b, "int a%d(void *g, V **s) {\n(void)g;\nreturn g%d_1(s, 0);\n}\n", G, G);
     for (int i = 0; i < n; i++) {
         GNode *c = g->a[i];
         JitOut o = {b, 0, 0};
@@ -421,15 +563,12 @@ static void jit_gen(Buf *b, GNode *g, int G) {
                            v, v, v, v, v, v);
             }
             buf_printf(b, "*A->assigned += m;\nr = %s;\n*A->assigned -= m;\nout:\nwhile (m) SUCC[set[--m]] = 0;\nreturn r;\n", next);
-        } else {   /* its own gen, given the conjuncts after it */
-            int C = jit_gnumber(c), m = n - 1 - i;
-            if (m) buf_printf(b, "GC c[%d];\n", m);
-            for (int j = n - 1; j > i; j--) {
-                int at = j - i - 1;
-                if (j == n - 1) buf_printf(b, "c[%d] = (GC){A->gn[%d], k, 0};\n", at, jit_gnumber(g->a[j]));
-                else buf_printf(b, "c[%d] = (GC){A->gn[%d], &c[%d], 0};\n", at, jit_gnumber(g->a[j]), at + 1);
-            }
-            buf_printf(b, "return GEN(%d, %s);\n", C, m ? "&c[0]" : "k");
+        } else if (i == n - 1 || c->gen == gn_member) jit_gen_other(&o, c, next, "k");
+        else {   /* the conjuncts after it given to gens as node R */
+            int R = jit_gnumber(jit_rest(g, i + 1));
+            buf_printf(b, "GC c = {A->gn[%d], k, 0};\n", R);
+            jit_gen_other(&o, c, next, "&c");
+            buf_printf(b, "}\nint r%d(void *g, V **s, GC *k) {\n(void)g;\nreturn g%d_%d(s, k);\n", R, G, i + 1);
         }
         buf_puts(b, "}\n");
     }
@@ -453,26 +592,30 @@ static void jit_compile(void) {
     for (jit_index_cap = 64; jit_index_cap < 4 * (size_t)n; jit_index_cap *= 2) {}
     jit_index = xcalloc(jit_index_cap, sizeof *jit_index);
     for (int i = 0; i < n; i++) jit_number(jit_built[i]);
-    /* below: a node a known node computes in its own code; a root, a known node not below one */
+    /* below: 1 where a known node computes it in its own code, 2 where a node calls its run;
+       a root, a known node no other computes in its code alone (a node can have more parents than one) */
     char *below = xcalloc((size_t)n, 1);
     for (int i = 0; i < n; i++) {
         Fast *f = jit_built[i];
-        if (!jit_known(f) || f->run == fr_apply_var_slot || f->run == fr_dot_slot || f->run == fr_kept_var) continue;
+        int in = jit_known(f) && f->run != fr_apply_var_slot && f->run != fr_dot_slot && f->run != fr_kept_var && f->run != fr_kept && f->run != fr_letdef;
         int from = f->run == fr_apply_var, to = f->run == fr_eq_atom || f->run == fr_in_const || jit_intk(f->run) || f->run == fr_dot ? 1 : f->n;
-        for (int c = from; c < to; c++) {
+        for (int c = 0; c < f->n; c++) {
+            if (!f->a[c]) continue;   /* OTHER, or of a compilation given up */
             int k = jit_number(f->a[c]);
-            if (k < n) below[k] = 1;
+            if (k < n) below[k] |= in && c >= from && c < to ? 1 : 2;
         }
     }
     Buf b = {0};
     buf_puts(&b, "#include <stdint.h>\ntypedef struct V V;\ntypedef V *(*Fn)(void *, V **);\n");
     buf_puts(&b, "typedef struct GC { void *g; struct GC *next; V **vals; } GC;\ntypedef int (*GenF)(void *, V **, GC *);\n");
+    buf_puts(&b, "typedef struct { V **v; int n, cap; } LIST;\n");
     buf_printf(&b, "typedef struct { V *t, *f, ***cur, ***next, **consts; void **nodes; int (*eq)(V *, V *); int (*in)(V *, V *); V *(*mk_int)(int64_t); int *wide;\n"
                "  V *(*apply)(void *, V *, V *); int (*index)(V *, V *); V **small; int *assigned, *nvars; V ***succ; void **gn;\n"
                "  int (*cont)(V **, GC *); int (*holds)(void *, V **); int (*formulas)(void *, int, V **, GC *); void (*bail)(void);\n"
                "  V *(*quant)(V *, int);\n"
                "  V **at, **at_value; V *(*update)(V *, int, V *, V *); int (*member)(V *, V *); V *(*domain)(V *); V *(*mk_tuple)(int);\n"
-               "  V *(*record)(void *); } Api;\n");
+               "  V *(*record)(void *); V *(*elements)(V *); unsigned *stamp; int *shifted; int64_t *level;\n"
+               "  void (*list_add)(LIST *, V *); void (*bounded)(int64_t); V *(*list_set)(LIST *); } Api;\n");
     buf_printf(&b, "static Api *A;\nvoid jit_init(Api *a) { A = a; }\n");
     buf_printf(&b, "#define K(v) (*(const unsigned char *)(v))\n#define I(v) (*(const int64_t *)((const char *)(v) + %zu))\n", offsetof(Value, u.i));
     buf_printf(&b, "#define MADE(v) (((const unsigned char *)(v))[%zu])\n#define N(v) (*(const int *)((const char *)(v) + %zu))\n",
@@ -481,9 +624,12 @@ static void jit_compile(void) {
                offsetof(Value, u.fcn.keys), offsetof(Value, u.fcn.vals));
     buf_printf(&b, "#define ELEMS(v) (*(V *const **)((const char *)(v) + %zu))\n#define LO(v) (*(const int64_t *)((const char *)(v) + %zu))\n",
                offsetof(Value, u.set.elems), offsetof(Value, u.range.lo));
+    buf_printf(&b, "#define HI(v) (*(const int64_t *)((const char *)(v) + %zu))\n", offsetof(Value, u.range.hi));
     buf_printf(&b, "#define RANGE(v) (((const unsigned char *)(v))[%zu])\n#define VALSW(v) (*(V ***)((char *)(v) + %zu))\n",
                offsetof(Value, range), offsetof(Value, u.fcn.vals));
-    buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUN(k) ((*(Fn *)A->nodes[k])(A->nodes[k], s))\n");
+    buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUNS(k, s) ((*(Fn *)A->nodes[k])(A->nodes[k], s))\n#define RUN(k) RUNS(k, s)\n");
+    buf_printf(&b, "#define STAMP(k) (*(unsigned *)((char *)A->nodes[k] + %zu))\n#define KEPT(k) (*(V **)((char *)A->nodes[k] + %zu))\n",
+               offsetof(Fast, stamp), offsetof(Fast, v));
     buf_puts(&b, "#define GEN(c, k) ((*(GenF *)A->gn[c])(A->gn[c], s, k))\n#define SUCC (*A->succ)\n");
     buf_puts(&b, "#define INT(v) ((v) >= -1 && (v) < 1023 && A->small[(v) + 1] ? A->small[(v) + 1] : A->mk_int(v))\n");
     buf_puts(&b, "#define EQ(x, y) ((x) == (y) || (K(x) == K(y) && K(x) <= 3 ? I(x) == I(y) : A->eq(x, y)))\n");
@@ -513,7 +659,7 @@ static void jit_compile(void) {
     int *roots = xcalloc((size_t)n, sizeof *roots), nroots = 0;
     for (int i = 0; i < n; i++) {
         Fast *f = jit_built[i];
-        if (below[i] || !jit_known(f) || f->run == fr_const || f->run == fr_var || f->run == fr_slot) continue;
+        if (below[i] == 1 || !jit_known(f) || f->run == fr_const || f->run == fr_var || f->run == fr_slot || f->run == fr_kept) continue;   /* fr_kept's run stays: kept_true tests it */
         JitOut o = {&b, 0, 0};
         buf_printf(&b, "V *j%d(void *f, V **s) {\n(void)f;\n", i);
         int t = jit_expr(&o, f);
@@ -523,6 +669,7 @@ static void jit_compile(void) {
     xfree(below);
     for (int i = 0; i < ngen; i++) jit_gen(&b, jit_gn[i], i);
     GNode **gn = jit_gn;
+    int ngn = njit_gn;
     jit_gn = NULL, capjit_gn = 0;
     Fast **nodes = jit_built;
     int all = njit_built;
@@ -542,7 +689,7 @@ static void jit_compile(void) {
             const char *cc = getenv("MANYAN_JIT_CC");
             pid_t pid = fork();
             if (pid == 0) {
-                execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O2", "-fPIC", "-shared", "-w", "-o", lib, src, (char *)NULL);
+                execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O1", "-fPIC", "-shared", "-w", "-o", lib, src, (char *)NULL);
                 _exit(127);
             }
             int status;
@@ -562,7 +709,8 @@ static void jit_compile(void) {
     for (int i = 0; i < all; i++) consts[i] = nodes[i]->v;
     *api = (JitApi){TRUEV, FALSEV, &cur_state, &next_state, consts, nodes, jit_eq, fast_in, mk_int, &wide_ints, jit_apply, fcn_index, small_ints,
                     &fg_assigned, &nvars, &succ, gn, fg_cont, jit_holds, jit_formulas, fg_bail, jit_quant,
-                    &fast_at, &at_value, fcn_update, set_member, fcn_domain, mk_tuple, jit_record};
+                    &fast_at, &at_value, fcn_update, set_member, fcn_domain, mk_tuple, jit_record, jit_elements,
+                    &fast_stamp, &shifted, &cur_level, list_add, jit_bounded, list_set};
     init(api);
     for (int r = 0; r < nroots; r++) {
         char name[32];
@@ -570,11 +718,24 @@ static void jit_compile(void) {
         FastFn fn = (FastFn)dlsym(h, name);
         if (fn) nodes[roots[r]]->run = fn;
     }
+    for (int i = ngen; i < ngn; i++) {   /* the conjuncts' rests first: a conjunction's code goes on to them */
+        char name[32];
+        snprintf(name, sizeof name, "r%d", i);
+        GenFn fn = gn[i]->gen == jit_rest_gen ? (GenFn)dlsym(h, name) : NULL;
+        if (fn) gn[i]->gen = fn;
+    }
     for (int i = 0; i < ngen; i++) {
         char name[32];
         snprintf(name, sizeof name, "g%d", i);
         GenFn fn = (GenFn)dlsym(h, name);
-        if (fn) gn[i]->gen = fn;
+        snprintf(name, sizeof name, "a%d", i);
+        int (*after)(GNode *, Value **) = (int (*)(GNode *, Value **))dlsym(h, name);
+        if (!fn || !after) continue;
+        for (int a = 0; a < nactions; a++) {   /* fast_expand's, where the guard holds */
+            FastAct *fa = actions[a].fast;
+            if (fa && fa->root == gn[i] && fa->after) fa->after = after;
+        }
+        gn[i]->gen = fn;
     }
     xfree(roots);
 }
