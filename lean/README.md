@@ -144,7 +144,10 @@ A property's verdict comes from the tableau (`Ref/Tableau.lean`).
 formula it is of (`number_spec`), and a behavior that satisfies a
 formula meets, at each step, one of the ways `expand` lists for it,
 putting off a `<>` only where it is not met then (`tableau_first`,
-`tableau_next`, by `expand_complete`). Where the search of the product
+`tableau_next`, by `expand_complete`). The search lists only the ways
+the step's atoms allow (`expandAt`): none through an atom the step does
+not meet, and none putting off a `<>` that its atoms show met
+(`expandAt_complete`). Where the search of the product
 with the state graph finds no fair cycle, `checkNone` checks what it
 built: the edges from every node, ranks no edge rises along, and for
 each rank a `<>` that its edges all put off. Then no path of the graph
@@ -160,7 +163,8 @@ normal form, its definitions expanded and its parts of constant level
 folded (`Ref/Temporal.lean`). It holds of a behavior just where the
 property means it does, `[]` as `Ltl.Sat` has it, and `<>F == ~[]~F`,
 `F ~> G == [](F => <>G)`, `WF_v(A) == []([]ENABLED <<A>>_v =>
-<><<A>>_v)` and `SF_v(A) == []<>ENABLED <<A>>_v => []<><<A>>_v` as
+<><<A>>_v)` (written `[]<>(~ENABLED <<A>>_v \/ <<A>>_v)`, one `<>` for the
+tableau to carry, `wf_logic`) and `SF_v(A) == []<>ENABLED <<A>>_v => []<><<A>>_v` as
 *Specifying Systems* defines them (`TSat`), of a behavior along which
 its atoms have values (`toLtl_sat`). A part folded is the same in every
 state: an expression of constant level, of no variable, prime, `ENABLED`

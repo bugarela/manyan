@@ -188,22 +188,17 @@ theorem pairs_of_mapM {β γ} {f : β → M γ} {R : β → γ → Prop} (hR : �
         simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
         exact .cons (hR x y hy) (pairs_of_mapM hR hys)
 
-/-- `WF`, as `toLtl` writes it, `[]<>~E \/ []<>A`, is `[]([]E => <>A)`. -/
+/-- `WF`, as `toLtl` writes it, `[]<>(~E \/ A)`, is `[]([]E => <>A)`. -/
 theorem wf_logic (E A : Nat → Prop) :
-    ((∀ i, ∃ j, ¬ E (i + j)) ∨ ∀ i, ∃ j, A (i + j)) ↔ ∀ i, (∀ j, E (i + j)) → ¬ ∀ j, ¬ A (i + j) := by
+    (∀ i, ∃ j, ¬ E (i + j) ∨ A (i + j)) ↔ ∀ i, (∀ j, E (i + j)) → ¬ ∀ j, ¬ A (i + j) := by
   constructor
-  · rintro (h | h) i hE hA
-    · obtain ⟨j, hj⟩ := h i; exact hj (hE j)
-    · obtain ⟨j, hj⟩ := h i; exact hA j hj
-  · intro h
-    by_cases hc : ∀ i, ∃ j, ¬ E (i + j)
-    · exact .inl hc
-    · right; intro i
-      obtain ⟨i0, hi0⟩ := Classical.not_forall.1 hc
-      have hall : ∀ j, E (i0 + i + j) := fun j => Classical.byContradiction fun hn =>
-        hi0 ⟨i + j, by rwa [Nat.add_assoc] at hn⟩
-      obtain ⟨j, hj⟩ := Classical.not_forall_not.1 (h (i0 + i) hall)
-      exact ⟨i0 + j, by rw [show i + (i0 + j) = i0 + i + j by omega]; exact hj⟩
+  · intro h i hE hA
+    obtain ⟨j, hj | hj⟩ := h i
+    · exact hj (hE j)
+    · exact hA j hj
+  · intro h i
+    refine Classical.byContradiction fun hn => h i (fun j => ?_) fun j hA => hn ⟨j, .inr hA⟩
+    exact Classical.byContradiction fun hE => hn ⟨j, .inl hE⟩
 
 /-- `SF`, as `toLtl` writes it, `<>[]~E \/ []<>A`, is `[]<>E => []<>A`. -/
 theorem sf_logic (E A : Nat → Prop) :
@@ -360,23 +355,17 @@ theorem toLtl_sat {O w n} (ρ : Env) (pos : Bool) (e : Expr) (depth : Nat) {f : 
     have ha : ∀ X {i j}, Atom (tie O w n) ρ X (fun k => b (i + (j + k))) ↔ Atom (tie O w n) ρ X (fun k => b (i + j + k)) := by
       intro X i j; simp only [Nat.add_assoc]
     simp only [ha]
+    have wf := wf_logic (fun m => Atom (tie O w n) ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) fun k => b (m + k))
+      (fun m => Atom (tie O w n) ρ (.op "<<A>>_" [a.unmark, v]) fun k => b (m + k))
     cases pos
     · simp only [Bool.false_eq_true, ite_false, Bool.not_false] at hv ⊢
-      rw [conj_iff (A := ∃ i, ∀ j, Atom (tie O w n) ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) (fun k => b (i + j + k)))
-        (B := ∃ i, ∀ j, ¬ Atom (tie O w n) ρ (.op "<<A>>_" [a.unmark, v]) (fun k => b (i + j + k)))
-        (fun h => by simp only [Ltl.Sat, Ltl.All] at h ⊢; simp [ix _ _ h])
-        (fun h => by simp only [Ltl.Sat, Ltl.All] at h ⊢; simp [ix _ _ h]) hv]
-      have := wf_logic (fun m => Atom (tie O w n) ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) fun k => b (m + k))
-        (fun m => Atom (tie O w n) ρ (.op "<<A>>_" [a.unmark, v]) fun k => b (m + k))
-      simp only [iff_false]; rw [← this]; simp only [not_or, Classical.not_forall, not_exists, Classical.not_not]
+      simp only [Ltl.Sat, Ltl.All] at hv ⊢
+      simp only [fun i j => conj_iff (b := fun k => b (i + (j + k))) (ix _ true) (ix _ false) hv]
+      rw [← wf]; simp
     · simp only [ite_true, Bool.not_true] at hv ⊢
-      rw [disj_iff (A := ∀ i, ∃ j, ¬ Atom (tie O w n) ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) (fun k => b (i + j + k)))
-        (B := ∀ i, ∃ j, Atom (tie O w n) ρ (.op "<<A>>_" [a.unmark, v]) (fun k => b (i + j + k)))
-        (fun h => by simp only [Ltl.Sat, Ltl.All] at h ⊢; simp [ix _ _ h])
-        (fun h => by simp only [Ltl.Sat, Ltl.All] at h ⊢; simp [ix _ _ h]) hv]
-      rw [wf_logic (fun m => Atom (tie O w n) ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) fun k => b (m + k))
-        (fun m => Atom (tie O w n) ρ (.op "<<A>>_" [a.unmark, v]) fun k => b (m + k))]
-      simp
+      simp only [Ltl.Sat, Ltl.All] at hv ⊢
+      simp only [fun i j => disj_iff (b := fun k => b (i + (j + k))) (ix _ false) (ix _ true) hv]
+      rw [← wf]; simp
   · -- SF_v(a)
     next v a =>
     simp only [pure, Except.pure, Except.ok.injEq] at h; subst h

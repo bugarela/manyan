@@ -915,34 +915,27 @@ variable (P : α → σ → σ → Bool) (b : Nat → σ) (E A : α)
 /-- Atoms of a Boolean of each step. -/
 def boolAtoms (a : α) (s t : σ) (pos : Bool) : Prop := P a s t = pos
 
-/-- `WF`, as `Ref/Check.lean` writes it, `<>[]E => []<>A`, is as
+/-- `WF`, as `Ref/Check.lean` writes it, `[]<>(~E \/ A)`, is as
 *Specifying Systems* defines it: `[]([]E => <>A)`. -/
 theorem wf_iff :
-    (Ltl.or (.always (.eventually (.atom E false))) (.always (.eventually (.atom A true)))).Sat
-      (boolAtoms P) b ↔
+    (Ltl.always (.eventually (.or (.atom E false) (.atom A true)))).Sat (boolAtoms P) b ↔
     ∀ i, (∀ j ≥ i, P E (b j) (b (j + 1))) → ∃ j ≥ i, P A (b j) (b (j + 1)) := by
   simp only [Ltl.Sat, boolAtoms, Nat.add_zero]
   constructor
-  · rintro (h | h) i hE
-    · obtain ⟨k, hk⟩ := h i
-      have := hE (i + k) (by omega)
+  · intro h i hE
+    obtain ⟨k, hk | hk⟩ := h i
+    · have := hE (i + k) (by omega)
       rw [Nat.add_assoc] at this; rw [this] at hk; cases hk
-    · obtain ⟨k, hk⟩ := h i
-      exact ⟨i + k, by omega, by rw [Nat.add_assoc]; exact hk⟩
-  · intro h
-    by_cases hE : ∀ i, ∃ k, P E (b (i + k)) (b (i + (k + 1))) = false
-    · exact .inl hE
-    · right
-      intro i
-      have ⟨i0, hi0⟩ := Classical.not_forall.1 hE
-      have hall : ∀ j ≥ i + i0, P E (b j) (b (j + 1)) := fun j hj => by
-        have := hi0
-        cases e : P E (b j) (b (j + 1))
-        · exact absurd ⟨j - i0, by rw [show i0 + (j - i0) = j by omega, ← Nat.add_assoc,
-            show i0 + (j - i0) = j by omega]; exact e⟩ this
-        · rfl
-      obtain ⟨j, hj, hA⟩ := h (i + i0) hall
-      exact ⟨j - i, by rw [show i + (j - i) = j by omega, ← Nat.add_assoc, show i + (j - i) = j by omega]; exact hA⟩
+    · exact ⟨i + k, by omega, by rw [Nat.add_assoc]; exact hk⟩
+  · intro h i
+    refine Classical.byContradiction fun hn => ?_
+    have hall : ∀ j ≥ i, P E (b j) (b (j + 1)) := fun j hj => by
+      cases e : P E (b j) (b (j + 1))
+      · exact absurd ⟨j - i, .inl (by rw [show i + (j - i) = j by omega, ← Nat.add_assoc,
+          show i + (j - i) = j by omega]; exact e)⟩ hn
+      · rfl
+    obtain ⟨j, hj, hA⟩ := h i hall
+    exact hn ⟨j - i, .inr (by rw [show i + (j - i) = j by omega, ← Nat.add_assoc, show i + (j - i) = j by omega]; exact hA)⟩
 
 /-- `SF`, as `Ref/Check.lean` writes it, `[]<>E => []<>A`, is as
 *Specifying Systems* defines it: `[]<>E` implies `[]<>A`. -/

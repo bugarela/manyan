@@ -166,31 +166,68 @@ theorem mem_insertSorted_of_mem {x j : Nat} : ∀ {l : List Nat}, j ∈ l → j 
         · exact .head _
         · exact .tail _ (mem_insertSorted_of_mem h)
 
-/-- Where `b` satisfies the obligations `todo`, `b`'s first step meets one
-of the ways `expand` lists, from a way it meets. -/
-theorem expand_complete : ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way.Met ns I b w →
-    ∃ w' ∈ expand ns todo w, Way.Met ns I b w' := by
+/-- Where `val` says of each atom what holds of `b`'s first step, so does
+`nowHolds`. -/
+theorem nowHolds_sound {val : Nat → Option Bool} (hv : ∀ i, val i = some true → HoldsAt ns I b i) :
+    ∀ i, nowHolds ns val i = true → ∀ f, Rep ns i f → f.Sat I b := by
+  intro i
+  induction i using nowHolds.induct ns with
+  | case1 i a pos hy =>
+    intro h f hr
+    rw [nowHolds, hy] at h
+    obtain ⟨f', r', s'⟩ := hv i (by simpa using h)
+    have e1 : f' = .atom a pos := by cases r' <;> simp_all
+    have e2 : f = .atom a pos := by cases hr <;> simp_all
+    rwa [e1, ← e2] at s'
+  | case2 i hy => intro _ f hr; cases hr <;> simp_all [Ltl.Sat]
+  | case3 i a c hy hlt ih1 ih2 =>
+    intro h f hr
+    rw [nowHolds, hy] at h; simp only [dite_eq_left hlt, Bool.and_eq_true] at h
+    obtain ⟨f1, f2, rfl, h1, h2⟩ := rep_and ns hr hy
+    exact ⟨ih1 h.1 _ h1, ih2 h.2 _ h2⟩
+  | case4 i a c hy hlt => intro h; rw [nowHolds, hy] at h; simp [hlt] at h
+  | case5 i a c hy hlt ih1 ih2 =>
+    intro h f hr
+    rw [nowHolds, hy] at h; simp only [dite_eq_left hlt, Bool.or_eq_true] at h
+    obtain ⟨f1, f2, rfl, h1, h2⟩ := rep_or ns hr hy
+    exact h.elim (fun h => .inl (ih1 h _ h1)) fun h => .inr (ih2 h _ h2)
+  | case6 i a c hy hlt => intro h; rw [nowHolds, hy] at h; simp [hlt] at h
+  | case7 i h1 h2 h3 h4 =>
+    intro h
+    rw [nowHolds] at h
+    split at h <;> simp_all
+
+/-- Where `b` satisfies the obligations `todo`, and `val` says of each atom
+what holds of `b`'s first step, that step meets one of the ways `expandAt`
+lists, from a way it meets. -/
+theorem expandAt_complete (val : Nat → Option Bool)
+    (hv : ∀ i, (val i = some true → HoldsAt ns I b i) ∧ (val i = some false → ¬ HoldsAt ns I b i)) :
+    ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way.Met ns I b w →
+    ∃ w' ∈ expandAt ns val todo w, Way.Met ns I b w' := by
   intro todo w
-  induction todo, w using expand.induct ns with
-  | case1 w => intro _ hw; exact ⟨w, by simp [expand], hw⟩
-  | case2 w y ys a pos hy ih =>
+  induction todo, w using expandAt.induct ns val with
+  | case1 w => intro _ hw; exact ⟨w, by simp [expandAt], hw⟩
+  | case2 w y ys a pos hy hf =>
+    intro ht _
+    exact absurd (ht y (.head _)) ((hv y).2 (by simpa using hf))
+  | case3 w y ys a pos hy hf ih =>
     intro ht hw
-    rw [expand, hy]; simp only
+    rw [expandAt, hy]; simp only [hf]
     refine ih (fun j hj => ht j (.tail _ hj)) ⟨fun j hj => ?_, hw.next, hw.deferred⟩
     rcases mem_insertSorted hj with rfl | hj
     · exact ht j (.head _)
     · exact hw.atoms j hj
-  | case3 w y ys hy ih =>
+  | case4 w y ys hy ih =>
     intro ht hw
-    rw [expand, hy]; simp only
+    rw [expandAt, hy]; simp only
     exact ih (fun j hj => ht j (.tail _ hj)) hw
-  | case4 w y ys hy =>
+  | case5 w y ys hy =>
     intro ht _
     obtain ⟨f, hr, hs⟩ := ht y (.head _)
     cases hr <;> simp_all [Ltl.Sat]
-  | case5 w y ys a c hy hlt ih =>
+  | case6 w y ys a c hy hlt ih =>
     intro ht hw
-    rw [expand, hy]; simp only [dite_eq_left hlt]
+    rw [expandAt, hy]; simp only [dite_eq_left hlt]
     obtain ⟨f, hr, hs⟩ := ht y (.head _)
     obtain ⟨f1, f2, rfl, h1, h2⟩ := rep_and ns hr hy
     refine ih (fun j hj => ?_) hw
@@ -199,15 +236,15 @@ theorem expand_complete : ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way
     rcases List.mem_cons.1 hj with rfl | hj
     · exact ⟨f2, h2, hs.2⟩
     · exact ht j (.tail _ hj)
-  | case6 w y ys a c hy hlt =>
+  | case7 w y ys a c hy hlt =>
     intro ht _
     obtain ⟨f, hr, _⟩ := ht y (.head _)
     have := rep_lt ns hr
     rw [hy] at this
     exact absurd this hlt
-  | case7 w y ys a c hy hlt ih1 ih2 =>
+  | case8 w y ys a c hy hlt ih1 ih2 =>
     intro ht hw
-    rw [expand, hy]; simp only [dite_eq_left hlt]
+    rw [expandAt, hy]; simp only [dite_eq_left hlt]
     obtain ⟨f, hr, hs⟩ := ht y (.head _)
     obtain ⟨f1, f2, rfl, h1, h2⟩ := rep_or ns hr hy
     rcases hs with hs | hs
@@ -221,15 +258,15 @@ theorem expand_complete : ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way
         · exact ⟨f2, h2, hs⟩
         · exact ht j (.tail _ hj)) hw
       exact ⟨w', List.mem_append_right _ hw', hm⟩
-  | case8 w y ys a c hy hlt =>
+  | case9 w y ys a c hy hlt =>
     intro ht _
     obtain ⟨f, hr, _⟩ := ht y (.head _)
     have := rep_lt ns hr
     rw [hy] at this
     exact absurd this hlt
-  | case9 w y ys a hy hlt ih =>
+  | case10 w y ys a hy hlt ih =>
     intro ht hw
-    rw [expand, hy]; simp only [dite_eq_left hlt]
+    rw [expandAt, hy]; simp only [dite_eq_left hlt]
     obtain ⟨f, hr, hs⟩ := ht y (.head _)
     obtain ⟨f1, rfl, h1⟩ := rep_always ns hr hy
     refine ih (fun j hj => ?_) ⟨hw.atoms, fun j hj => ?_, hw.deferred⟩
@@ -241,15 +278,24 @@ theorem expand_complete : ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way
         have := hs (1 + i)
         simpa [Nat.add_assoc] using this
       · exact hw.next j hj
-  | case10 w y ys a hy hlt =>
+  | case11 w y ys a hy hlt =>
     intro ht _
     obtain ⟨f, hr, _⟩ := ht y (.head _)
     have := rep_lt ns hr
     rw [hy] at this
     exact absurd this hlt
-  | case11 w y ys a hy hlt ih1 ih2 =>
+  | case12 w y ys a hy hlt hn ih =>
     intro ht hw
-    rw [expand, hy]; simp only [dite_eq_left hlt]
+    rw [expandAt, hy]; simp only [dite_eq_left hlt, hn, ite_true]
+    obtain ⟨f, hr, _⟩ := ht y (.head _)
+    obtain ⟨f1, rfl, h1⟩ := rep_eventually ns hr hy
+    refine ih (fun j hj => ?_) hw
+    rcases List.mem_cons.1 hj with rfl | hj
+    · exact ⟨f1, h1, nowHolds_sound ns I b (fun i h => (hv i).1 h) j hn f1 h1⟩
+    · exact ht j (.tail _ hj)
+  | case13 w y ys a hy hlt hn ih1 ih2 =>
+    intro ht hw
+    rw [expandAt, hy]; simp only [dite_eq_left hlt, hn]
     obtain ⟨f, hr, hs⟩ := ht y (.head _)
     obtain ⟨f1, rfl, h1⟩ := rep_eventually ns hr hy
     by_cases h0 : f1.Sat I b
@@ -277,12 +323,18 @@ theorem expand_complete : ∀ todo w, (∀ j ∈ todo, HoldsAt ns I b j) → Way
         · exact ⟨hm0.atoms, fun j hj => hm0.next j (mem_insertSorted_of_mem hj), hm0.deferred⟩
         · exact hm0)
       exact ⟨w', List.mem_append_right _ hw', hm⟩
-  | case12 w y ys a hy hlt =>
+  | case14 w y ys a hy hlt =>
     intro ht _
     obtain ⟨f, hr, _⟩ := ht y (.head _)
     have := rep_lt ns hr
     rw [hy] at this
     exact absurd this hlt
+
+/-- Where `b` satisfies the obligations `todo`, `b`'s first step meets one
+of the ways `expand` lists, from a way it meets. -/
+theorem expand_complete (todo w) (ht : ∀ j ∈ todo, HoldsAt ns I b j) (hw : Way.Met ns I b w) :
+    ∃ w' ∈ expand ns todo w, Way.Met ns I b w' :=
+  expandAt_complete ns I b _ (fun _ => ⟨fun h => (by cases h), fun h => (by cases h)⟩) todo w ht hw
 
 /-- Where a behavior satisfies `f`, its first step meets one of the ways
 of `f`'s root, numbered as `satisfiable` numbers it; and the obligations
@@ -352,30 +404,33 @@ theorem Kept.mono {ns : Array Node} {l l' : List Nat} {j} (h : Kept ns l j) (hl 
   h.imp (hl j) fun ⟨i, hi, e⟩ => ⟨i, hl i hi, e⟩
 
 /-- A `<>` a way puts off it also leaves to the next step, or a `[]` of it. -/
-theorem expand_deferred (ns : Array Node) : ∀ todo w, (∀ j ∈ w.deferred, Kept ns w.next j) →
-    ∀ w' ∈ expand ns todo w, ∀ j ∈ w'.deferred, Kept ns w'.next j := by
+theorem expandAt_deferred (ns : Array Node) (val : Nat → Option Bool) : ∀ todo w, (∀ j ∈ w.deferred, Kept ns w.next j) →
+    ∀ w' ∈ expandAt ns val todo w, ∀ j ∈ w'.deferred, Kept ns w'.next j := by
   intro todo w
-  induction todo, w using expand.induct ns with
-  | case1 w => intro h w' hw'; simp [expand] at hw'; subst hw'; exact h
-  | case2 w y ys a pos hy ih => intro h; rw [expand, hy]; exact ih h
-  | case3 w y ys hy ih => intro h; rw [expand, hy]; exact ih h
-  | case4 w y ys hy => intro _ w' hw'; rw [expand, hy] at hw'; cases hw'
-  | case5 w y ys a c hy hlt ih => intro h; rw [expand, hy]; simp only [dite_eq_left hlt]; exact ih h
-  | case6 w y ys a c hy hlt => intro _ w' hw'; rw [expand, hy] at hw'; simp [hlt] at hw'
-  | case7 w y ys a c hy hlt ih1 ih2 =>
+  induction todo, w using expandAt.induct ns val with
+  | case1 w => intro h w' hw'; simp [expandAt] at hw'; subst hw'; exact h
+  | case2 w y ys a pos hy hf => intro _ w' hw'; rw [expandAt, hy] at hw'; simp [hf] at hw'
+  | case3 w y ys a pos hy hf ih => intro h; rw [expandAt, hy]; simp only [hf]; exact ih h
+  | case4 w y ys hy ih => intro h; rw [expandAt, hy]; exact ih h
+  | case5 w y ys hy => intro _ w' hw'; rw [expandAt, hy] at hw'; cases hw'
+  | case6 w y ys a c hy hlt ih => intro h; rw [expandAt, hy]; simp only [dite_eq_left hlt]; exact ih h
+  | case7 w y ys a c hy hlt => intro _ w' hw'; rw [expandAt, hy] at hw'; simp [hlt] at hw'
+  | case8 w y ys a c hy hlt ih1 ih2 =>
     intro h w' hw'
-    rw [expand, hy] at hw'; simp only [dite_eq_left hlt] at hw'
+    rw [expandAt, hy] at hw'; simp only [dite_eq_left hlt] at hw'
     rcases List.mem_append.1 hw' with hw' | hw'
     · exact ih1 h w' hw'
     · exact ih2 h w' hw'
-  | case8 w y ys a c hy hlt => intro _ w' hw'; rw [expand, hy] at hw'; simp [hlt] at hw'
-  | case9 w y ys a hy hlt ih =>
-    intro h; rw [expand, hy]; simp only [dite_eq_left hlt]
+  | case9 w y ys a c hy hlt => intro _ w' hw'; rw [expandAt, hy] at hw'; simp [hlt] at hw'
+  | case10 w y ys a hy hlt ih =>
+    intro h; rw [expandAt, hy]; simp only [dite_eq_left hlt]
     exact ih fun j hj => (h j hj).mono fun _ h => mem_insertSorted_of_mem h
-  | case10 w y ys a hy hlt => intro _ w' hw'; rw [expand, hy] at hw'; simp [hlt] at hw'
-  | case11 w y ys a hy hlt ih1 ih2 =>
+  | case11 w y ys a hy hlt => intro _ w' hw'; rw [expandAt, hy] at hw'; simp [hlt] at hw'
+  | case12 w y ys a hy hlt hn ih =>
+    intro h; rw [expandAt, hy]; simp only [dite_eq_left hlt, hn, ite_true]; exact ih h
+  | case13 w y ys a hy hlt hn ih1 ih2 =>
     intro h w' hw'
-    rw [expand, hy] at hw'; simp only [dite_eq_left hlt] at hw'
+    rw [expandAt, hy] at hw'; simp only [dite_eq_left hlt, hn] at hw'
     rcases List.mem_append.1 hw' with hw' | hw'
     · exact ih1 h w' hw'
     · refine ih2 (fun j hj => ?_) w' hw'
@@ -389,7 +444,7 @@ theorem expand_deferred (ns : Array Node) : ∀ todo w, (∀ j ∈ w.deferred, K
       · rcases mem_insertSorted hj with rfl | hj
         · exact .inl (mem_insertSorted_self _ _)
         · exact (h j hj).mono fun _ h => mem_insertSorted_of_mem h
-  | case12 w y ys a hy hlt => intro _ w' hw'; rw [expand, hy] at hw'; simp [hlt] at hw'
+  | case14 w y ys a hy hlt => intro _ w' hw'; rw [expandAt, hy] at hw'; simp [hlt] at hw'
 
 theorem allM_true {α : Type} {f : α → M Bool} {l : List α} (h : l.allM f = .ok true) :
     ∀ x ∈ l, f x = .ok true := by
@@ -441,11 +496,36 @@ theorem mapM_ok_mem {α β} {f : α → M β} : ∀ {l : List α} {r}, l.mapM f 
         · exact ⟨b, ea⟩
         · exact mapM_ok_mem el x hx
 
+/-- What `rowVal` says of a node, of the row of a step: an atom's answer there. -/
+theorem rowVal_spec {s t i v} (h : rowVal ns (ns.map (nodeAt c g s t)) i = some v) :
+    ∃ e pos, ns[i]! = .atom e pos ∧ ∃ u, g.atom c e s t = .ok u ∧ (u == pos) = v := by
+  unfold rowVal at h
+  split at h
+  · next e pos hy =>
+    split at h
+    · next u hu =>
+      cases h
+      have hi : i < ns.size := by
+        rcases Nat.lt_or_ge i ns.size with hi | hi
+        · exact hi
+        · rw [Array.getElem?_eq_none (by simpa using hi)] at hu; cases hu
+      rw [Array.getElem?_map, Array.getElem?_eq_getElem hi] at hu
+      simp only [Option.map_some, Option.some.injEq] at hu
+      rw [← getElem!_pos ns i hi, hy] at hu
+      unfold nodeAt at hu
+      simp only [bind, Except.bind, pure, Except.pure] at hu
+      split at hu
+      · cases hu
+      · next x hx => cases hu; exact ⟨e, pos, hy, x, hx, rfl⟩
+    · cases h
+  · cases h
+
 theorem checkNone_facts (h : checkNone c g ns root find nodes edges comp block = .ok true) :
     (∀ v < nodes.size, ∀ p ∈ edges[v]!, p.1 < nodes.size ∧ comp[p.1]! ≤ comp[v]! ∧
       (comp[p.1]! = comp[v]! → ∃ e, block[comp[v]!]! = some e ∧ e ∈ p.2)) ∧
     (∀ s ∈ g.init, ∃ i < nodes.size, nodes[i]! = (s, [root])) ∧
-    (∀ i < nodes.size, ∀ w ∈ expand ns nodes[i]!.2 ⟨[], [], []⟩, ∀ t ∈ g.succ[nodes[i]!.1]!,
+    (∀ i < nodes.size, ∀ t ∈ g.succ[nodes[i]!.1]!,
+      ∀ w ∈ expandAt ns (rowVal ns (ns.map (nodeAt c g nodes[i]!.1 t))) nodes[i]!.2 ⟨[], [], []⟩,
       (∀ a ∈ w.atoms, ∀ e pos, ns[a]! = .atom e pos → g.atom c e nodes[i]!.1 t = .ok pos) →
       ∃ j < nodes.size, (j, w.deferred) ∈ edges[i]! ∧ nodes[j]! = (t, w.next)) ∧
     (∀ s < g.succ.size, ∀ t ∈ g.succ[s]!, ∀ i < ns.size, ∃ v, nodeAt c g s t ns[i]! = .ok v) := by
@@ -462,7 +542,7 @@ theorem checkNone_facts (h : checkNone c g ns root find nodes edges comp block =
     | error => rw [hx] at h; cases h
     | ok a => rw [hx] at h; exact ⟨a, rfl, h⟩
   obtain ⟨_, hrows, h⟩ := peel h
-  refine ⟨fun v hv p hp => ?_, fun s hs => ?_, fun i hi w hw t ht hm => ?_, fun s hs t ht i hi => ?_⟩
+  refine ⟨fun v hv p hp => ?_, fun s hs => ?_, fun i hi t ht w hw hm => ?_, fun s hs t ht i hi => ?_⟩
   · have := List.all_eq_true.1 hr v (List.mem_range.2 hv)
     have := List.all_eq_true.1 this p hp
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, bne_iff_ne, ne_eq] at this
@@ -488,7 +568,7 @@ theorem checkNone_facts (h : checkNone c g ns root find nodes edges comp block =
           Array.getElem_mapIdx]
         exact List.mem_map.2 ⟨t, ht, rfl⟩
       · rw [getElem!_neg g.succ _ hs] at ht; cases ht
-    have h1 := allM_true (allM_true (allM_true h i (List.mem_range.2 hi)) w hw) _ hrow
+    have h1 := allM_true (allM_true (allM_true h i (List.mem_range.2 hi)) _ hrow) w hw
     have hd : ∀ a, (ns.map (nodeAt c g nodes[i]!.1 t)).getD a (nodeAt c g nodes[i]!.1 t ns[a]!) =
         nodeAt c g nodes[i]!.1 t ns[a]! := fun a => by
       by_cases ha : a < ns.size
@@ -535,9 +615,25 @@ theorem tableau_none {f : Formula} (hroot : Rep ns root f)
   intro hs
   obtain ⟨ranked, rooted, closed, -⟩ := checkNone_facts c g ns root find nodes edges comp block hc
   let I : Expr × Env → Nat → Nat → Bool → Prop := fun a s t pos => g.atom c a s t = .ok pos
+  -- what each step says of the atoms, as `checkNone` reads it
+  let V : Nat → Nat → Option Bool := fun k => rowVal ns (ns.map (nodeAt c g (b k) (b (k + 1))))
+  have hV : ∀ k i, (V k i = some true → HoldsAt ns I (fun m => b (k + m)) i) ∧
+      (V k i = some false → ¬ HoldsAt ns I (fun m => b (k + m)) i) := by
+    intro k i
+    refine ⟨fun h => ?_, fun h hh => ?_⟩
+    · obtain ⟨e, pos, hy, u, hu, he⟩ := rowVal_spec c g ns h
+      refine ⟨.atom e pos, .atom hy, ?_⟩
+      simp only [Ltl.Sat, I, Nat.add_zero]
+      rw [hu]; simpa using he
+    · obtain ⟨e, pos, hy, u, hu, he⟩ := rowVal_spec c g ns h
+      obtain ⟨f', hr, hsat⟩ := hh
+      have : f' = .atom e pos := by cases hr <;> simp_all
+      subst this
+      simp only [Ltl.Sat, I, Nat.add_zero] at hsat
+      rw [hu] at hsat; cases hsat; simp at he
   have ways : ∀ k o, (∀ j ∈ o, HoldsAt ns I (fun m => b (k + m)) j) →
-      ∃ w ∈ expand ns o ⟨[], [], []⟩, Way.Met ns I (fun m => b (k + m)) w := fun k o h =>
-    expand_complete ns I _ o _ h ⟨fun _ h => (nomatch h), fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
+      ∃ w ∈ expandAt ns (V k) o ⟨[], [], []⟩, Way.Met ns I (fun m => b (k + m)) w := fun k o h =>
+    expandAt_complete ns I _ (V k) (hV k) o _ h ⟨fun _ h => (nomatch h), fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
   -- the obligations at each step, and the way the behavior meets them
   let W : Nat → List Nat → Way := fun k o =>
     if h : ∀ j ∈ o, HoldsAt ns I (fun m => b (k + m)) j then Classical.choose (ways k o h) else ⟨[], [], []⟩
@@ -560,7 +656,7 @@ theorem tableau_none {f : Formula} (hroot : Rep ns root f)
       have hfun : (fun m => b (k + (1 + m))) = (fun m => b (k + 1 + m)) := by
         funext m; congr 1; omega
       simpa only [hfun] using this
-  have hW : ∀ k, W k (O k) ∈ expand ns (O k) ⟨[], [], []⟩ ∧ Way.Met ns I (fun m => b (k + m)) (W k (O k)) := by
+  have hW : ∀ k, W k (O k) ∈ expandAt ns (V k) (O k) ⟨[], [], []⟩ ∧ Way.Met ns I (fun m => b (k + m)) (W k (O k)) := by
     intro k
     simp only [W]; rw [dite_eq_left (hO k)]
     exact Classical.choose_spec (ways k (O k) (hO k))
@@ -569,7 +665,7 @@ theorem tableau_none {f : Formula} (hroot : Rep ns root f)
       ∃ j < nodes.size, (j, (W k (O k)).deferred) ∈ edges[i]! ∧ nodes[j]! = (b (k + 1), O (k + 1)) := by
     intro k i hi hn
     obtain ⟨hmem, hmet⟩ := hW k
-    have := closed i hi (W k (O k)) (by rw [hn]; exact hmem) (b (k + 1)) (by rw [hn]; exact hstep k)
+    have := closed i hi (b (k + 1)) (by rw [hn]; exact hstep k) (W k (O k)) (by rw [hn]; exact hmem)
       (fun a ha e pos hy => by
         obtain ⟨f', hr, hsat⟩ := hmet.atoms a ha
         have : f' = .atom e pos := by cases hr <;> simp_all
@@ -611,7 +707,7 @@ theorem tableau_none {f : Formula} (hroot : Rep ns root f)
   -- that <> holds from step K + 1, though put off at every step from K
   obtain ⟨g0, r0, -⟩ := (hW K).2.deferred e hdK
   have hn : Kept ns (W K (O K)).next e :=
-    expand_deferred ns _ _ (fun _ h => by simp at h) _ (hW K).1 e hdK
+    expandAt_deferred ns (V K) _ _ (fun _ h => by simp at h) _ (hW K).1 e hdK
   have s1 : g0.eventually.Sat I (fun m => b (K + 1 + m)) := by
     rcases hn with hn | ⟨i, hi, ha⟩
     · obtain ⟨f1, r1, s1⟩ := hO (K + 1) e hn

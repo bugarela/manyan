@@ -506,10 +506,11 @@ def toLtl (c : Ctx) (ρ : Env) (pos : Bool) (e : Expr) (depth : Nat := 0) : M Fo
   | .op "~>" [a, b] => do
     let na ← toLtl c ρ (!pos) a depth
     pure (always (or na (eventually (← toLtl c ρ pos b depth))))
-  -- WF_v(A) == <>[](ENABLED <<A>>_v) => []<><<A>>_v, its premise negated: []<>~ENABLED <<A>>_v.
-  -- SF_v(A): []<> in place of <>[], negated <>[]~.
-  | .op "WF_" [v, a] => pure (or (always (eventually (leaf c ρ (!pos) (.op "ENABLED" [.op "<<A>>_" [a, v]]))))
-                               (always (eventually (leaf c ρ pos (.op "<<A>>_" [a.unmark, v])))))
+  -- WF_v(A) == <>[](ENABLED <<A>>_v) => []<><<A>>_v, that is []<>(~ENABLED <<A>>_v \/ <<A>>_v):
+  -- one eventuality, not a choice between two that a tableau would carry along.
+  -- SF_v(A): []<> in place of <>[], negated <>[]~; the two do not merge.
+  | .op "WF_" [v, a] => pure (always (eventually (or (leaf c ρ (!pos) (.op "ENABLED" [.op "<<A>>_" [a, v]]))
+                               (leaf c ρ pos (.op "<<A>>_" [a.unmark, v])))))
   | .op "SF_" [v, a] => pure (or (eventually (always (leaf c ρ (!pos) (.op "ENABLED" [.op "<<A>>_" [a, v]]))))
                                (always (eventually (leaf c ρ pos (.op "<<A>>_" [a.unmark, v])))))
   | .op "IF" [p, a, b] =>
@@ -594,22 +595,38 @@ theorem pow3_add_lt {a b i : Nat} (ha : a < i) (hb : b < i) : 3 ^ a + 3 ^ b < 3 
   have h3 := Nat.pow_pos (show 0 < 3 by omega) (n := j)
   rw [Nat.pow_succ]; omega
 
-/-- The ways to meet the obligations `todo`. `number` numbers each
-operand before the formula it is of, so each step puts obligations of
-smaller numbers in place of one: a node not so meets nothing. -/
-def expand (ns : Array Node) (todo : List Nat) (w : Way) : List Way :=
+/-- Node `i` holds on a step, as `val` says of its atoms, through `/\\`
+and `\\/` alone: `false` where it cannot say. -/
+def nowHolds (ns : Array Node) (val : Nat → Option Bool) (i : Nat) : Bool :=
+  match ns[i]! with
+  | .atom .. => val i == some true
+  | .tt => true
+  | .and a b => if _h : a < i ∧ b < i then nowHolds ns val a && nowHolds ns val b else false
+  | .or a b => if _h : a < i ∧ b < i then nowHolds ns val a || nowHolds ns val b else false
+  | _ => false
+termination_by i
+
+/-- The ways to meet the obligations `todo` on a step whose atoms `val`
+gives, where it knows them. `number` numbers each operand before the
+formula it is of, so each step puts obligations of smaller numbers in
+place of one: a node not so meets nothing. An atom the step does not meet
+meets nothing, and a `<>` the step meets is not put off. -/
+def expandAt (ns : Array Node) (val : Nat → Option Bool) (todo : List Nat) (w : Way) : List Way :=
   match todo with
   | [] => [w]
   | i :: rest => match ns[i]! with
-    | .atom .. => expand ns rest { w with atoms := insertSorted i w.atoms }
-    | .tt => expand ns rest w
+    | .atom .. => if val i == some false then [] else expandAt ns val rest { w with atoms := insertSorted i w.atoms }
+    | .tt => expandAt ns val rest w
     | .ff => []
-    | .and a b => if _h : a < i ∧ b < i then expand ns (a :: b :: rest) w else []
-    | .or a b => if _h : a < i ∧ b < i then expand ns (a :: rest) w ++ expand ns (b :: rest) w else []
-    | .always a => if _h : a < i then expand ns (a :: rest) { w with next := insertSorted i w.next } else []
-    | .eventually a => if _h : a < i then expand ns (a :: rest) w ++
-        expand ns rest { w with next := if w.next.any (fun j => ns[j]!.always? == some i) then w.next else insertSorted i w.next,
-                                deferred := insertSorted i w.deferred } else []
+    | .and a b => if _h : a < i ∧ b < i then expandAt ns val (a :: b :: rest) w else []
+    | .or a b => if _h : a < i ∧ b < i then expandAt ns val (a :: rest) w ++ expandAt ns val (b :: rest) w else []
+    | .always a => if _h : a < i then expandAt ns val (a :: rest) { w with next := insertSorted i w.next } else []
+    | .eventually a => if _h : a < i then
+        if nowHolds ns val a then expandAt ns val (a :: rest) w else
+        expandAt ns val (a :: rest) w ++
+        expandAt ns val rest { w with
+          next := (if w.next.any (fun j => ns[j]!.always? == some i) then w.next else insertSorted i w.next)
+          deferred := insertSorted i w.deferred } else []
 termination_by (todo.map (3 ^ ·)).sum
 decreasing_by
   all_goals simp only [List.map_cons, List.sum_cons]
@@ -620,6 +637,18 @@ decreasing_by
     | (have := pow3_lt _h.1; omega)
     | (have := pow3_lt _h.2; omega)
     | (have := pow3_lt _h; omega)
+
+/-- The ways to meet the obligations `todo`, of any step. -/
+def expand (ns : Array Node) (todo : List Nat) (w : Way) : List Way := expandAt ns (fun _ => none) todo w
+
+/-- What a step's row (`nodeAt` of each node) says of node `i`: whether
+the step meets it, if it is an atom with a value there. -/
+def rowVal (ns : Array Node) (row : Array (M Bool)) (i : Nat) : Option Bool :=
+  match ns[i]! with
+  | .atom .. => match row[i]? with
+    | some (.ok v) => some v
+    | _ => none
+  | _ => none
 
 /-- A state graph: `succ[i]` are the states a step from state `i` may go to. -/
 structure Graph where
@@ -692,7 +721,7 @@ def checkNone (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (find : Nat �
   -- each atom has a value on each step of `g`: where one has none, so has the formula
   let _ ← rows.toList.mapM fun r => r.mapM fun p => p.2.toList.mapM id
   (List.range n).allM fun i =>
-    (expand ns nodes[i]!.2 ⟨[], [], []⟩).allM fun w => (rows.getD nodes[i]!.1 []).allM fun (t, row) => do
+    (rows.getD nodes[i]!.1 []).allM fun (t, row) => (expandAt ns (rowVal ns row) nodes[i]!.2 ⟨[], [], []⟩).allM fun w => do
       let met ← w.atoms.allM fun a => row.getD a (nodeAt c g nodes[i]!.1 t ns[a]!)
       pure (!met || edges[i]!.any fun (j, d) => d == w.deferred && j < n && nodes[j]! == (t, w.next))
 
@@ -709,7 +738,7 @@ formula's node: a run of the product reaching a cycle that fulfils every
 `<>`, or what it built where there is none. -/
 def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) : M Found := do
   let eventualities := (List.range ns.size).filter fun i => match ns[i]! with | .eventually _ => true | _ => false
-  let mut cache : Std.HashMap (Nat × Nat × Nat) Bool := {}
+  let mut rows : Std.HashMap (Nat × Nat) (Array (M Bool)) := {}
   -- The product: node (state, obligations), numbered as found.
   let mut ids : Std.HashMap (Nat × List Nat) Nat := {}
   let mut nodes : Array (Nat × List Nat) := #[]
@@ -722,19 +751,15 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) : M Found
   while i < nodes.size do
     let (s, obl) := nodes[i]!
     let mut out := []
-    for w in expand ns obl ⟨[], [], []⟩ do
-      for t in g.succ[s]! do
-        let mut ok := true
-        for a in w.atoms do
-          if !ok then break
-          let v ← match cache.get? (a, s, t) with
-            | some v => pure v
-            | none => do
-              let .atom e pos := ns[a]! | pure true
-              pure ((← g.atom c e s t) == pos)
-          cache := cache.insert (a, s, t) v
-          ok := v
-        if ok then
+    for t in g.succ[s]! do
+      let row ← match rows.get? (s, t) with
+        | some row => pure row
+        | none => do
+          let row := ns.map (nodeAt c g s t)
+          rows := rows.insert (s, t) row
+          pure row
+      for w in expandAt ns (rowVal ns row) obl ⟨[], [], []⟩ do
+        if ← w.atoms.allM fun a => row.getD a (nodeAt c g s t ns[a]!) then
           let key := (t, w.next)
           let j ← match ids.get? key with
             | some j => pure j
