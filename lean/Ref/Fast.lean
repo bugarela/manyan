@@ -85,14 +85,44 @@ def cmpChars : List Char → List Char → Ordering
     | .eq => cmpChars x y
     | o => o
 
+/-- `cmpChars` of two strings' characters, by the runtime's comparison
+of the strings, without listing them. -/
+def cmpStr (x y : String) : Ordering := if x == y then .eq else if x < y then .lt else .gt
+
+theorem cmpChars_eq : ∀ x y : List Char, cmpChars x y = if x = y then .eq else if x < y then .lt else .gt
+  | [], [] => rfl
+  | [], d :: y => by simp [cmpChars, List.nil_lt_cons]
+  | c :: x, [] => by simp [cmpChars, List.not_lt_nil]
+  | c :: x, d :: y => by
+    have ih := cmpChars_eq x y
+    have hlt : c < d ↔ (c.toNat : Int) < d.toNat := by
+      rw [Char.lt_def, UInt32.lt_iff_toNat_lt]
+      show _ < _ ↔ ((c.val.toNat : Nat) : Int) < ((d.val.toNat : Nat) : Int); omega
+    have heq : c = d ↔ (c.toNat : Int) = d.toNat := by rw [← Char.toNat_inj]; omega
+    simp only [cmpChars, cmpInt, List.cons.injEq, List.cons_lt_cons_iff]
+    by_cases h : (c.toNat : Int) < d.toNat
+    · have : c ≠ d := fun e => by subst e; omega
+      simp [h, hlt.2 h, this]
+    · by_cases e : (c.toNat : Int) = d.toNat
+      · have e' := heq.2 e; subst e'
+        simp [ih]
+      · have h1 : ¬ c < d := fun x => h (hlt.1 x)
+        have h2 : ¬ c = d := fun x => e (heq.1 x)
+        simp [h, e, h1, h2]
+
+theorem cmpStr_eq (x y : String) : cmpStr x y = cmpChars x.toList y.toList := by
+  rw [cmpChars_eq]
+  simp only [cmpStr, beq_iff_eq, ← String.toList_inj]
+  rfl
+
 mutual
 /-- The order of `Val.enc` of two values with nothing kept unevaluated,
 without building it. -/
 def Val.cmp : Val → Val → Ordering
   | .bool x, .bool y => cmpInt (if x then 1 else 0) (if y then 1 else 0)
   | .int x, .int y => cmpInt x y
-  | .str x, .str y => cmpChars x.toList y.toList
-  | .model x, .model y => cmpChars x.toList y.toList
+  | .str x, .str y => cmpStr x y
+  | .model x, .model y => cmpStr x y
   | .set l, .set m => cmpSets l m
   | .fcn g, .fcn h => cmpFcns g h
   | a, b => cmpInt a.kind b.kind
@@ -217,11 +247,11 @@ theorem ord3_cmp_n : ∀ n,
       all_goals try (simp only [Val.cmp]; exact ord3_kind (by simp [Val.kind]))
       · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]; exact ord3_cons ord3_int
       · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]; exact ord3_cons ord3_int
-      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc, cmpStr_eq]
         have := (ord3_chars x.toList y.toList)
         obtain ⟨o, ho, -, h⟩ := this
         rw [ho]; simpa [chars] using ord3_cons (t := 2) h
-      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc]
+      · rename_i x y; simp only [Val.cmp]; rw [Val.enc, Val.enc, cmpStr_eq]
         obtain ⟨o, ho, -, h⟩ := ord3_chars x.toList y.toList
         rw [ho]; simpa [chars] using ord3_cons (t := 3) h
       · rename_i x y; simp only [Val.cmp]; rw [enc_set, enc_set]
