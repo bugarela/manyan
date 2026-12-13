@@ -23181,8 +23181,8 @@ static Value *search_config(void) {
    Makefile's oracle. */
 static Value *tlc_revision(void) {
     const char *names[] = {"timestamp", "date", "count", "tag", "calver"};
-    Value *vals[] = {mk_int(1797104899), mk_str(intern("2026-12-12T19:48:19.720Z")), mk_int(9116),
-                     mk_str(intern("3ebc60c")), mk_str(intern("2026.12.12.194819"))};
+    Value *vals[] = {mk_int(1797188436), mk_str(intern("2026-12-13T19:00:36.848Z")), mk_int(9117),
+                     mk_str(intern("5b5eae3")), mk_str(intern("2026.12.13.190036"))};
     return mk_record(5, names, vals);
 }
 
