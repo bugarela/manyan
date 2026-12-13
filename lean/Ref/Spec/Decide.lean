@@ -1523,10 +1523,13 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
     md.properties.map fun (x, e) =>
       match toLtl md.c [] false e with
       | .ok f =>
-        if (atoms (md.fairness.foldl .and f)).all (fun a => valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars a.1) then
+        match (atoms (md.fairness.foldl .and f)).find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars a.1)) with
+        | none =>
           if md.constraints.isEmpty && md.actionConstraints.isEmpty then s!"property {x} {proved}"
           else s!"property {x} proved where it holds" ++ (if recur.isEmpty then "" else " and" ++ recur)
-        else s!"property {x} not proved"
+        | some (e, ρ) => s!"property {x} not proved: " ++
+          if valsOk? Rs ρ then s!"{shortly (atomWhy θ defs O Rs e)} is not of the fragment"
+          else "a value it is evaluated with is not of the fragment"
       | .error _ => s!"property {x} not proved"
 
 /-- Of a configuration that names no behavior, whether a theorem above

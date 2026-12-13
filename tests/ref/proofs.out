@@ -329,3 +329,7 @@ assumption 1 proved
 assumption 2 proved
 InstConst
 invariant Small proved
+PropOut
+deadlock proved
+property Square not proved: [i \in Nat |-> i * i] is not of the fragment
+property Bit proved
