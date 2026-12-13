@@ -778,9 +778,10 @@ tells apart), and so is each constraint
 and action constraint (where one has `ENABLED`, `model_invariant_holds`, `model_deadlock_free`
 and `model_property_holds` hold in a model that tells apart the values
 `ref` tells apart: `constraints_den`); the configuration gives
-constants values and substitutes definitions `C <- D`, and `C <- [N] D`
-in a module `N` (`Config.allSubsts`: the substitution of `$cfg!N!C`, the
-name flattening gives `N`'s `C`). The definitions
+constants values, and `C = [N] e` a definition of a module `N`
+(`Config.allConsts`: the value of `$cfg!N!C`, the name flattening gives
+`N`'s `C`), and substitutes definitions `C <- D`, and `C <- [N] D` in a
+module `N` (`Config.allSubsts`). The definitions
 are taken in an order the checker is given in which each mentions only
 those before it, as `ref`'s flattening may put an instance's definitions
 first, and names apart a parameter named as a definition (`Ign(P(_))`

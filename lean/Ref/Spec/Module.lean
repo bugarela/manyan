@@ -302,23 +302,23 @@ omit M in
 substitutes for constants or definitions `C <- D` only definitions `D` of
 the module: the constants' values, then `C` defined as `D`, then the
 module's definitions as `defsEnv` has them, and its variables. -/
-theorem mkWorld_substs (m : Module) (cfg : Config) (h2 : cfg.modConsts = []) (h3 : cfg.rows = [])
-    (hs : ∀ p ∈ cfg.allSubsts, p.2 ∉ cfg.consts.map (·.1) ∧ p.2 ∈ m.defs.map (·.1))
+theorem mkWorld_substs (m : Module) (cfg : Config) (h3 : cfg.rows = [])
+    (hs : ∀ p ∈ cfg.allSubsts, p.2 ∉ cfg.allConsts.map (·.1) ∧ p.2 ∈ m.defs.map (·.1))
     {w : World} (hw : mkWorld m cfg = .ok w) :
-    ∃ Γ : List (_root_.String × Val), Γ.map (·.1) = cfg.consts.map (·.1) ∧
+    ∃ Γ : List (_root_.String × Val), Γ.map (·.1) = cfg.allConsts.map (·.1) ∧
       w = { defs := constEnv Γ ++ defsEnv (substDefs cfg.allSubsts m.defs ++ m.defs), vars := m.vars } := by
   have hd : (m.defs.map fun x => (x.1, if x.2.1 = [] then Def.expr x.2.2 [] else Def.op x.2.1 x.2.2 [])) = defsEnv m.defs := by
     simp [defsEnv]
   unfold mkWorld at hw
-  simp [h2, h3] at hw
+  simp [h3] at hw
   obtain ⟨consts, ec, hw⟩ := bind_ok hw
   obtain ⟨subs, es, rfl⟩ := map_ok hw
-  have hn : consts.map (·.1) = cfg.consts.map (·.1) := mapM_fst (fun a r e => by
+  have hn : consts.map (·.1) = cfg.allConsts.map (·.1) := mapM_fst (fun a r e => by
     obtain ⟨v, -, rfl⟩ := map_ok e; rfl) ec
   obtain ⟨Γ, rfl⟩ := mapM_vals (fun a r e => by
     obtain ⟨v, -, rfl⟩ := map_ok e
     exact ⟨v, rfl⟩) ec
-  have hn' : (constEnv Γ).map (·.1) = cfg.consts.map (·.1) := hn
+  have hn' : (constEnv Γ).map (·.1) = cfg.allConsts.map (·.1) := hn
   refine ⟨Γ, by rw [← hn']; simp [constEnv, Function.comp_def], ?_⟩
   let F : _root_.String × List _root_.String × Expr → Def := fun x => if x.2.1 = [] then Def.expr x.2.2 [] else Def.op x.2.1 x.2.2 []
   let G := fun p : _root_.String × _root_.String => (p.1, ((m.defs.find? (·.1 == p.2)).map F).getD (.val (.bool true)))

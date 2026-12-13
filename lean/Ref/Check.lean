@@ -342,6 +342,11 @@ for `$cfg!N!C`, the name `flattenParts` gives `N`'s `C`. -/
 def Config.allSubsts (cfg : Config) : List (String × String) :=
   cfg.substs ++ cfg.modSubsts.map fun ((n, x, y) : String × String × String) => (s!"$cfg!{n}!{x}", y)
 
+/-- The configuration's constants `C = e`, and `C = [N] e` as one for
+`$cfg!N!C`. -/
+def Config.allConsts (cfg : Config) : List (String × Expr) :=
+  cfg.consts ++ cfg.modConsts.map fun ((n, x, e) : String × String × Expr) => (s!"$cfg!{n}!{x}", e)
+
 /-- The world of a module and its configuration: the configuration's
 constants and substitutions over the module's definitions; a constant's
 names that nothing defines are model values. -/
@@ -349,7 +354,7 @@ def mkWorld (m : Module) (cfg : Config) : M World := do
   let defs : Env := m.defs.map fun (x, ps, e) => (x, if ps.isEmpty then .expr e [] else .op ps e [])
   let base : World := { defs, vars := m.vars }
   let c := world .exec base
-  let consts ← (cfg.consts ++ cfg.modConsts.map fun ((n, x, e) : String × String × Expr) => (s!"$cfg!{n}!{x}", e)).mapM fun (x, e) => do pure (x, Def.val (← c.ev .empty (modelValues [] e) e))
+  let consts ← cfg.allConsts.mapM fun (x, e) => do pure (x, Def.val (← c.ev .empty (modelValues [] e) e))
   -- F(a) = e, F(b) = d: F(p) == CASE p = a -> e [] p = b -> d
   let ops := (cfg.rows.map (·.1)).eraseDups.map fun f =>
     let rows := cfg.rows.filter (·.1 == f)

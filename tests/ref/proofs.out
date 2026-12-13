@@ -135,7 +135,7 @@ deadlock proved
 Keeps
 deadlock proved
 OverrideIn
-not proved: a constant of an instance the configuration sets is not of the fragment
+not proved: the substitution $cfg!OverLib!Size <- Len is not of the fragment
 LetInstances
 assumption 1 proved
 assumption 2 proved
@@ -178,7 +178,7 @@ assumption 1 proved
 assumption 2 proved
 assumption 3 proved
 LetRecursive
-not proved: a name the module defines or binds is not of the fragment
+not proved: Parity, which mentions ev$LetRecursive$2 defined after it is not of the fragment
 CfgNames
 not proved: an operator the configuration defines by rows is not of the fragment
 Deep
@@ -327,3 +327,5 @@ invariant Some proved
 AssumeOnlyFalse
 assumption 1 proved
 assumption 2 proved
+InstConst
+invariant Small proved
