@@ -1201,9 +1201,6 @@ theorem equal_good (k) (hk : k ≤ N) {S T P Q} (hS : Atoms χ w N S P) (hT : At
     simp only [isFcn_of_isSet hS.isSet, Bool.false_and, hS.isSet, hT.isSet, Bool.and_self, ite_true,
       Bool.false_eq_true, ite_false]
     split
-    · exact absurd (hS.2.1 _ rfl) (by simp [Lazy.infinite])
-    · exact absurd (hS.2.1 _ rfl) (by simp [Lazy.infinite])
-    · exact absurd (hS.2.1 _ rfl) (by simp [Lazy.infinite])
     · rw [hS.2.1 _ rfl]; exact same
     · rw [hT.2.1 _ rfl]; exact same
     · exact same

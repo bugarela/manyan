@@ -115,3 +115,7 @@ LET f[x \in {1, 2}] == IF x = 1 THEN 7 ELSE <<>>[1] IN f[1]
 1 \div 0 = 3
 [x \in {TRUE} |-> 5] \in Seq(Nat)
 [x \in {2} |-> 5] \in Seq(Nat)
+Nat = Nat
+(LET N == Nat IN N) = Nat
+{1} = Nat
+Nat # {1, 2}

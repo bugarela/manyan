@@ -157,7 +157,6 @@ theorem sameMembers_of_eq (χ w n) {A B : Val} (hA : A.isSet) (hB : B.isSet)
   split at h
   case isFalse hs => simp [hA, hB] at hs
   split at h
-  any_goals (intro v; exact Iff.rfl)
   all_goals first
     | (rw [tie_O] at h; exact same_true h)
     | (split at h

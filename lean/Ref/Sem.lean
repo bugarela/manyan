@@ -1038,7 +1038,6 @@ def equal (a b : Val) : M Bool :=
       c.all (← domain a) fun k => do c.eq (← part (c.app a k)) (← part (c.app b k))
     else if a.isSet && b.isSet then
       match a, b with
-      | .lazy .nat, .lazy .nat | .lazy .int, .lazy .int | .lazy .string, .lazy .string => pure true
       | .lazy s, .set _ | .set _, .lazy s => if s.infinite then pure false else c.O.same (c.mem · a) (c.mem · b)
       | _, _ => c.O.same (c.mem · a) (c.mem · b)
     else c.kinds a b

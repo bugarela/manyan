@@ -1738,19 +1738,40 @@ theorem equal_ground_lazy {k : _root_.Nat} {a : Val} (ga : Ground a) {L : Lazy} 
     simp_all [Oracle.exec, pure, Except.pure]
 
 omit h in
-/-- Under `exec`, `=` finds a lazy set equal only to itself. -/
-theorem equal_lazy_lazy {k : _root_.Nat} {L L' : Lazy} (hs : (Val.lazy L).isSet) (hs' : (Val.lazy L').isSet)
-    (e : (tie Oracle.exec w k).equal (.lazy L) (.lazy L') = .ok true) : L = L' := by
+/-- Under `exec`, `=` leaves open two lazy sets. -/
+theorem equal_lazy_lazy {k : _root_.Nat} {L L' : Lazy} {r : Bool} (hs : (Val.lazy L).isSet) (hs' : (Val.lazy L').isSet) :
+    (tie Oracle.exec w k).equal (.lazy L) (.lazy L') ≠ .ok r := fun e => by
   have hO : (tie Oracle.exec w k).O = Oracle.exec := by cases k <;> rfl
   have hf : (Val.lazy L).isFcn = false := by cases L <;> simp_all [Val.isSet, Val.isFcn]
   unfold Ctx.equal at e
-  split at e <;> (try simp_all) <;> split at e <;> (try split at e) <;> (try split at e) <;>
-    simp_all [Oracle.exec, pure, Except.pure]
+  split at e <;> (try simp_all) <;> (try split at e) <;> (try split at e) <;> (try split at e) <;>
+    simp_all [Oracle.exec, pure, Except.pure, unknown, throw, throwThe, MonadExceptOf.throw]
+
+/-- A set written out is not infinite. -/
+theorem not_infinite_enum (l : List U) : ¬ M.Infinite (M.enum l) := fun hi => by
+  obtain ⟨l', nd, hn, hm⟩ := hi l.length
+  have := nd.length_le_of_subset fun u hu => (holds_mem_enum h).1 (hm u hu)
+  omega
+
+omit h in
+/-- Under `exec`, `=` finds a value apart from a lazy set only where it is
+a set written out and the lazy set infinite. -/
+theorem equal_lazy_false {k : _root_.Nat} {a : Val} {L : Lazy} (hs : (Val.lazy L).isSet)
+    (e : (tie Oracle.exec w k).equal a (.lazy L) = .ok false ∨ (tie Oracle.exec w k).equal (.lazy L) a = .ok false) :
+    (∃ x, a = .set x) ∧ L.infinite := by
+  have hO : (tie Oracle.exec w k).O = Oracle.exec := by cases k <;> rfl
+  have hf : (Val.lazy L).isFcn = false := by cases L <;> simp_all [Val.isSet, Val.isFcn]
+  have hk : ∀ (a : Val), (tie Oracle.exec w k).kinds a (.lazy L) ≠ .ok false ∧
+      (tie Oracle.exec w k).kinds (.lazy L) a ≠ .ok false := by
+    intro a
+    constructor <;> intro e <;> unfold Ctx.kinds at e <;> rw [hO] at e <;> simp [Ctx.strDiffers] at e <;>
+      split at e <;> simp_all [Oracle.exec, unknown, throw, throwThe, MonadExceptOf.throw]
+  rcases e with e | e <;> unfold Ctx.equal at e <;> split at e <;> (try simp_all) <;> split at e <;> (try exact absurd e (hk _).1) <;> (try exact absurd e (hk _).2) <;> split at e <;> (try split at e) <;> simp_all [Oracle.exec, pure, Except.pure, unknown, throw, throwThe, MonadExceptOf.throw]
+
 
 /-- Where `=` finds a set value equal to another, it stands for what the
 other does: of values with nothing kept unevaluated, as every model has
-them; of two kept unevaluated, `=` finds only `Nat`, `Int` and `STRING`
-each equal to itself, and leaves open the rest. -/
+them; of two kept unevaluated, `=` leaves them open. -/
 theorem eq_true_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b : Val} {A B : U}
     (ra : SetRep M ι w K a A) (rb : SetRep M ι w K b B) (e : (tie Oracle.exec w k).eq a b = .ok true) :
     SetRep M ι w K b A := by
@@ -1772,7 +1793,39 @@ theorem eq_true_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {
     obtain ⟨⟨L', rfl⟩, hs', -⟩ := rb
     cases k with
     | zero => exact absurd e deep
-    | succ k => obtain rfl := equal_lazy_lazy hs hs' e; exact .inr ra
+    | succ k => exact absurd e (equal_lazy_lazy hs hs')
+
+/-- Where `=` answers of two values standing for sets, it answers whether
+the sets are one. -/
+theorem eq_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b : Val} {A B : U} {r : Bool}
+    (ra : SetRep M ι w K a A) (rb : SetRep M ι w K b B) (e : (tie Oracle.exec w k).eq a b = .ok r) :
+    Rep M ι (.bool r) (M.eq A B) := by
+  have deep : ∀ {a b r}, (tie Oracle.exec w 0).eq a b ≠ .ok r := fun e => by
+    simp [tie, unknown, throw, throwThe, MonadExceptOf.throw] at e
+  rcases ra with ra | ra <;> rcases rb with rb | rb
+  · exact eq_rep h hι ra rb e
+  all_goals cases k with
+    | zero => exact absurd e deep
+    | succ k => ?_
+  · obtain ⟨⟨L, rfl⟩, hs, -, hi⟩ := rb
+    cases r
+    · obtain ⟨⟨x, rfl⟩, hL⟩ := equal_lazy_false hs (.inl e)
+      refine rep_of_holds isBool_eq ?_
+      rw [holds_eq, ra.2.2, ofVal_set]
+      simp only [Bool.false_eq_true, iff_false]
+      intro hAB; exact not_infinite_enum h _ (hAB ▸ hi L rfl hL)
+    · exact absurd e (equal_ground_lazy ra.1 hs).1
+  · obtain ⟨⟨L, rfl⟩, hs, -, hi⟩ := ra
+    cases r
+    · obtain ⟨⟨x, rfl⟩, hL⟩ := equal_lazy_false hs (.inr e)
+      refine rep_of_holds isBool_eq ?_
+      rw [holds_eq, rb.2.2, ofVal_set]
+      simp only [Bool.false_eq_true, iff_false]
+      intro hAB; exact not_infinite_enum h _ (hAB ▸ hi L rfl hL)
+    · exact absurd e (equal_ground_lazy rb.1 hs).2
+  · obtain ⟨⟨L, rfl⟩, hs, -⟩ := ra
+    obtain ⟨⟨L', rfl⟩, hs', -⟩ := rb
+    exact absurd e (equal_lazy_lazy hs hs')
 
 /-- `{vs}` of values standing for sets, where each member of `X` some value
 stands for: the values it keeps stand for the members of `X`. -/
