@@ -420,7 +420,12 @@ a code, each element once (`Val.canon`), so a value with nothing kept
 unevaluated is written one way. `Ref/Canon.lean` proves it: two such
 values the evaluator computes are the same if they are equal
 (`computed_eq`, `computed_eq_eval`), so nothing it computes from them
-can differ, and sorting does not change what a value is (`canon_feq`).
+can differ, and sorting does not change what a value is (`canon_feq`). The
+compiled `ref` runs `tieFast` (`Ref/Fast.lean`) in place of `tie`: it
+stops at the side or member that decides a connective, quantifier or
+`ENABLED`, and leaves a value already in order unsorted. `tie_fast`, a
+`@[csimp]` theorem, proves the two equal, so the proofs about `tie` are
+about what runs.
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one
 way: it equals `{0, 1}` (`lt2_eq_pair` in `Ref/Lazy.lean`). For sets,
 `Ref/Lazy.lean` proves that the definition's answers depend only on
