@@ -423,7 +423,9 @@ values the evaluator computes are the same if they are equal
 can differ, and sorting does not change what a value is (`canon_feq`). The
 compiled `ref` runs `tieFast` (`Ref/Fast.lean`) in place of `tie`: it
 stops at the side or member that decides a connective, quantifier or
-`ENABLED`, and leaves a value already in order unsorted. `tie_fast`, a
+`ENABLED`, leaves a value already in order unsorted, reads the world's
+definitions from a table built once and finds a built-in operator in a
+set. `tie_fast`, a
 `@[csimp]` theorem, proves the two equal, so the proofs about `tie` are
 about what runs.
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one

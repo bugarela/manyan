@@ -1,14 +1,17 @@
 import Ref.Canon
+import Std.Data.HashMap.Lemmas
+import Std.Data.HashSet.Lemmas
 
 /-!
 # The evaluator `ref` runs
 
 `tieFast` is `tie` (`Ref/Sem.lean`), but it evaluates a side of `/\`,
 `\/`, `=>`, `[A]_v` or `<<A>>_v`, or a member of a quantifier's or
-`ENABLED`'s set, only where the ones before it do not decide the answer.
-`tie_fast` proves the two equal, and as `@[csimp]` makes the compiled
-`ref` run `tieFast` wherever `tie` is called after this module: every
-proof is about `tie`, and stays true of what runs.
+`ENABLED`'s set, only where the ones before it do not decide the answer;
+it looks a name up once, the world's definitions in a table built once,
+and a built-in operator in a set. `tie_fast` proves the two equal, and as
+`@[csimp]` makes the compiled `ref` run `tieFast` wherever `tie` is called
+after this module: every proof is about `tie`, and stays true of what runs.
 -/
 
 namespace Ref
@@ -147,89 +150,212 @@ theorem binderF_eq : c.binderF = c.binder := by
   · simp only [binder, anyOfL_map]
   · rfl
 
-/-- `op`, a connective's second side and `ENABLED`'s states run lazily. -/
-def opF (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+/-- `strictOps`, as a set: a name is found in it at once. -/
+def strictSet : Std.HashSet String := .ofList strictOps
+
+/-- The operators `predicate` makes a Boolean of, as a set. -/
+def predicateSet : Std.HashSet String :=
+  .ofList ["=", "#", "\\in", "\\notin", "\\subseteq", "~", "<=>", "/\\", "\\/", "=>"]
+
+theorem predicate_set (o : String) (r : M Val) :
+    (if predicateSet.contains o then boolean r else r) = predicate o r := by
+  simp [predicateSet, predicate, Std.HashSet.contains_ofList]
+
+/-- `op.strictOp`, its operator found in `strictSet`. -/
+def strictF (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+  if !strictSet.contains o then unknown s!"the operator {o}" else
+  if predicateSet.contains o then boolean (go ()) else go ()
+where
+  go (_ : Unit) : M Val := do
+    let vs ← args.mapM fun a => operand o (c.ev σ ρ a)
+    c.strict o (← if o == "app" then pure vs else vs.mapM c.force)
+
+theorem strictF_eq (σ : St) (ρ : Env) (o : String) (args : List Expr) :
+    c.strictF σ ρ o args = op.strictOp c σ ρ o args := by
+  unfold strictF op.strictOp
+  rw [predicate_set]
+  simp [strictSet, Std.HashSet.contains_ofList, strictF.go]
+
+/-- `op` of an operator no definition names: a connective's second side,
+`[A]_v`'s action and `ENABLED`'s states run only where needed. -/
+def opB (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
   match args with
-  | [a, v] =>
-    if (c.lookup ρ o).isNone then
-      if o == "[A]_" then match c.unchanged σ ρ v with
-        | .ok true => .ok (.bool true)
-        | u => .bool <$> connective "\\/" (c.ev σ ρ a >>= asBool) u
-      else if o == "<<A>>_" then .bool <$>
-        connectiveL "/\\" (c.ev σ ρ a >>= asBool) fun _ => (! ·) <$> c.unchanged σ ρ v
-      else if o == "/\\" || o == "\\/" || o == "=>" then .bool <$>
-        connectiveL o (c.ev σ ρ a >>= asBool) fun _ => c.ev σ ρ v >>= asBool
-      else c.op σ ρ o args
-    else c.op σ ρ o args
-  | [e] =>
-    if (c.lookup ρ o).isNone && o == "ENABLED" && !σ.primed then
-      match c.w.states with
-      | some ts => if e.marked then c.op σ ρ o args else
+  | [p, a, b] => if o == "IF" then do c.ev σ ρ (if ← guard (c.ev σ ρ p) then a else b)
+                 else if o == "$in" then c.ev σ ρ p
+                 else c.strictF σ ρ o args
+  | [e] => match o with
+    | "'" => if σ.primed then undef "a primed expression primed again"
+             else c.ev (.mk σ.cur σ.nxt true) ρ e
+    | "UNCHANGED" => do .bool <$> c.unchanged σ ρ e
+    | "ENABLED" => if σ.primed then c.whole σ "ENABLED primed where the next state is not complete yet" fun σ =>
+        match σ.nxt with
+        | some t => c.ev (.mk t none false) ρ (.op "ENABLED" [e])
+        | none => undef "ENABLED primed where there is no next state"
+      else match c.w.states with
+      | some ts =>
+        if e.marked then unknown "ENABLED of an instance over a universe" else
         .bool <$> anyOfL (ts.map fun t _ => c.ev (.mk σ.cur (some t) false) ρ e >>= asBool)
-      | none => c.op σ ρ o args
-    else c.op σ ρ o args
-  | _ => c.op σ ρ o args
+      | none => match c.w.enabled with
+        | some f => .bool <$> f σ.cur ρ e
+        | none => unknown "ENABLED without a universe of states"
+    | "[]" | "<>" => unknown "a temporal formula where a value is needed"
+    | _ => c.strictF σ ρ o args
+  | [a, v] => match o with
+    | "=" | "#" => if a.same v then pure (.bool (o == "=")) else
+      predicate o <| bothOpen (operand o (c.ev σ ρ a)) (operand o (c.ev σ ρ v)) fun x y => do
+        c.strict o (← [x, y].mapM c.force)
+    | "[A]_" => match c.unchanged σ ρ v with
+      | .ok true => .ok (.bool true)
+      | u => .bool <$> connective "\\/" (c.ev σ ρ a >>= asBool) u
+    | "<<A>>_" => .bool <$>
+      connectiveL "/\\" (c.ev σ ρ a >>= asBool) fun _ => (! ·) <$> c.unchanged σ ρ v
+    | "~>" | "WF_" | "SF_" => unknown "a temporal formula where a value is needed"
+    | "/\\" | "\\/" | "=>" => .bool <$>
+      connectiveL o (c.ev σ ρ a >>= asBool) fun _ => c.ev σ ρ v >>= asBool
+    | _ => c.strictF σ ρ o args
+  | _ => c.strictF σ ρ o args
 
-theorem opF_eq : c.opF = c.op := by
-  funext σ ρ o args
-  unfold opF
-  split
-  · next a v =>
-    cases hl : c.lookup ρ o with
-    | some d => simp
-    | none =>
-      simp only [Option.isNone_none, ite_true]
-      by_cases h1 : o = "[A]_"
-      · subst h1
-        simp only [op, hl]
-        rcases c.unchanged σ ρ v with e | _ | _ <;> try rfl
-        rcases c.ev σ ρ a >>= asBool with e | _ | _ <;> rfl
-      by_cases h2 : o = "<<A>>_"
-      · subst h2; simp [op, hl, connectiveL_eq]
-      by_cases h3 : o = "/\\" ∨ o = "\\/" ∨ o = "=>"
-      · rcases h3 with rfl | rfl | rfl <;> simp [op, hl, connectiveL_eq]
-      · simp only [beq_iff_eq, h1, h2, ite_false]
-        simp only [not_or] at h3
-        simp [h3.1, h3.2.1, h3.2.2]
-  · next e =>
+theorem opB_eq {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.lookup ρ o = none) :
+    c.opB σ ρ o args = c.op σ ρ o args := by
+  rcases args with _ | ⟨p, _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩⟩
+  · simp only [opB, op, hl, strictF_eq]
+  · unfold opB
+    dsimp only
     split
-    · next h =>
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, Bool.not_eq_true'] at h
-      obtain ⟨⟨hl, rfl⟩, hp⟩ := h
+    case h_3 =>
+      simp only [op, hl]
       split
-      · next ts hts =>
-        split
-        · rfl
-        · next hm => simp [op, hl, hp, hts, hm, anyOfL_map]
       · rfl
-    · rfl
-  · rfl
+      · cases c.w.states with
+        | none => rfl
+        | some ts => simp only [anyOfL_map]; try rfl
+    case h_6 =>
+      unfold op
+      simp only [hl]
+      exact c.strictF_eq σ ρ o _
+    all_goals simp only [op, hl]
+  · unfold opB
+    dsimp only
+    split
+    case h_3 =>
+      simp only [op, hl]
+      rcases c.unchanged σ ρ a with e | _ | _ <;> try rfl
+      rcases c.ev σ ρ p >>= asBool with e | _ | _ <;> rfl
+    case h_11 =>
+      unfold op
+      simp only [hl]
+      exact c.strictF_eq σ ρ o _
+    all_goals simp only [op, hl, connectiveL_eq]
+  · simp only [opB, op, hl, strictF_eq]
+  · simp only [opB, op, hl, strictF_eq]
 
-/-- `eval`, through `opF` and `binderF`. -/
-def evalF (σ : St) (ρ : Env) : Expr → M Val
-  | .op o args => c.opF σ ρ o args
+/-- `lookup`, the world's definitions read from `t`. -/
+def lookupT (t : Std.HashMap String Def) (ρ : Env) (x : String) : Option Def := ρ.lookup x <|> t[x]?
+
+/-- `t` gives each name the world's first definition of it. -/
+def Table (t : Std.HashMap String Def) : Prop := ∀ x, t[x]? = c.w.defs.lookup x
+
+theorem lookupT_eq {t} (ht : c.Table t) (ρ : Env) (x : String) : lookupT t ρ x = c.lookup ρ x := by
+  simp [lookupT, lookup, ht x]
+
+/-- `arg`, through `t`. -/
+def argT (t : Std.HashMap String Def) (ρ : Env) : Expr → Def
+  | .lambda ps e => .op ps e ρ
+  | e@(.name g) => match lookupT t ρ g with
+    | some d@(.op (_ :: _) _ _) => d
+    | _ => .expr e ρ
+  | e => .expr e ρ
+
+theorem argT_eq {t} (ht : c.Table t) (ρ : Env) : argT t ρ = c.arg ρ := by
+  funext e
+  cases e <;> (simp only [argT, lookupT_eq c ht]; try rfl)
+
+/-- `op`, its operator looked up once, in `t`. -/
+def opT (t : Std.HashMap String Def) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+  match lookupT t ρ o with
+  | some (.op ps body ρ') =>
+    if ps.length != args.length then undef s!"{o} applied to {args.length} arguments"
+    else c.ev σ (ps.zip (args.map (argT t ρ)) ++ ρ') body
+  | some _ => undef s!"{o} applied to arguments, though it takes none"
+  | none => c.opB σ ρ o args
+
+theorem opT_eq {t} (ht : c.Table t) : c.opT t = c.op := by
+  funext σ ρ o args
+  unfold opT
+  rw [lookupT_eq c ht, argT_eq c ht]
+  cases hl : c.lookup ρ o with
+  | none => exact opB_eq c hl
+  | some d => cases d <;> simp [op, hl]
+
+/-- `eval`, through `opT` and `binderF`. -/
+def evalT (t : Std.HashMap String Def) (σ : St) (ρ : Env) : Expr → M Val
+  | .name x => match lookupT t ρ x with
+    | some (.val v) => pure v
+    | some (.expr d ρ') => c.ev σ ρ' d
+    | some (.op [] d ρ') => c.ev σ ρ' d
+    | some (.op ..) => undef s!"the operator {x} without its arguments"
+    | none => if c.w.vars.contains x then var σ x else constant x
+  | .op o args => c.opT t σ ρ o args
   | .bind b x s body => do c.binderF σ ρ b x (← c.ev σ ρ s >>= c.force) body
   | e => c.eval σ ρ e
 
-theorem evalF_eq : c.evalF = c.eval := by
+theorem evalT_eq {t} (ht : c.Table t) : c.evalT t = c.eval := by
   funext σ ρ e
-  cases e <;> simp [evalF, eval, opF_eq, binderF_eq]
+  cases e <;> first
+    | (simp only [evalT, lookupT_eq c ht]; rfl)
+    | simp [evalT, eval, opT_eq c ht, binderF_eq]
 
 end Ctx
 
-/-- `tie`, evaluating through `evalF`. -/
-def tieFast (O : Oracle) (w : World) : Nat → Ctx
+/-- The world's definitions as a table, each name to its first. -/
+def table (defs : Env) : Std.HashMap String Def :=
+  defs.foldl (fun t p => t.insertIfNew p.1 p.2) ∅
+
+theorem table_get (defs : Env) (x : String) : (table defs)[x]? = defs.lookup x := by
+  suffices ∀ (t : Std.HashMap String Def), (defs.foldl (fun t p => t.insertIfNew p.1 p.2) t)[x]? =
+      (t[x]? <|> defs.lookup x) by simpa [table] using this ∅
+  induction defs with
+  | nil => simp
+  | cons p defs ih =>
+    intro t
+    obtain ⟨y, d⟩ := p
+    simp only [List.foldl, ih, Std.HashMap.getElem?_insertIfNew, List.lookup]
+    by_cases h : y = x
+    · subst h
+      cases ht : t[y]? with
+      | none =>
+        have hm : ¬ y ∈ t := by rw [Std.HashMap.mem_iff_isSome_getElem?, ht]; simp
+        simp [hm, ht]
+      | some v =>
+        have hm : y ∈ t := by rw [Std.HashMap.mem_iff_isSome_getElem?, ht]; rfl
+        simp [hm, ht]
+    · have h1 : (y == x) = false := beq_false_of_ne h
+      have h2 : (x == y) = false := beq_false_of_ne (Ne.symm h)
+      simp [h1, h2]
+
+/-- `tie`, evaluating through `evalT` with the world's definitions in `t`. -/
+def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx
   | 0 =>
     let deep {α} : M α := unknown "an expression nested too deep"
     { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
   | n + 1 =>
-    let c := tieFast O w n
-    { O, w, ev := fun σ ρ e => canonFast <$> c.evalF σ ρ e, mem := c.member, eq := c.equal, app := c.apply }
+    let c := tieT O w t n
+    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.member, eq := c.equal, app := c.apply }
+
+/-- `tie`, its world's definitions read from a table built once. -/
+def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) n
+
+theorem tieT_w (O : Oracle) (w : World) (t) : ∀ n, (tieT O w t n).w = w
+  | 0 => rfl
+  | _ + 1 => rfl
 
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
+  unfold tieFast
+  have ht : ∀ n, (tieT O w (table w.defs) n).Table (table w.defs) := fun n x => by
+    rw [tieT_w, table_get]
   induction n with
   | zero => rfl
-  | succ n ih => simp only [tie, tieFast, ih, Ctx.evalF_eq, canonFast_eq]
+  | succ n ih => simp only [tie, tieT, ih, Ctx.evalT_eq _ (ht n), canonFast_eq]
 
 end Ref
