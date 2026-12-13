@@ -119,3 +119,4 @@ Nat = Nat
 (LET N == Nat IN N) = Nat
 {1} = Nat
 Nat # {1, 2}
+[x \in {1} |-> TRUE] \in [Nat -> BOOLEAN]

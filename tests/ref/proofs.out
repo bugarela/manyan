@@ -272,3 +272,6 @@ PassSet
 invariant Small proved
 PassValue
 invariant Small proved
+FunSetDom
+invariant TypeOK proved
+invariant Some proved

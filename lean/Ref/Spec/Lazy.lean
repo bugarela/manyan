@@ -1261,42 +1261,6 @@ omit h in
 theorem SetRep.rep_of_set {l : List Val} {S : U} (r : SetRep M ι w K (.set l) S) : Rep M ι (.set l) S :=
   r.resolve_right fun ⟨⟨_, e⟩, _⟩ => nomatch e
 
-theorem funSet_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b r : Val} {A B : U}
-    (ra : Rep M ι a A) (rb : SetRep M ι w K b B) (e : (tie Oracle.exec w k).strict "->" [a, b] = .ok r) :
-    SetRep M ι w (K + 1) r (M.FuncSet A B) := by
-  rw [strict_funSet] at e
-  unfold Ctx.funSet at e
-  have lazy : r = .lazy (.funSet a b) → SetRep M ι w (K + 1) r (M.FuncSet A B) := fun hr => by
-    subst hr; exact setRep_lazy rfl (memRep_funSet h hι ra (rb.memRep h hι)) fun e => by simp [Lazy.infinite] at e
-  obtain ⟨ga, wa, rfl⟩ := ra
-  split at e
-  · exact absurd e unknown_not_ok
-  split at e
-  · cases e; exact .inl (funSet_empty_rep h)
-  · rename_i ks hne _
-    cases e
-    obtain ⟨x, xs, rfl⟩ : ∃ x xs, ks = x :: xs := by
-      cases ks with
-      | nil => exact absurd rfl hne
-      | cons x xs => exact ⟨x, xs, rfl⟩
-    have := rb.rep_of_set.2.2
-    exact .inl (funSet_none_rep h (.head _) (by rw [this, ofVal_nil]))
-  · rename_i ks vs _ _ _
-    rcases ed : (tie Oracle.exec w k).distinct ks with _ | ks'
-    · rw [ed] at e; cases e
-    rw [ed] at e; simp only [bind, Except.bind] at e
-    split at e
-    · rename_i ts ht
-      cases e
-      obtain ⟨gv, wv, hB⟩ := rb.rep_of_set
-      cases ga with
-      | @set _ gl =>
-        rw [hB]
-        exact .inl (funSet_rep h hι (fun u hu => ⟨gl u hu, wf_set.1 wa u hu⟩)
-          (fun u hu => ⟨by cases gv with | set g => exact g u hu, wf_set.1 wv u hu⟩) ed ht)
-    · cases e; exact lazy rfl
-  · cases e; exact lazy rfl
-
 theorem product_setRep (hι : ∀ x y, ι x = ι y → x = y) {vs : List Val} {Ss : List U}
     (hl : vs.length = Ss.length) (rs : ∀ i (h1 : i < vs.length) (h2 : i < Ss.length), SetRep M ι w K vs[i] Ss[i])
     {r : Val} (e : Ctx.product vs = .ok r) : SetRep M ι w (K + 1) r (M.Product (M.tuple Ss)) := by
@@ -1826,6 +1790,80 @@ theorem eq_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b :
   · obtain ⟨⟨L, rfl⟩, hs, -⟩ := ra
     obtain ⟨⟨L', rfl⟩, hs', -⟩ := rb
     exact absurd e (equal_lazy_lazy hs hs')
+
+/-- So of a domain kept unevaluated: `=` finds a function's domain apart
+from it, or `\A` over it leaves it open. -/
+theorem memRep_funSet_set (hι : ∀ x y, ι x = ι y → x = y) {a b : Val} {A B : U} (ra : SetRep M ι w K a A)
+    (rb : MemRep M ι w K b B) : MemRep M ι w (K + 1) (.lazy (.funSet a b)) (M.FuncSet A B) := by
+  rcases ra with ra | ra
+  · exact memRep_funSet h hι ra rb
+  obtain ⟨⟨L, rfl⟩, -⟩ := id ra
+  intro n hn f r gf wf e
+  cases n with
+  | zero => exact (tie_mem_zero e).elim
+  | succ k =>
+    rw [tie_mem_succ] at e
+    unfold Ctx.member at e
+    cases gf with
+    | @fcn g g1 g2 g3 =>
+      simp only [Val.isFcn, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Ctx.domain, pure, Except.pure,
+        bind, Except.bind] at e
+      rcases et : (tie Oracle.exec w k).eq (.set (g.map Prod.fst)) (.lazy L) with _ | t
+      · rw [et] at e; cases e
+      rw [et] at e
+      cases t
+      · simp only [Bool.not_false, ↓reduceIte, Except.ok.injEq] at e; subst e
+        have gk : Ground (.set (g.map Prod.fst)) := .set fun u hu => by
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hu; exact g1 p hp
+        have hdom := holds_of_rep (eq_setRep h hι (.inl ⟨gk, wf_keys wf, rfl⟩) (.inr ra) et)
+        rw [holds_eq, ofVal_keys h] at hdom
+        rw [holds_mem_FuncSet h]
+        simp only [Bool.false_eq_true, false_iff]
+        intro hm; exact absurd hm.2.1 (by simpa using hdom)
+      · have hO : (tie Oracle.exec w k).O = Oracle.exec := by cases k <;> rfl
+        cases L <;> simp [Ctx.all, hO, Oracle.exec, unknown, throw, throwThe, MonadExceptOf.throw] at e
+    | _ => simp only [Val.isFcn, Bool.not_false, ↓reduceIte] at e; exact absurd e (notFcn_not_ok rfl)
+
+theorem funSet_setRep (hι : ∀ x y, ι x = ι y → x = y) {k : _root_.Nat} {a b r : Val} {A B : U}
+    (ra : SetRep M ι w K a A) (rb : SetRep M ι w K b B) (e : (tie Oracle.exec w k).strict "->" [a, b] = .ok r) :
+    SetRep M ι w (K + 1) r (M.FuncSet A B) := by
+  rw [strict_funSet] at e
+  unfold Ctx.funSet at e
+  have lazy : r = .lazy (.funSet a b) → SetRep M ι w (K + 1) r (M.FuncSet A B) := fun hr => by
+    subst hr; exact setRep_lazy rfl (memRep_funSet_set h hι ra (rb.memRep h hι)) fun e => by simp [Lazy.infinite] at e
+  rcases ra with ra | ⟨⟨L, rfl⟩, -⟩
+  rotate_left
+  · split at e
+    · exact absurd e unknown_not_ok
+    · split at e <;> first | (cases e; exact lazy rfl) | simp_all
+  obtain ⟨ga, wa, rfl⟩ := ra
+  split at e
+  · exact absurd e unknown_not_ok
+  split at e
+  · cases e; exact .inl (funSet_empty_rep h)
+  · rename_i ks hne _
+    cases e
+    obtain ⟨x, xs, rfl⟩ : ∃ x xs, ks = x :: xs := by
+      cases ks with
+      | nil => exact absurd rfl hne
+      | cons x xs => exact ⟨x, xs, rfl⟩
+    have := rb.rep_of_set.2.2
+    exact .inl (funSet_none_rep h (.head _) (by rw [this, ofVal_nil]))
+  · rename_i ks vs _ _ _
+    rcases ed : (tie Oracle.exec w k).distinct ks with _ | ks'
+    · rw [ed] at e; cases e
+    rw [ed] at e; simp only [bind, Except.bind] at e
+    split at e
+    · rename_i ts ht
+      cases e
+      obtain ⟨gv, wv, hB⟩ := rb.rep_of_set
+      cases ga with
+      | @set _ gl =>
+        rw [hB]
+        exact .inl (funSet_rep h hι (fun u hu => ⟨gl u hu, wf_set.1 wa u hu⟩)
+          (fun u hu => ⟨by cases gv with | set g => exact g u hu, wf_set.1 wv u hu⟩) ed ht)
+    · cases e; exact lazy rfl
+  · cases e; exact lazy rfl
 
 /-- `{vs}` of values standing for sets, where each member of `X` some value
 stands for: the values it keeps stand for the members of `X`. -/

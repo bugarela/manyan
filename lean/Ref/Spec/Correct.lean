@@ -416,7 +416,7 @@ inductive Core (θ : Kinds) : List _root_.String → List _root_.String → Expr
       Core θ (f :: O) (f :: R) body → Core θ O R (.letIn f [] (natRec f x a b) body)
 
 /-- The set expressions ref may keep unevaluated, of leaves `Core`: `Nat`,
-`Int`, `SUBSET`, `Seq`, `[A -> B]` of `A` a leaf, `\X`, record sets, and
+`Int`, `SUBSET`, `Seq`, `[A -> B]`, `\X`, record sets, and
 names, of definitions of set expressions too, primed or not, and `LET`
 of a set expression. -/
 inductive SetE (θ : Kinds) : List _root_.String → List _root_.String → Expr → Prop
@@ -427,7 +427,7 @@ inductive SetE (θ : Kinds) : List _root_.String → List _root_.String → Expr
   | string {O R} : SetE θ O R (.name "STRING")
   | subset {O R a} : SetE θ O R a → SetE θ O R (.op "SUBSET" [a])
   | seq {O R a} : SetE θ O R a → SetE θ O R (.op "Seq" [a])
-  | funSet {O R a b} : Core θ O R a → SetE θ O R b → SetE θ O R (.op "->" [a, b])
+  | funSet {O R a b} : SetE θ O R a → SetE θ O R b → SetE θ O R (.op "->" [a, b])
   | product {O R} {args : List Expr} : (∀ a ∈ args, SetE θ O R a) → SetE θ O R (.op "\\X" args)
   | recordSet {O R} {fs : List (_root_.String × Expr)} : (∀ fe ∈ fs, SetE θ O R fe.2) → SetE θ O R (.recordSet fs)
   | setBin {O R o a b} : o ∈ ["\\cup", "\\cap", "\\"] → SetE θ O R a → SetE θ O R b → SetE θ O R (.op o [a, b])
@@ -1181,7 +1181,7 @@ theorem den_pred_set {O R : List _root_.String} {e : Expr} (cs : SetE θ O R e) 
   | .name .. | .nat | .int | .string => cases hp with | name h1 h2 => rw [den, den, a.other _ h1 h2]
   | .subset ca | .seq ca => exact den_pred_op1 a hp (fun h' => den_pred_set ca h' a) ca.not_lambda
   | .funSet ca cb =>
-    exact den_pred_op2 a hp (fun h' => den_pred ca h' a) (fun h' => den_pred_set cb h' a) ca.not_lambda cb.not_lambda
+    exact den_pred_op2 a hp (fun h' => den_pred_set ca h' a) (fun h' => den_pred_set cb h' a) ca.not_lambda cb.not_lambda
   | .setBin _ ca cb =>
     exact den_pred_op2 a hp (fun h' => den_pred_set ca h' a) (fun h' => den_pred_set cb h' a) ca.not_lambda cb.not_lambda
   | .product cargs =>
@@ -1815,7 +1815,7 @@ theorem const_den_set {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' S} (hr : E
     refine const_set_args hw hr (show "->" ∈ setOps by decide) hk fun d hd hd' => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl
-    · exact const_den n hr ca hd' m₁ m₂
+    · exact const_den_set n hr ca hd' m₁ m₂
     · exact const_den_set n hr cb hd' m₁ m₂
   | n + 1, hk, @SetE.product _ _ _ _ cargs =>
     exact const_set_args hw hr (show "\\X" ∈ setOps by decide) hk fun d hd hd' =>
@@ -3357,11 +3357,11 @@ theorem eval_set_rep {n N : _root_.Nat}
     obtain ⟨l2, vs, e2, e3⟩ := eval_setOp hw hr (by decide) ev fun d hd => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
       rcases hd with rfl | rfl
-      · exact fun va ea => force_ground _ (ih σ m hs ρ ρ' _ va hr ca ea).1
+      · exact fS _ ca
       · exact fS _ cb
     obtain ⟨va, vb, ea, eb, rfl⟩ := mapM_two e2
     rw [den_setOp (by decide) l2]
-    exact funSet_setRep h hι (ih σ m hs ρ ρ' a va hr ca ea) (ihS' σ m hs ρ ρ' b vb hr cb eb) e3
+    exact funSet_setRep h hι (ihS' σ m hs ρ ρ' a va hr ca ea) (ihS' σ m hs ρ ρ' b vb hr cb eb) e3
   | @setBin _ _ o a b ho ca cb =>
     obtain ⟨l2, vs, e2, e3⟩ := eval_setOp hw hr (setBin_setOps ho) ev
       fun d hd => by

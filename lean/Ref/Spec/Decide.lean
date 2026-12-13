@@ -302,7 +302,7 @@ def setE? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
           | .bind .map y s b => !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s && setE? θ O R b
           | .op "{}" bs => bs.attach.all fun ⟨b, _⟩ => setE? θ O R b
           | _ => false
-    | [a, b] => (o == "->" && core? θ O R a && setE? θ O R b) ||
+    | [a, b] => (o == "->" && setE? θ O R a && setE? θ O R b) ||
         (decide (o ∈ ["\\cup", "\\cap", "\\"]) && setE? θ O R a && setE? θ O R b)
     | [p, a, b] => o == "IF" && core? θ O R p && setE? θ O R a && setE? θ O R b
     | _ => false
@@ -536,7 +536,7 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
         · rename_i a b
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
           rcases h with ⟨⟨rfl, ha⟩, hb⟩ | ⟨⟨ho, ha⟩, hb⟩
-          · exact .funSet (hc O R a (by simp at hn; omega) ha) (ihs O R b (by simp at hn; omega) hb)
+          · exact .funSet (ihs O R a (by simp at hn; omega) ha) (ihs O R b (by simp at hn; omega) hb)
           · exact .setBin ho (ihs O R a (by simp at hn; omega) ha) (ihs O R b (by simp at hn; omega) hb)
         · rename_i p a b
           simp only [Bool.and_eq_true, beq_iff_eq] at h
