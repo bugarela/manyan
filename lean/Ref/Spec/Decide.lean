@@ -1201,27 +1201,34 @@ partial def subs (e : Expr) : List Expr := e :: match e with
   | .case arms other => arms.flatMap (fun (p, a) => subs p ++ subs a) ++ (other.map subs).getD []
   | _ => []
 
+/-- `f` applied to `a` until it gives `a` back, at most `n` times. -/
+def fixpoint {α} [BEq α] (f : α → α) : _root_.Nat → α → α
+  | 0, a => a
+  | n + 1, a => let b := f a; if b == a then a else fixpoint f n b
+
 /-- Each operator's parameters, whether each is an operator: those its
-body applies; and whether it is a set, its body a set expression but
-not `Core`, which one that applies a set may become: guessed again
-until no more do. A guess the checkers above check. -/
+body applies, or passes on where what it calls takes an operator; and
+whether it is a set, its body a set expression but not `Core`. Each
+guessed again until no more become one, as one may through another. A
+guess the checkers above check. -/
 def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds :=
   let all := defs ++ defs.flatMap fun q => (subs q.2.2).filterMap fun
     | .letIn y ps d _ => some (y, ps, d)
     | _ => none
-  let θ : Kinds := { params := fun x => match all.find? (·.1 == x) with
-    | some (_, ps, d) => ps.map fun p => (subs d).any fun | .op o (_ :: _) => o == p | _ => false
-    | none => [] }
+  let params (ks : List (_root_.String × List Bool)) := all.map fun (x, ps, d) => (x, ps.map fun p =>
+    (subs d).any fun
+      | .op o args@(_ :: _) => o == p || (List.range args.length).any fun j =>
+          (match args[j]? with | some (.name q) => q == p | _ => false) && ((ks.lookup o).getD []).getD j false
+      | _ => false)
+  let ks := fixpoint params (all.foldl (· + ·.2.1.length) 1) []
+  let θ : Kinds := { params := fun x => (ks.lookup x).getD [] }
   let O := opsOf defs (setsOf θ defs).1
-  let step (Ss : List _root_.String) : List _root_.String :=
-    let θ := { θ with sets := (· ∈ Ss) }
-    (defs.filter fun
-      | (x, ps@(_ :: _), d) => !core? θ (opsIn ps (θ x) ++ O) [] d && setE? θ (opsIn ps (θ x) ++ O) [] d
-      | _ => false).map (·.1)
-  let rec fix : _root_.Nat → List _root_.String → List _root_.String
-    | 0, Ss => Ss
-    | n + 1, Ss => let Ss' := step Ss; if Ss' == Ss then Ss else fix n Ss'
-  let Ss := fix (defs.length + 1) []
+  let sets (Ss : List _root_.String) := (defs.filter fun
+    | (x, ps@(_ :: _), d) =>
+      let θ := { θ with sets := (· ∈ Ss) }
+      !core? θ (opsIn ps (θ x) ++ O) [] d && setE? θ (opsIn ps (θ x) ++ O) [] d
+    | _ => false).map (·.1)
+  let Ss := fixpoint sets (defs.length + 1) []
   { θ with sets := (· ∈ Ss) }
 
 /-- The order, sets and opaque definitions the `model_` theorems above

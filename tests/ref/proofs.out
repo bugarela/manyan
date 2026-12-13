@@ -260,3 +260,5 @@ invariant Members proved
 PrimeSet
 invariant TypeOK proved
 invariant Small proved
+Forward
+invariant Inv proved
