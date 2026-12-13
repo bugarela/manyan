@@ -19813,7 +19813,8 @@ FRUN(fr_interp) {
     return eval(f->e, (Ctx){env, f->inst});
 }
 
-#include "manyan-jit.c"
+static int jit_on;   /* -jit: manyan-jit.c, below the generator, notes each node made */
+static void jit_note(Fast *f);
 
 static Fast *fast_node(FastFn run, int n) {
     Fast *f = xcalloc(1, sizeof *f);
@@ -21552,6 +21553,8 @@ static int fast_emit(int a) {
     if (fg_last[a] > fg_first[a]) memset(succ, 0, sizeof(Value *) * (size_t)nvars);
     return 1;
 }
+
+#include "manyan-jit.c"
 
 /* The first of the checks that st, a step after the state at cur_level
    (Init's 0), fails, or -1. */
