@@ -14,9 +14,11 @@ not in order, comparing two values in place, there and in sorting
 once, the world's definitions in a table built once, and a built-in
 operator in a set; and it reads `v \in S`, `S` an enumerated set of
 Booleans, numbers, strings or model values of `v`'s kind, with `==` up
-to the first element equal to `v`. `tie_fast` proves the two equal, and as
-`@[csimp]` makes the compiled `ref` run `tieFast` wherever `tie` is called
-after this module: every proof is about `tie`, and stays true of what runs.
+to the first element equal to `v`. Values of one shape (`Sh`) in order
+it compares with `Val.cmp` (`equal_shape`). `tie_fast` proves the two
+equal, and as `@[csimp]` makes the compiled `ref` run `tieFast` wherever
+`tie` is called after this module: every proof is about `tie`, and stays
+true of what runs.
 -/
 
 namespace Ref
@@ -520,6 +522,669 @@ theorem canonFast_eq : canonFast = Val.canon := by
   · next h => exact (canon_idem v (inOrder_canon v h)).symm
   · exact canonV_eq v
 
+/-! ## Values of one shape, compared in place -/
+
+/-- What `=` compares of a value: each atom's kind, a set's elements',
+a function's keys' and its values' by key; `empty` of no value, as an
+empty set's elements. Two values that fit one shape are compared kind
+with kind. A function's values have a row of shapes: `all v`, each of
+shape `v`; `key c v r`, the value at the key of code `c` of shape `v`,
+the others as `r` has them. -/
+inductive Sh where
+  | empty
+  | atom (k : Int)
+  | set (e : Sh)
+  | fcn (k r : Sh)
+  | all (v : Sh)
+  | key (c : List Int) (v r : Sh)
+
+/-- The shape a row gives the value at the key of code `d`. -/
+def Sh.at : Sh → List Int → Sh
+  | .all v, _ => v
+  | .key c v r, d => if c = d then v else r.at d
+  | s, _ => s
+
+/-- A row without its keys of code `d`. -/
+def Sh.erase : Sh → List Int → Sh
+  | .key c v r, d => if c = d then r.erase d else .key c v (r.erase d)
+  | s, _ => s
+
+theorem Sh.at_size : ∀ (r : Sh) (d : List Int), sizeOf (r.at d) ≤ sizeOf r
+  | .key c v r, d => by
+    unfold Sh.at; split
+    · simp only [Sh.key.sizeOf_spec]; omega
+    · have := Sh.at_size r d; simp only [Sh.key.sizeOf_spec]; omega
+  | .all v, _ => by simp [Sh.at]
+  | .empty, _ | .atom _, _ | .set _, _ | .fcn _ _, _ => Nat.le_refl _
+
+theorem Sh.erase_size : ∀ (r : Sh) (d : List Int), sizeOf (r.erase d) ≤ sizeOf r
+  | .key c v r, d => by
+    unfold Sh.erase; split
+    · have := Sh.erase_size r d; simp; omega
+    · have := Sh.erase_size r d; simp; omega
+  | .all _, _ | .empty, _ | .atom _, _ | .set _, _ | .fcn _ _, _ => Nat.le_refl _
+
+theorem Sh.erase_at : ∀ (r : Sh) {c d : List Int}, c ≠ d → (r.erase c).at d = r.at d
+  | .key c' v r, c, d, h => by
+    have ih := Sh.erase_at r h
+    by_cases e : c' = c
+    · subst e; simp only [Sh.erase, if_true, ih, Sh.at, if_neg h]
+    · simp only [Sh.erase, if_neg e, Sh.at]; split
+      · rfl
+      · exact ih
+  | .all _, _, _, _ | .empty, _, _, _ | .atom _, _, _, _ | .set _, _, _, _ | .fcn _ _, _, _, _ => rfl
+
+/-- The depth `tie` needs to compare two values of shape `s`. -/
+def Sh.need : Sh → Nat
+  | .empty | .atom _ => 0
+  | .set e => e.need + 2
+  | .fcn k r => max k.need r.need + 4
+  | .all v => v.need
+  | .key _ v r => max v.need r.need
+
+theorem Sh.at_need : ∀ (r : Sh) (d : List Int), (r.at d).need ≤ r.need
+  | .key c v r, d => by
+    unfold Sh.at; split
+    · simp only [Sh.need]; omega
+    · have := Sh.at_need r d; simp only [Sh.need]; omega
+  | .all v, _ => Nat.le_refl _
+  | .empty, _ | .atom _, _ | .set _, _ | .fcn _ _, _ => Nat.le_refl _
+
+/-- The shape of values of shape `s` or of `t`, and the row of rows `s`
+and `t`. -/
+def Sh.join : Sh → Sh → Option Sh
+  | .empty, t => some t
+  | .atom k, .empty => some (.atom k)
+  | .atom k, .atom j => if k == j then some (.atom k) else none
+  | .set e, .empty => some (.set e)
+  | .set e, .set f => Sh.set <$> e.join f
+  | .fcn k r, .empty => some (.fcn k r)
+  | .fcn k r, .fcn k' r' => do pure (.fcn (← k.join k') (← r.join r'))
+  | .all v, .all w => Sh.all <$> v.join w
+  | .key c v r, t@(.all _) | .key c v r, t@(.key ..) =>
+    do pure (.key c (← v.join (t.at c)) (← r.join (t.erase c)))
+  | .all v, .key d w r => do pure (.key d (← v.join w) (← (Sh.all v).join (r.erase d)))
+  | _, _ => none
+termination_by s t => sizeOf s + sizeOf t
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := Sh.at_size t c; subst_vars; simp only [Sh.all.sizeOf_spec, Sh.key.sizeOf_spec] at *; omega)
+    | (have := Sh.erase_size t c; subst_vars; simp only [Sh.all.sizeOf_spec, Sh.key.sizeOf_spec] at *; omega)
+    | (have := Sh.erase_size r d; omega)
+
+/-- `v` is of shape `s`. -/
+def Shaped : Sh → Val → Prop
+  | .atom k, v => v.kind = k ∧ v.kind < 4
+  | .set e, .set l => ∀ u ∈ l, Shaped e u
+  | .fcn k r, .fcn g => ∀ p ∈ g, Shaped k p.1 ∧ Shaped (r.at p.1.code) p.2
+  | _, _ => False
+termination_by s => sizeOf s
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := Sh.at_size r p.1.code; omega)
+
+mutual
+/-- The shape of a value with nothing kept unevaluated, if it has one. -/
+def Val.shape : Val → Option Sh
+  | .set l => Sh.set <$> shapeL l
+  | .fcn g => do pure (.fcn (← shapeK g) (← (Sh.all <$> shapeV g) <|> rowOf g))
+  | .lazy _ => none
+  | v => some (.atom v.kind)
+termination_by v => sizeOf v
+def shapeL : List Val → Option Sh
+  | [] => some .empty
+  | a :: l => do (← a.shape).join (← shapeL l)
+termination_by l => sizeOf l
+def shapeK : List (Val × Val) → Option Sh
+  | [] => some .empty
+  | p :: g => do (← p.1.shape).join (← shapeK g)
+termination_by g => sizeOf g
+decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
+def shapeV : List (Val × Val) → Option Sh
+  | [] => some .empty
+  | p :: g => do (← p.2.shape).join (← shapeV g)
+termination_by g => sizeOf g
+decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
+/-- The row of a function's values, each at its key. -/
+def rowOf : List (Val × Val) → Option Sh
+  | [] => some (.all .empty)
+  | p :: g => do (Sh.key p.1.code (← p.2.shape) (.all .empty)).join (← rowOf g)
+termination_by g => sizeOf g
+decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
+end
+
+namespace Ctx
+
+/-- `equal`, two values of one shape in order compared in place
+(`equal_shape`), where `n` is the depth `c` compares at. -/
+def equalG (c : Ctx) (n : Nat) (a b : Val) : M Bool :=
+  match a.shape, b.shape with
+  | some s, some t => match s.join t with
+    | some u => if u.need ≤ n && a.inOrder && b.inOrder then .ok (a.cmp b == .eq) else c.equal a b
+    | none => c.equal a b
+  | _, _ => c.equal a b
+
+/-- `equalG` of two sets or of two functions: two atoms `equal` compares at once. -/
+def equalS (c : Ctx) (n : Nat) (a b : Val) : M Bool :=
+  match a, b with
+  | .set _, .set _ | .fcn _, .fcn _ => c.equalG n a b
+  | _, _ => c.equal a b
+
+end Ctx
+
+/-! ### Two values of one shape in order: `equal` is `cmp`'s -/
+
+section
+open Classical
+
+theorem shaped_empty (a : Val) : ¬ Shaped .empty a := by simp [Shaped]
+theorem shaped_all (v : Sh) (a : Val) : ¬ Shaped (.all v) a := by simp [Shaped]
+theorem shaped_key (c v r) (a : Val) : ¬ Shaped (.key c v r) a := by simp [Shaped]
+
+/-- A join fits what either side fits, and gives each key what either
+side's row gives it. -/
+theorem join_shaped_n : ∀ n (s t u : Sh), sizeOf s + sizeOf t < n → s.join t = some u →
+    (∀ a, (Shaped s a → Shaped u a) ∧ (Shaped t a → Shaped u a)) ∧
+    (∀ d a, (Shaped (s.at d) a → Shaped (u.at d) a) ∧ (Shaped (t.at d) a → Shaped (u.at d) a))
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, s, t, u, hn, h => by
+    have ih := join_shaped_n n
+    -- a value shape is its own row
+    have val : ∀ {s u : Sh}, (∀ d, s.at d = s) → (∀ d, u.at d = u) →
+        (∀ a, Shaped s a → Shaped u a) → ∀ d a, Shaped (s.at d) a → Shaped (u.at d) a :=
+      fun hs hu f d a h => by rw [hu]; rw [hs] at h; exact f a h
+    cases s with
+    | empty =>
+      simp only [Sh.join, Option.some.injEq] at h; subst h
+      exact ⟨fun a => ⟨fun h => absurd h (shaped_empty a), id⟩,
+        fun d a => ⟨fun h => absurd h (shaped_empty a), id⟩⟩
+    | atom k =>
+      cases t <;> simp only [Sh.join, Option.some.injEq, reduceCtorEq] at h
+      · subst h
+        exact ⟨fun a => ⟨id, fun h => absurd h (shaped_empty a)⟩,
+          fun d a => ⟨id, fun h => absurd h (shaped_empty a)⟩⟩
+      · rename_i j
+        split at h
+        · next e =>
+          simp only [Option.some.injEq] at h; subst h; simp only [beq_iff_eq] at e; subst e
+          exact ⟨fun a => ⟨id, id⟩, fun d a => ⟨id, id⟩⟩
+        · cases h
+    | set e =>
+      cases t <;> simp only [Sh.join, Option.some.injEq, reduceCtorEq] at h
+      · subst h
+        exact ⟨fun a => ⟨id, fun h => absurd h (shaped_empty a)⟩,
+          fun d a => ⟨id, fun h => absurd h (shaped_empty a)⟩⟩
+      · rename_i f
+        cases hg : e.join f with
+        | none => rw [hg] at h; cases h
+        | some g =>
+          rw [hg] at h; cases h
+          have ihe := (ih e f g (by simp at hn; omega) hg).1
+          have A : ∀ a, (Shaped (.set e) a → Shaped (.set g) a) ∧ (Shaped (.set f) a → Shaped (.set g) a) := by
+            intro a
+            constructor <;> intro ha <;> cases a <;> simp only [Shaped] at ha ⊢ <;> intro x hx
+            · exact (ihe x).1 (ha x hx)
+            · exact (ihe x).2 (ha x hx)
+          exact ⟨A, fun d a => ⟨val (fun _ => rfl) (fun _ => rfl) (fun a => (A a).1) d a,
+            val (fun _ => rfl) (fun _ => rfl) (fun a => (A a).2) d a⟩⟩
+    | fcn k r =>
+      cases t <;> simp only [Sh.join, Option.some.injEq, reduceCtorEq] at h
+      · subst h
+        exact ⟨fun a => ⟨id, fun h => absurd h (shaped_empty a)⟩,
+          fun d a => ⟨id, fun h => absurd h (shaped_empty a)⟩⟩
+      · rename_i k' r'
+        cases hk : k.join k' with
+        | none => rw [hk] at h; cases h
+        | some k'' =>
+          cases hr : r.join r' with
+          | none => rw [hk, hr] at h; cases h
+          | some r'' =>
+            rw [hk, hr] at h; cases h
+            have ihk := (ih k k' k'' (by simp at hn; omega) hk).1
+            have ihr := (ih r r' r'' (by simp at hn; omega) hr).2
+            have A : ∀ a, (Shaped (.fcn k r) a → Shaped (.fcn k'' r'') a) ∧
+                (Shaped (.fcn k' r') a → Shaped (.fcn k'' r'') a) := by
+              intro a
+              constructor <;> intro ha <;> cases a <;> simp only [Shaped] at ha ⊢ <;> intro p hp
+              · exact ⟨(ihk p.1).1 (ha p hp).1, (ihr _ p.2).1 (ha p hp).2⟩
+              · exact ⟨(ihk p.1).2 (ha p hp).1, (ihr _ p.2).2 (ha p hp).2⟩
+            exact ⟨A, fun d a => ⟨val (fun _ => rfl) (fun _ => rfl) (fun a => (A a).1) d a,
+              val (fun _ => rfl) (fun _ => rfl) (fun a => (A a).2) d a⟩⟩
+    | all v =>
+      cases t <;> simp only [Sh.join, Option.some.injEq, reduceCtorEq] at h
+      · rename_i w
+        cases hg : v.join w with
+        | none => rw [hg] at h; cases h
+        | some g =>
+          rw [hg] at h; cases h
+          have ihv := (ih v w g (by simp at hn; omega) hg).1
+          exact ⟨fun a => ⟨fun h => absurd h (shaped_all v a), fun h => absurd h (shaped_all w a)⟩,
+            fun d a => ⟨(ihv a).1, (ihv a).2⟩⟩
+      · rename_i d w r
+        cases hg : v.join w with
+        | none => rw [hg] at h; cases h
+        | some g =>
+          cases hr : (Sh.all v).join (r.erase d) with
+          | none => rw [hg, hr] at h; cases h
+          | some rest =>
+            rw [hg, hr] at h; cases h
+            have ihv := (ih v w g (by simp at hn; omega) hg).1
+            have ihr := (ih (.all v) (r.erase d) rest
+              (by have := Sh.erase_size r d; simp at hn ⊢; omega) hr).2
+            refine ⟨fun a => ⟨fun h => absurd h (shaped_all v a), fun h => absurd h (shaped_key d w r a)⟩,
+              fun e a => ⟨fun ha => ?_, fun ha => ?_⟩⟩
+            · simp only [Sh.at] at ha ⊢
+              split
+              · exact (ihv a).1 ha
+              · exact (ihr e a).1 ha
+            · simp only [Sh.at] at ha ⊢
+              split
+              · next de => rw [if_pos de] at ha; exact (ihv a).2 ha
+              · next de => rw [if_neg de] at ha; exact (ihr e a).2 (by rw [Sh.erase_at r de]; exact ha)
+    | key c v r =>
+      have go : ∀ t : Sh, sizeOf (Sh.key c v r) + sizeOf t < n + 1 →
+          (do pure (.key c (← v.join (t.at c)) (← r.join (t.erase c)))) = some u →
+          (∀ d a, (Shaped ((Sh.key c v r).at d) a → Shaped (u.at d) a) ∧ (Shaped (t.at d) a → Shaped (u.at d) a)) := by
+        intro t hn h
+        cases hg : v.join (t.at c) with
+        | none => rw [hg] at h; cases h
+        | some g =>
+          cases hr : r.join (t.erase c) with
+          | none => rw [hg, hr] at h; cases h
+          | some rest =>
+            rw [hg, hr] at h; cases h
+            have ihv := (ih v (t.at c) g (by have := Sh.at_size t c; simp at hn; omega) hg).1
+            have ihr := (ih r (t.erase c) rest (by have := Sh.erase_size t c; simp at hn; omega) hr).2
+            intro d a
+            constructor <;> intro ha <;> simp only [Sh.at] at ha ⊢
+            · split
+              · next cd => rw [if_pos cd] at ha; exact (ihv a).1 ha
+              · next cd => rw [if_neg cd] at ha; exact (ihr d a).1 ha
+            · split
+              · next cd => subst cd; exact (ihv a).2 ha
+              · next cd => exact (ihr d a).2 (by rw [Sh.erase_at t cd]; exact ha)
+      cases t with
+      | all w =>
+        simp only [Sh.join] at h
+        exact ⟨fun a => ⟨fun h => absurd h (shaped_key c v r a), fun h => absurd h (shaped_all w a)⟩,
+          go _ hn h⟩
+      | key d w r' =>
+        simp only [Sh.join] at h
+        exact ⟨fun a => ⟨fun h => absurd h (shaped_key c v r a), fun h => absurd h (shaped_key d w r' a)⟩,
+          go _ hn h⟩
+      | empty | atom _ | set _ | fcn _ _ => simp [Sh.join] at h
+
+theorem join_shaped {s t u : Sh} (h : s.join t = some u) (a : Val) :
+    (Shaped s a → Shaped u a) ∧ (Shaped t a → Shaped u a) :=
+  (join_shaped_n _ s t u (Nat.lt_succ_self _) h).1 a
+
+theorem join_at {s t u : Sh} (h : s.join t = some u) (d : List Int) (a : Val) :
+    (Shaped (s.at d) a → Shaped (u.at d) a) ∧ (Shaped (t.at d) a → Shaped (u.at d) a) :=
+  (join_shaped_n _ s t u (Nat.lt_succ_self _) h).2 d a
+
+theorem shape_shaped_n : ∀ n,
+    (∀ v : Val, sizeOf v < n → ∀ s, v.shape = some s → Shaped s v) ∧
+    (∀ l : List Val, sizeOf l < n → ∀ s, shapeL l = some s → ∀ u ∈ l, Shaped s u) ∧
+    (∀ g : List (Val × Val), sizeOf g < n → ∀ s, shapeK g = some s → ∀ p ∈ g, Shaped s p.1) ∧
+    (∀ g : List (Val × Val), sizeOf g < n → ∀ s, shapeV g = some s → ∀ p ∈ g, Shaped s p.2) ∧
+    (∀ g : List (Val × Val), sizeOf g < n → ∀ r, rowOf g = some r → ∀ p ∈ g, Shaped (r.at p.1.code) p.2)
+  | 0 => ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
+      fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
+      fun _ h => absurd h (Nat.not_lt_zero _)⟩
+  | n + 1 => by
+    obtain ⟨iv, il, ik, iw, ir⟩ := shape_shaped_n n
+    refine ⟨fun v hn s h => ?_, fun l hn s h => ?_, fun g hn s h => ?_, fun g hn s h => ?_,
+      fun g hn s h => ?_⟩
+    · cases v with
+      | set l =>
+        rw [Val.shape] at h
+        cases hl : shapeL l with
+        | none => rw [hl] at h; cases h
+        | some e =>
+          rw [hl] at h; cases h
+          simp only [Shaped]
+          exact il l (by simp at hn; omega) e hl
+      | fcn g =>
+        rw [Val.shape] at h
+        cases hk : shapeK g with
+        | none => rw [hk] at h; cases h
+        | some k =>
+          have hg : sizeOf g < n := by simp at hn; omega
+          cases hw : shapeV g with
+          | some w =>
+            rw [hk, hw] at h; cases h
+            simp only [Shaped]
+            exact fun p hp => ⟨ik g hg k hk p hp, iw g hg w hw p hp⟩
+          | none =>
+            cases hr : rowOf g with
+            | none => rw [hk, hw, hr] at h; cases h
+            | some r =>
+              rw [hk, hw, hr] at h; cases h
+              simp only [Shaped]
+              exact fun p hp => ⟨ik g hg k hk p hp, ir g hg r hr p hp⟩
+      | lazy _ => rw [Val.shape] at h; cases h
+      | bool _ | int _ | str _ | model _ =>
+        unfold Val.shape at h; cases h; simp [Shaped, Val.kind]
+    · cases l with
+      | nil => intro u hu; cases hu
+      | cons a l =>
+        rw [shapeL] at h
+        cases ha : a.shape with
+        | none => rw [ha] at h; cases h
+        | some t =>
+          cases hl : shapeL l with
+          | none => rw [ha, hl] at h; cases h
+          | some r =>
+            rw [ha, hl] at h
+            simp only [List.cons.sizeOf_spec] at hn
+            intro u hu
+            rcases List.mem_cons.1 hu with rfl | hu
+            · exact (join_shaped h u).1 (iv u (by omega) t ha)
+            · exact (join_shaped h u).2 (il l (by omega) r hl u hu)
+    · cases g with
+      | nil => intro u hu; cases hu
+      | cons q g =>
+        rw [shapeK] at h
+        cases ha : q.1.shape with
+        | none => rw [ha] at h; cases h
+        | some t =>
+          cases hl : shapeK g with
+          | none => rw [ha, hl] at h; cases h
+          | some r =>
+            rw [ha, hl] at h
+            have hq : sizeOf q.1 < sizeOf q := by cases q; simp; omega
+            simp only [List.cons.sizeOf_spec] at hn
+            intro p hp
+            rcases List.mem_cons.1 hp with rfl | hp
+            · exact (join_shaped h p.1).1 (iv p.1 (by omega) t ha)
+            · exact (join_shaped h p.1).2 (ik g (by omega) r hl p hp)
+    · cases g with
+      | nil => intro u hu; cases hu
+      | cons q g =>
+        rw [shapeV] at h
+        cases ha : q.2.shape with
+        | none => rw [ha] at h; cases h
+        | some t =>
+          cases hl : shapeV g with
+          | none => rw [ha, hl] at h; cases h
+          | some r =>
+            rw [ha, hl] at h
+            have hq : sizeOf q.2 < sizeOf q := by cases q; simp; omega
+            simp only [List.cons.sizeOf_spec] at hn
+            intro p hp
+            rcases List.mem_cons.1 hp with rfl | hp
+            · exact (join_shaped h p.2).1 (iv p.2 (by omega) t ha)
+            · exact (join_shaped h p.2).2 (iw g (by omega) r hl p hp)
+    · cases g with
+      | nil => intro u hu; cases hu
+      | cons q g =>
+        rw [rowOf] at h
+        cases ha : q.2.shape with
+        | none => rw [ha] at h; cases h
+        | some t =>
+          cases hl : rowOf g with
+          | none => rw [ha, hl] at h; cases h
+          | some r =>
+            rw [ha, hl] at h
+            have hq : sizeOf q.2 < sizeOf q := by cases q; simp; omega
+            simp only [List.cons.sizeOf_spec] at hn
+            intro p hp
+            rcases List.mem_cons.1 hp with rfl | hp
+            · refine (join_at h p.1.code p.2).1 ?_
+              simp only [Sh.at, if_true]
+              exact iv p.2 (by omega) t ha
+            · exact (join_at h p.1.code p.2).2 (ir g (by omega) r hl p hp)
+
+theorem shape_shaped {v : Val} {s : Sh} (h : v.shape = some s) : Shaped s v :=
+  (shape_shaped_n _).1 v (Nat.lt_succ_self _) s h
+
+theorem Shaped.ground : ∀ {s : Sh} {v : Val}, Shaped s v → v.ground = true
+  | .atom k, v, h => by cases v <;> simp [Shaped, Val.kind] at h <;> simp [Val.ground]
+  | .set e, v, h => by
+    cases v <;> simp only [Shaped] at h
+    exact (ground_set _).2 fun a ha => Shaped.ground (h a ha)
+  | .fcn k r, v, h => by
+    cases v <;> simp only [Shaped] at h
+    exact (ground_fcn _).2 fun p hp => ⟨Shaped.ground (h p hp).1, Shaped.ground (h p hp).2⟩
+  | .empty, _, h | .all _, _, h | .key _ _ _, _, h => by simp [Shaped] at h
+termination_by s => sizeOf s
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := Sh.at_size r p.1.code; omega)
+
+theorem cmp_eq_iff {a b : Val} (ga : a.ground) (gb : b.ground) : a.cmp b = .eq ↔ a = b := by
+  constructor
+  · intro h
+    have := ord3_cmp ga gb
+    rw [h] at this
+    exact enc_inj ga gb this
+  · rintro rfl
+    have := ord3_cmp ga ga
+    cases e : a.cmp a <;> rw [e] at this <;> simp only [Ord3] at this
+    · exact absurd (by simpa using this [] []) (List.lt_irrefl _)
+    · exact absurd (by simpa using this [] []) (List.lt_irrefl _)
+
+theorem anyOf_map_ok {α} {f : α → M Bool} {g : α → Bool} : ∀ {l : List α}, (∀ a ∈ l, f a = .ok (g a)) →
+    anyOf (l.map f) = .ok (l.any g)
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.map_cons, anyOf_cons, h a (.head _), anyOf_map_ok fun b hb => h b (.tail _ hb)]
+    cases hg : g a <;> simp [anyStep, hg]
+
+theorem allOf_of_true {l : List (M Bool)} (h : ∀ m ∈ l, m = .ok true) : allOf l = .ok true := by
+  unfold allOf
+  rw [anyOf_of_false fun m hm => by obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hm; rw [h r hr]; rfl]
+  rfl
+
+theorem allOf_map_ok {α} {f : α → M Bool} {g : α → Bool} {l : List α} (h : ∀ a ∈ l, f a = .ok (g a)) :
+    allOf (l.map f) = .ok (l.all g) := by
+  by_cases e : l.all g = true
+  · rw [e]
+    refine allOf_of_true fun m hm => ?_
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hm
+    rw [h a ha, (List.all_eq_true.1 e) a ha]
+  · simp only [Bool.not_eq_true] at e
+    rw [e]
+    obtain ⟨a, ha, hg⟩ := List.all_eq_false.1 e
+    exact allOf_of_false (List.mem_map.2 ⟨a, ha, by rw [h a ha]; simpa using hg⟩)
+
+/-- `lookupIn` of a key `=` tells from each other key, in a graph of keys apart. -/
+theorem lookupIn_of (c : Ctx) (a : Val) : ∀ (g : List (Val × Val)) (r : Val),
+    (∀ q ∈ g, c.eq a q.1 = .ok (decide (a = q.1))) → (a, r) ∈ g → g.Pairwise (fun p q => p.1 ≠ q.1) →
+    c.lookupIn a g = .ok r
+  | [], _, _, h, _ => absurd h List.not_mem_nil
+  | (k, v) :: g, r, he, hm, hp => by
+    rw [Ctx.lookupIn, he _ (.head _)]
+    by_cases hak : a = k
+    · subst hak
+      rcases List.mem_cons.1 hm with e | hm
+      · cases e; simp; rfl
+      · exact absurd rfl ((List.pairwise_cons.1 hp).1 (a, r) hm)
+    · simp only [hak, decide_false, bind, Except.bind, Bool.false_eq_true, ite_false]
+      exact lookupIn_of c a g r (fun q hq => he q (.tail _ hq))
+        ((List.mem_cons.1 hm).resolve_left fun e => hak (Prod.mk.inj e).1) (List.pairwise_cons.1 hp).2
+
+theorem keys_apart {g : List (Val × Val)} (hg : ∀ p ∈ g, p.1.ground)
+    (h : g.Pairwise fun p q => Before p.1.code q.1.code) : g.Pairwise fun p q => p.1 ≠ q.1 :=
+  (strict_fst hg h).imp fun {p q} hl e => by rw [e] at hl; exact List.lt_irrefl _ hl
+
+theorem key_unique {g : List (Val × Val)} (hg : ∀ p ∈ g, p.1.ground)
+    (h : g.Pairwise fun p q => Before p.1.code q.1.code) {p q} (hp : p ∈ g) (hq : q ∈ g) (e : p.1 = q.1) :
+    p = q := by
+  rcases pairwise_or (strict_fst hg h) hp hq with r | r | r
+  · exact r
+  · rw [e] at r; exact absurd r (List.lt_irrefl _)
+  · rw [e] at r; exact absurd r (List.lt_irrefl _)
+
+theorem equal_atom_shape (c : Ctx) {k} {a b : Val} (ha : Shaped (.atom k) a) (hb : Shaped (.atom k) b) :
+    c.equal a b = .ok (decide (a = b)) := by
+  simp only [Shaped] at ha hb
+  cases a <;> cases b <;> simp only [Val.kind] at ha hb <;> (try omega) <;>
+    simp [Ctx.equal, pure, Except.pure] <;> exact Bool.eq_iff_iff.2 (by simp)
+
+theorem equal_set_shape (O w) (e : Sh)
+    (ih : ∀ n u v, e.need ≤ n → Shaped e u → Shaped e v → Canon u → Canon v →
+      (tie O w n).equal u v = .ok (decide (u = v))) :
+    ∀ n x y, (Sh.set e).need ≤ n → Shaped (.set e) (.set x) → Shaped (.set e) (.set y) →
+      Canon (.set x) → Canon (.set y) → (tie O w n).equal (.set x) (.set y) = .ok (decide (Val.set x = Val.set y)) := by
+  intro n x y hn hx hy cx cy
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by simp only [Sh.need] at hn; omega⟩
+  simp only [Sh.need] at hn
+  simp only [Shaped] at hx hy
+  cases cx with | set ex px => cases cy with | set ey py =>
+  have mem : ∀ {u l}, Shaped e u → Canon u → (∀ v ∈ l, Shaped e v ∧ Canon v) →
+      (tie O w (m + 2)).mem u (.set l) = .ok (decide (u ∈ l)) := by
+    intro u l hu cu hl
+    show (tie O w (m + 1)).member u (.set l) = _
+    simp only [Ctx.member]
+    rw [anyOf_map_ok (f := (tie O w (m + 1)).eq u) (g := fun v => decide (u = v)) fun v hv =>
+      ih m u v (by omega) hu (hl v hv).1 cu (hl v hv).2]
+    exact congrArg Except.ok (Bool.eq_iff_iff.2 (by simp [List.any_eq_true]))
+  rw [Ctx.equal_set]
+  by_cases hxy : x = y
+  · subst hxy
+    simp only [decide_true]
+    refine allOf_of_true fun r hr => ?_
+    rcases List.mem_cons.1 hr with rfl | hr
+    · simp; rfl
+    · rcases List.mem_append.1 hr with hr | hr <;> obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hr <;>
+        rw [mem (hx u hu) (ex u hu) fun v hv => ⟨hx v hv, ex v hv⟩] <;> simp [hu]
+  · have gx : ∀ a ∈ x, a.ground := fun a ha => Shaped.ground (hx a ha)
+    have gy : ∀ a ∈ y, a.ground := fun a ha => Shaped.ground (hy a ha)
+    have : ¬ ∀ a, a ∈ x ↔ a ∈ y := fun h =>
+      hxy (sorted_unique (R := fun a b : Val => a.code < b.code) (fun a => List.lt_irrefl _)
+        (fun _ _ => List.lt_asymm) (strict gx px) (strict gy py) h)
+    have hne : Val.set x ≠ Val.set y := fun h => hxy (Val.set.inj h)
+    simp only [hne, decide_false]
+    apply allOf_of_false
+    apply List.mem_cons_of_mem
+    by_cases h1 : ∀ a ∈ x, a ∈ y
+    · have : ∃ a ∈ y, a ∉ x := by
+        refine Classical.byContradiction fun h2 => this fun a => ⟨h1 a, fun ha => ?_⟩
+        exact Classical.byContradiction fun hn => h2 ⟨a, ha, hn⟩
+      obtain ⟨a, ha, hn⟩ := this
+      refine List.mem_append_right _ (List.mem_map.2 ⟨a, ha, ?_⟩)
+      rw [mem (hy a ha) (ey a ha) fun v hv => ⟨hx v hv, ex v hv⟩]; simp [hn]
+    · obtain ⟨a, ha, hn⟩ : ∃ a ∈ x, a ∉ y :=
+        Classical.byContradiction fun h2 => h1 fun a ha => Classical.byContradiction fun hn => h2 ⟨a, ha, hn⟩
+      refine List.mem_append_left _ (List.mem_map.2 ⟨a, ha, ?_⟩)
+      rw [mem (hx a ha) (ex a ha) fun v hv => ⟨hy v hv, ey v hv⟩]; simp [hn]
+
+theorem equal_fcn_shape (O w) (k v : Sh)
+    (ihk : ∀ n a b, k.need ≤ n → Shaped k a → Shaped k b → Canon a → Canon b →
+      (tie O w n).equal a b = .ok (decide (a = b)))
+    (ihv : ∀ d n a b, (v.at d).need ≤ n → Shaped (v.at d) a → Shaped (v.at d) b → Canon a → Canon b →
+      (tie O w n).equal a b = .ok (decide (a = b))) :
+    ∀ n x y, (Sh.fcn k v).need ≤ n → Shaped (.fcn k v) (.fcn x) → Shaped (.fcn k v) (.fcn y) →
+      Canon (.fcn x) → Canon (.fcn y) → (tie O w n).equal (.fcn x) (.fcn y) = .ok (decide (Val.fcn x = Val.fcn y)) := by
+  intro n x y hn hx hy cx cy
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by simp only [Sh.need] at hn; omega⟩
+  simp only [Sh.need] at hn
+  have hsx := hx; have hsy := hy
+  simp only [Shaped] at hx hy
+  cases cx with | fcn xk xv px => cases cy with | fcn yk yv py =>
+  have gx : ∀ p ∈ x, p.1.ground := fun p hp => Shaped.ground (hx p hp).1
+  have gy : ∀ p ∈ y, p.1.ground := fun p hp => Shaped.ground (hy p hp).1
+  have keys : ∀ (g : List (Val × Val)), (∀ p ∈ g, Shaped k p.1 ∧ Shaped (v.at p.1.code) p.2) → (∀ p ∈ g, Canon p.1) →
+      g.Pairwise (fun p q => Before p.1.code q.1.code) →
+      Shaped (.set k) (.set (g.map Prod.fst)) ∧ Canon (.set (g.map Prod.fst)) := fun g hg ck pg =>
+    ⟨by simp only [Shaped]; intro a ha; obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ha; exact (hg p hp).1,
+     .set (fun a ha => by obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ha; exact ck p hp) (List.pairwise_map.2 pg)⟩
+  have kx := keys x hx xk px
+  have ky := keys y hy yk py
+  have hk := equal_set_shape O w k ihk (m + 1) _ _ (by simp only [Sh.need]; omega) kx.1 ky.1 kx.2 ky.2
+  simp only [Ctx.equal]
+  show (do if !(← (tie O w (m + 1)).equal (.set (x.map Prod.fst)) (.set (y.map Prod.fst))) then return false
+           allOf (x.map fun (k, v) => do (tie O w (m + 1)).equal v (← part ((tie O w (m + 1)).apply (.fcn y) k)))) = _
+  rw [hk]
+  by_cases hkey : x.map Prod.fst = y.map Prod.fst
+  · simp only [hkey, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, bind, Except.bind]
+    refine (allOf_map_ok (l := x) (g := fun p => decide (p ∈ y)) ?_).trans ?_
+    · rintro ⟨a, b⟩ hp
+      obtain ⟨q, hq, hqa⟩ := List.mem_map.1 (hkey ▸ List.mem_map.2 ⟨_, hp, rfl⟩ : a ∈ y.map Prod.fst)
+      obtain ⟨a', r⟩ := q
+      simp only at hqa; subst hqa
+      have hl : (tie O w (m + 1)).apply (.fcn y) a' = .ok r := by
+        show (tie O w (m + 1)).lookupIn a' y = _
+        refine lookupIn_of _ a' y r (fun q hq' => ?_) hq (keys_apart gy py)
+        show (tie O w m).equal a' q.1 = _
+        exact ihk m a' q.1 (by omega) (hx _ hp).1 (hy q hq').1 (xk _ hp) (yk q hq')
+      simp only [hl, soft_pure]
+      rw [ihv _ (m + 1) b r (Nat.le_trans (Sh.at_need v _) (by omega)) (hx _ hp).2 (hy _ hq).2 (xv _ hp) (yv _ hq)]
+      exact congrArg Except.ok (decide_eq_decide.2
+        ⟨fun e => by rw [e]; exact hq, fun h => (Prod.mk.inj (key_unique gy py h hq rfl)).2⟩)
+    congr 1
+    refine Bool.eq_iff_iff.2 ⟨fun h => ?_, fun h => ?_⟩
+    · have hin : ∀ p ∈ x, p ∈ y := fun p hp => by simpa using (List.all_eq_true.1 h) p hp
+      refine decide_eq_true (congrArg Val.fcn (sorted_unique (R := fun p q : Val × Val => p.1.code < q.1.code)
+        (fun a => List.lt_irrefl _) (fun _ _ => List.lt_asymm) (strict_fst gx px) (strict_fst gy py)
+        fun q => ⟨hin q, fun hq => ?_⟩))
+      obtain ⟨p, hp, e⟩ := List.mem_map.1 (hkey.symm ▸ List.mem_map.2 ⟨_, hq, rfl⟩ : q.1 ∈ x.map Prod.fst)
+      rw [← key_unique gy py (hin p hp) hq e]; exact hp
+    · have e : x = y := Val.fcn.inj (of_decide_eq_true h)
+      subst e
+      simp
+  · have hne : Val.fcn x ≠ Val.fcn y := fun h => hkey (by rw [Val.fcn.inj h])
+    have hs : Val.set (x.map Prod.fst) ≠ Val.set (y.map Prod.fst) := fun h => hkey (Val.set.inj h)
+    simp [hne, hs, bind, Except.bind, pure, Except.pure]
+
+/-- Two values of one shape in order, compared deep enough, are `=` where
+they are the same value. -/
+theorem equal_shape (O w) : ∀ (s : Sh) (n : Nat) (a b : Val), s.need ≤ n → Shaped s a → Shaped s b →
+    Canon a → Canon b → (tie O w n).equal a b = .ok (decide (a = b))
+  | .empty, _, _, _, _, h, _, _, _ | .all _, _, _, _, _, h, _, _, _ | .key _ _ _, _, _, _, _, h, _, _, _ => by
+    simp [Shaped] at h
+  | .atom _, _, _, _, _, ha, hb, _, _ => equal_atom_shape _ ha hb
+  | .set e, n, a, b, hn, ha, hb, ca, cb => by
+    cases a <;> try (simp [Shaped] at ha; done)
+    cases b <;> try (simp [Shaped] at hb; done)
+    exact equal_set_shape O w e (equal_shape O w e) n _ _ hn ha hb ca cb
+  | .fcn k v, n, a, b, hn, ha, hb, ca, cb => by
+    cases a <;> try (simp [Shaped] at ha; done)
+    cases b <;> try (simp [Shaped] at hb; done)
+    exact equal_fcn_shape O w k v (equal_shape O w k) (fun d => equal_shape O w (v.at d)) n _ _ hn ha hb ca cb
+termination_by s => sizeOf s
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := Sh.at_size v d; omega)
+
+theorem equalG_tie (O w n) (a b : Val) : (tie O w n).equalG n a b = (tie O w n).equal a b := by
+  unfold Ctx.equalG
+  split
+  · next s t hs ht =>
+    split
+    · next u hu =>
+      split
+      · next hc =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        obtain ⟨⟨hn, ia⟩, ib⟩ := hc
+        have sa := (join_shaped hu a).1 (shape_shaped hs)
+        have sb := (join_shaped hu b).2 (shape_shaped ht)
+        rw [equal_shape O w u n a b hn sa sb (inOrder_canon a ia) (inOrder_canon b ib)]
+        congr 1
+        by_cases e : a = b
+        · subst e; simp [(cmp_eq_iff sa.ground sa.ground).2 rfl]
+        · have : a.cmp b ≠ .eq := fun h => e ((cmp_eq_iff sa.ground sb.ground).1 h)
+          simp [e, this]
+      · rfl
+    · rfl
+  · rfl
+
+theorem equalS_tie (O w n) : (tie O w n).equalS n = (tie O w n).equal := by
+  funext a b
+  unfold Ctx.equalS
+  split <;> (try split) <;> first | rfl | exact equalG_tie O w n _ _
+
+end
+
 /-! ## Membership of a value of one kind of atoms -/
 
 /-- `a = b` of two Booleans, numbers, strings or model values, of one kind. -/
@@ -780,29 +1445,28 @@ def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx
     { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
   | n + 1 =>
     let c := tieT O w t n
-    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.memberA (n != 0), eq := c.equal, app := c.apply }
+    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.memberA (n != 0), eq := c.equalS n, app := c.apply }
 
 /-- `tie`, its world's definitions read from a table built once. -/
 def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) n
 
-theorem tieT_w (O : Oracle) (w : World) (t) : ∀ n, (tieT O w t n).w = w
-  | 0 => rfl
-  | _ + 1 => rfl
-
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
   unfold tieFast
-  have ht : ∀ n, (tieT O w (table w.defs) n).Table (table w.defs) := fun n x => by
-    rw [tieT_w, table_get]
-  have ha : ∀ n, (n != 0) = true → (tieT O w (table w.defs) n).EqAtoms := by
+  have ht : ∀ n, (tie O w n).Table (table w.defs) := fun n x => by
+    rw [table_get]; cases n <;> rfl
+  have ha : ∀ n, (n != 0) = true → (tie O w n).EqAtoms := by
     intro n hn a b r e
     cases n with
     | zero => cases hn
     | succ n =>
-      show (tieT O w _ n).equal a b = _
+      show (tie O w n).equal a b = _
       cases a <;> cases b <;> simp_all [atomEq, Ctx.equal, pure, Except.pure]
   induction n with
   | zero => rfl
-  | succ n ih => simp only [tie, tieT, ih, Ctx.evalT_eq _ (ht n), canonFast_eq, Ctx.memberA_eq _ (ha n)]
+  | succ n ih =>
+    simp only [tieT, ← ih, Ctx.evalT_eq _ (ht n), canonFast_eq,
+      Ctx.memberA_eq _ (ha n), equalS_tie]
+    rfl
 
 end Ref
