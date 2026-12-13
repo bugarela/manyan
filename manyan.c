@@ -26256,10 +26256,15 @@ static Value *constant_value(Expr *e) {
 /* The conjuncts of a specification or property, each as the instance it
    is in sees it: a call of an instance's definition is followed into, as
    TLC does, unless the instance has parameters (IM(y)!Spec). In a
-   specification, a constant definition named is its value: TRUE, which is
-   dropped, or TLC's error. */
+   specification, a constant definition named is its value, and so is
+   TRUE or FALSE written there: TRUE is dropped, anything else TLC's
+   error. */
 static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
     Value *v;
+    if (spec && e->kind == X_BOOL) {
+        if (!e->num) config_error("The spec is trivially false because FALSE is false.");
+        return;
+    }
     if (spec && !call && e->kind == K_CALL && e->n == 0 && (v = constant_value(e))) {
         if (v->kind != V_BOOL) config_error("The operator %s, which equals %s,\ncannot be used as a spec", S(e->def->name), pretty(v));
         if (!v->u.i) config_error("The spec is trivially false because %s is false.", S(e->def->name));
@@ -26375,9 +26380,13 @@ static void name_init(Expr *e) {
 static Def *spec_def;   /* the SPECIFICATION, NULL for INIT and NEXT */
 static Expr *spec_call;   /* its call, through the instances the configuration reaches it by */
 
+static int literal_def(Expr *e);
+
 static void use_specification(Expr *spec) {
     spec_def = spec->def;
     spec_call = spec;
+    Value *v = symbolic_mode || literal_def(spec) ? NULL : constant_value(spec);   /* as TLC, a constant one is its value */
+    if (v) config_error("The value of %s is equal to %s", S(spec->def->name), pretty(v));
     Expr **parts = NULL, **init = NULL;
     int n = 0, ninit = 0, nnext = 0;
     conjuncts(spec->def->body, spec->kind == K_INSTCALL ? spec : NULL, &parts, &n, 1);
