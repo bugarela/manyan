@@ -237,7 +237,8 @@ def model (args : List String) : IO UInt32 := do
   pure 0
 
 /-- Which verdicts of `ref model` (with no universe) are theorems
-(`Spec.Model.proofReport`), one line each. -/
+(`Spec.Model.proofReport`, or of assumptions only `assumeReport`), one
+line each. -/
 def proof (args : List String) : IO UInt32 := do
   let (mPath, cPath) ← match args with
     | [m, c] => pure (m, c)
@@ -252,7 +253,9 @@ def proof (args : List String) : IO UInt32 := do
   | .ok cfg => IO.println <| answer do
     let m ← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++ cfg.modConsts.map (fun (n, x, _) => (n, x)))
     let (m, cfg) := Spec.Model.overrides m cfg
-    pure ("\n".intercalate (Spec.Model.proofReport m cfg (← mkWorld m cfg) (← mkModel m cfg none)))
+    let w ← mkWorld m cfg
+    "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
+      pure (Spec.Model.assumeReport m cfg w) else Spec.Model.proofReport m cfg w <$> mkModel m cfg none
   pure 0
 
 /-- `r`, its error saying it came from state `k` (from 1). -/

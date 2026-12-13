@@ -191,6 +191,9 @@ namespace Ref
 #assert_axioms Spec.Model.nextOk?_sound Spec.Model.model_deadlock_reached Spec.Model.model_deadlock_free
 #assert_axioms Spec.Model.model_property_holds Spec.Model.model_property_holds_model
 #assert_axioms Spec.Model.model_property_violated_model
+-- An assumption `ref model` finds TRUE or FALSE, of such a configuration, is so in every
+-- model (`Ref/Spec/Decide.lean`).
+#assert_axioms Spec.Model.mkWorld_defs Spec.Model.model_assume_holds
 -- What `ref proof` reports proved meets those premises; a verdict of a search cut short is covered too.
 #assert_axioms Spec.Model.fragmentOf?_sound Model.reports_invariant Model.reports_deadlock
 

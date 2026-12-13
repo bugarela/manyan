@@ -102,7 +102,10 @@ LetInstance
 invariant Inv proved
 deadlock proved
 Assumes
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
 AssumeFalse
 deadlock proved
 FunDef
@@ -132,40 +135,86 @@ deadlock proved
 Keeps
 deadlock proved
 OverrideIn
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+not proved: a constant of an instance the configuration sets is not of the fragment
 LetInstances
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
+assumption 5 proved
 Locals
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved where its recursive operators have solutions
+assumption 2 proved where its recursive operators have solutions
+assumption 3 proved where its recursive operators have solutions
+assumption 4 proved where its recursive operators have solutions
+assumption 5 proved where its recursive operators have solutions
 Unnamed
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
 LetCapture
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
 NestedParams
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
 OpSubst
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
+assumption 5 proved
+assumption 6 proved
 Theorems
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
 LetImplicit
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
 LetRecursive
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+not proved: a name the module defines or binds is not of the fragment
 CfgNames
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+not proved: an operator the configuration defines by rows is not of the fragment
 Deep
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved where its recursive operators have solutions
+assumption 2 proved where its recursive operators have solutions
 SubstConst
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+not proved: the substitution D <- K is not of the fragment
 Unbounded
 invariant Inv proved
 deadlock proved
 UnboundedDeadlock
 deadlock proved
 Parts
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
+assumption 5 proved
+assumption 6 proved
+assumption 7 proved
+assumption 8 proved
+assumption 9 proved
+assumption 10 proved
+assumption 11 proved
+assumption 12 proved
+assumption 13 proved
+assumption 14 proved
 ExceptLazy
-undefined: a configuration without SPECIFICATION or INIT and NEXT
+assumption 1 not proved: [i \in Nat |-> i] is not of the fragment
+assumption 2 not proved: [i \in Nat |-> i] is not of the fragment
+assumption 3 not proved: [i \in Nat |-> i] is not of the fragment
+assumption 4 not proved: [j \in Nat |-> i + j] is not of the fragment
+assumption 5 not proved: [j \in Nat |-> i + j] is not of the fragment
+assumption 6 not proved: fact is not of the fragment
+assumption 7 not proved: [i \in Int, j \in Int |-> i + j] is not of the fragment
+assumption 8 proved
 ConstSub
 property P proved
 property Q proved
@@ -275,3 +324,6 @@ invariant Small proved
 FunSetDom
 invariant TypeOK proved
 invariant Some proved
+AssumeOnlyFalse
+assumption 1 proved
+assumption 2 proved

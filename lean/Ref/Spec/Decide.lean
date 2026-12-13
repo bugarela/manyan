@@ -910,27 +910,23 @@ theorem mkModel_ctx {m : Module} {cfg : Config} {md : Ref.Model} (h : mkModel m 
   · cases h; exact ⟨w, _, hw, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · exfalso; revert h; simp [undef, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
-/-- The world `ref model` evaluates in, of a configuration that gives
-constants values and substitutes for constants or definitions `C <- D`
-only definitions `D` of the module: its definitions are the module's,
-each `C` defined as its `D` is, in an order `order` that names each, and
-its constants `mkWorld`'s. -/
-theorem model_world {m : Module} {cfg : Config} (h2 : cfg.modConsts = []) (h3 : cfg.rows = [])
+/-- The world `mkWorld` gives, of a configuration that gives constants
+values and substitutes for constants or definitions `C <- D` only
+definitions `D` of the module: its definitions are the module's, each
+`C` defined as its `D` is, in an order `order` that names each, and its
+constants `mkWorld`'s. -/
+theorem mkWorld_defs {m : Module} {cfg : Config} (h2 : cfg.modConsts = []) (h3 : cfg.rows = [])
     (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.consts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
-    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
-    {order : List _root_.String}
+    {w : World} (hw : mkWorld m cfg = .ok w) {order : List _root_.String}
     (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.consts.map (·.1))) = true) :
-    ∃ w' n, md.c = tie Oracle.exec w' n ∧ w'.vars = m.vars ∧ md.univ = none ∧ ∀ y, w'.defs.lookup y =
+    w.vars = m.vars ∧ ∀ y, w.defs.lookup y =
       (modWorld (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars).defs.lookup y := by
   have hs : ∀ p ∈ cfg.allSubsts, p.2 ∉ cfg.consts.map (·.1) ∧ p.2 ∈ m.defs.map (·.1) := by simpa using hsub
   obtain ⟨Γ, hΓ, rfl⟩ := mkWorld_substs m cfg h2 h3 hs hw
   rw [constsOf_eq]
-  obtain ⟨w₀, w', hw₀, hc, hd, hv, hu, -⟩ := mkModel_ctx hmd
-  rw [hw] at hw₀; cases hw₀
-  refine ⟨w', _, hc, hv, hu, fun y => ?_⟩
-  rw [hd]
+  refine ⟨rfl, fun y => ?_⟩
   simp only [modWorld, List.lookup_append]
   by_cases hy : y ∈ Γ.map (·.1)
   · obtain ⟨v, hv⟩ := lookup_some_of_mem (show y ∈ (constEnv Γ).map (·.1) by simpa [constEnv, Function.comp_def] using hy)
@@ -941,6 +937,22 @@ theorem model_world {m : Module} {cfg : Config} (h2 : cfg.modConsts = []) (h3 : 
     rcases this with h' | h'
     · exact e ▸ h'
     · exact absurd (hΓ ▸ e ▸ h') hy
+
+/-- The world `ref model` evaluates in, of such a configuration: its
+definitions `mkWorld`'s. -/
+theorem model_world {m : Module} {cfg : Config} (h2 : cfg.modConsts = []) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.consts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.consts.map (·.1))) = true) :
+    ∃ w' n, md.c = tie Oracle.exec w' n ∧ w'.vars = m.vars ∧ md.univ = none ∧ ∀ y, w'.defs.lookup y =
+      (modWorld (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars).defs.lookup y := by
+  obtain ⟨hv₀, hd₀⟩ := mkWorld_defs h2 h3 hsub hw hord
+  obtain ⟨w₀, w', hw₀, hc, hd, hv, hu, -⟩ := mkModel_ctx hmd
+  rw [hw] at hw₀; cases hw₀
+  exact ⟨w', _, hc, hv.trans hv₀, hu, fun y => hd ▸ hd₀ y⟩
 
 universe u in
 /-- Where `ref model` reports an invariant of a module violated, of a
@@ -1269,10 +1281,36 @@ def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds 
   let Ss := fixpoint sets (defs.length + 1) []
   { θ with sets := (· ∈ Ss) }
 
+universe u in
+/-- Where `ref model` finds an assumption of a module TRUE or FALSE, of
+such a configuration, and the checkers find the module and the
+assumption of the fragment, so does every model of TLAPS's axioms where
+the constants are as ref has them, at the moment of no variables' values
+(an assumption is of constants only: at every moment). -/
+theorem model_assume_holds {m : Module} {cfg : Config} (h2 : cfg.modConsts = []) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.consts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.consts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    {a : Expr} (ha : core? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs a = true)
+    {n : _root_.Nat} {b : Bool} (ev : ((tie Oracle.exec w n).ev .empty [] a >>= asBool) = .ok b) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+      (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      (M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length))
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a (M.moment ι [] [])) ↔ b = true) := by
+  intro V M hM ι hι hΓw hsol
+  obtain ⟨hv, hwd⟩ := mkWorld_defs h2 h3 hsub hw hord
+  exact (fragment_holds hM hι (modOk?_sound hok) hΓw hsol hwd hv (stRep_state (vars := m.vars) fun _ h => by cases h)
+    (core?_sound ha) ev)
+
 /-- The order, sets and opaque definitions the `model_` theorems above
-take, where the module (flattened, as `ref model` reads it), the
-configuration and what `ref model` checks of them are of the fragment. -/
-def fragmentOf? (m : Module) (cfg : Config) (w : World) (md : Ref.Model) :
+take, where the module (flattened, as `ref model` reads it) and the
+configuration are of the fragment. -/
+def moduleOf? (m : Module) (cfg : Config) (w : World) :
     Option (List _root_.String × List _root_.String × List _root_.String) :=
   let all := substDefs cfg.allSubsts m.defs ++ m.defs
   let order := topo ((all.foldl (fun acc q => if acc.any (·.1 == q.1) then acc else acc ++ [q]) []).filter
@@ -1284,8 +1322,16 @@ def fragmentOf? (m : Module) (cfg : Config) (w : World) (md : Ref.Model) :
   if cfg.modConsts.isEmpty && cfg.rows.isEmpty &&
     cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.consts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) &&
     all.all (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.consts.map (·.1))) &&
-    modOk? θ (constsOf w.defs all.length) defs m.vars S Rs && specOk? θ (opsOf defs S) Rs defs md
+    modOk? θ (constsOf w.defs all.length) defs m.vars S Rs
   then some (order, S, Rs) else none
+
+/-- `moduleOf?`, where what `ref model` checks of the module is of the
+fragment too. -/
+def fragmentOf? (m : Module) (cfg : Config) (w : World) (md : Ref.Model) :
+    Option (List _root_.String × List _root_.String × List _root_.String) :=
+  (moduleOf? m cfg w).filter fun (order, S, Rs) =>
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    specOk? (kindsOf defs) (opsOf defs S) Rs defs md
 
 /-- What `fragmentOf?` finds meets the premises the `model_` theorems
 share. -/
@@ -1301,11 +1347,13 @@ theorem fragmentOf?_sound {m : Module} {cfg : Config} {w : World} {md : Ref.Mode
     specOk? (kindsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order))
       (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true := by
   unfold fragmentOf? at h
+  obtain ⟨h, hp⟩ := Option.filter_eq_some_iff.1 h
+  unfold moduleOf? at h
   dsimp only at h
   split at h
   · rename_i hc
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-    obtain ⟨⟨⟨⟨⟨h2, h3⟩, hs⟩, ho⟩, hm⟩, hp⟩ := hc
+    obtain ⟨⟨⟨⟨h2, h3⟩, hs⟩, ho⟩, hm⟩ := hc
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl, rfl⟩ := h
     exact ⟨h2, h3, hs, ho, hm, hp⟩
@@ -1382,9 +1430,9 @@ def shortly (es : List Expr) : _root_.String :=
   | some s => if s.length ≤ 60 then s else (s.take 57).toString ++ "..."
   | none => "a part"
 
-/-- Where `fragmentOf?` finds `m`, `cfg` and what `ref model` checks of
-them not of the fragment, the first part that is not. -/
-def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : _root_.String :=
+/-- Where `moduleOf?` finds `m` and `cfg` not of the fragment, the first
+part that is not; else, of what `ref model` checks of them. -/
+def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Option Ref.Model) : _root_.String :=
   let all := substDefs cfg.allSubsts m.defs ++ m.defs
   let consts := cfg.consts.map (·.1)
   let order := topo ((all.foldl (fun acc q => if acc.any (·.1 == q.1) then acc else acc ++ [q]) []).filter
@@ -1413,6 +1461,9 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : _root
   | some p => s!"the constant {p.1}"
   | none =>
   if !modOk? θ Γ defs m.vars S Rs then "a name the module defines or binds" else
+  match md with
+  | none => "the module"
+  | some md =>
   if md.univ.isSome then "the universe" else
   match md.init.find? (!initOk? θ O Rs ·) with
   | some (.atom (e, []) _) => s!"{shortly (coreWhy θ defs O Rs e)} in the initial predicate"
@@ -1424,12 +1475,19 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : _root
   | none =>
   if !md.constraints.all (invOk? θ O Rs defs) then "a constraint" else "an action constraint"
 
+/-- What the theorems above take of a module's recursive operators:
+`Solvable` holds of a module none of whose definitions applies itself
+(`solvable`). -/
+def recurs (m : Module) (cfg : Config) : _root_.String :=
+  if (substDefs cfg.allSubsts m.defs ++ m.defs).any (fun q => mentions? q.1 q.2.2) then
+    " its recursive operators have solutions" else ""
+
 /-- Of each verdict `ref model` gives of `m` and `cfg`, whether a theorem
 above says it is right in every model of TLAPS's axioms: the invariants,
 deadlock and each property, one line each. -/
 def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List _root_.String :=
   match fragmentOf? m cfg w md with
-  | none => [s!"not proved: {fragmentWhy m cfg w md} is not of the fragment"]
+  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
   | some (order, S, Rs) =>
     let θ := kindsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)
     let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
@@ -1440,9 +1498,7 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
         | .and f g | .or f g => go f ++ go g
         | .always f | .eventually f => go f
       go f
-    -- `Solvable` holds of a module none of whose definitions applies itself (`solvable`).
-    let recur := if (substDefs cfg.allSubsts m.defs ++ m.defs).any (fun q => mentions? q.1 q.2.2) then
-      " its recursive operators have solutions" else ""
+    let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     md.invariants.map (fun (x, e) =>
       if invOk? θ O Rs defs e then s!"invariant {x} {proved}"
@@ -1457,5 +1513,20 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
           else s!"property {x} proved where it holds" ++ (if recur.isEmpty then "" else " and" ++ recur)
         else s!"property {x} not proved"
       | .error _ => s!"property {x} not proved"
+
+/-- Of a configuration that names no behavior, whether a theorem above
+says `ref model` is right of each assumption it finds TRUE, one line
+each. -/
+def assumeReport (m : Module) (cfg : Config) (w : World) : List _root_.String :=
+  match moduleOf? m cfg w with
+  | none => [s!"not proved: {fragmentWhy m cfg w none} is not of the fragment"]
+  | some (order, S, Rs) =>
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    m.assumes.zipIdx.map fun (a, i) =>
+      if core? θ O Rs a then s!"assumption {i + 1} proved" ++ (if recur.isEmpty then "" else " where" ++ recur)
+      else s!"assumption {i + 1} not proved: {shortly (coreWhy θ defs O Rs a)} is not of the fragment"
 
 end Ref.Spec.Model
