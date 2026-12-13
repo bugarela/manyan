@@ -343,3 +343,9 @@ property Never proved
 PropShadow
 deadlock proved
 property Shadow proved
+LocalInst
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+LocalInstHidden
+assumption 1 not proved: L!Twice(1) is not of the fragment

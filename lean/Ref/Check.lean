@@ -283,8 +283,13 @@ partial def flattenParts (mods : List Module) (m : Module) (over : List (String 
     let ds := reach.map (p ++ ·)
     let twins := if xs.isEmpty then [] else n.defs.filterMap fun (d, ps, e) =>
       if reach.contains d then some (p ++ d ++ "^", fresh ++ ps, (e.rename f ps).twin xs ds) else none
-    out := { out with defs := out.defs ++ substs ++ twins ++ n.defs.map fun (d, ps, e) =>
-                        (p ++ d, fresh ++ ps, (e.rename f ps).markEnabled xs ds),
+    let added := substs ++ twins ++ n.defs.map fun (d, ps, e) =>
+      (p ++ d, fresh ++ ps, (e.rename f ps).markEnabled xs ds)
+    -- a `LOCAL INSTANCE N` or `LOCAL I == INSTANCE N`: its definitions are
+    -- this module's own, hidden from one that extends or instantiates it
+    let isLocal := i.isLocal || !i.name.isEmpty && m.locals.contains i.name
+    out := { out with defs := out.defs ++ added,
+                      locals := if isLocal then out.locals ++ added.map (·.1) else out.locals,
                       -- the configuration's names, the same in every instance
                       arities := out.arities ++ n.arities.filter (·.1.startsWith "$cfg!") }
   let mine := m.defs.map fun (d, ps, e) =>

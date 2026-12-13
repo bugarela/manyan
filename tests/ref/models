@@ -105,3 +105,5 @@ PropOut
 DefWhy
 PropName
 PropShadow
+LocalInst
+LocalInstHidden
