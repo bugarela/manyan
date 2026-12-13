@@ -316,6 +316,48 @@ and each prover is a project of its own. Obligations could be stated as
 Lean theorems over `Spec.Model` and discharged by tactics, as a research
 backend later, not part of Manyan.
 
+### GPU model checking
+
+Projects such as [warpspec](https://github.com/praveenperera/warpspec)
+(compiling a typed, bit-packed subset of TLA⁺ to CUDA/PTX) and
+[spock](https://github.com/leostera/spock) (compiling specifications to
+PTX and Metal alongside CPU and SMT) show that explicit-state BFS on a
+GPU can explore large finite state spaces far faster than CPU execution.
+Manyan can explore whether a GPU backend improves results on large checks.
+
+GPUs favor fixed-size, bit-packed states, flat transition kernels and a
+lock-free visited table in device memory. General TLA⁺ has dynamically
+typed values, nested sets and functions, and temporal properties, so a
+GPU pass would target a bounded finite-domain safety fragment (invariants
+and deadlocks), leaving liveness, dynamic values and state spaces larger
+than device memory on the CPU. Small and medium specs also cannot pay
+kernel-compilation latency.
+
+Worth exploring, in order:
+
+1. **Measure the ceiling first.** Benchmark a prototype GPU kernel (Metal
+   on Apple Silicon, CUDA where available) on one or two large finite
+   models Manyan already tracks (`PaxosCommit`, `MCKVSSafetyMedium`)
+   against multi-core CPU search once item 5 of Next removes the
+   single-process merge, including compile and transfer cost and where
+   device memory runs out.
+2. **Fixed-layout fragment and code generation.** Infer fixed bit-widths
+   for variables whose domains are finite and statically bounded (from
+   `Init`, `TypeOK` or constants), and emit GPU kernels for `Next` and
+   safety invariants from the lowered forms `-jit` (`manyan-jit.c`)
+   already builds. Fall back to the CPU whenever a spec leaves the
+   fragment or outgrows device memory.
+3. **Exact output and trace replay.** Match one-worker distinct and
+   generated counts and the same counterexample trace, recording parent
+   indices on the device and replaying the failing path on the CPU, with
+   `ref` and TLC as cross-checks.
+
+Linking a GPU SDK into the core binary breaks the one C file, no
+dependencies rule. A GPU backend belongs behind an opt-in flag that emits
+kernels and uses the platform toolchain or driver at run time (as `-jit`
+calls `cc` and `dlopen`), or as a separate backend on `manyan.h`, never
+changing default CPU results.
+
 ## What stays
 
 - The core language in one C file and one header, and the operators TLC
