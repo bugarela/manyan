@@ -429,7 +429,8 @@ in place, not by their codes, reads the world's definitions from a table
 built once and finds a built-in operator in a set, and reads `v \in S`
 of atoms of one kind with `==`, stopping at the first equal.
 `tie_fast`, a `@[csimp]` theorem, proves it equal to `tie`, so the
-proofs about `tie` are about what runs. `ENABLED A`, with no universe
+proofs about `tie` are about what runs; and it sorts a value comparing
+elements in place too (`canonV`, `canon_fast`). `ENABLED A`, with no universe
 (`enabledBy`), lists its states once and stops at the first that allows
 `A`.
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one

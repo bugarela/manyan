@@ -9,7 +9,8 @@ import Std.Data.HashSet.Lemmas
 `\/`, `=>` or `<<A>>_v`, or a member of a quantifier's or `ENABLED`'s
 set, only where the ones before it do not decide the answer, and the `A`
 of `[A]_v` only where `UNCHANGED v` is not `TRUE`; it sorts only a value
-not in order, comparing two values in place; and it looks a name up
+not in order, comparing two values in place, there and in sorting
+(`canonV`, which `canon_fast` makes what `Val.canon` runs); and it looks a name up
 once, the world's definitions in a table built once, and a built-in
 operator in a set; and it reads `v \in S`, `S` an enumerated set of
 Booleans, numbers, strings or model values of `v`'s kind, with `==` up
@@ -368,15 +369,156 @@ theorem inOrder_canon : ∀ v : Val, v.inOrder = true → Canon v
 termination_by v => sizeOf v
 decreasing_by all_goals (simp_wf; first | omega | (cases p; simp at *; omega))
 
+/-! ## Sorting without codes -/
+
+/-- `decide (a.code ≤ b.code)`, without building either code. -/
+def leV (a b : Val) : Bool :=
+  if a.ground then (if b.ground then a.cmp b != .gt else true) else !b.ground
+
+theorem leV_eq (a b : Val) : leV a b = decide (a.code ≤ b.code) := by
+  unfold leV
+  by_cases ga : a.ground <;> by_cases gb : b.ground
+  · have h := ord3_cmp ga gb
+    simp only [Val.code, ga, gb, ite_true]
+    cases e : a.cmp b <;> rw [e] at h <;> simp only [Ord3] at h
+    · have h := h [] []; simp only [List.append_nil] at h; simp [List.le_of_lt h]
+    · simp [h]
+    · have h := h [] []; simp only [List.append_nil] at h; simp [List.not_le.2 h]
+  · have six := code_lt_six ga
+    simp only [Val.code, ga, gb, ite_true] at six ⊢
+    simp [List.le_of_lt six]
+  · have six := code_lt_six gb
+    simp only [Val.code, ga, gb, ite_true] at six ⊢
+    simp [List.not_le.2 six]
+  · simp [Val.code, ga, gb]
+
+/-- `q.code == p.code && p.code != [6]`, without building either code. -/
+def sameV (q p : Val) : Bool := q.ground && p.ground && q.cmp p == .eq
+
+theorem sameV_eq (q p : Val) : sameV q p = (q.code == p.code && p.code != [6]) := by
+  have ne : ∀ {x y : List Int}, x < y → x ≠ y := fun h e => List.lt_irrefl _ (e ▸ h)
+  unfold sameV
+  by_cases gq : q.ground <;> by_cases gp : p.ground
+  · have h := ord3_cmp gq gp
+    have six := code_lt_six gp
+    simp only [Val.code, gq, gp, ite_true] at six ⊢
+    cases e : q.cmp p <;> rw [e] at h <;> simp only [Ord3] at h
+    · have h := h [] []; simp only [List.append_nil] at h; simp [ne h]
+    · simp [h, ne six]
+    · have h := h [] []; simp only [List.append_nil] at h; simp [Ne.symm (ne h)]
+  · simp [Val.code, gq, gp]
+  · have six := code_lt_six gp
+    simp only [Val.code, gq, gp, ite_true] at six ⊢
+    simp [Ne.symm (ne six)]
+  · simp [Val.code, gq, gp]
+
+/-- `sortBy.nub` of the keys `(key ·).code`, comparing keys in place. -/
+def nubV {α} (key : α → Val) : List α → List α
+  | [] => []
+  | p :: l => p :: nubV key (l.dropWhile fun q => sameV (key q) (key p))
+termination_by l => l.length
+decreasing_by
+  simp_wf
+  exact Nat.lt_succ_of_le ((List.dropWhile_suffix _).length_le)
+
+theorem nubV_eq {α} (key : α → Val) : ∀ (l : List α),
+    (sortBy.nub (l.map fun a => ((key a).code, a))).map Prod.snd = nubV key l
+  | [] => by simp [sortBy.nub, nubV]
+  | p :: l => by
+    rw [List.map_cons, sortBy.nub, nubV, List.dropWhile_map]
+    have e : ((fun q : List Int × α => q.1 == ((key p).code, p).1 && ((key p).code, p).1 != [6]) ∘
+        fun a => ((key a).code, a)) = fun q => sameV (key q) (key p) := by
+      funext q; simp [sameV_eq]
+    rw [e, List.map_cons, nubV_eq key (l.dropWhile _)]
+termination_by l => l.length
+decreasing_by
+  simp_wf
+  exact Nat.lt_succ_of_le ((List.dropWhile_suffix _).length_le)
+
+/-- `leV` of keys whose `ground` is kept beside each. -/
+def leG {α} (key : α → Val) (p q : Bool × α) : Bool :=
+  if p.1 then (if q.1 then (key p.2).cmp (key q.2) != .gt else true) else !q.1
+
+/-- `nubV` of keys whose `ground` is kept beside each. -/
+def nubG {α} (key : α → Val) : List (Bool × α) → List (Bool × α)
+  | [] => []
+  | p :: l => p :: nubG key (l.dropWhile fun q => q.1 && p.1 && (key q.2).cmp (key p.2) == .eq)
+termination_by l => l.length
+decreasing_by
+  simp_wf
+  exact Nat.lt_succ_of_le ((List.dropWhile_suffix _).length_le)
+
+theorem nubG_eq {α} (key : α → Val) : ∀ (l : List α),
+    nubG key (l.map fun a => ((key a).ground, a)) = (nubV key l).map fun a => ((key a).ground, a)
+  | [] => by simp [nubG, nubV]
+  | p :: l => by
+    rw [List.map_cons, nubG, nubV, List.dropWhile_map, List.map_cons]
+    have e : ((fun q : Bool × α => q.1 && ((key p).ground, p).1 && (key q.2).cmp (key ((key p).ground, p).2) == .eq) ∘
+        fun a => ((key a).ground, a)) = fun q => sameV (key q) (key p) := by
+      funext q; simp [sameV]
+    rw [e, nubG_eq key (l.dropWhile _)]
+termination_by l => l.length
+decreasing_by
+  simp_wf
+  exact Nat.lt_succ_of_le ((List.dropWhile_suffix _).length_le)
+
+/-- `sortBy (key ·).code`, comparing keys in place, each key's `ground`
+found once. -/
+def sortV {α} (key : α → Val) (l : List α) : List α :=
+  (nubG key ((l.map fun a => ((key a).ground, a)).mergeSort (leG key))).map Prod.snd
+
+theorem sortV_eq {α} (key : α → Val) (l : List α) : sortV key l = sortBy (fun a => (key a).code) l := by
+  unfold sortV sortBy
+  rw [← List.map_mergeSort (r := fun a b => leV (key a) (key b)) (fun a _ b _ => by simp [leG, leV]),
+    ← List.map_mergeSort (r := fun a b => leV (key a) (key b)) (fun a _ b _ => leV_eq _ _), nubG_eq, nubV_eq,
+    List.map_map]
+  exact List.map_id'' (fun _ => rfl) _
+
+/-- `Val.canon`, sorting by `leV`. -/
+def canonV : Val → Val
+  | .set l => .set (sortV id (l.attach.map fun ⟨a, _⟩ => canonV a))
+  | .fcn g => .fcn (sortV (·.1) (g.attach.map fun ⟨p, _⟩ => (canonV p.1, canonV p.2)))
+  | v => v
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ l›; omega)
+    | (have := List.sizeOf_lt_of_mem ‹p ∈ g›; cases p; simp at *; omega)
+
+theorem canonV_eq : ∀ v : Val, canonV v = v.canon
+  | .set l => by
+    rw [canonV, canon_set, sortV_eq]
+    congr 2
+    apply List.map_congr_left
+    rintro ⟨a, ha⟩ -
+    have := List.sizeOf_lt_of_mem ha
+    exact canonV_eq a
+  | .fcn g => by
+    rw [canonV, canon_fcn, sortV_eq]
+    congr 2
+    apply List.map_congr_left
+    rintro ⟨p, hp⟩ -
+    have := List.sizeOf_lt_of_mem hp
+    have h1 : sizeOf p.1 < sizeOf p := by cases p; simp; omega
+    have h2 : sizeOf p.2 < sizeOf p := by cases p; simp; omega
+    show (canonV p.1, canonV p.2) = (p.1.canon, p.2.canon)
+    rw [canonV_eq p.1, canonV_eq p.2]
+  | .bool _ | .int _ | .str _ | .model _ | .lazy _ => by unfold canonV Val.canon; rfl
+termination_by v => sizeOf v
+
+/-- The compiled `ref` sorts by `leV`, without building codes. -/
+@[csimp] theorem canon_fast : @Val.canon = @canonV := by
+  funext v; exact (canonV_eq v).symm
+
 /-- `Val.canon`, which leaves a value already in order as it is. -/
-def canonFast (v : Val) : Val := if v.inOrder then v else v.canon
+def canonFast (v : Val) : Val := if v.inOrder then v else canonV v
 
 theorem canonFast_eq : canonFast = Val.canon := by
   funext v
   unfold canonFast
   split
   · next h => exact (canon_idem v (inOrder_canon v h)).symm
-  · rfl
+  · exact canonV_eq v
 
 /-! ## Membership of a value of one kind of atoms -/
 
