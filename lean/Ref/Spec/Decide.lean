@@ -296,7 +296,7 @@ def setE? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
     (decide (o ∈ O) && !decide (o ∈ R) && kindsFit? θ O R o args && args.attach.all fun ⟨a, _⟩ =>
       if opArgLike O a then (match a with | .lambda _ b => core? θ O R b | _ => true) else core? θ O R a) ||
     match args with
-    | [a] => (o == "SUBSET" || o == "Seq") && setE? θ O R a ||
+    | [a] => (o == "SUBSET" || o == "Seq" || o == "'") && setE? θ O R a ||
         o == "UNION" && match a with
           | .bind .map y s b => !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s && setE? θ O R b
           | .op "{}" bs => bs.attach.all fun ⟨b, _⟩ => setE? θ O R b
@@ -512,9 +512,10 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
       · split at h
         · rename_i a
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          rcases h with ⟨ho | ho, ha⟩ | ⟨rfl, h⟩
+          rcases h with ⟨(ho | ho) | ho, ha⟩ | ⟨rfl, h⟩
           · subst ho; exact .subset (ihs O R a (by simp at hn; omega) ha)
           · subst ho; exact .seq (ihs O R a (by simp at hn; omega) ha)
+          · subst ho; exact .prime (ihs O R a (by simp at hn; omega) ha)
           · split at h
             · rename_i y s b
               simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h

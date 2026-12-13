@@ -392,6 +392,7 @@ theorem var_M_set {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Sc
     | ite => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | recordSet | filter => simp [Gen.var] at hg
     | unionMap | unionEnum => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
+    | prime => rw [viaOp (by simp [reserved]) (by decide) (by decide)] at hg; cases hg
     | @call _ _ f args _ hargs hlam hka hfR =>
       simp only [Gen.var] at hg
       split at hg
@@ -542,6 +543,21 @@ theorem target_M_set {n} {s : Option State} {m : _root_.String → U} : ∀ fuel
     | recordSet | filter => simp [Gen.target] at hg
     | unionMap h1 h2 c1 c2 => unfold Gen.target at hg; exact viaVar (.unionMap h1 h2 c1 c2) hg
     | unionEnum cbs => unfold Gen.target at hg; exact viaVar (.unionEnum cbs) hg
+    | @prime _ _ e ce =>
+      simp only [Gen.target, Bool.and_eq_true, Option.isNone_iff_eq_none] at hg
+      split at hg
+      · rename_i hc
+        obtain ⟨hs, -⟩ := hc
+        cases s with
+        | none => cases hs
+        | some s0 =>
+          have l := hr.lookup_op (show "'" ∈ reserved by simp [reserved]) (by decide) (by decide)
+          rw [den, l.2]
+          show M.prime (M.den ρ' e) _ = m x
+          unfold prime
+          simp only [mom, Bool.false_eq_true, ↓reduceIte]
+          exact var_M_set hw hv fuel e x hr ce hg _
+      · cases hg
     | @call _ _ f args ho hargs hlam hka hfR =>
       have cs : SetE θ O R (.op f args) := .call ho hargs hlam hka hfR
       unfold Gen.target at hg

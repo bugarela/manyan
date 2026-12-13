@@ -402,7 +402,7 @@ inductive Core (θ : Kinds) : List _root_.String → List _root_.String → Expr
 
 /-- The set expressions ref may keep unevaluated, of leaves `Core`: `Nat`,
 `Int`, `SUBSET`, `Seq`, `[A -> B]` of `A` a leaf, `\X`, record sets, and
-names, of definitions of set expressions too. -/
+names, of definitions of set expressions too, primed or not. -/
 inductive SetE (θ : Kinds) : List _root_.String → List _root_.String → Expr → Prop
   | core {O R e} : Core θ O R e → SetE θ O R e
   | name {O R x} : x ∉ reserved → x ∉ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] → x ∉ R → SetE θ O R (.name x)
@@ -424,6 +424,7 @@ inductive SetE (θ : Kinds) : List _root_.String → List _root_.String → Expr
   | unionMap {O R x s b} : x ∉ reserved → x ∉ R → SetE θ O R s → SetE θ O R b →
       SetE θ O R (.op "UNION" [.bind .map x s b])
   | unionEnum {O R} {bs : List Expr} : (∀ b ∈ bs, SetE θ O R b) → SetE θ O R (.op "UNION" [.op "{}" bs])
+  | prime {O R e} : SetE θ O R e → SetE θ O R (.op "'" [e])
 end
 
 /-- An operator `x`'s body `d` of the fragment: a set expression where `θ`
@@ -1187,6 +1188,7 @@ theorem den_pred_set {O R : List _root_.String} {e : Expr} (cs : SetE θ O R e) 
         fun u => den_pred_set cb hb (a.cons _ h1 h2 (ne_of_reserved hy (reserved_of_core (by simp [coreOps])))
           (ne_of_reserved hy (reserved_of_core (by simp [coreOps]))))
       rw [den, den]; simp only [hS, hB]
+  | .prime ce => exact den_pred_op1 a hp (fun h' => den_pred_set ce h' a) ce.not_lambda
   | .unionEnum cbs =>
     refine den_pred_op1 a hp (fun h' => ?_) nofun
     exact den_pred_op a h' (fun hps e he => den_pred_set (cbs e he) (hps e he) a) fun e he => (cbs e he).not_lambda
@@ -1783,6 +1785,9 @@ theorem const_den_set {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' S} (hr : E
     simp only [List.map_cons, List.map_nil, const_den n hr cp hp m₁ m₂, const_den_set n hr ca ha m₁ m₂,
       const_den_set n hr cb hb m₁ m₂]
   | n + 1, hk, .filter .. => simp [Ctx.constLevel] at hk
+  | n + 1, hk, .prime _ =>
+    obtain ⟨l1, -⟩ := hr.lookup_op (show "'" ∈ reserved by simp [reserved]) (by decide) (by decide)
+    simp [Ctx.constLevel, lookup_eq, hw, l1, Ctx.strictOps] at hk
   | n + 1, hk, .unionMap .. =>
     refine const_set_args hw hr (show "UNION" ∈ setOps by decide) hk fun d hd hd' => ?_
     simp only [List.mem_singleton] at hd; subst hd; cases n <;> simp [Ctx.constLevel] at hd'
@@ -3367,6 +3372,25 @@ theorem eval_set_rep {n N : _root_.Nat}
     obtain ⟨out, rfl, rs⟩ := harg va ea
     rw [den_setOp (show "UNION" ∈ setOps by decide) l2]
     exact union_setRep h hι rs (by rw [← e3]; unfold Ctx.strict; rfl)
+  | @prime _ _ e ce =>
+    have l := hr.lookup_op (show "'" ∈ reserved by simp [reserved]) (by decide) (by decide)
+    have hl : (tie Oracle.exec w n).lookup ρ "'" = none := by rw [lookup_eq, hw, l.1]
+    simp only [Ctx.eval] at ev
+    rw [op_prime _ hl] at ev
+    obtain ⟨cur, nxt, p⟩ := σ
+    obtain ⟨hp, -, hnxt⟩ := hs
+    cases p
+    · simp only [St.primed, St.cur, St.nxt, Bool.false_eq_true, ↓reduceIte] at ev
+      rw [den, l.2]
+      show SetRep M ι w (K + 1) v (M.prime (M.den ρ' e) m)
+      have hmp : m.primed = false := by cases e : m.primed; rfl; exact absurd (hp e) (by simp)
+      unfold prime; rw [hmp]; simp only [Bool.false_eq_true, ↓reduceIte]
+      refine ihS (K + 1) (by omega) hKN sb (.mk cur nxt true) { m with cur := m.nxt, primed := true }
+        ⟨fun _ => rfl, fun x v' hx => ?_, fun h => by cases h⟩ ρ ρ' e v hr ce ev
+      simp only [↓reduceIte, Option.bind_eq_some_iff] at hx
+      obtain ⟨t, ht, hx⟩ := hx
+      exact hnxt rfl t ht x v' hx
+    · simp [St.primed, undef, throw, throwThe, MonadExceptOf.throw] at ev
   | @unionEnum _ _ bs cbs =>
     have harg : ∀ va, (tie Oracle.exec w n).ev σ ρ (.op "{}" bs) = .ok va →
         ∃ out, va = .set out ∧ SetsRep M ι w K out (M.den ρ' (.op "{}" bs) m) := fun va ea => by

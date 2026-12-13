@@ -257,3 +257,6 @@ Union
 invariant TypeOK proved
 invariant Bits proved
 invariant Members proved
+PrimeSet
+invariant TypeOK proved
+invariant Small proved
