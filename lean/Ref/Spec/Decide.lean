@@ -1389,7 +1389,7 @@ partial def coreWhy (θ : Kinds) (defs : List (_root_.String × List _root_.Stri
     | .bind .recfcn _ s (.letIn f _ _ body) => [([], [], s), ([f], [f], body)]
     | .bind _ _ s body => [([], [], s), ([], [], body)]
     | .letIn x ps d body => [([], [], d), (if ps.isEmpty && core? θ O R d then [] else [x], [], body)]
-    | .record fs => fs.map (([], [], ·.2))
+    | .record fs | .recordSet fs => fs.map (([], [], ·.2))
     | .except f us => ([], [], f) :: us.flatMap fun q => (q.1 ++ [q.2]).map (([], [], ·))
     | .case arms other => arms.flatMap (fun a => [([], [], a.1), ([], [], a.2)]) ++ other.toList.map (([], [], ·))
     | _ => []
@@ -1449,7 +1449,7 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Option Ref.Model) 
   | some q => s!"{q.1}, which applies itself through others"
   | none =>
   match defs.find? (fun q => !defOk? θ defs S Rs q) with
-  | some q => s!"the definition {q.1}"
+  | some q => s!"the definition {q.1}, of {shortly (coreWhy θ defs (opsIn q.2.1 (θ q.1) ++ O) Rs q.2.2)}"
   | none =>
   match all.find? (fun q => decide (q.1 ∈ reserved)) with
   | some q => s!"the override of {q.1}"

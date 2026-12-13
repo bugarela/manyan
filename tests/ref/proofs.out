@@ -333,3 +333,5 @@ PropOut
 deadlock proved
 property Square not proved: [i \in Nat |-> i * i] is not of the fragment
 property Bit proved
+DefWhy
+not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
