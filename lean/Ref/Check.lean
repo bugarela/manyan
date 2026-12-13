@@ -1,5 +1,6 @@
 import Std.Data.HashMap
 import Ref.Sem
+import Ref.Fast
 import Ref.Parse
 import Ref.Behavior
 import Ref.Canon

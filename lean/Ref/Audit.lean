@@ -59,6 +59,8 @@ namespace Ref
 
 -- The definition: answers agree across oracles and depths (`Ref/Sound.lean`, `Ref/Mono.lean`).
 #assert_axioms sem_agree sem_mono
+-- What `ref` runs is `tie`: `tieFast` only skips work whose answer is decided (`Ref/Fast.lean`).
+#assert_axioms tie_fast
 -- An answer at a next state enumeration has unfinished is the answer once it is whole (`Ref/Ext.lean`).
 #assert_axioms sem_ext
 -- Enumeration gives exactly the states an action or initial predicate allows (`Ref/GenComplete.lean`).
