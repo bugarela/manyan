@@ -796,17 +796,21 @@ theorem atomOk?_sound {O R : List _root_.String} {e : Expr} (h : atomOk? θ O R 
       (atomOk?_sound hbody)
   · cases h
 
-/-- Whether a property's atom is of `PropAtom`. -/
-def propAtomOk? (θ : Kinds) (O R vars : List _root_.String) (e : Expr) : Bool :=
+/-- Whether a property's atom, evaluated with `ρ`, is of `PropAtom`. -/
+def propAtomOk? (θ : Kinds) (O R vars : List _root_.String)
+    (defs : List (_root_.String × List _root_.String × Expr)) (ρ : Env) (e : Expr) : Bool :=
   atomOk? θ O R e || match e with
   | .op "ENABLED" [y] => match enabledMarks y with
     | some (xs, t) => core? θ O R t && xs.all fun p => core? θ O R (.name p.2) && !decide (p.1 ∈ vars) &&
         !decide (p.1 ∈ ["BOOLEAN", "Nat", "Int", "STRING"])
     | none => false
+  | .name y => (ρ.lookup y).isNone && match defs.lookup y with
+    | some ([], d) => atomOk? θ O R d
+    | _ => false
   | _ => false
 
-theorem propAtomOk?_sound {O R vars : List _root_.String} {e : Expr} (h : propAtomOk? θ O R vars e = true) :
-    PropAtom θ O R vars e := by
+theorem propAtomOk?_sound {O R vars : List _root_.String} {defs : List (_root_.String × List _root_.String × Expr)}
+    {ρ : Env} {e : Expr} (h : propAtomOk? θ O R vars defs ρ e = true) : PropAtom θ O R vars defs ρ e := by
   unfold propAtomOk? at h
   rcases Bool.or_eq_true_iff.1 h with h | h
   · exact .atom (atomOk?_sound h)
@@ -815,6 +819,11 @@ theorem propAtomOk?_sound {O R vars : List _root_.String} {e : Expr} (h : propAt
     · rename_i hm
       simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
       exact .marked hm (core?_sound h.1) fun p hp => ⟨core?_sound (h.2 p hp).1.1, (h.2 p hp).1.2, (h.2 p hp).2⟩
+    · cases h
+  · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨hρ, h⟩ := h
+    split at h
+    · exact .name hρ (mem_of_lookup ‹_›) (atomOk?_sound h)
     · cases h
   · cases h
 
@@ -1140,7 +1149,8 @@ theorem model_property_holds_model {m : Module} {cfg : Config} (h3 : cfg.rows = 
     {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties) :
     ∃ e f, (x, e) ∈ md.properties ∧ toLtl md.c [] false e = .ok f ∧
       ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
-          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars a.1 = true) →
+          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars
+            (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true) →
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
@@ -1179,7 +1189,8 @@ theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows
     ∃ e f, (x, e) ∈ md.properties ∧ toLtl md.c [] false e = .ok f ∧
       ∃ (trace : List State) (j : _root_.Nat) (hj : j < trace.length),
       ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
-          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars a.1 = true) →
+          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars
+            (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true) →
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
@@ -1523,7 +1534,7 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
     md.properties.map fun (x, e) =>
       match toLtl md.c [] false e with
       | .ok f =>
-        match (atoms (md.fairness.foldl .and f)).find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars a.1)) with
+        match (atoms (md.fairness.foldl .and f)).find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
         | none =>
           if md.constraints.isEmpty && md.actionConstraints.isEmpty then s!"property {x} {proved}"
           else s!"property {x} proved where it holds" ++ (if recur.isEmpty then "" else " and" ++ recur)

@@ -335,3 +335,11 @@ property Square not proved: [i \in Nat |-> i * i] is not of the fragment
 property Bit proved
 DefWhy
 not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
+PropName
+deadlock proved
+property Always proved
+property Stuck proved
+property Never proved
+PropShadow
+deadlock proved
+property Shadow proved

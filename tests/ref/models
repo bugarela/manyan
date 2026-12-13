@@ -103,3 +103,5 @@ AssumeOnlyFalse
 InstConst
 PropOut
 DefWhy
+PropName
+PropShadow

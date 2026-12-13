@@ -1,0 +1,6 @@
+states 3
+init 1
+depth 3
+property Always holds
+property Stuck violated
+property Never violated
