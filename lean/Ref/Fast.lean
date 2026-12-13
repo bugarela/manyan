@@ -11,7 +11,9 @@ set, only where the ones before it do not decide the answer, and the `A`
 of `[A]_v` only where `UNCHANGED v` is not `TRUE`; it sorts only a value
 not in order, comparing two values in place; and it looks a name up
 once, the world's definitions in a table built once, and a built-in
-operator in a set. `tie_fast` proves the two equal, and as
+operator in a set; and it reads `v \in S`, `S` an enumerated set of
+Booleans, numbers, strings or model values of `v`'s kind, with `==` up
+to the first element equal to `v`. `tie_fast` proves the two equal, and as
 `@[csimp]` makes the compiled `ref` run `tieFast` wherever `tie` is called
 after this module: every proof is about `tie`, and stays true of what runs.
 -/
@@ -376,6 +378,25 @@ theorem canonFast_eq : canonFast = Val.canon := by
   · next h => exact (canon_idem v (inOrder_canon v h)).symm
   · rfl
 
+/-! ## Membership of a value of one kind of atoms -/
+
+/-- `a = b` of two Booleans, numbers, strings or model values, of one kind. -/
+def atomEq : Val → Val → Option Bool
+  | .bool x, .bool y => some (x == y)
+  | .int x, .int y => some (x == y)
+  | .str x, .str y => some (x == y)
+  | .model x, .model y => some (x == y)
+  | _, _ => none
+
+/-- Whether `v` equals an element of `l`, read up to the first equal one,
+where each element before it is of `v`'s kind of atoms by `atomEq`. -/
+def anyAtom (v : Val) : List Val → Option Bool
+  | [] => some false
+  | u :: l => match atomEq v u with
+    | some true => some true
+    | some false => anyAtom v l
+    | none => none
+
 namespace Ctx
 variable (c : Ctx)
 
@@ -395,6 +416,37 @@ theorem binderF_eq : c.binderF = c.binder := by
   · simp only [binder, allOf, anyOfL_map, List.map_map]; rfl
   · simp only [binder, anyOfL_map]
   · rfl
+
+/-- `c.eq` answers `a = b` of two Booleans, numbers, strings or model
+values as `==` does. -/
+def EqAtoms : Prop := ∀ a b r, atomEq a b = some r → c.eq a b = .ok r
+
+theorem anyAtom_eq {v : Val} {b : Bool} (h : c.EqAtoms) :
+    ∀ {l}, anyAtom v l = some b → anyOf (l.map (c.eq v)) = .ok b
+  | [], e => by cases e; rfl
+  | u :: l, e => by
+    unfold anyAtom at e
+    split at e
+    · next r => cases e; simp only [List.map, h _ _ _ r, anyOf]; rfl
+    · next r => simp only [List.map, h _ _ _ r, anyOf]; exact anyAtom_eq h e
+    · cases e
+
+/-- `member`, `v` and each element of an enumerated set a value of one
+kind of Booleans, numbers, strings or model values compared with `==`;
+`atoms` says `c.eq` compares such values so. -/
+def memberA (atoms : Bool) (v : Val) : Val → M Bool
+  | .set l => match atoms, anyAtom v l with
+    | true, some b => .ok b
+    | _, _ => c.member v (.set l)
+  | S => c.member v S
+
+theorem memberA_eq {atoms : Bool} (h : atoms = true → c.EqAtoms) : c.memberA atoms = c.member := by
+  funext v S
+  cases S <;> simp only [memberA]
+  next l =>
+    split
+    · next e => rw [member, anyAtom_eq c (h rfl) e]
+    · rfl
 
 /-- `strictOps`, as a set: a name is found in it at once. -/
 def strictSet : Std.HashSet String := .ofList strictOps
@@ -586,7 +638,7 @@ def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx
     { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
   | n + 1 =>
     let c := tieT O w t n
-    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.member, eq := c.equal, app := c.apply }
+    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.memberA (n != 0), eq := c.equal, app := c.apply }
 
 /-- `tie`, its world's definitions read from a table built once. -/
 def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) n
@@ -600,8 +652,15 @@ theorem tieT_w (O : Oracle) (w : World) (t) : ∀ n, (tieT O w t n).w = w
   unfold tieFast
   have ht : ∀ n, (tieT O w (table w.defs) n).Table (table w.defs) := fun n x => by
     rw [tieT_w, table_get]
+  have ha : ∀ n, (n != 0) = true → (tieT O w (table w.defs) n).EqAtoms := by
+    intro n hn a b r e
+    cases n with
+    | zero => cases hn
+    | succ n =>
+      show (tieT O w _ n).equal a b = _
+      cases a <;> cases b <;> simp_all [atomEq, Ctx.equal, pure, Except.pure]
   induction n with
   | zero => rfl
-  | succ n ih => simp only [tie, tieT, ih, Ctx.evalT_eq _ (ht n), canonFast_eq]
+  | succ n ih => simp only [tie, tieT, ih, Ctx.evalT_eq _ (ht n), canonFast_eq, Ctx.memberA_eq _ (ha n)]
 
 end Ref
