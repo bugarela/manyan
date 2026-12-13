@@ -1202,7 +1202,8 @@ partial def subs (e : Expr) : List Expr := e :: match e with
 
 /-- Each operator's parameters, whether each is an operator: those its
 body applies; and whether it is a set, its body a set expression but
-not `Core`. A guess the checkers above check. -/
+not `Core`, which one that applies a set may become: guessed again
+until no more do. A guess the checkers above check. -/
 def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds :=
   let all := defs ++ defs.flatMap fun q => (subs q.2.2).filterMap fun
     | .letIn y ps d _ => some (y, ps, d)
@@ -1211,9 +1212,16 @@ def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds 
     | some (_, ps, d) => ps.map fun p => (subs d).any fun | .op o (_ :: _) => o == p | _ => false
     | none => [] }
   let O := opsOf defs (setsOf θ defs).1
-  { θ with sets := fun x => match defs.find? (·.1 == x) with
-    | some (_, ps@(_ :: _), d) => !core? θ (opsIn ps (θ x) ++ O) [] d && setE? θ (opsIn ps (θ x) ++ O) [] d
-    | _ => false }
+  let step (Ss : List _root_.String) : List _root_.String :=
+    let θ := { θ with sets := (· ∈ Ss) }
+    (defs.filter fun
+      | (x, ps@(_ :: _), d) => !core? θ (opsIn ps (θ x) ++ O) [] d && setE? θ (opsIn ps (θ x) ++ O) [] d
+      | _ => false).map (·.1)
+  let rec fix : _root_.Nat → List _root_.String → List _root_.String
+    | 0, Ss => Ss
+    | n + 1, Ss => let Ss' := step Ss; if Ss' == Ss then Ss else fix n Ss'
+  let Ss := fix (defs.length + 1) []
+  { θ with sets := (· ∈ Ss) }
 
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it), the
