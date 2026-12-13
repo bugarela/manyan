@@ -81,6 +81,24 @@ else, in any action or invariant, and the check is not packed.
   with layouts forced on: tests/spec, the tlaplus/Examples diff, `make
   fuzz-model`, and a FuzzTLA leg against TLC.
 
+## Reach
+
+`MANYAN_LAYOUT=print` prints each variable's layout from the invariants
+and stops. Of the 161 tlaplus/Examples models the leaderboard runs, 62
+have one for every variable (PaxosCommit's is 178 bits: `msgs` a subset
+of 144 messages, `rmState` two 2-bit slots, `aState` six 5-bit records;
+MCBoulanger, cf1s, MCPaxosSmall and MCKVSSafetySmall are among them), 49
+for some, 39 for none, and 11 gave no report in 20 s. The variables
+without one mostly have no conjunct `x \in S` in an invariant the
+configuration names (160: no TypeOK, PlusCal's `pc`, TypeOK written with
+`\A`); then an infinite set (20) and a set that is not a constant (16).
+
+Since a value outside its layout already stops the packed search, a
+layout need not be proved: one read off the values of the first states
+the engine expands is as safe, a wrong guess costing a restart and never
+a wrong answer. That reaches the variables TypeOK leaves out, as long as
+their values keep a fixed shape (not a sequence that grows).
+
 ## Plan
 
 1. **Infer layouts**, and print them with a diagnostic option; count how

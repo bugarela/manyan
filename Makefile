@@ -79,8 +79,8 @@ PGO_MERGE = true
 endif
 
 SRC = manyan.c manyan-std.c
-# manyan-jit.c is part of manyan.c, which includes it.
-HDR = manyan.h manyan-std.h manyan-jit.c
+# manyan-jit.c and manyan-layout.c are part of manyan.c, which includes them.
+HDR = manyan.h manyan-std.h manyan-jit.c manyan-layout.c
 
 manyan: $(SRC) $(HDR)
 ifeq ($(PGO_TOOLS),)

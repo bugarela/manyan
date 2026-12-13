@@ -21561,6 +21561,7 @@ static int fast_emit(int a) {
 }
 
 #include "manyan-jit.c"
+#include "manyan-layout.c"
 
 /* The first of the checks that st, a step after the state at cur_level
    (Init's 0), fails, or -1. */
@@ -39540,6 +39541,7 @@ static int check_model(const ManyanOptions *o) {
     }
     split_next();
     handler = NULL;
+    if (getenv("MANYAN_LAYOUT")) { layout_report(); return MANYAN_OK; }
     if (o->dump && !o->simulate) {
         if (!(dump_file = fopen(o->dump, "w+b"))) { fprintf(stderr, "manyan: cannot write %s\n", o->dump); return MANYAN_ERROR; }
         dump_actions = o->dump_actions;
