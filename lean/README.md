@@ -219,7 +219,10 @@ with `sem_ext`: an answer known at a next state not complete yet is the
 answer at each state completing it, as `sem` makes a variable not given
 `unknown`, and what needs the state whole (a set or function kept
 unevaluated, which keeps the state it is made at, and `(ENABLED A)'`,
-`Ctx.whole`). A condition enumeration cannot decide yet keeps the states
+`Ctx.whole`). A recursive function over an enumerated set, not under a
+prime, is forced at once at the current state alone, so a next state
+not complete yet does not stop it; where its body reads a primed
+variable, `ref` answers `unknown`. A condition enumeration cannot decide yet keeps the states
 it might. `x' = e`, `x' \in S`, `x' \subseteq S` and `UNCHANGED` give a
 variable the value `sem` computes, or each value, with nothing kept
 unevaluated (else `unknown`), in the order of the variables (`Gen.put`).

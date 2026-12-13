@@ -324,6 +324,14 @@ def StRep (M : Model U) (ι : _root_.String → U) : St → Moment U → Prop
     (∀ x v, (if p then nxt.bind (·.lookup x) else cur.lookup x) = some v → Rep M ι v (m.cur x)) ∧
     (p = false → ∀ t, nxt = some t → ∀ x v, t.lookup x = some v → Rep M ι v (m.nxt x))
 
+omit h in
+/-- The current state alone, of a state not primed. -/
+theorem StRep.cur {σ m} (hs : StRep M ι σ m) (hp : σ.primed = false) :
+    StRep M ι (.mk σ.cur (some []) false) m := by
+  rcases σ with ⟨cur, nxt, p⟩
+  cases hp
+  exact ⟨hs.1, hs.2.1, fun _ t ht x v hv => by cases ht; cases hv⟩
+
 /-- `IF x = 0 THEN a ELSE b`. -/
 def natIf (x : _root_.String) (a b : Expr) : Expr := .op "IF" [.op "=" [.name x, .int 0], a, b]
 
@@ -2989,14 +2997,19 @@ theorem eval_rep {n N : _root_.Nat}
     | @set l gl =>
       unfold Ctx.binder at ev
       simp only at ev
-      obtain ⟨L, eL, ev⟩ := bind_ok ev
-      unfold Ctx.whole at eL
-      split at eL
-      · simp [unknown, throw, throwThe, MonadExceptOf.throw] at eL
-      cases eL
-      cases cS with
-      | set hcl _ =>
-        exact recfcn_rep h hι ihLow hs hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
+      split at ev
+      · obtain ⟨L, eL, ev⟩ := bind_ok ev
+        unfold Ctx.whole at eL
+        split at eL
+        · simp [unknown, throw, throwThe, MonadExceptOf.throw] at eL
+        cases eL
+        cases cS with
+        | set hcl _ =>
+          exact recfcn_rep h hι ihLow hs hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
+      · rename_i hp
+        cases cS with
+        | set hcl _ =>
+          exact recfcn_rep h hι ihLow (hs.cur (by simpa using hp)) hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
     | _ => simp [Ctx.binder, unknown, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ev
   | @recfcnSet _ _ x f s b hx hxR hf cs hbp cb =>
     simp only [Ctx.eval] at ev
@@ -3012,14 +3025,19 @@ theorem eval_rep {n N : _root_.Nat}
       | @set l gl =>
         unfold Ctx.binder at ev
         simp only at ev
-        obtain ⟨L, eL, ev⟩ := bind_ok ev
-        unfold Ctx.whole at eL
-        split at eL
-        · simp [unknown, throw, throwThe, MonadExceptOf.throw] at eL
-        cases eL
-        cases cS with
-        | set hcl _ =>
-          exact recfcn_rep h hι ihLow hs hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
+        split at ev
+        · obtain ⟨L, eL, ev⟩ := bind_ok ev
+          unfold Ctx.whole at eL
+          split at eL
+          · simp [unknown, throw, throwThe, MonadExceptOf.throw] at eL
+          cases eL
+          cases cS with
+          | set hcl _ =>
+            exact recfcn_rep h hι ihLow hs hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
+        · rename_i hp
+          cases cS with
+          | set hcl _ =>
+            exact recfcn_rep h hι ihLow (hs.cur (by simpa using hp)) hr (by omega) hx hxR hf cb (fun u hu => ⟨gl u hu, wf_set.1 wS u hu⟩) hcl ev
       | _ => simp [Ctx.binder, unknown, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ev
     · unfold Ctx.binder at ev
       simp only at ev

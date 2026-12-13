@@ -640,9 +640,12 @@ def binder (σ : St) (ρ : Env) (b : Binder) (x : String) (S : Val) (body : Expr
   -- `f[x \in S] == e` is `CHOOSE f : f = [x \in S |-> e]`: its values are
   -- TLA⁺'s only where some function satisfies the definition. Over an
   -- enumerated set, the values computed each make one; over `Nat`,
-  -- recursion on `n - 1` does.
+  -- recursion on `n - 1` does. Over an enumerated set it is forced at
+  -- once, at the current state alone (its next state gives no variable),
+  -- so a next state not complete yet does not stop it.
   | .recfcn => match S with
-    | .set _ => do c.force (← keep (.fcn S x body ρ))
+    | .set _ => if σ.primed then do c.force (← keep (.fcn S x body ρ))
+                else c.force (.lazy (.fcn S x body ρ (.mk σ.cur (some []) false)))
     | .lazy .nat => if body.byPred x then keep (.fcn S x body ρ) else unknown
         "a recursive function over Nat, not by recursion on n - 1: TLA⁺ gives it values only where some function satisfies its definition"
     | _ => unknown "a recursive function over a set not enumerated: TLA⁺ gives it values only where some function satisfies its definition"
