@@ -427,11 +427,11 @@ stops at the side or member that decides a connective, quantifier or
 `ENABLED`, leaves a value already in order unsorted, compares two values
 in place, not by their codes, reads the world's definitions from a table
 built once and finds a built-in operator in a set, and reads `v \in S`
-of atoms of one kind with `==`, stopping at the first equal; and `ENABLED A`, with
-no universe, lists its states once and stops at the first that allows
-`A` (`enabledByF`). `tie_fast` and `enabledBy_fast`, `@[csimp]`
-theorems, prove each equal to what it replaces, so the proofs about
-`tie` and `enabledBy` are about what runs.
+of atoms of one kind with `==`, stopping at the first equal.
+`tie_fast`, a `@[csimp]` theorem, proves it equal to `tie`, so the
+proofs about `tie` are about what runs. `ENABLED A`, with no universe
+(`enabledBy`), lists its states once and stops at the first that allows
+`A`.
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one
 way: it equals `{0, 1}` (`lt2_eq_pair` in `Ref/Lazy.lean`). For sets,
 `Ref/Lazy.lean` proves that the definition's answers depend only on

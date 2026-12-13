@@ -61,8 +61,6 @@ namespace Ref
 #assert_axioms sem_agree sem_mono
 -- What `ref` runs is `tie`: `tieFast` only skips work whose answer is decided, and looks names up in tables (`Ref/Fast.lean`).
 #assert_axioms tie_fast
--- `ENABLED` from a state is `enabledBy`: `enabledByF` enumerates once and stops at the first state that allows it (`Ref/Check.lean`).
-#assert_axioms enabledBy_fast
 -- An answer at a next state enumeration has unfinished is the answer once it is whole (`Ref/Ext.lean`).
 #assert_axioms sem_ext
 -- Enumeration gives exactly the states an action or initial predicate allows (`Ref/GenComplete.lean`).

@@ -952,17 +952,6 @@ def Ltl.boxPart : Formula → Option (Expr × Env)
   | .always (.atom a true) => some a
   | _ => none
 
-/-- `ENABLED A` from `s` with no universe: whether `A` allows a state it
-enumerates, with nothing kept unevaluated, a variable it leaves open as
-in `s`. `FALSE` only where each state it enumerates gives each variable:
-of `x' = 1 /\ y' # y`, `y` left as in `s` is no witness against it. -/
-def enabledBy (c : Ctx) (s : State) (ρ : Env) (e : Expr) : M Bool := do
-  let ts ← genStates c (some s) ρ e (any := true)
-  if !ts.all (State.plain c.w.vars) then unknown "a state with a value kept unevaluated"
-  if ← anyOf (ts.map fun t => c.ev (.mk s (some t) false) ρ e >>= asBool) then pure true else do
-  let _ ← genStates c (some s) ρ e
-  pure false
-
 /-- `genStates`, from the states `Gen` enumerates. -/
 def fillStates (c : Ctx) (s : Option State) (any : Bool) (ts : List State) : M (List State) :=
   ts.mapM fun t => c.w.vars.mapM fun x => match t.lookup x, s.bind (·.lookup x) with
@@ -973,22 +962,18 @@ def fillStates (c : Ctx) (s : Option State) (any : Bool) (ts : List State) : M (
 theorem genStates_fill {c : Ctx} {s : Option State} {ρ : Env} {e : Expr} {any : Bool} :
     genStates c s ρ e any = (Gen.mk c s).states 1000 [] ρ e >>= fillStates c s any := rfl
 
-/-- `enabledBy`, enumerating once, and trying the states it enumerates
-only until one allows `e`. -/
-def enabledByF (c : Ctx) (s : State) (ρ : Env) (e : Expr) : M Bool := do
+/-- `ENABLED A` from `s` with no universe: whether `A` allows a state it
+enumerates, with nothing kept unevaluated, a variable it leaves open as
+in `s`. `FALSE` only where each state it enumerates gives each variable:
+of `x' = 1 /\ y' # y`, `y` left as in `s` is no witness against it.
+It enumerates once, and tries the states only until one allows `A`. -/
+def enabledBy (c : Ctx) (s : State) (ρ : Env) (e : Expr) : M Bool := do
   let raw ← (Gen.mk c (some s)).states 1000 [] ρ e
   let ts ← fillStates c (some s) true raw
   if !ts.all (State.plain c.w.vars) then unknown "a state with a value kept unevaluated"
   if ← anyOfL (ts.map fun t _ => c.ev (.mk s (some t) false) ρ e >>= asBool) then pure true else do
   let _ ← fillStates c (some s) false raw
   pure false
-
-@[csimp] theorem enabledBy_fast : @enabledBy = @enabledByF := by
-  funext c s ρ e
-  unfold enabledBy enabledByF
-  rw [genStates_fill, genStates_fill]
-  simp only [anyOfL_map]
-  cases (Gen.mk c (some s)).states 1000 [] ρ e <;> rfl
 
 /-- Where an instance marks `ENABLED A` (`markEnabled`), the variables it
 takes as its own, each with the name whose value it has in the current

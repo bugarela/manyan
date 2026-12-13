@@ -1680,6 +1680,20 @@ theorem sem_enabled {Γ : List (_root_.String × Val)} {defs : List (_root_.Stri
     (by decide)).2]
   rfl
 
+/-- `enabledBy`, as `genStates` twice: the states once with a variable
+left open as in `s`, and, where none allows `e`, once more without. -/
+theorem enabledBy_twice {c : Ctx} {s : State} {ρ : Env} {e : Expr} :
+    enabledBy c s ρ e = (do
+      let ts ← genStates c (some s) ρ e (any := true)
+      if !ts.all (State.plain c.w.vars) then unknown "a state with a value kept unevaluated"
+      if ← anyOf (ts.map fun t => c.ev (.mk s (some t) false) ρ e >>= asBool) then pure true else do
+      let _ ← genStates c (some s) ρ e
+      pure false) := by
+  unfold enabledBy
+  rw [genStates_fill, genStates_fill]
+  simp only [anyOfL_map]
+  cases (Gen.mk c (some s)).states 1000 [] ρ e <;> rfl
+
 universe u in
 /-- Where ref answers `ENABLED A` from a state `s` without a universe
 (`enabledBy`), `A` an action of the fragment, it answers as TLAPS has
@@ -1695,7 +1709,7 @@ theorem enabled_iff {Γ : List (_root_.String × Val)} {defs : List (_root_.Stri
     (∃ t, M.holds (semIn M ι (M.constScope ι Γ) defs ρ e { cur := (M.moment ι s s).cur, nxt := t })) ↔
       b = true := by
   subst hwv
-  unfold enabledBy at hb
+  rw [enabledBy_twice] at hb
   obtain ⟨ts, hts, hb⟩ := bind_ok hb
   split at hb
   · simp [unknown, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at hb
