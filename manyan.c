@@ -21516,16 +21516,17 @@ static int fast_expand(int from) {
         FastAct *fa = fast_act(&actions[a]);
         fg_first[a] = -1;
         if (!fa) break;
+        fg_first[a] = fg_last[a] = fg_nout;
+        int guard = fa->guarded > 0 ? guard_fails(fa) : 0;
+        if (guard == 1) continue;
         cur_action = a;
-        fg_first[a] = fg_nout, fg_assigned = 0;
+        fg_assigned = 0;
         fg_open = actions[a].c.env != NULL, fg_slots = &fa->slots;
         fast_ctx = actions[a].c;
         Value **s = slots;
-        if (!fa->guarded) guard_find(fa, s);
-        int guard = fa->guarded > 0 ? guard_fails(fa) : 0;
-        if (guard == 1) {
-            fg_last[a] = fg_nout;
-            continue;
+        if (!fa->guarded) {
+            guard_find(fa, s);
+            if (fa->guarded > 0 && (guard = guard_fails(fa)) == 1) continue;
         }
         if (guard == 2 && fa->root->gen == gn_and) gn_and_after(fa->root, s);   /* the guard holds: the rest */
         else fa->root->gen(fa->root, s, NULL);

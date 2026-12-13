@@ -183,7 +183,7 @@ static int jit_expr(JitOut *o, Fast *f) {
         buf_puts(b, "}\n");
     } else if (r == fr_kept_var) {   /* UNCHANGED x */
         buf_printf(b, "V *t%d = *A->next && (*A->next)[%d] ? BOOL(EQ((*A->cur)[%d], (*A->next)[%d])) : 0;\n", t, f->i, f->i, f->i);
-    } else if (jit_apply_kind(r)) {   /* g[x]: a tuple's or consecutive numbers' at once, else apply_node */
+    } else if (jit_apply_kind(r)) {   /* g[x]: AP, apply_node's ways */
         int g, x;
         if (r == fr_apply) g = jit_expr(o, f->a[0]);
         else g = o->tmp++, buf_printf(b, "V *t%d = (*A->cur)[%d];\n", g, f->a[0]->i);
@@ -191,14 +191,7 @@ static int jit_expr(JitOut *o, Fast *f) {
         buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\n", t, g, l);
         if (r == fr_apply_var_slot) x = o->tmp++, buf_printf(b, "V *t%d = s[%d];\n", x, f->a[1]->i);
         else x = jit_expr(o, f->a[1]);
-        buf_printf(b, "if (!t%d) goto L%d;\n", x, l);
-        buf_printf(b, "if (K(t%d) == %d && K(t%d) == 1 && I(t%d) >= 1 && I(t%d) <= N(t%d)) t%d = VALS(t%d)[I(t%d) - 1];\n",
-                   g, V_TUPLE, x, x, x, g, t, g, x);
-        buf_printf(b, "else if (K(t%d) == %d && K(t%d) == 1 && N(t%d) && K(KEYS(t%d)[0]) == 1) {\n", g, V_FCN, x, g, g);
-        buf_printf(b, "int64_t i = I(t%d) - I(KEYS(t%d)[0]);\n", x, g);
-        buf_printf(b, "t%d = i >= 0 && i < N(t%d) && K(KEYS(t%d)[i]) == 1 && I(KEYS(t%d)[i]) == I(t%d) ? VALS(t%d)[i] : A->apply(A->nodes[%d], t%d, t%d);\n",
-                   t, g, g, g, x, g, k, g, x);
-        buf_printf(b, "} else t%d = A->apply(A->nodes[%d], t%d, t%d);\nL%d:;\n", t, k, g, x, l);
+        buf_printf(b, "if (t%d) t%d = AP(A->nodes[%d], t%d, t%d);\nL%d:;\n", x, t, k, g, x, l);
     } else if (r == fr_dot || r == fr_dot_slot) {   /* r.a: the field's place kept for the next record */
         int x;
         if (r == fr_dot) x = jit_expr(o, f->a[0]);
@@ -245,6 +238,16 @@ static void jit_compile(void) {
     buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUN(k) ((*(Fn *)A->nodes[k])(A->nodes[k], s))\n");
     buf_puts(&b, "#define INT(v) ((v) >= -1 && (v) < 1023 && A->small[(v) + 1] ? A->small[(v) + 1] : A->mk_int(v))\n");
     buf_puts(&b, "#define EQ(x, y) ((x) == (y) || (K(x) == K(y) && K(x) <= 3 ? I(x) == I(y) : A->eq(x, y)))\n");
+    /* apply_node: a tuple's, consecutive numbers' or model values', a key of x's kind of at most 64, else its own */
+    buf_printf(&b, "static inline V *AP(void *f, V *g, V *x) {\n"
+                   "if (K(g) == %d && K(x) == %d && I(x) >= 1 && I(x) <= N(g)) return VALS(g)[I(x) - 1];\n"
+                   "if (K(g) != %d || K(x) > %d) return A->apply(f, g, x);\n"
+                   "int n = N(g);\nV *const *k = KEYS(g);\n"
+                   "if (n && (K(x) == %d || K(x) == %d) && K(k[0]) == K(x) && (K(x) == %d || K(k[n - 1]) == %d)) {\n"
+                   "int64_t i = I(x) - I(k[0]);\nif (i >= 0 && i < n && K(k[i]) == K(x) && I(k[i]) == I(x)) return VALS(g)[i];\n}\n"
+                   "if (n <= 64) for (int i = 0; i < n; i++) if (K(k[i]) == K(x) && I(k[i]) == I(x)) return VALS(g)[i];\n"
+                   "return A->apply(f, g, x);\n}\n",
+               V_TUPLE, V_INT, V_FCN, V_MODEL, V_INT, V_MODEL, V_INT, V_MODEL);
     int *roots = xcalloc((size_t)n, sizeof *roots), nroots = 0;
     for (int i = 0; i < n; i++) {
         Fast *f = jit_built[i];
