@@ -1212,23 +1212,27 @@ def topo (defs : List (_root_.String × List _root_.String × Expr)) : List _roo
     | none => pure ()
   pure (placed ++ rest.map (·.1))
 
+/-- `f` applied to `a` until it gives `a` back, at most `n` times. -/
+def fixpoint {α} [BEq α] (f : α → α) : _root_.Nat → α → α
+  | 0, a => a
+  | n + 1, a => let b := f a; if b == a then a else fixpoint f n b
+
 /-- Which definitions of `defs` are sets (`S`) and which are read only as
 recursive functions or not at all (`Rs`: of the rest, those outside
 `Core`, operators too): a guess `modOk?` confirms. -/
 def setsOf (θ : Kinds) (defs : List (_root_.String × List _root_.String × Expr)) : List _root_.String × List _root_.String :=
-  Id.run do
   let N := (defs.filter fun q => q.2.1.isEmpty && match q.2.2 with
     | .bind .recfcn _ (.name "Nat") (.letIn _ [] (.name "$self") _) => true
     | _ => false).map (·.1)
-  let mut S := N
-  let mut Rs := N
-  for _ in [0:2 * defs.length + 2] do
-    S := N ++ (defs.filter fun q => q.2.1.isEmpty && !N.contains q.1 && !core? θ (opsOf defs S) N q.2.2 &&
-      setE? θ (opsOf defs S) N q.2.2).map (·.1)
-    Rs := N ++ (defs.filter fun q => !N.contains q.1 && !(q.2.1.isEmpty && S.contains q.1) &&
-      !core? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 &&
-      !(θ.sets q.1 && setE? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)).map (·.1)
-  pure (S, Rs)
+  let step := fun ((S, Rs) : List _root_.String × List _root_.String) =>
+    let O := opsOf defs S
+    let S := N ++ (defs.filter fun q => q.2.1.isEmpty && !N.contains q.1 && !core? θ O N q.2.2 &&
+      setE? θ O N q.2.2).map (·.1)
+    let O := opsOf defs S
+    (S, N ++ (defs.filter fun q => !N.contains q.1 && !(q.2.1.isEmpty && S.contains q.1) &&
+      !core? θ (opsIn q.2.1 (θ q.1) ++ O) Rs q.2.2 &&
+      !(θ.sets q.1 && setE? θ (opsIn q.2.1 (θ q.1) ++ O) Rs q.2.2)).map (·.1))
+  fixpoint step (2 * defs.length + 2) (N, N)
 
 /-- The subexpressions of `e`, `e` first. -/
 partial def subs (e : Expr) : List Expr := e :: match e with
@@ -1240,11 +1244,6 @@ partial def subs (e : Expr) : List Expr := e :: match e with
   | .letIn _ _ d body => subs d ++ subs body
   | .case arms other => arms.flatMap (fun (p, a) => subs p ++ subs a) ++ (other.map subs).getD []
   | _ => []
-
-/-- `f` applied to `a` until it gives `a` back, at most `n` times. -/
-def fixpoint {α} [BEq α] (f : α → α) : _root_.Nat → α → α
-  | 0, a => a
-  | n + 1, a => let b := f a; if b == a then a else fixpoint f n b
 
 /-- Each operator's parameters, whether each is an operator, and whether
 it is a set, its body a set expression but not `Core`: guessed again until
