@@ -12,6 +12,8 @@ static int jit_on;            /* -jit */
 static long jit_after = -1;   /* MANYAN_JIT_AFTER, 0 in the tests: the expansions before the first build, which is then made whatever it costs */
 static int jit_builds;        /* of this check */
 static clock_t jit_last;      /* the CPU time at the last build */
+static long jit_looked;       /* the states expanded when it last looked at the clock */
+static int jit_loads;         /* the builds loaded: workers forked before one run the code before it */
 static Fast **jit_nodes;      /* every node made with -jit, until compiled */
 static int njit_nodes, capjit_nodes;
 
@@ -24,23 +26,36 @@ static void jit_note(Fast *f) {
 }
 
 static void jit_compile(void);
+static int jit_load(int wait);
+static int jit_building(void);
 
 /* Builds the nodes noted so far once idx states were expanded: with
-   MANYAN_JIT_AFTER, after that many, then after four times as many; else
-   once the check has run, since the last build, twice as long as cc would
-   take for them, about 0.1 s and 2 ms a node. A short check builds
-   nothing, and neither does a worker: workers expand by the interpreter,
-   so with them only MANYAN_JIT_AFTER builds, in the process searching. */
+   MANYAN_JIT_AFTER, after that many, then after four times as many, loaded
+   at once; else once the check has run, since the last build, twice as
+   long as cc would take for them, about 0.1 s and 2 ms a node (its time
+   by as many processes as expand states, the search's about theirs), looking
+   every 1024 states, and loaded at a look once cc is done, the check going
+   on meanwhile. A short check builds nothing. Only the search builds:
+   with workers, as it hands them a level, which they then take forked
+   again. */
 static void jit_expanding(long idx) {
-    if (jit_builds > 12 || in_worker) return;
+    if (in_worker || (jit_builds > 12 && !jit_building())) return;
     if (jit_after >= 0) {
         long at = jit_after;
         for (int i = 0; i < jit_builds; i++) at = at ? at * 4 : 1;
-        if (idx != at) return;
-    } else if (nworkers > 1 || idx % 1024 || !njit_nodes ||
-               clock() - jit_last < 2 * (CLOCKS_PER_SEC / 10 + njit_nodes * (CLOCKS_PER_SEC / 500))) return;
+        if (idx < at) return;
+    } else {
+        if (idx - jit_looked < 1024) return;
+        jit_looked = idx;
+        if (jit_building()) {
+            if (jit_load(0)) jit_last = clock();
+            return;
+        }
+        if (!njit_nodes || (clock() - jit_last) * nworkers < 2 * (CLOCKS_PER_SEC / 10 + njit_nodes * (CLOCKS_PER_SEC / 500))) return;
+    }
     jit_builds++;
     jit_compile();
+    if (jit_after >= 0) jit_load(1);
     jit_last = clock();
 }
 
@@ -578,6 +593,21 @@ static void jit_gen(Buf *b, GNode *g, int G) {
 /* Builds and loads the nodes noted since the last time: each known node
    that is not below another (a region's root) becomes a function, and so
    does each conjunction of the generator not built before. */
+/* A build cc is making: what loading it changes. */
+typedef struct {
+    pid_t pid, owner;
+    int *roots, nroots, ngen, ngn, all;
+    Fast **nodes;
+    GNode **gn;
+    char dir[4096], src[4200], lib[4200];
+} JitBuild;
+static JitBuild *jit_pending;
+static int jit_building(void) { return jit_pending != NULL; }
+static void jit_files_gone(const char *dir, const char *src, const char *lib);
+static void jit_abandon(void);
+
+/* Generates the code of the nodes noted so far and starts cc on it, which
+   jit_load then loads. */
 static void jit_compile(void) {
     int n = njit_nodes;
     njit_gn = 0;
@@ -680,7 +710,6 @@ static void jit_compile(void) {
     const char *tmp = getenv("TMPDIR");
     char dir[4096], src[4200], lib[4200];
     snprintf(dir, sizeof dir, "%s/manyan-jit-XXXXXX", tmp && *tmp ? tmp : "/tmp");
-    void *h = NULL;
     if (mkdtemp(dir)) {
         snprintf(src, sizeof src, "%s/jit.c", dir);
         snprintf(lib, sizeof lib, "%s/jit.so", dir);
@@ -692,17 +721,57 @@ static void jit_compile(void) {
                 execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O1", "-fPIC", "-shared", "-w", "-o", lib, src, (char *)NULL);
                 _exit(127);
             }
-            int status;
-            if (pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status)) h = dlopen(lib, RTLD_NOW | RTLD_LOCAL);
+            if (pid > 0) {
+                xfree(b.s);
+                JitBuild *p = jit_pending = xcalloc(1, sizeof *p);
+                p->pid = pid, p->owner = getpid(), p->roots = roots, p->nroots = nroots, p->ngen = ngen, p->ngn = ngn, p->all = all;
+                p->nodes = nodes, p->gn = gn;
+                memcpy(p->dir, dir, sizeof dir), memcpy(p->src, src, sizeof src), memcpy(p->lib, lib, sizeof lib);
+                static int registered;
+                if (!registered) registered = 1, atexit(jit_abandon);
+                return;
+            }
         } else if (fp) fclose(fp);
-        if (!getenv("MANYAN_JIT_KEEP")) { remove(src), remove(lib), rmdir(dir); }
+        jit_files_gone(dir, src, lib);
     }
-    xfree(b.s);
+    xfree(b.s), xfree(roots), xfree(nodes), xfree(gn);
+    fprintf(stderr, "manyan: -jit: the generated code was not built or loaded; checking without it\n");
+}
+
+static void jit_files_gone(const char *dir, const char *src, const char *lib) {
+    if (!getenv("MANYAN_JIT_KEEP")) { remove(src), remove(lib), rmdir(dir); }
+}
+
+/* At exit, a build still being made: stopped, its files removed, by the
+   process that started it. */
+static void jit_abandon(void) {
+    JitBuild *p = jit_pending;
+    jit_pending = NULL;
+    if (!p || p->owner != getpid()) return;   /* a worker's copy */
+    kill(p->pid, SIGKILL);
+    waitpid(p->pid, NULL, 0);
+    jit_files_gone(p->dir, p->src, p->lib);
+    xfree(p->roots), xfree(p->nodes), xfree(p->gn), xfree(p);
+}
+
+/* The build being made, once cc is done (wait, until it is): its code in
+   place of the nodes'. Whether one was loaded. */
+static int jit_load(int wait) {
+    JitBuild *p = jit_pending;
+    int status;
+    if (!p || waitpid(p->pid, &status, wait ? 0 : WNOHANG) != p->pid) return 0;
+    jit_pending = NULL;
+    void *h = WIFEXITED(status) && !WEXITSTATUS(status) ? dlopen(p->lib, RTLD_NOW | RTLD_LOCAL) : NULL;
+    jit_files_gone(p->dir, p->src, p->lib);
+    int *roots = p->roots, nroots = p->nroots, ngen = p->ngen, ngn = p->ngn, all = p->all;
+    Fast **nodes = p->nodes;
+    GNode **gn = p->gn;
+    xfree(p);
     void (*init)(JitApi *) = h ? (void (*)(JitApi *))dlsym(h, "jit_init") : NULL;
     if (!init) {
         fprintf(stderr, "manyan: -jit: the generated code was not built or loaded; checking without it\n");
         xfree(roots), xfree(nodes), xfree(gn);
-        return;
+        return 0;
     }
     JitApi *api = xcalloc(1, sizeof *api);
     Value **consts = xcalloc((size_t)all, sizeof *consts);
@@ -738,10 +807,15 @@ static void jit_compile(void) {
         gn[i]->gen = fn;
     }
     xfree(roots);
+    jit_loads++;
+    return 1;
 }
 #else
 static void jit_compile(void) {
     if (njit_nodes) fprintf(stderr, "manyan: -jit is not available here; checking without it\n");
     njit_nodes = 0;
 }
+static int jit_load(int wait) { (void)wait; return 0; }
+static int jit_building(void) { return 0; }
+static void jit_abandon(void) {}
 #endif

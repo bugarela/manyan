@@ -23931,6 +23931,7 @@ static _Noreturn void worker_main(int id) {
 }
 
 static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches */
+static int forked_jit;   /* jit_loads when they were forked: they run the code loaded before */
 
 static void start_workers(int n) {
     fflush(stdout);
@@ -23954,6 +23955,7 @@ static void start_workers(int n) {
     workers_running = 1;
     nforked = n;
     forked_fp_gen = fp_gen;
+    forked_jit = jit_loads;
 }
 
 static void stop_workers(void) {
@@ -24020,7 +24022,8 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
     int nbatches = (hi - lo + per - 1) / per;
     int want = job == EXPAND || job == INIT || nbatches >= nworkers ? nworkers - 1 : nbatches - 1;
     if (job == EXPAND && fp_full()) fp_spill();
-    if (workers_running && (fp_gen != forked_fp_gen || nforked < want)) stop_workers();
+    if (jit_on && job == EXPAND) jit_expanding(lo);
+    if (workers_running && (fp_gen != forked_fp_gen || nforked < want || forked_jit != jit_loads)) stop_workers();
     if (!workers_running) start_workers(want);
     for (int i = 1; i <= 4; i++) level_counts[i] = search_counter(i == 1 ? "distinct" : i == 2 ? "queue" : i == 3 ? "diameter" : "generated");
     control->lo = lo;
@@ -39068,11 +39071,12 @@ static int format_file(const char *spec) {
 /* Every global as the program starts, but for what manyan_define and
    manyan_module registered: each check is the first. */
 static void reset_check(void) {
+    jit_abandon();   /* a build of the check before */
     free_check();
     if (user_file) fclose(user_file);
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
-    Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(jit_last); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
+    Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(jit_last); Z(jit_looked); Z(jit_loads); Z(forked_jit); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
     Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(in_worker); Z(exit_requested); Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);
