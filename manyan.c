@@ -27066,6 +27066,9 @@ static int expand_one(int idx) {
    fingerprint. */
 typedef struct { int action, seen; } Found;
 enum { CONSTRAINED = -2, CLAIM = -3 };
+/* The room n bytes of printed text take in the results: padded, so that
+   the Founds after them are aligned. */
+static size_t printed_room(size_t n) { return (n + _Alignof(Found) - 1) / _Alignof(Found) * _Alignof(Found); }
 typedef struct { int worker; size_t off; atomic_int done; } Batch;
 enum { EXPAND, INIT, ATOMS, EVALS, FPS, ORDERS, GROUPS, OFFERS, STEPS, PEMS };   /* a batch's job: expand states, compute Init's slices, a property's atoms, the conditions TLC evaluates on states, their TLC fingerprints, the order of their steps, check groups of error models, the offers' and the <>[] conditions on the product, search error models */
 typedef struct { _Atomic uint64_t key, owner; uint64_t loc; int len, merged; } Claim;
@@ -27376,13 +27379,13 @@ static void worker_expand(int idx) {
     }
     eval_restore(saved);
     as_worker = cov_noting = 0;
-    if (w_n + w_printed.n > results_room()) w_clean = 0;
+    if (w_n + printed_room(w_printed.n) > results_room()) w_clean = 0;
     registers_kept(w_clean);
     for (int i = 0; i < npossibles && !w_clean; i++) possible_counts[i] = possibles_before[i];   /* the search counts them */
     while (!w_clean && ncov_undos) ncov_undos--, *cov_undos[ncov_undos].at -= cov_undos[ncov_undos].by;
     if (!w_clean) { w_n = head + 3 * sizeof(int); w_found = 0; w_printed.n = 0; }
     memcpy(results[w_id] + w_n, w_printed.s, w_printed.n);
-    w_n += w_printed.n;
+    w_n += printed_room(w_printed.n);
     int header[3] = {w_clean, w_found, (int)w_printed.n};
     memcpy(results[w_id] + head, header, sizeof header);
     arena_reset(&scratch_arena);
@@ -27706,7 +27709,7 @@ static int merge_level(int lo, int hi) {
                 memcpy(header, p, sizeof header);
                 const Found *f = (const Found *)(p + sizeof header);
                 const char *printed = (const char *)(f + header[1]);
-                p = printed + header[2];
+                p = printed + printed_room((size_t)header[2]);
                 if (header[0] && mergeable(f, header[1])) {
                     if (header[2] && !reprinting) {
                         FILE *out = user_file ? user_file : stdout;
