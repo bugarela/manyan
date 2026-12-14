@@ -22477,6 +22477,8 @@ typedef struct Layout {
        packs only if it is of the set the layout was taken from: a
        function's keys are that set's domain, a tuple's too. */
     struct LyEnc *keys;    /* LY_FCN, LY_REC: the keys of the first packed that is not a tuple */
+    int *kkind;            /* and each key's kind, if an atom (<= V_MODEL), and its value: matched without encoding it */
+    int64_t *kval;
     int *perm;             /* LY_REC: the field of each key */
     struct LyEnc *canon;   /* LY_ATOM: each rank's value, encoded, once packed */
     int empty;             /* LY_SUBSET: an empty interval packed, from elo to ehi */
@@ -22663,7 +22665,7 @@ static int ly_rank(Layout *l, Value *v) {
         if (c == 0) {
             if (!l->canon) l->canon = xcalloc((size_t)l->n, sizeof *l->canon);
             if (!l->canon[mid].s) l->canon[mid] = ly_enc(v);
-            else if (!ly_same(l->canon[mid], v)) return -1;
+            else if ((v->kind > V_MODEL || v->kind != l->univ->u.set.elems[mid]->kind) && !ly_same(l->canon[mid], v)) return -1;   /* an atom of the kind is its one encoding */
             return mid;
         }
         if (c < 0) hi = mid - 1;
@@ -22719,8 +22721,17 @@ static int ly_pack(Layout *l, Value *v, uint64_t *w, int64_t *at) {
             if (l->kind == LY_FCN)
                 for (int j = 0; j < l->n; j++) if (!veq(v->u.fcn.keys[j], l->univ->u.set.elems[j])) return 0;   /* the domain's, in its order */
             l->keys = xcalloc((size_t)l->n, sizeof *l->keys);
-            for (int j = 0; j < l->n; j++) l->keys[j] = ly_enc(v->u.fcn.keys[j]);
-        } else if (tag) for (int j = 0; j < l->n; j++) if (!ly_same(l->keys[j], v->u.fcn.keys[j])) return 0;
+            l->kkind = xcalloc((size_t)l->n, sizeof *l->kkind), l->kval = xcalloc((size_t)l->n, sizeof *l->kval);
+            for (int j = 0; j < l->n; j++) {
+                Value *k = v->u.fcn.keys[j];
+                l->keys[j] = ly_enc(k);
+                l->kkind[j] = k->kind <= V_MODEL ? (int)k->kind : -1, l->kval[j] = k->u.i;
+            }
+        } else if (tag)
+            for (int j = 0; j < l->n; j++) {
+                Value *k = v->u.fcn.keys[j];
+                if (k->kind <= V_MODEL && (int)k->kind == l->kkind[j] ? k->u.i != l->kval[j] : !ly_same(l->keys[j], k)) return 0;
+            }
         ly_put(w, at, 2, (uint64_t)tag);
         for (int j = 0; j < l->n; j++)
             if (!ly_pack(l->kind == LY_FCN ? l->sub[0] : l->sub[l->perm[j]], v->u.fcn.vals[j], w, at)) return 0;
@@ -22903,7 +22914,11 @@ static int ly_store(Buf *b, int i, Value *v) {
         buf_add(b, (const char *)(ly_emit_words + ly_woff[i]), bytes);
         return 1;
     }
-    uint64_t *w = xcalloc((bytes + 7) / 8 + 1, sizeof *w);
+    static uint64_t *w;
+    static size_t capw;
+    size_t nw = (bytes + 7) / 8 + 1;
+    if (capw < nw) capw = nw, w = xrealloc(w, nw * sizeof *w);
+    memset(w, 0, nw * sizeof *w);
     int64_t at = 0;
     EvalState es = eval_save();
     sigjmp_buf here, *was = handler;
@@ -22916,7 +22931,6 @@ static int ly_store(Buf *b, int i, Value *v) {
         put_tagged(b, 'P', i);
         buf_add(b, (const char *)w, bytes);
     }
-    xfree(w);
     return ok;
 }
 
@@ -23929,6 +23943,7 @@ static int ly_slot_find(Layout *f, int id) {   /* the slot of function f at key 
 
 static int64_t ly_id(Ln *x);
 static int ly_value_id(Ln *x);
+static int ly_int_id(int64_t v);
 
 static LyPlace ly_place(Ln *x);
 
@@ -24659,7 +24674,7 @@ static void ly_write_value(Layout *l, uint64_t *w, int64_t at, Ln *x) {
             ly_put(w, &at, l->bits, (uint64_t)(v - l->ilo));
             return;
         }
-        ly_write(l, w, at, lid(mk_int(v)));
+        ly_write(l, w, at, ly_int_id(v));
         return;
     }
     ly_write(l, w, at, ly_value_id(x));
@@ -24749,20 +24764,35 @@ static void ly_and(Ln *s, int i, LyK *k) {
     ly_gen(s->a[i], &rest);
 }
 
+/* The ids of Booleans and of small integers, once interned: ids last. */
+static int ly_bool_id(int b) {
+    static int id[2] = {-1, -1};
+    return id[b] >= 0 ? id[b] : (id[b] = lid(BOOLV(b)));
+}
+
+static int ly_int_id(int64_t v) {
+    static int id[1024];   /* of -512..511, id + 1 */
+    if (v < -512 || v >= 512) return lid(mk_int(v));
+    int *p = &id[v + 512];
+    if (!*p) *p = lid(mk_int(v)) + 1;
+    return *p - 1;
+}
+
 /* The id of x's value, whatever its type. */
 static int ly_value_id(Ln *x) {
     int64_t v = ly_id(x);
-    return x->t == LT_ID ? (int)v : lid(x->t == LT_B ? BOOLV(v) : mk_int(v));
+    return x->t == LT_ID ? (int)v : x->t == LT_B ? ly_bool_id((int)v) : ly_int_id(v);
 }
 
 /* Writes the value x' = e gives x, of s, at w. */
 static void ly_assign_to(Ln *s, uint64_t *w) {
     Layout *l = layouts[s->k];
     Ln *r = s->a[0];
-    memset(w, 0, sizeof(uint64_t) * (size_t)((l->bits + 63) / 64));
+    size_t n = (size_t)(l->bits + 63) / 64;
     if (r->op == LN_EXCEPT || r->op == LN_WITH || r->t == LT_P) {
         LyPlace p = ly_place(r->op == LN_EXCEPT || r->op == LN_WITH ? r->a[0] : r);
-        ly_copy(w, 0, p.w, p.at, l->bits);
+        if (p.at) memset(w, 0, sizeof(uint64_t) * n), ly_copy(w, 0, p.w, p.at, l->bits);
+        else memcpy(w, p.w, sizeof(uint64_t) * n);   /* a variable's words, whole, the bits past it clear */
         if (r->op == LN_EXCEPT)
             for (int i = 1; i < r->n; i += 2) {
                 LyPlace t = ly_place(r->a[i]);
@@ -24785,7 +24815,7 @@ static void ly_assign_to(Ln *s, uint64_t *w) {
                 w[(1 + rank) >> 6] |= (uint64_t)1 << ((1 + rank) & 63);
             }
         }
-    } else ly_write_value(l, w, 0, r);
+    } else memset(w, 0, sizeof(uint64_t) * n), ly_write_value(l, w, 0, r);
 }
 
 /* x' = e of an x assigned, a formula: whether e's value is x's. */
