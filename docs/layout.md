@@ -139,6 +139,38 @@ successors' words, with their fingerprints, without making a boxed value.
   state that packs. Other invariants, constraints and action properties
   are lowered as actions are, or evaluated on the unpacked state.
 
+## The lowering as built
+
+`MANYAN_LAYOUT=lower` runs it; `MANYAN_LAYOUT=compare` runs each lowered
+action and then the engine's generation of it from the same state, and
+compares their successors, in order, as encode writes them, and their
+fingerprints (a difference is printed); `MANYAN_LAYOUT_STATS` reports, for
+each action, whether it lowered, where it did not, and how often a state
+gave it back.
+
+- **Statements** follow gen_untracked's cases: conjunctions continue, a
+  disjunction and `\E` branch in the engine's order (for_bindings varies
+  the first name fastest), `x' = e` assigns an unassigned `x`, and once
+  every variable is assigned the rest are formulas, as gen_cont has them.
+  Anything else, and any case the engine handles otherwise (`x' \in S`,
+  an assigned `x' = e`, `\A`, LET, CASE, instances), keeps the action the
+  engine's.
+- **Expressions** are typed Boolean, integer, id or place. An expression
+  that reads no state is the engine's own `eval` over its inputs' ids,
+  cached by them; one that computes each argument (a record, a tuple, a
+  set, an application, a native operator without effects) is the same over
+  its arguments lowered. So every value an action makes is made as the
+  engine makes it, in its representation.
+- **Writing.** An atom's rank is packed only if the id's encoding is the
+  rank's; any other value packs as ly_pack packs it. `[x EXCEPT ...]` and
+  `x \cup {...}` change the copied words in place.
+- **Emitting.** A successor whose fingerprint is known is only counted;
+  a new one whose invariants lower and hold on its words is added as its
+  words; any other is unpacked and given to next_emit.
+- **Filters.** `\E m \in S : P(m) /\ ...` over a subset, P reading only m,
+  remembers for each element of S's universe whether P holds, and skips
+  those where it does not: the engine finds P false there and goes on.
+
 ## Plan
 
 1. **Infer layouts**, and print them with a diagnostic option; count how

@@ -17126,6 +17126,7 @@ static int64_t get_int(const char **p) {
 static const char *interned_at(const char **p, uint32_t *id);
 static int layout_store;   /* MANYAN_LAYOUT=store: a laid-out value is stored packed */
 static const char *ly_unpacked(const char **p);
+static Value *ly_unpacked_kept(const char **p);
 static int ly_store(Buf *b, int i, Value *v);
 
 /* Liveness decodes an interned value once (state_values), as its states
@@ -17149,7 +17150,11 @@ static uint32_t *exp_ids;
 /* A value of a state, with its hash: the successors that keep or update it
    need not hash it again. */
 static Value *decode(const char **p) {
-    if (**p == 'P') { const char *q = ly_unpacked(p); return decode(&q); }
+    if (**p == 'P') {
+        if (ids_on && !decoding_ids) return ly_unpacked_kept(p);
+        const char *q = ly_unpacked(p);
+        return decode(&q);
+    }
     if (**p == 'v') {
         uint32_t id;
         const char *q = interned_at(p, &id);
@@ -20902,6 +20907,7 @@ static int seen_first(void);
 static uint64_t fingerprint(Value **st, int64_t level);
 static uint64_t emit_fp;    /* the fingerprint of the successor next_emit is given, if emit_fp_known */
 static int emit_fp_known;
+static int violation_fresh;   /* whether the state a violation reports was new: as TLC, it is not queued */
 
 static _Noreturn void fg_bail(void) { raise_error(); }
 
@@ -21500,6 +21506,7 @@ static int guard_fails(FastAct *fa) {
     return v->kind != V_STR ? 0 : v->u.i != fa->glabel ? 1 : 2;
 }
 
+static int ly_lowered(int a);
 static int *fg_first, *fg_last, fg_capacts;   /* each action's successors in fg_out; fg_first -1 if the interpreter's */
 
 /* The successors of the actions from the current state, from action
@@ -21532,7 +21539,7 @@ static int fast_expand(int from) {
     for (; a < nactions; a++) {
         FastAct *fa = fast_act(&actions[a]);
         fg_first[a] = -1;
-        if (!fa) break;
+        if (!fa || (a > from && ly_lowered(a))) break;   /* a lowered action's successors are its own */
         fg_first[a] = fg_last[a] = fg_nout;
         int guard = fa->guarded > 0 ? guard_fails(fa) : 0;
         if (guard == 1) continue;
@@ -21990,8 +21997,6 @@ NATIVE(n_picksuccessor) {
     free(line);
     return TRUEV;
 }
-/* Whether the state a violation reports was new: as TLC, it is not queued. */
-static int violation_fresh;
 
 /* With -continue, the behavior to st, which violates the check named:
    TLC prints it inside its check, without a postcondition, so an error
@@ -23391,12 +23396,14 @@ static int expand_one(int idx) {
     succ_count = 0;
     dump_nredo = 0;
     if (dump_file) dump_from = ftell(dump_file);
+    int lowering = layout_lowering && coverage < 0 && !tracking && !view_expr && !nsymmetry && gen_emit == next_emit;
     for (int a = 0, ready = 0; a < nactions; a++) {
-        if (a == ready) ready = fast_expand(a);
         cur_action = a;
         next_state = succ;
         gen_target = succ;
-        if (!fast_emit(a)) {
+        if (lowering && ly_expand(idx, a)) {
+            if (a == ready) ready = a + 1;
+        } else if ((a != ready || (ready = fast_expand(a), cur_action = a, 1)) && !fast_emit(a)) {
             memset(succ, 0, sizeof(Value *) * (size_t)nvars);
             gen(actions[a].e, actions[a].c, NULL);
         }
@@ -39563,7 +39570,13 @@ static int check_model(const ManyanOptions *o) {
     const char *ly = getenv("MANYAN_LAYOUT");
     if (ly && !strcmp(ly, "print")) { layout_report(); return MANYAN_OK; }
     if (ly && !strcmp(ly, "check")) layout_infer(), layout_checking = 1;
-    if (ly && !strcmp(ly, "store") && nworkers == 1 && !o->simulate) layout_infer(), layout_store = 1;
+    if (ly && (!strcmp(ly, "store") || !strcmp(ly, "lower") || !strcmp(ly, "compare")) && nworkers == 1 && !o->simulate) {
+        layout_infer(), layout_store = 1;
+        int all = 1;
+        for (int i = 0; i < nvars; i++) all &= layouts[i] != NULL;
+        layout_lowering = strcmp(ly, "store") && all;
+        layout_comparing = layout_lowering && !strcmp(ly, "compare");
+    }
     if (o->length < 0) { fprintf(stderr, "manyan: -length must be non-negative\n"); return MANYAN_ERROR; }
     sym_length = o->length_given ? o->length : (o->length ? o->length : 10);
     sym_max_error = o->max_error > 0 ? o->max_error : 1;
@@ -39575,6 +39588,7 @@ static int check_model(const ManyanOptions *o) {
     if (loading) return MANYAN_OK;
     status = o->symbolic ? symbolic() : o->simulate ? simulate(o) : search();
     if (layout_checking) layout_check_report();
+    if (layout_lowering && getenv("MANYAN_LAYOUT_STATS")) layout_lower_report();
     handler = NULL;
     if (dump_file) dump_close();
     stop_workers();
