@@ -358,6 +358,52 @@ kernels and uses the platform toolchain or driver at run time (as `-jit`
 calls `cc` and `dlopen`), or as a separate backend on `manyan.h`, never
 changing default CPU results.
 
+### Distributed state checking
+
+TLC's distributed mode (a coordinator dispatching states to worker nodes
+across machines, with partitioned fingerprint sets) targets state spaces
+that outgrow a single machine's cores, RAM or disk. Manyan can explore
+multi-machine checking for models where one machine is no longer enough,
+even with `-metadir` and multi-core search.
+
+On one machine, Manyan forks workers that share interned strings, values
+(`vals`) and the seen table through `mmap`. Across machines, states must
+travel self-contained without shared intern IDs, and deduplication
+crosses the network. Network latency and serialization hurt small and
+medium specs, while global state (`TLCGet`/`TLCSet` registers, `Print`,
+liveness's behavior graph) and exact single-worker ordering add
+coordination cost. A distributed mode therefore fits large safety checks
+(invariants and deadlocks) first, alongside trivially parallel
+simulation (`-simulate` with distinct seeds or arils).
+
+Worth exploring, in order:
+
+1. **Establish the single-machine ceiling first.** Finish multi-core
+   search without the single-process merge (item 5 of Next) and
+   disk-backed `vals` (item 3 of Next), then measure where one large
+   machine runs out of throughput, memory or disk on real models.
+   Compare against a minimal multi-node prototype, including
+   serialization and network overhead, to see the state-space size where
+   distribution pays off.
+2. **Self-contained state wire format and partitioned safety BFS.**
+   Serialize states independently of local string and `vals` tables,
+   partition the seen fingerprint set across nodes by fingerprint prefix
+   (each shard keeping its own `-metadir` spill to disk), and batch
+   level-synchronous successor exchanges for invariants and deadlocks.
+   Record each state's parent fingerprint and owner shard so a violation
+   reconstructs its trace backwards across nodes and replays it locally.
+3. **Exact output, recovery and simulation.** Preserve one-worker counts
+   and the same first violation using the per-level parent and successor
+   position ordering from item 5 of Next, integrate with `-checkpoint`
+   and `-recover` so long distributed runs survive worker loss, and
+   support distributed `-simulate` before considering a distributed
+   liveness behavior graph.
+
+Pulling an RPC or cluster framework into the core breaks the one C file,
+no dependencies rule. Distributed checking belongs either behind opt-in
+coordinator/worker flags using plain POSIX sockets, or as a separate
+driver built on `manyan.h`, never changing single-node default results.
+
 ## What stays
 
 - The core language in one C file and one header, and the operators TLC
