@@ -26,6 +26,10 @@ typedef struct Layout {
     struct LyEnc *canon;   /* LY_ATOM: each rank's value, encoded, once packed */
     int empty;             /* LY_SUBSET: an empty interval packed, from elo to ehi */
     int64_t elo, ehi;
+    /* The hashes fingerprint takes of each rank's value (elem_hash, and the
+       word pair_hash mixes as a function's value), or of each key. */
+    uint64_t *eh, *xh;     /* LY_ATOM */
+    uint64_t *kh;          /* LY_FCN, LY_REC: each slot's key's, in packed order */
 } Layout;
 
 typedef struct LyEnc { char *s; int n; } LyEnc;
@@ -277,13 +281,61 @@ static void ly_emit(Layout *l, const uint64_t *w, int64_t *at, Buf *b) {
     }
 }
 
+/* elem_hash of the value packed at *at, and in *x the word pair_hash mixes
+   for it as a function's value, from tables: as fingerprint hashes the
+   value, whatever its representation. */
+static uint64_t ly_hash(Layout *l, const uint64_t *w, int64_t *at, uint64_t *x) {
+    uint64_t sum = 0, h;
+    switch (l->kind) {
+    case LY_ATOM: {
+        if (!l->eh) {
+            l->eh = xmalloc(sizeof(uint64_t) * (size_t)(l->n + 1)), l->xh = xmalloc(sizeof(uint64_t) * (size_t)(l->n + 1));
+            for (int r = 0; r < l->n; r++) {
+                Value *v = l->univ->u.set.elems[r];
+                l->eh[r] = elem_hash(v), l->xh[r] = v->kind <= V_MODEL ? atom_word(v->kind, v->u.i) : value_hash(v);
+            }
+        }
+        uint64_t r = ly_get(w, at, l->bits);
+        *x = l->xh[r];
+        return l->eh[r];
+    }
+    case LY_SUBSET: {
+        Layout *e = l->sub[0];
+        uint64_t n = 0, y;
+        (*at)++;   /* an interval or not: they hash alike */
+        for (int r = 0; r < l->n; r++)
+            if (w[(*at + r) >> 6] >> ((*at + r) & 63) & 1) {
+                int64_t a = 0;
+                uint64_t one = (uint64_t)r;
+                sum += ly_hash(e, &one, &a, &y), n++;
+            }
+        *at += l->n;
+        return *x = fmix(sum ^ (0x05 | n << 8));
+    }
+    default: {
+        *at += 2;   /* a tuple or a function: they hash alike */
+        if (!l->kh) {
+            l->kh = xmalloc(sizeof(uint64_t) * (size_t)(l->n + 1));
+            for (int j = 0; j < l->n; j++) l->kh[j] = elem_hash(l->kind == LY_FCN ? l->univ->u.set.elems[j] : l->names[l->perm[j]]);
+        }
+        for (int j = 0; j < l->n; j++) {
+            uint64_t y;
+            ly_hash(l->kind == LY_FCN ? l->sub[0] : l->sub[l->perm[j]], w, at, &y);
+            sum += wymix(l->kh[j] ^ 0x8ebc6af09c88c6e3ULL, y ^ 0x589965cc75374cc3ULL);
+        }
+        h = fmix(sum ^ (0x06 | (uint64_t)l->n << 8));
+        return *x = h;
+    }
+    }
+}
+
 /* MANYAN_LAYOUT=check: each state stored packed and unpacked again, which
    must give what encode gives; counted, and reported as the search ends. */
 static int layout_checking;
-static long ly_checked, *ly_misses, *ly_wrong;
+static long ly_checked, *ly_misses, *ly_wrong, *ly_badhash;
 
 static void layout_check(Value **st) {
-    if (!ly_misses) ly_misses = xcalloc((size_t)nvars + 1, sizeof *ly_misses), ly_wrong = xcalloc((size_t)nvars + 1, sizeof *ly_wrong);
+    if (!ly_misses) ly_misses = xcalloc((size_t)nvars + 1, sizeof *ly_misses), ly_wrong = xcalloc((size_t)nvars + 1, sizeof *ly_wrong), ly_badhash = xcalloc((size_t)nvars + 1, sizeof *ly_badhash);
     ly_checked++;
     Buf got = {0}, want = {0};
     for (int i = 0; i < nvars; i++) {
@@ -305,6 +357,9 @@ static void layout_check(Value **st) {
             ly_emit(l, w, &at, &got);
             encode(&want, st[i]);
             if (got.n != want.n || memcmp(got.s, want.s, got.n)) ly_wrong[i]++;
+            uint64_t y;
+            at = 0;
+            if (ly_hash(l, w, &at, &y) != elem_hash(st[i])) ly_badhash[i]++;
         }
         xfree(w);
     }
@@ -315,7 +370,8 @@ static void layout_check(Value **st) {
 static void layout_check_report(void) {
     fprintf(stderr, "layout check: %ld states\n", ly_checked);
     for (int i = 0; i < nvars; i++)
-        if (layouts[i]) fprintf(stderr, "layout check %s: %ld not packed, %ld unpacked wrong\n", S(vars[i]->name), ly_misses ? ly_misses[i] : 0, ly_wrong ? ly_wrong[i] : 0);
+        if (layouts[i]) fprintf(stderr, "layout check %s: %ld not packed, %ld unpacked wrong, %ld hashed wrong\n", S(vars[i]->name),
+                                ly_misses ? ly_misses[i] : 0, ly_wrong ? ly_wrong[i] : 0, ly_badhash ? ly_badhash[i] : 0);
 }
 
 /* MANYAN_LAYOUT=store: a value packed into the store as 'P', its variable

@@ -114,6 +114,31 @@ and 1500 MB, 17,574,959 states and 251 variables, none refused and none
 unpacked wrong. MCBoulanger needed both the tags (its `unchecked` holds
 tuples and functions of `1..3`) and the empty interval (`1..0`).
 
+## Lowering
+
+A lowered action works on a state's packed words and writes its
+successors' words, with their fingerprints, without making a boxed value.
+
+- **Values.** A Boolean; an integer, with TLC's overflow checks; an id, a
+  value of the one finite universe of every atom's values and every
+  constant set an action binds over, each interned once, so that equality
+  is `==`, an atom's rank and a record's field are table lookups, and a
+  record built from ids is a table lookup too; a packed variable's slots,
+  read in place.
+- **Fingerprints.** fingerprint's hash is a sum over a set's elements and a
+  function's pairs, the same whatever a value's representation, so tables
+  of each rank's and each key's hash give a packed state's fingerprint;
+  `MANYAN_LAYOUT=check` compares it with the engine's for every state.
+- **Order.** It enumerates `\E`, disjunctions and `x' \in S` in the order
+  the engine does, so successors come in the same order.
+- **All or nothing.** An action lowers only if all of it does. For a state,
+  its successors are kept until it ends: if any step could go wrong (a key
+  outside a domain, a value with no rank), they are dropped, and the
+  engine expands that state's action, reporting what it reports now.
+- **Checks.** A conjunct `x \in S` a layout was taken from holds for every
+  state that packs. Other invariants, constraints and action properties
+  are lowered as actions are, or evaluated on the unpacked state.
+
 ## Plan
 
 1. **Infer layouts**, and print them with a diagnostic option; count how
