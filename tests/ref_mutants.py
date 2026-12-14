@@ -4,7 +4,8 @@ A mutant is a change to lean/; it is built, and survives if every case
 of tests/ref/cases and tests/ref/models still prints what it should, and
 every expression of tests/ref/prints and of the specs still reads back. A
 mutant the proofs reject (an error in another file than the one changed)
-is caught by them; one that breaks its own file is a bad mutant.
+is caught by them; one that breaks its own file is a bad mutant. A
+mutant's text may be a list, each part changed alike.
 The source is restored after each. Arguments keep only the mutants whose
 names hold one of them. Exits 1 if one survives."""
 import os, pathlib, re, subprocess, sys
@@ -131,7 +132,8 @@ MUTANTS = [
     ("x' \\subseteq S given a subset out of order", 'Ref/Gen.lean',
      'g.put t x (Val.set m).canon)', 'g.put t x (Val.set m))'),
     ("a state with a value kept unevaluated searched", 'Ref/Check.lean',
-     'if !ts.all (State.plain md.c.w.vars) then unknown', 'if false then unknown'),
+     ['if !ts.all (State.plain md.c.w.vars) then unknown', 'if !(fsts ps).all (State.plain md.c.w.vars) then unknown'],
+     ['if false then unknown', 'if false then unknown']),
     ("a rank rising along an edge of the tableau's product accepted", 'Ref/Check.lean',
      'u < n && comp[u]! ≤ comp[v]! && (comp[u]! != comp[v]!', 'u < n && (comp[u]! != comp[v]!'),
     ("a component's blocking <> one an edge inside it fulfils", 'Ref/Check.lean',
@@ -270,15 +272,18 @@ only = sys.argv[1:]
 MUTANTS = [m for m in MUTANTS if not only or any(o in m[0] for o in only)]
 
 # Every mutant applies, before any is built: a run that stops halfway leaves a mutant's ref.
+MUTANTS = [(n, f, a, b) if isinstance(a, list) else (n, f, [a], [b]) for n, f, a, b in MUTANTS]
 for name, f, a, b in MUTANTS:
-    assert open(os.path.join(L, f)).read().count(a) == 1, (name, a)
+    for x in a: assert open(os.path.join(L, f)).read().count(x) == 1, (name, x)
 
 survived = 0
 for name, f, a, b in MUTANTS:
     p = os.path.join(L, f)
     src = open(p).read()
     try:
-        open(p, 'w').write(src.replace(a, b))
+        mutant = src
+        for x, y in zip(a, b): mutant = mutant.replace(x, y)
+        open(p, 'w').write(mutant)
         r = subprocess.run(['lake', 'build', 'ref', 'Ref.Audit'], cwd=L, capture_output=True, text=True)
         if r.returncode != 0:
             # a theorem that no longer holds is a catch; an error in the mutated file, a bad mutant

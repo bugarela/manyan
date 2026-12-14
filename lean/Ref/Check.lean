@@ -7,6 +7,7 @@ import Ref.Canon
 import Ref.Gen
 import Ref.Mono
 import Ref.Const
+import Ref.Guide
 
 /-!
 # What a model's verdict is
@@ -109,6 +110,23 @@ def modelCtxFast (w : World) : Ctx := constsTie w constDepth fuel
 @[csimp] theorem modelCtx_fast : @modelCtx = @modelCtxFast := by
   funext w
   exact (constsTie_eq w (by unfold constDepth; omega)).symm
+
+/-- The depths `chk` may go through below a model's context. -/
+def guideDepth : Nat := 1000
+
+/-- The context a model's steps are checked in along their hints, its
+constants evaluated once (`constsTie`). -/
+def modelLow (w : World) : Ctx := tie .exec w (fuel - guideDepth)
+
+def modelLowFast (w : World) : Ctx := constsTie w constDepth (fuel - guideDepth)
+
+@[csimp] theorem modelLow_fast : @modelLow = @modelLowFast := by
+  funext w
+  exact (constsTie_eq w (by unfold constDepth guideDepth fuel; omega)).symm
+
+def modelGuide (w : World) : Guide (modelCtx w) :=
+  ⟨modelLow w, guideDepth, table w.defs, w, fuel - guideDepth, fuel, rfl, rfl,
+   by unfold guideDepth fuel; omega, fun x => by rw [table_get]; unfold modelLow; rw [tie_w]⟩
 
 /-- The names an expression mentions. -/
 partial def Expr.names : Expr → List String
@@ -1009,6 +1027,8 @@ structure Model where
   univ : Option (List State)
   /-- `ENABLED` reads no next state (`tie_stateOnly`). -/
   stateOnly : StateOnly c
+  /-- Where its steps are checked along the part of the action that gave them (`Ref/Guide.lean`). -/
+  guide : Guide c
 
 def holds (c : Ctx) (s : State) (t : Option State) (ρ : Env) (e : Expr) : M Bool :=
   c.ev (.mk s t false) ρ e >>= asBool
@@ -1032,12 +1052,17 @@ def Ltl.boxPart : Formula → Option (Expr × Env)
   | .always (.atom a true) => some a
   | _ => none
 
-/-- `genStates`, from the states `Gen` enumerates. -/
-def fillStates (c : Ctx) (s : Option State) (any : Bool) (ts : List State) : M (List State) :=
-  ts.mapM fun t => c.w.vars.mapM fun x => match t.lookup x, s.bind (·.lookup x) with
+/-- A state `Gen` enumerates, each variable given its value: as in `s`
+with `any`, where `t` leaves it open. -/
+def fillState (c : Ctx) (s : Option State) (any : Bool) (t : State) : M State :=
+  c.w.vars.mapM fun x => match t.lookup x, s.bind (·.lookup x) with
     | some v, _ => pure (x, v)
     | none, some v => if any then pure (x, v) else unknown s!"a state that leaves {x} with no value"
     | none, none => unknown s!"a state that leaves {x} with no value"
+
+/-- `genStates`, from the states `Gen` enumerates. -/
+def fillStates (c : Ctx) (s : Option State) (any : Bool) (ts : List State) : M (List State) :=
+  ts.mapM (fillState c s any)
 
 theorem genStates_fill {c : Ctx} {s : Option State} {ρ : Env} {e : Expr} {any : Bool} :
     genStates c s ρ e any = (Gen.mk c s).states 1000 [] ρ e >>= fillStates c s any := rfl
@@ -1048,6 +1073,34 @@ theorem genStates_fill {c : Ctx} {s : Option State} {ρ : Env} {e : Expr} {any :
 `=` among them, and `lookup` reads the world's definitions in a list,
 to its end where the name is a built-in. `statesFast` reads them from a
 table built once a call; as `@[csimp]` the compiled `ref` runs it. -/
+
+/-- The states of a list of states with hints. -/
+def fsts {α} (l : List (State × α)) : List State := l.map Prod.fst
+
+theorem fsts_bind {α β} {X : M (List (State × α))} {Y : M (List State)} {F : List (State × α) → M β}
+    {G : List State → M β} (hX : fsts <$> X = Y) (hF : ∀ l, F l = G (fsts l)) : X >>= F = Y >>= G := by
+  rcases X with _ | l <;> subst hX <;> simp [bind, Except.bind, Functor.map, Except.map, hF]
+
+theorem fsts_flatMapM {α β γ} (π : β → γ) {F : β → M (List (State × α))} {G : γ → M (List State)}
+    (hF : ∀ x, fsts <$> F x = G (π x)) : ∀ l : List β, fsts <$> l.flatMapM F = (l.map π).flatMapM G
+  | [] => rfl
+  | x :: l => by
+    simp only [List.flatMapM_cons, List.map_cons, ← hF x, ← fsts_flatMapM π hF l]
+    rcases F x with _ | a <;> rcases l.flatMapM F with _ | b <;>
+      simp [bind, Except.bind, Functor.map, Except.map, pure, Except.pure, fsts]
+
+@[simp] theorem fsts_tag {α} (f : α → α) (l : List (State × α)) : fsts (l.map fun p => (p.1, f p.2)) = fsts l := by
+  simp [fsts]
+
+@[simp] theorem fsts_append {α} (l r : List (State × α)) : fsts (l ++ r) = fsts l ++ fsts r := by
+  simp [fsts]
+
+theorem fsts_map {α} (f : α → α) (X : M (List (State × α))) :
+    fsts <$> ((fun l => l.map fun p => (p.1, f p.2)) <$> X) = fsts <$> X := by
+  rcases X with _ | l <;> simp only [Functor.map, Except.map, fsts_tag]
+
+@[simp] theorem fsts_full (l : List State) : fsts (l.map (·, Hint.full)) = l := by
+  induction l <;> simp_all [fsts]
 
 namespace Gen
 variable (g : Gen) (tb : Std.HashMap String Def)
@@ -1192,6 +1245,136 @@ def statesFast (g : Gen) : Nat → State → Env → Expr → M (List State) := 
 @[csimp] theorem states_fast : @states = @statesFast := by
   funext g n; exact (statesT_eq (table_get _) n).symm
 
+variable (g tb)
+
+/-- `statesT`, each state with the `Hint` of the part of `e` that gave it. -/
+def statesP : (fuel : Nat) → State → Env → Expr → M (List (State × Hint))
+  | 0, _, _, _ => unknown "definitions nested too deep to enumerate"
+  | fuel + 1, t, ρ, e =>
+  let go := statesP fuel
+  let full (l : M (List State)) : M (List (State × Hint)) := (·.map (·, .full)) <$> l
+  let keeps (t : State) : M (List State) := do pure (if (← g.cond t ρ e) == some false then [] else [t])
+  let guard (_ : Unit) := full (keeps t)
+  let unchanged (v : Expr) : M (List State) := match g.cur, g.leavesT tb fuel ρ v with
+    | some s, some xs => keeps ((g.keep s t xs).getD t)
+    | _, _ => keeps t
+  let tag (f : Hint → Hint) (l : List (State × Hint)) := l.map fun p => (p.1, f p.2)
+  match e with
+  | .op f args => match Ctx.lookupT tb ρ f with
+    | some (.op ps body ρ') =>
+      if ps.length == args.length then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
+    | some _ => guard ()
+    | none => match f, args with
+      | "/\\", [a, b] => do (← go t ρ a).flatMapM fun p => tag (.both p.2) <$> go p.1 ρ b
+      | "\\/", [a, b] => do pure (tag .left (← go t ρ a) ++ tag .right (← go t ρ b))
+      | "[A]_", [a, v] => do pure (tag .left (← go t ρ a) ++ (← full (unchanged v)))
+      | "<<A>>_", [a, _] => go t ρ a
+      | "IF", [p, a, b] => do match ← g.cond t ρ p with
+        | some true => go t ρ a
+        | some false => go t ρ b
+        | none => pure ((← go t ρ a) ++ (← go t ρ b))
+      | "=", [l, r] => full <| match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then keeps t else do
+          let v ← g.eval t ρ r
+          if v.ground then pure [g.put t x v] else unknown s!"{x} given a value kept unevaluated"
+        | none => keeps t
+      | "\\subseteq", [l, S] => full <| match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then keeps t else do
+          let SV ← g.eval t ρ S
+          match SV with
+          | .set vs =>
+            if (Val.set vs).ground && vs.length ≤ 16 then pure ((sublists vs).map fun m => g.put t x (Val.set m).canon)
+            else unknown s!"{x} given a subset of a set kept unevaluated or too large"
+          | _ => unknown s!"{x} given a subset of a value kept unevaluated"
+        | none => keeps t
+      | "\\in", [l, S] => full <| match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then keeps t else do
+          let vs ← asSet (← g.eval t ρ S)
+          if vs.all Val.ground then pure (vs.map (g.put t x)) else unknown s!"{x} given a value kept unevaluated"
+        | none => keeps t
+      | "UNCHANGED", [v] => full (unchanged v)
+      | _, _ => guard ()
+  | .bind .ex x S body => do
+    (← asSet (← g.eval t ρ S)).zipIdx.flatMapM fun p => tag (.pick p.2) <$> go t ((x, .val p.1) :: ρ) body
+  | .case arms other => do
+    let guards ← arms.mapM fun (p, _) => g.cond t ρ p
+    let taken := (arms.zip guards).filterMap fun ((_, a), b) => if b == some false then none else some a
+    let rest ← (if guards.contains (some true) then pure [] else match other with
+      | some o => go t ρ o
+      | none => guard () : M (List (State × Hint)))
+    pure ((← taken.flatMapM (go t ρ ·)) ++ rest)
+  | .letIn x ps d body => go t ((x, if ps.isEmpty then .expr d ρ else .op ps d ρ) :: ρ) body
+  | .name x => match Ctx.lookupT tb ρ x with
+    | some (.expr d ρ') | some (.op [] d ρ') => go t ρ' d
+    | _ => guard ()
+  | _ => guard ()
+
+/-- `statesP` gives `statesT`'s states. -/
+theorem statesP_fsts : ∀ n t ρ e, fsts <$> g.statesP tb n t ρ e = g.statesT tb n t ρ e
+  | 0, _, _, _ => rfl
+  | n + 1, t, ρ, e => by
+    have ih := statesP_fsts n
+    have fm : ∀ X : M (List State), fsts <$> ((·.map (·, Hint.full)) <$> X) = X := fun X => by
+      rcases X with _ | l <;> simp only [Functor.map, Except.map, fsts_full]
+    rw [statesP.eq_def, statesT.eq_def]
+    dsimp only
+    have pairs : ∀ {α} (X : M α) {F : α → M (List (State × Hint))} {G : α → M (List State)},
+        (∀ a, fsts <$> F a = G a) → fsts <$> (X >>= F) = X >>= G := by
+      intro α X F G h; simp only [map_bind, h]
+    split
+    · split
+      · split
+        · exact ih _ _ _
+        · exact fm _
+      · exact fm _
+      · split
+        · -- `/\`
+          rw [map_bind]
+          refine fsts_bind (ih _ _ _) fun l => ?_
+          apply fsts_flatMapM Prod.fst
+          intro x; exact (fsts_map _ _).trans (ih _ _ _)
+        · -- `\/`
+          rw [← ih, ← ih]
+          simp only [map_bind, bind_map_left, map_pure, fsts_append, fsts_tag]
+        · -- `[A]_`
+          rw [← ih]
+          simp only [map_bind, bind_map_left, map_pure, fsts_append, fsts_tag]
+          simp only [fsts_full]
+        · exact ih _ _ _
+        · -- `IF`
+          refine pairs _ fun a => ?_
+          split
+          · exact ih _ _ _
+          · exact ih _ _ _
+          · rw [← ih, ← ih]; simp only [map_bind, bind_map_left, map_pure, fsts_append]
+        all_goals exact fm _
+    · -- `\E`
+      refine pairs _ fun _ => pairs _ fun a => ?_
+      conv => rhs; rw [← List.zipIdx_map_fst 0 a]
+      apply fsts_flatMapM Prod.fst
+      intro x; exact (fsts_map _ _).trans (ih _ _ _)
+    · -- `CASE`
+      rename_i arms_1 _
+      refine pairs _ fun gs => ?_
+      rw [map_bind]
+      refine fsts_bind ?_ fun rest => ?_
+      · split
+        · rfl
+        · split
+          · exact ih _ _ _
+          · exact fm _
+      · rw [map_bind]
+        refine fsts_bind ?_ fun d => ?_
+        · have := fsts_flatMapM id (fun x => ih t ρ x)
+            ((arms_1.zip gs).filterMap fun x => if (x.snd == some false) = true then none else some x.1.snd)
+          rwa [List.map_id] at this
+        · simp only [map_pure, fsts_append]
+    · exact ih _ _ _
+    · split
+      · exact ih _ _ _
+      · exact ih _ _ _
+      · exact fm _
+    · exact fm _
 end Gen
 
 /-- `genStates` through `statesFast`, which its compiled code, built
@@ -1261,7 +1444,7 @@ def mkModel (m : Module) (cfg : Config) (univ : Option Expr) : M Model := do
          invariants := cfg.invariants.map (fun x => (x, .name x)),
          properties := cfg.properties.map (fun x => (x, .name x)),
          constraints := cfg.constraints.map .name, actionConstraints := cfg.actionConstraints.map .name,
-         univ := univ.map fun _ => states, stateOnly := tie_stateOnly }
+         univ := univ.map fun _ => states, stateOnly := tie_stateOnly, guide := modelGuide w }
 
 /-- Whether the step from `s` to `t` is one of the specification's: each
 action under `[]` holds of it. -/
@@ -1329,6 +1512,84 @@ def partitionM {α} (p : α → M Bool) : List α → M (List α × List α)
 /-- The initial states in the constraints, and those outside. -/
 def Model.initial (md : Model) : M (List State × List State) := do
   partitionM (md.inModel none) (← md.initStates)
+
+/-- `fillStates`, each state with its hint. -/
+def fillP (c : Ctx) (s : Option State) (ps : List (State × Hint)) : M (List (State × Hint)) :=
+  ps.mapM fun p => do pure (← fillState c s false p.1, p.2)
+
+theorem fillP_fsts (c : Ctx) (s : Option State) :
+    ∀ ps, fsts <$> fillP c s ps = fillStates c s false (fsts ps)
+  | [] => rfl
+  | p :: ps => by
+    have ih := fillP_fsts c s ps
+    unfold fillP fillStates at *
+    simp only [fsts, List.map_cons, List.mapM_cons] at *
+    rw [← ih]
+    simp only [map_bind, bind_assoc, pure_bind, bind_map_left, map_pure, fsts, List.map_cons]
+
+theorem filterAux_fsts {q : State × Hint → M Bool} {f : State → M Bool} (hq : ∀ p, q p = f p.1) :
+    ∀ ps acc, fsts <$> ps.filterAuxM q acc = (fsts ps).filterAuxM f (fsts acc)
+  | [], _ => rfl
+  | p :: ps, acc => by
+    simp only [List.filterAuxM, fsts, List.map_cons, hq]
+    rcases f p.1 with _ | b
+    · rfl
+    · have := filterAux_fsts hq ps (cond b (p :: acc) acc)
+      cases b <;> exact this
+
+theorem filterM_fsts {q : State × Hint → M Bool} {f : State → M Bool} (hq : ∀ p, q p = f p.1) (ps) :
+    fsts <$> ps.filterM q = (fsts ps).filterM f := by
+  unfold List.filterM
+  rw [show ([] : List State) = fsts [] from rfl, ← filterAux_fsts hq ps []]
+  rcases ps.filterAuxM q [] with _ | r
+  · rfl
+  · simp [fsts, List.map_reverse, bind, Except.bind, pure, Except.pure, Functor.map, Except.map]
+
+/-- `steps`, each state the action gives checked along the part that
+gave it first (`chk`), and only where that does not find it `TRUE` by `step`. -/
+def Model.stepsG (md : Model) (s : State) : M (List State) :=
+  match md.univ, md.box with
+  | none, (e, ρ) :: rest => do
+    let ps ← soft "states TLA⁺ leaves open"
+      ((Gen.mk md.c (some s)).statesP md.guide.tb 1000 [] ρ e >>= fillP md.c (some s))
+    if !(fsts ps).all (State.plain md.c.w.vars) then unknown "a state with a value kept unevaluated"
+    fsts <$> ps.filterM fun p =>
+      if chk md.guide.low md.guide.tb md.guide.depth (.mk s (some p.1) false) ρ e p.2 then
+        rest.allM fun (e, ρ) => holds md.c s (some p.1) ρ e
+      else md.step s p.1
+  | _, _ => md.steps s
+
+@[csimp] theorem Model.steps_guided : @Model.steps = @Model.stepsG := by
+  funext md s
+  unfold Model.stepsG
+  split
+  · next e ρ rest hu hb =>
+    have ht : md.c.Table md.guide.tb := by
+      obtain ⟨w, L, N, hc, hl, -, ht⟩ := md.guide.ok
+      intro x; rw [ht x, hl, hc, tie_w, tie_w]
+    have hg : genStates md.c (some s) ρ e = fsts <$> ((Gen.mk md.c (some s)).statesP md.guide.tb 1000 [] ρ e >>=
+        fillP md.c (some s)) := by
+      rw [genStates_fill, ← Gen.statesT_eq (g := Gen.mk md.c (some s)) ht, ← Gen.statesP_fsts, map_bind,
+        bind_map_left]
+      exact bind_congr fun ps => (fillP_fsts _ _ ps).symm
+    have hs : ∀ (Y : M (List (State × Hint))), soft "states TLA⁺ leaves open" (fsts <$> Y) =
+        fsts <$> soft "states TLA⁺ leaves open" Y := fun Y => by
+      rcases Y with (_ | _ | _) | _ <;> rfl
+    unfold Model.steps Model.candidates Model.stepAtom
+    rw [hu, hb]
+    simp only [List.head?, Option.getD, hg, hs, bind_map_left, bind_assoc]
+    refine bind_congr fun ps => ?_
+    split
+    · rfl
+    · simp only [pure_bind]
+      refine (filterM_fsts (fun p => ?_) ps).symm
+      split
+      · next hc =>
+        have hv := md.guide.sound hc
+        simp only [Model.step, hb, List.allM_cons, holds, hv, bind, Except.bind, asBool, pure, Except.pure]
+        rfl
+      · rfl
+  · rfl
 
 /-- The steps from `s` in the action constraints, and those outside. -/
 def Model.successors (md : Model) (s : State) : M (List State × List State) := do

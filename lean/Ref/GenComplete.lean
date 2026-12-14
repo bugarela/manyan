@@ -423,12 +423,6 @@ theorem allows_eval {s t' ρ e} (ha : Allows (O := O) (w := w) s t' ρ e) :
       simp only [Functor.map, Except.map, Except.ok.injEq] at hk
       rw [canon_bool hk]
 
-theorem tie_lookup (O w n k) : (tie O w n).lookup = (tie O w k).lookup := by
-  funext ρ x; unfold Ctx.lookup; rw [tie_w, tie_w]
-
-theorem tie_arg (O w n k) : (tie O w n).arg = (tie O w k).arg := by
-  funext ρ e; unfold Ctx.arg; rw [tie_w, tie_w]
-
 theorem map_bool {r : M Bool} {b} (h : (Val.bool <$> r) = .ok (.bool b)) : r = .ok b := by
   rcases r with _ | _ <;> simp [Functor.map, Except.map] at h ⊢; exact h
 

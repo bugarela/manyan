@@ -65,6 +65,8 @@ namespace Ref
 #assert_axioms modelCtx_fast
 -- The states an action allows are `Gen.states`', its operators' definitions looked up in a table (`Ref/Check.lean`).
 #assert_axioms Gen.states_fast genStates_fast
+-- A step is checked along the part of the action that gave it first, `TRUE` there `TRUE` (`Ref/Guide.lean`).
+#assert_axioms chk_sound Gen.statesP_fsts Model.steps_guided modelLow_fast
 -- Two values of one shape in order, compared deep enough, are `=` where they are the same value.
 #assert_axioms equal_shape
 -- `X \in SUBSET S` of sets in order of one shape is `X` a sublist of `S`, without the subsets of `S`.

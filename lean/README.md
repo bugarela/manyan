@@ -226,7 +226,12 @@ variables, in their order, with nothing kept unevaluated and each value
 in the evaluator's order (`Val.canon`),
 that the action allows (`sem` says `TRUE`) is one `genStates` lists,
 wherever it answers. Each state it lists, `sem` checks, so none is
-wrong. The proof follows enumeration form by form (`states_complete`),
+wrong. A step is checked first along the part of the action that gave
+it (`Ref/Guide.lean`), the disjunct and the `\E` member it came from, at
+a depth below `sem`'s: `TRUE` there is `TRUE` at every depth above
+(`sem_mono`), and decides `\/` and `\E` whatever the rest is; where it
+is not found `TRUE` so, `sem` checks the whole action
+(`Model.steps_guided`). The proof follows enumeration form by form (`states_complete`),
 with `sem_ext`: an answer known at a next state not complete yet is the
 answer at each state completing it, as `sem` makes a variable not given
 `unknown`, and what needs the state whole (a set or function kept
