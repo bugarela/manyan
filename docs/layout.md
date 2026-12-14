@@ -162,14 +162,30 @@ gave it back.
   that reads no state is the engine's own `eval` over its inputs' ids,
   cached by them; one that computes each argument (a record, a tuple, a
   set, an application, a native operator without effects) is the same over
-  its arguments lowered. So every value an action makes is made as the
-  engine makes it, in its representation.
+  its arguments lowered. Any other that reads the state (a filter, `[x \in
+  S |-> e]`) is `eval` over the variables it reads, whole, as a state of
+  their own, the engine's caches of the state (memo_epoch, fast_stamp)
+  moved on before and after; a lazy value it gives is refused, as it would
+  be computed later in a state that is gone. So every value an action
+  makes is made as the engine makes it, in its representation. `e'`
+  lowers `e` on the successor's variables; a parameter bound outside it is
+  its argument, primed. `%`, `\div`, `<=>` and `[A]_v`, `<<A>>_v` of
+  variables lower too.
+- **Places.** `f[k]` of a constant key, and a record's field, are an
+  offset from the variable's words, found as it lowers; `f[i]` of a bound
+  name finds the slot by the name's class. An integer written to an atom
+  of consecutive integers is its rank; a value of a word or less is packed
+  once and kept by id; `@ \cup {...}` sets bits in place.
+- **First guards.** An action whose first conjunct tests a slot of the
+  state at a fixed place by its rank is skipped, before anything else, on
+  a state whose rank it is known to fail.
 - **Writing.** An atom's rank is packed only if the id's encoding is the
   rank's; any other value packs as ly_pack packs it. `[x EXCEPT ...]` and
   `x \cup {...}` change the copied words in place.
 - **Unpacking.** A packed value is unpacked once for its bytes and kept,
   as an interned one is: the search's until ids_arena is let go, liveness's
-  until its decoded states are.
+  until its decoded states are. A variable whose values are seldom found
+  again (under one in five, past 1024) is unpacked each time instead.
 - **Packing** takes only values of the set a layout came from: a
   function's keys must be that set's domain, in its order, a tuple's
   `1..n`. So the conjunct `x \in S` a layout was taken from lowers to
@@ -179,8 +195,10 @@ gave it back.
   fr_kept does. An `=` or `\in` of an atom slot and a constant is decided
   by the slot's rank, each rank's answer kept once found. `=` of values of
   other kinds is veq's, kept by the pair.
-- **Emitting**, as next_emit does. A successor whose fingerprint is known
-  is only counted. A new one whose constraints and invariants hold on its
+- **Emitting**, as next_emit does. Action properties hold of each step,
+  on the state's words and the successor's, or the successor is the
+  engine's. A successor whose fingerprint is known is only counted, with
+  its edge for temporal properties. A new one whose constraints and invariants hold on its
   words is added as its words. One a constraint is false of is outside the
   model: counted, its invariants checked the first time it is found (kept
   by fingerprint and a hash of its words). Any other is unpacked and given
