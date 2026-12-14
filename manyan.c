@@ -22905,6 +22905,9 @@ static const uint64_t *ly_emit_words;   /* the successor next_emit is given, pac
 static Value **ly_emit_vals;
 static int *ly_woff;   /* each variable's first word in a state's */
 
+static uint64_t *ly_storing;   /* the words ly_store packs in */
+static size_t ly_capstore;
+
 static int ly_store(Buf *b, int i, Value *v) {
     Layout *l = layouts[i];
     if (!l) return 0;
@@ -22914,10 +22917,9 @@ static int ly_store(Buf *b, int i, Value *v) {
         buf_add(b, (const char *)(ly_emit_words + ly_woff[i]), bytes);
         return 1;
     }
-    static uint64_t *w;
-    static size_t capw;
     size_t nw = (bytes + 7) / 8 + 1;
-    if (capw < nw) capw = nw, w = xrealloc(w, nw * sizeof *w);
+    if (ly_capstore < nw) ly_capstore = nw, ly_storing = xrealloc(ly_storing, nw * sizeof *ly_storing);
+    uint64_t *w = ly_storing;
     memset(w, 0, nw * sizeof *w);
     int64_t at = 0;
     EvalState es = eval_save();
@@ -22962,11 +22964,13 @@ static void ly_keep_reset(LyKeep *k) {
     k->n = 0, k->bytes.n = 0;
 }
 
+static uint64_t *ly_unpack_w;   /* the bytes as words, a word past them clear */
+static size_t ly_capunpack;
+
 /* The value packed in bytes, of variable var's layout, made in arena. */
 static Value *ly_unpack_value(int var, const char *bytes, size_t n, Arena *in) {
-    static uint64_t *w;   /* the bytes as words, a word past them clear */
-    static size_t capw;
-    if (capw < (n + 7) / 8 + 1) capw = (n + 7) / 8 + 1, w = xrealloc(w, capw * sizeof *w);
+    if (ly_capunpack < (n + 7) / 8 + 1) ly_capunpack = (n + 7) / 8 + 1, ly_unpack_w = xrealloc(ly_unpack_w, ly_capunpack * sizeof *ly_unpack_w);
+    uint64_t *w = ly_unpack_w;
     w[n / 8] = 0;
     memcpy(w, bytes, n);
     int64_t at = 0;
@@ -23415,6 +23419,7 @@ static Ln *ly_int(Ln *x) {
     x = ly_val(x);
     if (x->t == LT_I) return x;
     if (x->t != LT_ID) ly_fail();
+    if (x->op == LN_CONST && lid_v[x->k]->kind == V_INT) return ln_const(LT_I, lid_v[x->k]->u.i);   /* a constant's integer, once */
     Ln *r = ln_new(LN_TOINT, LT_I, 1);
     r->a[0] = x;
     return r;
@@ -24004,6 +24009,8 @@ static int ly_concrete(Value *v, int depth) {
     return 1;
 }
 
+static Value **ly_own;   /* the state ly_eval_generic computes in: its inputs' variables */
+
 static int64_t ly_eval_generic(Ln *x) {
     int64_t key[16];
     if (x->n > 15) ly_fail();
@@ -24030,14 +24037,14 @@ static int64_t ly_eval_generic(Ln *x) {
        state of its own, which the engine's caches of the state (memo_epoch,
        fast_stamp) take for another, before and after */
     Env *volatile env = x->c.env;   /* built before the jump point */
-    static Value **own;
+    Value **own = ly_own;
     EvalState es = eval_save();   /* the state, as it was, put back by eval_restore */
     int vars = 0;
     for (int i = 0; i < x->n; i++) {
         Ln *in = x->a[i];
         Value *v = in->t == LT_B ? BOOLV(key[i]) : in->t == LT_I ? mk_int(key[i]) : lid_v[key[i]];
         if (x->defs[i]->kind == D_VAR) {
-            if (!own) own = xcalloc((size_t)nvars + 1, sizeof *own);
+            if (!own) own = ly_own = xcalloc((size_t)nvars + 1, sizeof *own);
             if (!vars++) memset(own, 0, sizeof *own * (size_t)nvars);
             own[x->defs[i]->var_index] = v;
         } else env = mk_binding(x->defs[i], v, env);
@@ -24765,15 +24772,15 @@ static void ly_and(Ln *s, int i, LyK *k) {
 }
 
 /* The ids of Booleans and of small integers, once interned: ids last. */
+static int ly_bool_ids[2], ly_int_ids[1024];   /* id + 1; of -512..511 */
+
 static int ly_bool_id(int b) {
-    static int id[2] = {-1, -1};
-    return id[b] >= 0 ? id[b] : (id[b] = lid(BOOLV(b)));
+    return (ly_bool_ids[b] ? ly_bool_ids[b] : (ly_bool_ids[b] = lid(BOOLV(b)) + 1)) - 1;
 }
 
 static int ly_int_id(int64_t v) {
-    static int id[1024];   /* of -512..511, id + 1 */
     if (v < -512 || v >= 512) return lid(mk_int(v));
-    int *p = &id[v + 512];
+    int *p = &ly_int_ids[v + 512];
     if (!*p) *p = lid(mk_int(v)) + 1;
     return *p - 1;
 }
@@ -25186,6 +25193,25 @@ static void layout_lower_report(void) {
     if (ly_invs_known == 1) fprintf(stderr, "layout invariants and constraints: lowered\n");
     else if (ly_invs_known) fprintf(stderr, "layout invariant or constraint %d: not lowered (at %d, kind %d)\n", ly_inv_why[0], ly_inv_why[1], ly_inv_why[2]);
     if (layout_comparing) fprintf(stderr, "layout compare: %ld actions compared, %ld differ\n", ly_compared, ly_mismatched);
+}
+
+/* None of the layouts, nor what was learned or lowered with them: as the
+   check starts, free_check having let go of what they held. */
+static void layout_reset(void) {
+#define LZ(x) memset(&(x), 0, sizeof(x))
+    LZ(ly_buf); LZ(ly_unpacking); LZ(lid_buf); LZ(ly_read_buf); LZ(ly_record); LZ(ly_cmp_a); LZ(ly_cmp_b);
+    LZ(ly_storing); LZ(ly_capstore); LZ(ly_unpack_w); LZ(ly_capunpack);
+    LZ(layout_store); LZ(layout_checking); LZ(layout_lowering); LZ(layout_comparing); LZ(layouts); LZ(layout_why); LZ(layout_from);
+    LZ(ly_checked); LZ(ly_misses); LZ(ly_wrong); LZ(ly_badhash); LZ(ly_emit_words); LZ(ly_emit_vals); LZ(ly_woff);
+    ly_search_keep = (LyKeep){.arena = &ids_arena}, ly_decoded_keep = (LyKeep){.arena = &decoded_arena};
+    LZ(lid_v); LZ(lid_cls); LZ(lid_n); LZ(lid_cap); LZ(lid_enc); LZ(lid_val); LZ(lid_size); LZ(ly_bool_ids); LZ(ly_int_ids);
+    LZ(ly_fail_to); LZ(ly_nslots); LZ(ly_priming); LZ(ly_at); LZ(ly_free_vars); LZ(ly_shared_defs); LZ(ly_shared); LZ(ly_nshared); LZ(ly_sharing); LZ(ly_stamp);
+    LZ(ly_cur); LZ(ly_next); LZ(ly_assigned); LZ(ly_nassigned); LZ(ly_capframe); LZ(ly_frame); LZ(ly_own); LZ(ly_pairs); LZ(ly_cappairs); LZ(ly_npairs);
+    LZ(ly_acts); LZ(ly_why); LZ(ly_words); LZ(ly_cw); LZ(ly_nw); LZ(ly_out); LZ(ly_nout); LZ(ly_capout); ly_loaded = -1;
+    LZ(ly_chash); LZ(ly_chashed); LZ(ly_csum); LZ(ly_cn); LZ(ly_csummed);
+    LZ(ly_invs); LZ(ly_invs_known); LZ(ly_inv_slots); LZ(ly_nknown); LZ(ly_nadded); LZ(ly_noutside_found); LZ(ly_nengine); LZ(ly_inv_why);
+    LZ(ly_outside); LZ(ly_capoutside); LZ(ly_noutside); LZ(ly_compared); LZ(ly_mismatched); LZ(ly_cmp_j); LZ(ly_cmp_bad);
+#undef LZ
 }
 
 static void ly_keeps_reset(int search) { ly_keep_reset(search ? &ly_search_keep : &ly_decoded_keep); }
@@ -42716,6 +42742,7 @@ static int format_file(const char *spec) {
 static void reset_check(void) {
     jit_abandon();   /* a build of the check before */
     free_check();
+    layout_reset();
     if (user_file) fclose(user_file);
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
