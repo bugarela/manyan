@@ -63,7 +63,7 @@ MUTANTS = [
      '      | none => unknown s!"the variable {x} in a state that does not give it"\n    | none => undef',
      '      | none => undef "no state"\n    | none => undef'),
     ("enumeration skips CASE's OTHER", 'Ref/Gen.lean',
-     '      | some o => go t ρ o\n', '      | some _ => guard\n'),
+     '      | some o => go t ρ o\n', '      | some _ => guard ()\n'),
     ("enumeration takes one \\E witness", 'Ref/Gen.lean',
      '(← asSet (← g.eval t ρ S)).flatMapM fun v =>', '((← asSet (← g.eval t ρ S)).take 1).flatMapM fun v =>'),
     ("enumeration ignores the [A]_v stutter", 'Ref/Gen.lean',
