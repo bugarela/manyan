@@ -1497,6 +1497,161 @@ theorem member_subsets {p : Ctx} {k : Nat} (hk : p.EqShape k) {l xs : List Val} 
     have gm : (Val.set m).ground := (ground_set m).2 fun u hu => gl u (hm.subset hu)
     exact ⟨_, hb, by simp [code_inj gm hxg hcode]⟩
 
+/-! ## `v \in [S -> T]` of sets enumerated, without the functions -/
+
+/-- Whether the keys of `g` are `ks`, in turn, and each of its values an
+element of `vs`, read with `cmp`. -/
+def funC : List (Val × Val) → List Val → List Val → Bool
+  | [], [], _ => true
+  | p :: g, k :: ks, vs => p.1.cmp k == .eq && vs.any (p.2.cmp · == .eq) && funC g ks vs
+  | _, _, _ => false
+
+theorem funC_iff {vs : List Val} (hv : ∀ y ∈ vs, y.ground) :
+    ∀ {g : List (Val × Val)} {ks : List Val}, (∀ p ∈ g, p.1.ground ∧ p.2.ground) → (∀ x ∈ ks, x.ground) →
+      (funC g ks vs = true ↔ g.map Prod.fst = ks ∧ ∀ p ∈ g, p.2 ∈ vs)
+  | [], [], _, _ => by simp [funC]
+  | [], _ :: _, _, _ => by simp [funC]
+  | _ :: _, [], _, _ => by simp [funC]
+  | p :: g, k :: ks, hg, hk => by
+    have g1 := (hg p (.head _)).1
+    have g2 := (hg p (.head _)).2
+    have ih := funC_iff hv (fun q hq => hg q (.tail _ hq)) (fun x hx => hk x (.tail _ hx))
+    have hany : vs.any (p.2.cmp · == .eq) = true ↔ p.2 ∈ vs := by
+      simp only [List.any_eq_true, beq_iff_eq]
+      exact ⟨fun ⟨y, hy, e⟩ => (cmp_eq_iff g2 (hv y hy)).1 e ▸ hy, fun h => ⟨p.2, h, (cmp_eq_iff g2 g2).2 rfl⟩⟩
+    simp only [funC, Bool.and_eq_true, beq_iff_eq, cmp_eq_iff g1 (hk k (.head _)), hany, ih, List.map_cons,
+      List.cons.injEq, List.mem_cons, forall_eq_or_imp]
+    exact ⟨fun ⟨⟨a, b⟩, c, d⟩ => ⟨⟨a, c⟩, b, d⟩, fun ⟨⟨a, c⟩, b, d⟩ => ⟨⟨a, b⟩, c, d⟩⟩
+
+theorem length_flatMap_cons {ts : List (List Val)} :
+    ∀ vs : List Val, (vs.flatMap fun v => ts.map (v :: ·)).length = vs.length * ts.length
+  | [] => by simp
+  | v :: vs => by
+    rw [List.flatMap_cons, List.length_append, length_flatMap_cons vs, List.length_map, List.length_cons,
+      Nat.succ_mul, Nat.add_comm]
+
+/-- `tuples` of `n` lists `vs`, of at most `limit` tuples: each list of
+`n` elements of `vs`. -/
+theorem tuples_replicate {vs : List Val} : ∀ n, vs.length ^ n ≤ limit →
+    ∃ ts, Ctx.tuples (List.replicate n vs) = some ts ∧ ts.length = vs.length ^ n ∧
+      ∀ t, t ∈ ts ↔ t.length = n ∧ ∀ x ∈ t, x ∈ vs
+  | 0, _ => ⟨[[]], rfl, rfl, fun t => by cases t <;> simp⟩
+  | n + 1, h => by
+    have h' : vs.length ^ n ≤ limit := by
+      rcases Nat.eq_zero_or_pos vs.length with e | e
+      · rw [e]; cases n <;> simp [limit]
+      · exact Nat.le_trans (Nat.pow_le_pow_right e (Nat.le_succ n)) h
+    obtain ⟨ts, ht, hl, hm⟩ := tuples_replicate n h'
+    refine ⟨vs.flatMap fun v => ts.map (v :: ·), ?_, ?_, ?_⟩
+    · have e : vs.length * vs.length ^ n = vs.length ^ (n + 1) := (Nat.pow_succ' ..).symm
+      rw [List.replicate_succ]
+      simp only [Ctx.tuples, ht, bind, Option.bind, hl]
+      rw [if_neg (by omega)]
+    · rw [length_flatMap_cons, hl, Nat.pow_succ']
+    · intro t
+      simp only [List.mem_flatMap, List.mem_map]
+      constructor
+      · rintro ⟨v, hv, r, hr, rfl⟩
+        have := (hm r).1 hr
+        simp only [List.length_cons, List.mem_cons, forall_eq_or_imp]
+        exact ⟨by omega, hv, this.2⟩
+      · intro ⟨hlen, hall⟩
+        cases t with
+        | nil => simp at hlen
+        | cons v r =>
+          simp only [List.length_cons, List.mem_cons, forall_eq_or_imp] at hlen hall
+          exact ⟨v, hall.1, r, (hm r).2 ⟨by omega, hall.2⟩, rfl⟩
+
+/-- `tuples` of `n` lists `vs`, of more than `limit` tuples: none. -/
+theorem tuples_replicate_none {vs : List Val} : ∀ n, limit < vs.length ^ n →
+    Ctx.tuples (List.replicate n vs) = none
+  | 0, h => absurd h (by simp [limit])
+  | n + 1, h => by
+    rw [List.replicate_succ]
+    simp only [Ctx.tuples, bind, Option.bind]
+    by_cases hn : limit < vs.length ^ n
+    · rw [tuples_replicate_none n hn]
+    · obtain ⟨ts, ht, hl, -⟩ := tuples_replicate (vs := vs) n (by omega)
+      have e : vs.length * vs.length ^ n = vs.length ^ (n + 1) := (Nat.pow_succ' ..).symm
+      rw [ht]
+      dsimp only
+      rw [if_pos (by rw [hl]; omega)]
+
+theorem zip_fst_sublist : ∀ (ks : List Val) (t : List Val), ((ks.zip t).map Prod.fst).Sublist ks
+  | [], _ => by simp
+  | _ :: _, [] => by simp
+  | k :: ks, _ :: t => by simpa using (zip_fst_sublist ks t).cons_cons k
+
+theorem canon_zip {ks t : List Val} (hk : Canon (.set ks)) (ht : ∀ y ∈ t, Canon y) : Canon (.fcn (ks.zip t)) := by
+  cases hk with
+  | set hc hs =>
+    refine .fcn (fun p hp => hc _ (List.of_mem_zip hp).1) (fun p hp => ht _ (List.of_mem_zip hp).2) ?_
+    have : ((ks.zip t).map Prod.fst).Pairwise fun a b => Before a.code b.code := hs.sublist (zip_fst_sublist ks t)
+    exact (List.pairwise_map (f := Prod.fst)).1 this
+
+open Classical in
+/-- `g \in [ks -> vs]` is `funC`, of sets and a function in order, of one shape compared deep enough. -/
+theorem member_funs {p : Ctx} {k : Nat} (hk : p.EqShape k) {ks vs : List Val} {g : List (Val × Val)} {kS vS : Sh}
+    (hko : (Val.set ks).inOrder = true) (hkg : (Val.set ks).ground = true)
+    (hvo : (Val.set vs).inOrder = true) (hvg : (Val.set vs).ground = true)
+    (hgo : (Val.fcn g).inOrder = true) (hgg : (Val.fcn g).ground = true)
+    (hK : shapeL (g.map Prod.fst ++ ks) = some kS) (hV : shapeL (g.map Prod.snd ++ vs) = some vS)
+    (hn : (Sh.fcn kS (.all vS)).need < k) {ts : List (List Val)}
+    (ht : ∀ t, t ∈ ts ↔ t.length = ks.length ∧ ∀ x ∈ t, x ∈ vs) :
+    p.member (.fcn g) (Val.set (ts.map fun t => .fcn (ks.zip t))).canon = .ok (funC g ks vs) := by
+  have ck := inOrder_canon _ hko
+  have cv := inOrder_canon _ hvo
+  have cvs : ∀ y ∈ vs, Canon y := by cases cv with | set hc _ => exact hc
+  have gk := (ground_set ks).1 hkg
+  have gv := (ground_set vs).1 hvg
+  have gg := (ground_fcn g).1 hgg
+  have sK := shapeL_shaped hK
+  have sV := shapeL_shaped hV
+  have shf : ∀ h : List (Val × Val), (∀ q ∈ h, q.1 ∈ g.map Prod.fst ++ ks ∧ q.2 ∈ g.map Prod.snd ++ vs) →
+      Shaped (.fcn kS (.all vS)) (.fcn h) := fun h hh => by
+    unfold Shaped; exact fun q hq => ⟨sK _ (hh q hq).1, by simp only [Sh.at]; exact sV _ (hh q hq).2⟩
+  have hY : ∀ Y ∈ sortBy Val.code ((ts.map fun t => Val.fcn (ks.zip t)).attach.map fun ⟨a, _⟩ => a.canon),
+      ∃ t ∈ ts, Y = .fcn (ks.zip t) := by
+    intro Y hY
+    obtain ⟨⟨Z, hZ⟩, -, rfl⟩ := List.mem_map.1 (mem_sortBy _ hY)
+    obtain ⟨t, htm, rfl⟩ := List.mem_map.1 hZ
+    exact ⟨t, htm, canon_idem _ (canon_zip ck fun y hy => cvs y (((ht t).1 htm).2 y hy))⟩
+  rw [canon_set]
+  simp only [Ctx.member]
+  rw [anyOf_map_ok (g := fun Y => decide (Val.fcn g = Y)) fun Y hYm => by
+    obtain ⟨t, htm, rfl⟩ := hY Y hYm
+    have tv := ((ht t).1 htm).2
+    exact hk (.fcn kS (.all vS)) _ _ hn
+      (shf g fun q hq => ⟨List.mem_append_left _ (List.mem_map_of_mem hq),
+        List.mem_append_left _ (List.mem_map_of_mem hq)⟩)
+      (shf _ fun q hq => ⟨List.mem_append_right _ (List.of_mem_zip hq).1,
+        List.mem_append_right _ (tv _ (List.of_mem_zip hq).2)⟩)
+      (inOrder_canon _ hgo) (canon_zip ck fun y hy => cvs y (tv y hy))]
+  congr 1
+  apply Bool.eq_iff_iff.2
+  rw [List.any_eq_true, funC_iff gv (fun q hq => gg q hq) gk]
+  constructor
+  · rintro ⟨Y, hYm, hyy⟩
+    obtain ⟨t, htm, rfl⟩ := hY Y hYm
+    simp only [decide_eq_true_eq, Val.fcn.injEq] at hyy
+    subst hyy
+    have := (ht t).1 htm
+    exact ⟨List.map_fst_zip (by omega),
+      fun q hq => this.2 _ (List.of_mem_zip hq).2⟩
+  · rintro ⟨hks, hvs⟩
+    have htm : g.map Prod.snd ∈ ts := (ht _).2 ⟨by rw [← hks]; simp, fun y hy => by
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hy; exact hvs q hq⟩
+    have hz : ks.zip (g.map Prod.snd) = g := by rw [← hks, ← List.unzip_fst, ← List.unzip_snd, List.zip_unzip]
+    obtain ⟨b, hb, hcode⟩ := sortBy_complete Val.code
+      (List.mem_map.2 ⟨⟨_, List.mem_map.2 ⟨_, htm, rfl⟩⟩, List.mem_attach _ _, rfl⟩ :
+        (Val.fcn (ks.zip (g.map Prod.snd))).canon ∈
+          (ts.map fun t => Val.fcn (ks.zip t)).attach.map fun ⟨a, _⟩ => a.canon)
+    rw [hz, canon_idem _ (inOrder_canon _ hgo)] at hcode
+    obtain ⟨t, htm', rfl⟩ := hY b hb
+    have gt : (Val.fcn (ks.zip t)).ground := (ground_fcn _).2 fun q hq =>
+      ⟨gk _ (List.of_mem_zip hq).1, gv _ (((ht t).1 htm').2 _ (List.of_mem_zip hq).2)⟩
+    exact ⟨_, hb, by simp [code_inj gt hgg hcode]⟩
+
 namespace Ctx
 variable (c : Ctx)
 
@@ -1898,6 +2053,181 @@ theorem subsetIn_eq {p : Ctx} {k : Nat} (hp : c.Below p k) (h : c.EqShape k) {σ
     · rfl
   · rfl
 
+/-- The sets `[S -> T]` takes, each forced, in the order `strictOp` takes them. -/
+def funArgs (p : Ctx) (σ : St) (ρ : Env) (S T : Expr) : M (Val × Val) := do
+  let x ← operand "->" (p.ev σ ρ S)
+  let y ← operand "->" (p.ev σ ρ T)
+  let x ← p.force x
+  let y ← p.force y
+  pure (x, y)
+
+/-- `v \in [S -> T]` and `v \notin [S -> T]`, `p` the context `c`
+evaluates in: of sets `S` and `T` in order of at most `limit` functions,
+`v` a function in order of one shape with them, its keys `S` and its
+values in `T` (`funC`), without the functions. -/
+def funIn (p : Ctx) (k : Nat) (σ : St) (ρ : Env) (o : String) (a S T : Expr) : M Val :=
+  let slow (A : Val) : M Val := do
+    let B ← operand o (canonFast <$> (funArgs p σ ρ S T >>= fun xy => p.strict2 "->" xy.1 xy.2))
+    c.strictS k o (← [A, B].mapM c.force)
+  boolean do
+    let A ← operand o (c.ev σ ρ a)
+    match funArgs p σ ρ S T with
+    | .ok (.set ks, .set vs) => match shapeL ks with
+      | some kK =>
+        if kK.need + 1 < k && !ks.isEmpty && !vs.isEmpty && (Val.set ks).inOrder then
+          -- more than `limit` functions: kept unevaluated, as `funSet` keeps them
+          if limit < vs.length ^ ks.length then
+            c.strictS k o (← [A, .lazy (.funSet (.set ks) (.set vs))].mapM c.force)
+          else if (Val.set vs).inOrder && (Val.set vs).ground then
+            match ← c.force A with
+            | .fcn g => match shapeL (g.map Prod.fst ++ ks), shapeL (g.map Prod.snd ++ vs) with
+              | some kS, some vS =>
+                if (Sh.fcn kS (.all vS)).need + 1 < k && (Val.fcn g).inOrder && (Val.fcn g).ground then
+                  pure (.bool (if o == "\\notin" then !funC g ks vs else funC g ks vs))
+                else slow A
+              | _, _ => slow A
+            | _ => slow A
+          else slow A
+        else slow A
+      | none => slow A
+    | _ => slow A
+
+theorem ev_funset {p : Ctx} {k : Nat} (hp : c.Below p k) {σ : St} {ρ : Env} {S T : Expr}
+    (hS : c.lookup ρ "->" = none) :
+    c.ev σ ρ (.op "->" [S, T]) = Val.canon <$> (funArgs p σ ρ S T >>= fun xy => p.strict2 "->" xy.1 xy.2) := by
+  have hS' : p.lookup ρ "->" = none := by simpa [lookup, hp.2.1] using hS
+  rw [hp.1]
+  show Val.canon <$> p.op σ ρ "->" [S, T] = _
+  have hc : strictOps.contains "->" = true := by decide
+  have hpr : ∀ r, predicate "->" r = r := fun r => by unfold predicate; rw [if_neg (by decide)]
+  simp only [op, hS', op.strictOp, hc, hpr, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.mapM_cons,
+    List.mapM_nil, bind_assoc, pure_bind, funArgs]
+  rfl
+
+/-- A set in order of one shape compared deep enough is its own distinct values. -/
+theorem distinct_inOrder {p : Ctx} {k : Nat} (hk : p.EqShape k) {ks : List Val} {kS : Sh}
+    (hko : (Val.set ks).inOrder = true) (hkS : ∀ x ∈ ks, Shaped kS x) (hn : kS.need < k) :
+    p.distinct ks = .ok ks := by
+  apply distinct_apart
+  cases inOrder_canon _ hko with
+  | set hc hs =>
+    refine hs.imp_of_mem fun {a b} ha hb r => ?_
+    have ga := (hkS a ha).ground
+    have ne : b ≠ a := fun e => by
+      subst e
+      exact absurd (r.2 rfl ▸ code_lt_six ga) (List.lt_irrefl _)
+    rw [hk kS b a hn (hkS b hb) (hkS a ha) (hc b hb) (hc a ha)]
+    simp [ne]
+
+theorem map_const_replicate (vs : List Val) : ∀ l : List Val, l.map (fun _ => vs) = List.replicate l.length vs
+  | [] => rfl
+  | _ :: l => by simp only [List.map_cons, map_const_replicate vs l, List.length_cons, List.replicate_succ]
+
+/-- `[ks -> vs]` of sets in order, as `funSet` makes it: its functions. -/
+theorem funSet_funs {p : Ctx} {k : Nat} (hk : p.EqShape k) {ks vs : List Val} {kS : Sh}
+    (hne : ks ≠ []) (hve : vs ≠ []) (hl : vs.length ^ ks.length ≤ limit)
+    (hko : (Val.set ks).inOrder = true) (hkS : ∀ x ∈ ks, Shaped kS x) (hn : kS.need < k) :
+    ∃ ts : List (List Val), p.strict2 "->" (.set ks) (.set vs) = .ok (.set (ts.map fun t => .fcn (ks.zip t))) ∧
+      ∀ t, t ∈ ts ↔ t.length = ks.length ∧ ∀ x ∈ t, x ∈ vs := by
+  obtain ⟨ts, ht, -, hm⟩ := tuples_replicate ks.length hl
+  refine ⟨ts, ?_, hm⟩
+  have hd := distinct_inOrder hk hko hkS hn
+  have hr := map_const_replicate vs
+  obtain ⟨k0, ks', rfl⟩ := List.exists_cons_of_ne_nil hne
+  obtain ⟨v0, vs', rfl⟩ := List.exists_cons_of_ne_nil hve
+  show p.funSet _ _ = _
+  unfold funSet
+  simp only [Val.isSet, Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hd, bind, Except.bind]
+  rw [hr, ht]
+  rfl
+
+/-- `[ks -> vs]` of more than `limit` functions, as `funSet` keeps it: unevaluated. -/
+theorem funSet_lazy {p : Ctx} {k : Nat} (hk : p.EqShape k) {ks vs : List Val} {kS : Sh}
+    (hne : ks ≠ []) (hve : vs ≠ []) (hl : limit < vs.length ^ ks.length)
+    (hko : (Val.set ks).inOrder = true) (hkS : ∀ x ∈ ks, Shaped kS x) (hn : kS.need < k) :
+    p.strict2 "->" (.set ks) (.set vs) = .ok (.lazy (.funSet (.set ks) (.set vs))) := by
+  have hd := distinct_inOrder hk hko hkS hn
+  have ht := tuples_replicate_none ks.length hl
+  obtain ⟨k0, ks', rfl⟩ := List.exists_cons_of_ne_nil hne
+  obtain ⟨v0, vs', rfl⟩ := List.exists_cons_of_ne_nil hve
+  show p.funSet _ _ = _
+  unfold funSet
+  simp only [Val.isSet, Bool.not_true, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hd, bind, Except.bind]
+  rw [map_const_replicate, ht]
+  rfl
+
+theorem funIn_eq {p : Ctx} {k : Nat} (hp : c.Below p k) (h : c.EqShape k) {σ : St} {ρ : Env} {o : String}
+    {a S T : Expr} (ho : o = "\\in" ∨ o = "\\notin") (hS : c.lookup ρ "->" = none) :
+    c.funIn p k σ ρ o a S T = op.strictOp c σ ρ o [a, .op "->" [S, T]] := by
+  have hc : strictOps.contains o = true := by rcases ho with rfl | rfl <;> decide
+  have hpr : ∀ r, predicate o r = boolean r := fun r => by
+    unfold predicate; rw [if_pos (by rcases ho with rfl | rfl <;> decide)]
+  have happ : (o == "app") = false := by rcases ho with rfl | rfl <;> decide
+  simp only [op.strictOp, hc, hpr, happ, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.mapM_cons,
+    List.mapM_nil, bind_assoc, pure_bind, ev_funset c hp hS]
+  unfold funIn
+  simp only [c.strictS_eq h, canonFast_eq, List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+  congr 1
+  rcases operand o (c.ev σ ρ a) with err | A
+  · rfl
+  simp only [bind, Except.bind, pure, Except.pure]
+  generalize funArgs p σ ρ S T = XY
+  rcases XY with err | ⟨x, y⟩
+  · rfl
+  dsimp only
+  split
+  · next ks vs hxy =>
+    obtain ⟨rfl, rfl⟩ : x = .set ks ∧ y = .set vs := by injection hxy with e; injection e; exact ⟨‹_›, ‹_›⟩
+    split
+    · next kK hkK =>
+      split
+      · next hcond =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hcond
+        obtain ⟨⟨⟨hn0, hke⟩, hve⟩, hko⟩ := hcond
+        split
+        · next hl =>
+          have hcl : Val.canon (.lazy (.funSet (.set ks) (.set vs))) = .lazy (.funSet (.set ks) (.set vs)) :=
+            canon_idem _ (.lazy _)
+          rw [funSet_lazy hp.2.2.2 hke hve hl hko (shapeL_shaped hkK) (by omega)]
+          simp only [Functor.map, Except.map, hcl, operand_ok]
+          all_goals (rcases c.force A with err | A' <;> rfl)
+        rename_i hnl
+        split
+        case isFalse => rfl
+        rename_i hcv
+        simp only [Bool.and_eq_true] at hcv
+        obtain ⟨hvo, hvg⟩ := hcv
+        have hl : vs.length ^ ks.length ≤ limit := by omega
+        have hkg : (Val.set ks).ground = true := (ground_set ks).2 fun x hx => (shapeL_shaped hkK x hx).ground
+        obtain ⟨ts, hts, hm⟩ := funSet_funs hp.2.2.2 hke hve hl hko (shapeL_shaped hkK) (by omega)
+        have hB : c.force (Val.set (ts.map fun t => .fcn (ks.zip t))).canon =
+            .ok (Val.set (ts.map fun t => .fcn (ks.zip t))).canon := by
+          rw [canon_set]; rfl
+        simp only [hts, Functor.map, Except.map, operand_ok, hB]
+        rcases c.force A with err | A'
+        · rfl
+        dsimp only
+        split
+        · next g =>
+          split
+          · next kS vS hK hV =>
+            split
+            · next hc2 =>
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+              obtain ⟨⟨hn, hgo⟩, hgg⟩ := hc2
+              have hmem := member_funs hp.2.2.2 hko hkg hvo hvg hgo hgg hK hV (by omega) hm
+              rcases ho with rfl | rfl
+              · show _ = Val.bool <$> c.mem _ _
+                rw [hp.2.2.1, hmem]; rfl
+              · show _ = Val.bool <$> (! ·) <$> c.mem _ _
+                rw [hp.2.2.1, hmem]; rfl
+            · rfl
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+  · rfl
+
 /-- `op`, its operator looked up once, in `t`; `v \in SUBSET S` through
 `subsetIn`, `p` the context `c` evaluates in, if there is one. -/
 def opT (t : Std.HashMap String Def) (k : Nat) (p : Option Ctx) (σ : St) (ρ : Env) (o : String)
@@ -1910,6 +2240,9 @@ def opT (t : Std.HashMap String Def) (k : Nat) (p : Option Ctx) (σ : St) (ρ : 
   | none => match p, args with
     | some q, [a, .op "SUBSET" [T]] =>
       if (o == "\\in" || o == "\\notin") && (lookupT t ρ "SUBSET").isNone then c.subsetIn q k σ ρ o a T
+      else c.opB k σ ρ o args
+    | some q, [a, .op "->" [S, T]] =>
+      if (o == "\\in" || o == "\\notin") && (lookupT t ρ "->").isNone then c.funIn q k σ ρ o a S T
       else c.opB k σ ρ o args
     | _, _ => c.opB k σ ρ o args
 
@@ -1928,6 +2261,14 @@ theorem opT_eq {t k p} (ht : c.Table t) (h : c.EqShape k) (hp : ∀ q, p = some 
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none,
           lookupT_eq c ht] at hc
         rw [c.subsetIn_eq (hp q rfl) h hc.1 hc.2]
+        rcases hc.1 with rfl | rfl <;> (simp only [op, hl]; rfl)
+      · exact opB_eq c h hl
+    · next q a S T =>
+      split
+      · next hc =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none,
+          lookupT_eq c ht] at hc
+        rw [c.funIn_eq (hp q rfl) h hc.1 hc.2]
         rcases hc.1 with rfl | rfl <;> (simp only [op, hl]; rfl)
       · exact opB_eq c h hl
     · exact opB_eq c h hl

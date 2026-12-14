@@ -65,6 +65,9 @@ namespace Ref
 #assert_axioms equal_shape
 -- `X \in SUBSET S` of sets in order of one shape is `X` a sublist of `S`, without the subsets of `S`.
 #assert_axioms member_subsets
+-- `g \in [S -> T]` of sets and a function in order of one shape is `g`'s keys `S` and its values in `T`,
+-- without the functions.
+#assert_axioms member_funs
 -- An answer at a next state enumeration has unfinished is the answer once it is whole (`Ref/Ext.lean`).
 #assert_axioms sem_ext
 -- Enumeration gives exactly the states an action or initial predicate allows (`Ref/GenComplete.lean`).
