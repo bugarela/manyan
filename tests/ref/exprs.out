@@ -142,3 +142,11 @@ undefined: = between values of different kinds
 undefined: = between values of different kinds
 TRUE
 FALSE
+TRUE
+FALSE
+TRUE
+TRUE
+TRUE
+TRUE
+TRUE
+unknown: a set whose elements TLA⁺ leaves open whether they are equal (= between values of different kinds)

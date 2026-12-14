@@ -665,7 +665,8 @@ mutual
 /-- The shape of a value with nothing kept unevaluated, if it has one. -/
 def Val.shape : Val → Option Sh
   | .set l => Sh.set <$> shapeL l
-  | .fcn g => do pure (.fcn (← shapeK g) (← (Sh.all <$> shapeV g) <|> rowOf g))
+  | .fcn g => do pure (.fcn (← shapeK g) (← (Sh.all <$> shapeV g) <|>
+      if inChain (fun p q => beforeV p.1 q.1 && p.1.ground) g then rowOf g else none))
   | .lazy _ => none
   | v => some (.atom v.kind)
 termination_by v => sizeOf v
@@ -683,10 +684,11 @@ def shapeV : List (Val × Val) → Option Sh
   | p :: g => do (← p.2.shape).join (← shapeV g)
 termination_by g => sizeOf g
 decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
-/-- The row of a function's values, each at its key. -/
+/-- The row of a function's values, each at its key. `Val.shape` asks it
+of keys in order, of codes apart. -/
 def rowOf : List (Val × Val) → Option Sh
   | [] => some (.all .empty)
-  | p :: g => do (Sh.key p.1.code (← p.2.shape) (.all .empty)).join (← rowOf g)
+  | p :: g => do pure (.key p.1.code (← p.2.shape) (← rowOf g))
 termination_by g => sizeOf g
 decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
 end
@@ -846,14 +848,15 @@ theorem shape_shaped_n : ∀ n,
     (∀ l : List Val, sizeOf l < n → ∀ s, shapeL l = some s → ∀ u ∈ l, Shaped s u) ∧
     (∀ g : List (Val × Val), sizeOf g < n → ∀ s, shapeK g = some s → ∀ p ∈ g, Shaped s p.1) ∧
     (∀ g : List (Val × Val), sizeOf g < n → ∀ s, shapeV g = some s → ∀ p ∈ g, Shaped s p.2) ∧
-    (∀ g : List (Val × Val), sizeOf g < n → ∀ r, rowOf g = some r → ∀ p ∈ g, Shaped (r.at p.1.code) p.2)
+    (∀ g : List (Val × Val), sizeOf g < n → g.Pairwise (fun p q => p.1.code ≠ q.1.code) →
+      ∀ r, rowOf g = some r → ∀ p ∈ g, Shaped (r.at p.1.code) p.2)
   | 0 => ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
       fun _ h => absurd h (Nat.not_lt_zero _), fun _ h => absurd h (Nat.not_lt_zero _),
       fun _ h => absurd h (Nat.not_lt_zero _)⟩
   | n + 1 => by
     obtain ⟨iv, il, ik, iw, ir⟩ := shape_shaped_n n
     refine ⟨fun v hn s h => ?_, fun l hn s h => ?_, fun g hn s h => ?_, fun g hn s h => ?_,
-      fun g hn s h => ?_⟩
+      fun g hn hd s h => ?_⟩
     · cases v with
       | set l =>
         rw [Val.shape] at h
@@ -875,12 +878,22 @@ theorem shape_shaped_n : ∀ n,
             simp only [Shaped]
             exact fun p hp => ⟨ik g hg k hk p hp, iw g hg w hw p hp⟩
           | none =>
-            cases hr : rowOf g with
-            | none => rw [hk, hw, hr] at h; cases h
-            | some r =>
-              rw [hk, hw, hr] at h; cases h
-              simp only [Shaped]
-              exact fun p hp => ⟨ik g hg k hk p hp, ir g hg r hr p hp⟩
+            by_cases hc : inChain (fun p q => beforeV p.1 q.1 && p.1.ground) g = true
+            · have ha : g.Pairwise (fun p q => p.1.code ≠ q.1.code) :=
+                (inChain_pairwise (α := Val × Val) (R := fun p q => Before p.1.code q.1.code ∧ p.1.ground = true)
+                  (fun a b e => by
+                    simp only [Bool.and_eq_true] at e
+                    exact ⟨before_iff.1 (beforeV_eq _ _ ▸ e.1), e.2⟩)
+                  (fun _ _ _ h1 h2 => ⟨before_trans h1.1 h2.1, h1.2⟩) hc).imp
+                  fun {p q} (h : Before p.1.code q.1.code ∧ p.1.ground = true) (e : p.1.code = q.1.code) =>
+                    List.lt_irrefl _ (h.1.2 e ▸ code_lt_six h.2)
+              cases hr : rowOf g with
+              | none => rw [hk, hw, if_pos hc, hr] at h; cases h
+              | some r =>
+                rw [hk, hw, if_pos hc, hr] at h; cases h
+                simp only [Shaped]
+                exact fun p hp => ⟨ik g hg k hk p hp, ir g hg ha r hr p hp⟩
+            · rw [hk, hw, if_neg hc] at h; cases h
       | lazy _ => rw [Val.shape] at h; cases h
       | bool _ | int _ | str _ | model _ =>
         unfold Val.shape at h; cases h; simp [Shaped, Val.kind]
@@ -944,15 +957,15 @@ theorem shape_shaped_n : ∀ n,
           cases hl : rowOf g with
           | none => rw [ha, hl] at h; cases h
           | some r =>
-            rw [ha, hl] at h
+            rw [ha, hl] at h; cases h
             have hq : sizeOf q.2 < sizeOf q := by cases q; simp; omega
             simp only [List.cons.sizeOf_spec] at hn
             intro p hp
             rcases List.mem_cons.1 hp with rfl | hp
-            · refine (join_at h p.1.code p.2).1 ?_
-              simp only [Sh.at, if_true]
+            · simp only [Sh.at, if_true]
               exact iv p.2 (by omega) t ha
-            · exact (join_at h p.1.code p.2).2 (ir g (by omega) r hl p hp)
+            · simp only [Sh.at, if_neg (List.rel_of_pairwise_cons hd hp)]
+              exact ir g (by omega) (List.Pairwise.of_cons hd) r hl p hp
 
 theorem shape_shaped {v : Val} {s : Sh} (h : v.shape = some s) : Shaped s v :=
   (shape_shaped_n _).1 v (Nat.lt_succ_self _) s h
