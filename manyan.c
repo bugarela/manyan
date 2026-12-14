@@ -23100,7 +23100,9 @@ enum {
     /* what SN_ASSIGN gives its variable, other than a place of its layout
        or an id: an EXCEPT of a place (the place, then each clause's path in
        the successor, from LN_TARGET, and its value), a subset with ids added */
-    LN_EXCEPT, LN_WITH, LN_TARGET
+    LN_EXCEPT, LN_WITH, LN_TARGET,
+    LN_TOBOOL,   /* an id's Boolean */
+    LN_ELEMS     /* the elements of the set a[0], an id, as a domain */
 };
 /* An action lowered: the generator's ways (gen_untracked) over statements,
    in its order. A statement is an Ln of these. */
@@ -23127,6 +23129,7 @@ struct Ln {
     Ln **filt;
     int nfilt;
     uint64_t *fyes, *fno;
+    int **lists;         /* LN_ELEMS: each set's elements' ids, by its id, where tab holds their number + 1 */
 };
 
 /* A failure lowering, or running lowered code: the action is not
@@ -23168,6 +23171,7 @@ static Ln *ly_let_call(Def *d, Expr *e, Ctx c, LyEnv *env, Ln *(*how)(Expr *, Ct
     return how(d->body, p->c, inner);
 }
 static int ly_nslots;
+static Ln *ly_at;   /* what @ is, in the value of the EXCEPT clause lowered */
 
 static Ln *ln_new(int op, int t, int n) {
     Ln *x = xcalloc(1, sizeof *x);
@@ -23244,6 +23248,7 @@ static Ln *ly_val(Ln *x);
 static Ln *ly_shallow(Expr *e, Ctx c, LyEnv *env) {
     switch (e->kind) {
     case X_RECORD: case X_TUPLE: case X_SETENUM: case X_APPLY: case X_DOT: case K_CUP: case K_CAP: case K_SETMINUS:
+    case K_IN: case K_NOTIN: case K_SUBSETEQ:
     case K_DOMAIN: case K_SUBSET: case K_UNION: case K_TIMES:
         break;
     case K_CALL:
@@ -23318,6 +23323,12 @@ static Ln *ly_int(Ln *x) {
 }
 
 static Ln *ly_bool(Ln *x) {
+    if (x->t == LT_P) x = ly_val(x);
+    if (x->t == LT_ID) {   /* a Boolean, as it runs, or the engine's */
+        Ln *b = ln_new(LN_TOBOOL, LT_B, 1);
+        b->a[0] = x;
+        return b;
+    }
     if (x->t != LT_B) ly_fail();
     return x;
 }
@@ -23346,12 +23357,8 @@ static Ln *ly_call(Def *d, Expr **args, int n, Ctx c, LyEnv *env, Expr *e) {
     return ly_lower(d->body, c, inner);
 }
 
-/* The domain of a bound: a subset's place, or a constant set's ids. */
-static Ln *ly_domain(Expr *set, Ctx c, LyEnv *env) {
-    Ln *s = ly_lower(set, c, env);
-    if (s->t == LT_P && s->l->kind == LY_SUBSET) return s;
-    if (s->op != LN_CONST || s->t != LT_ID) ly_fail();
-    Value *v = lid_v[s->k];
+/* v enumerated, if it is a set small enough to bind over; else NULL. */
+static Value *ly_enumerated(Value *v) {
     EvalState es = eval_save();
     sigjmp_buf here, *was = handler;
     int silent = silent_errors, ok = 0;
@@ -23362,13 +23369,32 @@ static Ln *ly_domain(Expr *set, Ctx c, LyEnv *env) {
         if (n >= 0 && n <= LY_SLOTS_MAX) v = enumerate(v), ok = 1;
     }
     handler = was, silent_errors = silent;
-    if (!ok) ly_fail();
+    return ok ? v : NULL;
+}
+
+/* The domain of a bound, s lowered: a subset's place, a constant set's
+   ids, or the elements of the set an id is, found as it runs. */
+static Ln *ly_domain_of(Ln *s) {
+    if (s->t == LT_P && s->l->kind == LY_SUBSET) return s;
+    if (s->t != LT_ID) ly_fail();
+    if (s->op != LN_CONST) {
+        Ln *d = ln_new(LN_ELEMS, LT_ID, 1);
+        d->a[0] = s;
+        return d;
+    }
+    Value *v = ly_enumerated(lid_v[s->k]);
+    if (!v) ly_fail();
     Ln *d = ln_new(LN_CONST, LT_ID, 0);
     d->k = s->k;
     d->ndom = v->n;
     d->dom = xcalloc((size_t)v->n + 1, sizeof(int));
     for (int i = 0; i < v->n; i++) d->dom[i] = lid(v->u.set.elems[i]);
     return d;
+}
+
+static Ln *ly_domain(Expr *set, Ctx c, LyEnv *env) {
+    Ln *s = ly_lower(set, c, env);
+    return ly_domain_of(s->t == LT_P && s->l->kind == LY_SUBSET ? s : ly_val(s));
 }
 
 /* e's bound names and each one's set, in order: their number. */
@@ -23422,7 +23448,7 @@ static int ly_only_slot(Ln *x, int slot) {
     case LN_CONST: return 1;
     case LN_SLOT: return x->k == slot;
     case LN_DOT: case LN_TOINT: case LN_NOT: case LN_AND: case LN_OR: case LN_IMPLIES: case LN_EQ: case LN_NEQ:
-    case LN_INT: case LN_IF: case LN_EVAL:
+    case LN_INT: case LN_IF: case LN_EVAL: case LN_TOBOOL:
         for (int i = 0; i < x->n; i++) if (!ly_only_slot(x->a[i], slot)) return 0;
         return 1;
     case LN_INSET: return ly_only_slot(x->a[0], slot);
@@ -23448,6 +23474,9 @@ static void ly_filter(Ln *q, Ln **conj, int n, int stmt) {
 static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
     Ln *x, *a, *b;
     switch (e->kind) {
+    case X_AT:
+        if (!ly_at) ly_fail();
+        return ly_at;
     case X_BOOL: return ln_const(LT_B, e->num);
     case K_BOUND: return ly_bound(e->def, c, env);
     case K_DECL:
@@ -23469,7 +23498,6 @@ static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
         if (a->t != LT_P) return ly_generic(e, c, env);
         if (a->l->kind != LY_FCN) ly_fail();
         b = ly_val(ly_lower(e->args[1], c, env));
-        if (b->t != LT_ID) ly_fail();
         x = ln_new(LN_APPLY, LT_P, 2);
         x->a[0] = a, x->a[1] = b, x->l = a->l->sub[0];
         return x;
@@ -23514,8 +23542,10 @@ static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
         return x;
     case K_IN: case K_NOTIN: {
         a = ly_val(ly_lower(e->args[0], c, env));
-        if (a->t != LT_ID) ly_fail();
-        b = ly_domain(e->args[1], c, env);
+        b = ly_lower(e->args[1], c, env);
+        if (!(b->t == LT_P && b->l->kind == LY_SUBSET) && !(b->op == LN_CONST && b->t == LT_ID && ly_enumerated(lid_v[b->k])))
+            return ly_shallow(e, c, env);   /* a set made as it runs, or too large to list: the engine's \in */
+        b = ly_domain_of(b);
         Ln *in = ln_new(b->t == LT_P ? LN_IN : LN_INSET, LT_B, 2);
         in->a[0] = a, in->a[1] = b;
         if (e->kind == K_IN) return in;
@@ -23695,6 +23725,7 @@ static int ly_slot_of(Layout *f, int id) {   /* the slot of function f at key id
 }
 
 static int64_t ly_id(Ln *x);
+static int ly_value_id(Ln *x);
 
 static LyPlace ly_place(Ln *x) {
     LyPlace p;
@@ -23704,7 +23735,7 @@ static LyPlace ly_place(Ln *x) {
         return (LyPlace){x->next ? ly_next[x->k] : ly_cur[x->k], 0};
     case LN_APPLY: {
         p = ly_place(x->a[0]);
-        int j = ly_slot_of(x->a[0]->l, (int)ly_id(x->a[1]));
+        int j = ly_slot_of(x->a[0]->l, ly_value_id(x->a[1]));
         if (j < 0) ly_fail();
         p.at += 2 + (int64_t)j * x->l->bits;
         return p;
@@ -23793,11 +23824,49 @@ static int ly_b(Ln *x);
    without TLC's errors. */
 static int ly_scalar(int id) { return lid_v[id]->kind <= V_MODEL; }
 
+/* Whether ids a and b of other classes are equal values, as veq says, kept
+   by the pair: 1 equal, 2 not, 3 an error, which is the engine's. */
+typedef struct { int a, b, r; } LyPair;
+static LyPair *ly_pairs;
+static size_t ly_cappairs, ly_npairs;
+
+static int ly_pair(int a, int b) {
+    if (!ly_cappairs) ly_cappairs = 1024, ly_pairs = xcalloc(ly_cappairs, sizeof *ly_pairs);
+    uint64_t h = fmix((uint64_t)(uint32_t)a << 32 | (uint32_t)b);
+    size_t j = h & (ly_cappairs - 1);
+    for (; ly_pairs[j].r; j = (j + 1) & (ly_cappairs - 1)) if (ly_pairs[j].a == a && ly_pairs[j].b == b) return ly_pairs[j].r;
+    EvalState es = eval_save();
+    sigjmp_buf here, *was = handler;
+    int silent = silent_errors;
+    volatile int r = 3;
+    handler = &here, silent_errors = 1;
+    if (sigsetjmp(here, 0)) eval_restore(es), error_reset();
+    else r = veq(lid_v[a], lid_v[b]) ? 1 : 2;
+    handler = was, silent_errors = silent;
+    if ((ly_npairs + 1) * 2 > ly_cappairs) {   /* grown, its entries put again */
+        size_t cap = ly_cappairs * 2;
+        LyPair *t = xcalloc(cap, sizeof *t);
+        for (size_t i = 0; i < ly_cappairs; i++)
+            if (ly_pairs[i].r) {
+                size_t k = fmix((uint64_t)(uint32_t)ly_pairs[i].a << 32 | (uint32_t)ly_pairs[i].b) & (cap - 1);
+                while (t[k].r) k = (k + 1) & (cap - 1);
+                t[k] = ly_pairs[i];
+            }
+        xfree(ly_pairs);
+        ly_pairs = t, ly_cappairs = cap;
+        for (j = h & (cap - 1); ly_pairs[j].r; j = (j + 1) & (cap - 1)) {}
+    }
+    ly_pairs[j] = (LyPair){a, b, r};
+    ly_npairs++;
+    return r;
+}
+
 static int ly_ids_equal(int a, int b) {
     if (lid_cls[a] == lid_cls[b]) return 1;
     if (ly_scalar(a) && ly_scalar(b) && lid_v[a]->kind == lid_v[b]->kind) return 0;
-    if (lid_v[a]->kind == V_MODEL || lid_v[b]->kind == V_MODEL) ly_fail();   /* TLC's rules for model values: the engine's */
-    ly_fail();
+    int r = ly_pair(a, b);
+    if (r == 3) ly_fail();   /* TLC's error comparing them: the engine's */
+    return r == 1;
 }
 
 /* The id of the value packed at p, of x's layout, not an atom: by its bits,
@@ -23875,6 +23944,27 @@ static int64_t ly_id(Ln *x) {
     }
 }
 
+/* The ids of a constant or computed domain's elements, in enumerate's order. */
+static int ly_dom_list(Ln *d, int **ids) {
+    if (d->op == LN_CONST) { *ids = d->dom; return d->ndom; }
+    int id = (int)ly_id(d->a[0]);
+    if (d->ntab <= id) {
+        int n = lid_n * 2;
+        d->tab = xrealloc(d->tab, sizeof(int) * (size_t)n), d->lists = xrealloc(d->lists, sizeof(int *) * (size_t)n);
+        memset(d->tab + d->ntab, 0, sizeof(int) * (size_t)(n - d->ntab));
+        d->ntab = n;
+    }
+    if (!d->tab[id]) {
+        Value *v = ly_enumerated(lid_v[id]);
+        if (!v) ly_fail();
+        int *l = xcalloc((size_t)v->n + 1, sizeof(int));
+        for (int i = 0; i < v->n; i++) l[i] = lid(v->u.set.elems[i]);
+        d->lists[id] = l, d->tab[id] = v->n + 1;
+    }
+    *ids = d->lists[id];
+    return d->tab[id] - 1;
+}
+
 static int ly_b(Ln *x) {
     switch (x->op) {
     case LN_CONST: return (int)x->k;
@@ -23888,7 +23978,7 @@ static int ly_b(Ln *x) {
         return x->op == LN_EQ ? eq : !eq;
     }
     case LN_IN: {
-        int id = (int)ly_id(x->a[0]);
+        int id = ly_value_id(x->a[0]);
         Layout *s = x->a[1]->l;
         int r = ly_rank_id(s->sub[0], id);
         if (r < 0) ly_fail();   /* not of the universe: the engine says what it is */
@@ -23897,7 +23987,7 @@ static int ly_b(Ln *x) {
         return (int)(p.w[p.at >> 6] >> (p.at & 63) & 1);
     }
     case LN_INSET: {
-        int64_t id = ly_id(x->a[0]);
+        int64_t id = ly_value_id(x->a[0]);
         int cls = lid_cls[id];
         Ln *d = x->a[1];
         for (int i = 0; i < d->ndom; i++) if (lid_cls[d->dom[i]] == cls) return 1;
@@ -23920,8 +24010,9 @@ static int ly_b(Ln *x) {
             }
             return !any;
         }
-        for (int i = 0; i < d->ndom; i++) {
-            ly_frame[x->slot] = d->dom[i];
+        int *dom, ndom = ly_dom_list(d, &dom);
+        for (int i = 0; i < ndom; i++) {
+            ly_frame[x->slot] = dom[i];
             if (ly_b(x->a[1]) == any) return any;
         }
         return !any;
@@ -23929,6 +24020,11 @@ static int ly_b(Ln *x) {
     case LN_IF: return ly_b(x->a[0]) ? ly_b(x->a[1]) : ly_b(x->a[2]);
     case LN_EVAL: return (int)ly_eval_generic(x);
     case LN_INT: return (int)ly_id(x);
+    case LN_TOBOOL: {
+        int64_t id = ly_id(x->a[0]);
+        if (lid_v[id]->kind != V_BOOL) ly_fail();
+        return (int)lid_v[id]->u.i;
+    }
     default: ly_fail();
     }
 }
@@ -23975,7 +24071,6 @@ static Ln *ly_path(Path *p, Layout *l, Ctx c, LyEnv *env, int var) {
             if (x->l->kind != LY_FCN) ly_fail();
             y = ln_new(LN_APPLY, LT_P, 2);
             y->a[1] = ly_val(ly_lower(p->keys[k], c, env));
-            if (y->a[1]->t != LT_ID) ly_fail();
             y->l = x->l->sub[0];
         }
         y->a[0] = x;
@@ -23994,7 +24089,10 @@ static Ln *ly_rhs(Expr *e, Ctx c, LyEnv *env, int var) {
         x->a[0] = base, x->l = l;
         for (int i = 0; i < e->n - 1; i++) {
             x->a[1 + 2 * i] = ly_path(&e->paths[i], l, c, env, var);
+            Ln *at = ly_at;   /* @: what the clause's path reaches in the successor so far, the clauses before applied */
+            ly_at = x->a[1 + 2 * i];
             Ln *v = ly_val(ly_lower(e->args[i + 1], c, env));
+            ly_at = at;
             if (v->t == LT_P) ly_fail();
             x->a[2 + 2 * i] = v;
         }
@@ -24138,7 +24236,7 @@ static LyAct *ly_lower_action(Action *a) {
     sigjmp_buf here, *was = ly_fail_to;
     ly_fail_to = &here;
     LyAct *volatile r = NULL;
-    ly_nslots = 0;
+    ly_nslots = 0, ly_at = NULL;
     ly_why = xrealloc(ly_why, sizeof(int) * (size_t)nactions * 2);
     ly_why[a - actions] = 0;
     ly_fail_kind = -1;
@@ -24215,8 +24313,9 @@ static void ly_gen(Ln *s, LyK *k);
 static int ly_elements(Ln *d, int64_t *ids, int cap) {
     int n = 0;
     if (d->t != LT_P) {
-        if (d->ndom > cap) ly_fail();
-        for (int i = 0; i < d->ndom; i++) ids[n++] = d->dom[i];
+        int *dom, ndom = ly_dom_list(d, &dom);
+        if (ndom > cap) ly_fail();
+        for (int i = 0; i < ndom; i++) ids[n++] = dom[i];
         return n;
     }
     LyPlace p = ly_place(d);
@@ -24269,6 +24368,12 @@ static void ly_cont(LyK *k) {
     ly_found();
 }
 
+/* The id of x's value, whatever its type. */
+static int ly_value_id(Ln *x) {
+    int64_t v = ly_id(x);
+    return x->t == LT_ID ? (int)v : lid(x->t == LT_B ? BOOLV(v) : mk_int(v));
+}
+
 static void ly_assign(Ln *s, LyK *k) {
     int var = (int)s->k;
     if (ly_assigned[var]) ly_fail();   /* then a formula, x' = e: the engine's */
@@ -24281,23 +24386,19 @@ static void ly_assign(Ln *s, LyK *k) {
         ly_copy(w, 0, p.w, p.at, l->bits);
         if (r->op == LN_EXCEPT)
             for (int i = 1; i < r->n; i += 2) {
-                int id = (int)ly_id(r->a[i + 1]);
+                int id = ly_value_id(r->a[i + 1]);
                 LyPlace t = ly_place(r->a[i]);
                 ly_write(r->a[i]->l, t.w, t.at, id);
             }
         else if (r->op == LN_WITH) {
             if (w[0] & 1) ly_fail();   /* an interval: the engine's */
             for (int i = 1; i < r->n; i++) {
-                int rank = ly_rank_put(l->sub[0], (int)ly_id(r->a[i]));
+                int rank = ly_rank_put(l->sub[0], ly_value_id(r->a[i]));
                 if (rank < 0) ly_fail();
                 w[(1 + rank) >> 6] |= (uint64_t)1 << ((1 + rank) & 63);
             }
         }
-    } else {
-        int64_t v = ly_id(r);
-        int id = r->t == LT_ID ? (int)v : lid(r->t == LT_B ? BOOLV(v) : mk_int(v));
-        ly_write(l, w, 0, id);
-    }
+    } else ly_write(l, w, 0, ly_value_id(r));
     ly_assigned[var] = 1;
     ly_cont(k);
     ly_assigned[var] = 0;
@@ -24328,8 +24429,9 @@ static void ly_gen(Ln *s, LyK *k) {
             }
             return;
         }
-        for (int i = 0; i < d->ndom; i++) {
-            ly_frame[s->slot] = d->dom[i];
+        int *dom, ndom = ly_dom_list(d, &dom);
+        for (int i = 0; i < ndom; i++) {
+            ly_frame[s->slot] = dom[i];
             ly_gen(s->a[1], k);
         }
         return;
@@ -24428,7 +24530,7 @@ static int ly_invariants_lower(void) {
     sigjmp_buf here, *was = ly_fail_to;
     ly_fail_to = &here;
     int i = 0;
-    ly_nslots = 0;
+    ly_nslots = 0, ly_at = NULL;
     if (!sigsetjmp(here, 0))
         for (; i < ninvariants; i++) {
             if (invariants[i].possible || invariants[i].ctx.inst) ly_fail();
