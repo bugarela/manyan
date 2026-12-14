@@ -35,9 +35,10 @@ def world (O : Oracle) (w : World) : Ctx := tie O w fuel
 /-- The context a model is checked in. -/
 def modelCtx (w : World) : Ctx := world .exec w
 
-/-- The value in `c` of a definition of constant level, where it has one. -/
+/-- The value in `c` of a definition of constant level (`Ctx.constE`),
+where it has one. -/
 def constVal (c : Ctx) : Def → Option Val
-  | .expr e ρ | .op [] e ρ => if c.constLevel 100 ρ e then (c.ev .empty ρ e).toOption else none
+  | .expr e ρ | .op [] e ρ => if c.constE 100 ρ e then (c.ev .empty ρ e).toOption else none
   | _ => none
 
 /-- The depth a model's constants are evaluated at, once: deep enough for
@@ -69,7 +70,7 @@ theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n =
       rw [hd] at h
       simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, h⟩ := h
-      have hv : ∀ {e ρ'}, (tie .exec w b).constLevel 100 ρ' e = true →
+      have hv : ∀ {e ρ'}, (tie .exec w b).constE 100 ρ' e = true →
           ((tie .exec w b).ev .empty ρ' e).toOption = some v → (tie .exec w m).ev σ ρ' e = .ok v := by
         intro e ρ' hl ho
         have hok : (tie .exec w b).ev .empty ρ' e = .ok v := by
@@ -77,8 +78,8 @@ theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n =
         have hm' := sem_mono .exec w mono_exec hm .empty ρ' e
         simp only [sem, hok, Refines] at hm'
         rw [← hm']
-        exact tie_const .exec w m 100 ρ' e
-          ((Ctx.constLevel_w (c1 := tie .exec w b) (c2 := tie .exec w m) (by rw [tie_w, tie_w])) ▸ hl) _ _
+        exact tie_constE .exec w m 100 ρ' e
+          ((Ctx.constE_w (c1 := tie .exec w b) (c2 := tie .exec w m) (by rw [tie_w, tie_w])) ▸ hl) _ _
       cases d' with
       | expr e ρ' =>
         simp only [constVal] at h
