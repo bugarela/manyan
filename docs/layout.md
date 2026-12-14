@@ -152,9 +152,12 @@ gave it back.
   disjunction and `\E` branch in the engine's order (for_bindings varies
   the first name fastest), `x' = e` assigns an unassigned `x`, and once
   every variable is assigned the rest are formulas, as gen_cont has them.
-  Anything else, and any case the engine handles otherwise (`x' \in S`,
-  an assigned `x' = e`, `\A`, LET, CASE, instances), keeps the action the
-  engine's.
+  LET binds its definitions as let_env does, each call lowered in their
+  scope. `\A` over one name whose body only tests takes its bindings as
+  gen does, the first, then the others from the last; as a formula once
+  all is assigned, in for_bindings order. Anything else, and any case the
+  engine handles otherwise (`x' \in S`, an assigned `x' = e`, CASE,
+  instances), keeps the action the engine's.
 - **Expressions** are typed Boolean, integer, id or place. An expression
   that reads no state is the engine's own `eval` over its inputs' ids,
   cached by them; one that computes each argument (a record, a tuple, a
@@ -164,6 +167,9 @@ gave it back.
 - **Writing.** An atom's rank is packed only if the id's encoding is the
   rank's; any other value packs as ly_pack packs it. `[x EXCEPT ...]` and
   `x \cup {...}` change the copied words in place.
+- **Unpacking.** A packed value is unpacked once for its bytes and kept,
+  as an interned one is: the search's until ids_arena is let go, liveness's
+  until its decoded states are.
 - **Emitting.** A successor whose fingerprint is known is only counted;
   a new one whose invariants lower and hold on its words is added as its
   words; any other is unpacked and given to next_emit.

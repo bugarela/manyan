@@ -344,7 +344,7 @@ Worth exploring, in order:
 2. **Fixed-layout fragment and code generation.** Infer fixed bit-widths
    for variables whose domains are finite and statically bounded (from
    `Init`, `TypeOK` or constants), and emit GPU kernels for `Next` and
-   safety invariants from the lowered forms `-jit` (`manyan-jit.c`)
+   safety invariants from the lowered forms `-jit`
    already builds. Fall back to the CPU whenever a spec leaves the
    fragment or outgrows device memory.
 3. **Exact output and trace replay.** Match one-worker distinct and
