@@ -1095,6 +1095,15 @@ def Model.successors (md : Model) (s : State) : M (List State × List State) := 
   -- TLC's behaviors may always stutter, whatever the action constraints.
   partitionM (fun t => do pure (stateKey t == stateKey s || (← md.inModel (some s) t))) (← md.steps s)
 
+/-- `successors`, a step's key compared with `s`'s value by value with
+`cmp` (`keysEq`), neither key built. -/
+def Model.successorsF (md : Model) (s : State) : M (List State × List State) := do
+  partitionM (fun t => do pure (keysEq t s || (← md.inModel (some s) t))) (← md.steps s)
+
+@[csimp] theorem Model.successors_fast : @Model.successors = @Model.successorsF := by
+  funext md s
+  simp only [Model.successors, Model.successorsF, keysEq_eq, stateKey]
+
 /-- The levels of the breadth-first search from the initial states
 (`exploreFast`, which is `explore`, which `Ref/Behavior.lean` proves
 finds each reachable state at its least depth), each state with the steps from it in the

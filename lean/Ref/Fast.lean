@@ -294,6 +294,39 @@ theorem ord3_cmp_n : ∀ n,
 theorem ord3_cmp {a b : Val} (ga : a.ground) (gb : b.ground) : Ord3 (a.cmp b) a.enc b.enc :=
   (ord3_cmp_n _).1 a b (Nat.lt_succ_self _) ga gb
 
+/-- `a.enc == b.enc`, of values with nothing kept unevaluated by `cmp`,
+without building either code. -/
+def encEq (a b : Val) : Bool :=
+  if a.ground && b.ground then a.cmp b == .eq else a.enc == b.enc
+
+theorem encEq_eq (a b : Val) : encEq a b = (a.enc == b.enc) := by
+  unfold encEq
+  split
+  · next h =>
+    simp only [Bool.and_eq_true] at h
+    have := ord3_cmp h.1 h.2
+    cases e : a.cmp b <;> rw [e] at this <;> simp only [Ord3] at this
+    · have := this [] []; simp only [List.append_nil] at this
+      have ne : a.enc ≠ b.enc := fun e => List.lt_irrefl _ (e ▸ this)
+      simp [ne]
+    · simp [this]
+    · have := this [] []; simp only [List.append_nil] at this
+      have ne : a.enc ≠ b.enc := fun e => List.lt_irrefl _ (e ▸ this)
+      simp [ne]
+  · rfl
+
+/-- `xs.map (·.2.enc) == ys.map (·.2.enc)`, through `encEq`. -/
+def keysEq {α} : List (α × Val) → List (α × Val) → Bool
+  | [], [] => true
+  | (_, a) :: xs, (_, b) :: ys => encEq a b && keysEq xs ys
+  | _, _ => false
+
+theorem keysEq_eq {α} : ∀ (xs ys : List (α × Val)), keysEq xs ys = (xs.map (·.2.enc) == ys.map (·.2.enc))
+  | [], [] => rfl
+  | [], _ :: _ | _ :: _, [] => rfl
+  | (_, a) :: xs, (_, b) :: ys => by
+    simp only [keysEq, encEq_eq, keysEq_eq xs ys, List.map_cons, List.cons_beq_cons]
+
 /-- `before a.code b.code`, without building either code. -/
 def beforeV (a b : Val) : Bool :=
   if a.ground then (if b.ground then a.cmp b == .lt else true) else !b.ground
