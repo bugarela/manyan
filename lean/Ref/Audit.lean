@@ -63,6 +63,8 @@ namespace Ref
 #assert_axioms tie_fast canon_fast
 -- A model's context is `tie`'s, its definitions of constant level evaluated once, as TLC does (`Ref/Check.lean`).
 #assert_axioms modelCtx_fast
+-- The states an action allows are `Gen.states`', its operators' definitions looked up in a table (`Ref/Check.lean`).
+#assert_axioms Gen.states_fast genStates_fast
 -- Two values of one shape in order, compared deep enough, are `=` where they are the same value.
 #assert_axioms equal_shape
 -- `X \in SUBSET S` of sets in order of one shape is `X` a sublist of `S`, without the subsets of `S`.

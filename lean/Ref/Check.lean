@@ -1042,6 +1042,166 @@ def fillStates (c : Ctx) (s : Option State) (any : Bool) (ts : List State) : M (
 theorem genStates_fill {c : Ctx} {s : Option State} {ρ : Env} {e : Expr} {any : Bool} :
     genStates c s ρ e any = (Gen.mk c s).states 1000 [] ρ e >>= fillStates c s any := rfl
 
+/-! ### `Gen` reading the world's definitions from a table
+
+`Gen.states` asks `lookup` of every operator it goes through, `/\` and
+`=` among them, and `lookup` reads the world's definitions in a list,
+to its end where the name is a built-in. `statesFast` reads them from a
+table built once a call; as `@[csimp]` the compiled `ref` runs it. -/
+
+namespace Gen
+variable (g : Gen) (tb : Std.HashMap String Def)
+
+/-- `var`, the world's definitions read from `tb`. -/
+def varT : (fuel : Nat) → Env → Expr → Option String
+  | 0, _, _ => none
+  | n + 1, ρ, e => match e with
+    | .name x => match Ctx.lookupT tb ρ x with
+      | none => if g.c.w.vars.contains x then some x else none
+      | some (.expr d ρ') | some (.op [] d ρ') => varT n ρ' d
+      | _ => none
+    | .op f args => match Ctx.lookupT tb ρ f with
+      | some (.op ps d ρ') => if ps.length == args.length then varT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
+      | _ => none
+    | _ => none
+
+/-- `target`, the world's definitions read from `tb`. -/
+def targetT : (fuel : Nat) → Env → Expr → Option String
+  | 0, _, _ => none
+  | n + 1, ρ, e => match e with
+    | .op "'" [e] => if g.cur.isSome && (Ctx.lookupT tb ρ "'").isNone then g.varT tb n ρ e else none
+    | .letIn x ps d body => targetT n ((x, if ps.isEmpty then .expr d ρ else .op ps d ρ) :: ρ) body
+    | e@(.name x) => match Ctx.lookupT tb ρ x with
+      | some (.expr d ρ') | some (.op [] d ρ') => match d with
+        | .op "'" _ => targetT n ρ' d
+        | _ => if g.cur.isNone then g.varT tb n ρ e else none
+      | _ => if g.cur.isNone then g.varT tb n ρ e else none
+    | e@(.op _ _) => if g.cur.isNone then g.varT tb n ρ e else none
+    | _ => none
+
+/-- `leaves`, the world's definitions read from `tb`. -/
+def leavesT : (fuel : Nat) → Env → Expr → Option (List String)
+  | 0, _, _ => none
+  | n + 1, ρ, e => match e with
+    | .name x => match Ctx.lookupT tb ρ x with
+      | none => if g.c.w.vars.contains x then some [x] else none
+      | some (.expr d ρ') | some (.op [] d ρ') => leavesT n ρ' d
+      | _ => none
+    | .op "<<>>" vs =>
+      if (Ctx.lookupT tb ρ "<<>>").isNone then List.flatten <$> vs.mapM (leavesT n ρ) else none
+    | .op f args => match Ctx.lookupT tb ρ f with
+      | some (.op ps d ρ') => if ps.length == args.length then leavesT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
+      | _ => none
+    | _ => none
+
+/-- `states`, the world's definitions read from `tb`. -/
+def statesT : (fuel : Nat) → State → Env → Expr → M (List State)
+  | 0, _, _, _ => unknown "definitions nested too deep to enumerate"
+  | fuel + 1, t, ρ, e =>
+  let go := statesT fuel
+  let keeps (t : State) : M (List State) := do pure (if (← g.cond t ρ e) == some false then [] else [t])
+  let guard (_ : Unit) := keeps t
+  let unchanged (v : Expr) : M (List State) := match g.cur, g.leavesT tb fuel ρ v with
+    | some s, some xs => keeps ((g.keep s t xs).getD t)
+    | _, _ => guard ()
+  match e with
+  | .op f args => match Ctx.lookupT tb ρ f with
+    | some (.op ps body ρ') =>
+      if ps.length == args.length then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
+    | some _ => guard ()
+    | none => match f, args with
+      | "/\\", [a, b] => do (← go t ρ a).flatMapM (go · ρ b)
+      | "\\/", [a, b] => do pure ((← go t ρ a) ++ (← go t ρ b))
+      | "[A]_", [a, v] => do pure ((← go t ρ a) ++ (← unchanged v))
+      | "<<A>>_", [a, _] => go t ρ a
+      | "IF", [p, a, b] => do match ← g.cond t ρ p with
+        | some true => go t ρ a
+        | some false => go t ρ b
+        | none => pure ((← go t ρ a) ++ (← go t ρ b))
+      | "=", [l, r] => match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then guard () else do
+          let v ← g.eval t ρ r
+          if v.ground then pure [g.put t x v] else unknown s!"{x} given a value kept unevaluated"
+        | none => guard ()
+      | "\\subseteq", [l, S] => match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then guard () else do
+          let SV ← g.eval t ρ S
+          match SV with
+          | .set vs =>
+            if (Val.set vs).ground && vs.length ≤ 16 then pure ((sublists vs).map fun m => g.put t x (Val.set m).canon)
+            else unknown s!"{x} given a subset of a set kept unevaluated or too large"
+          | _ => unknown s!"{x} given a subset of a value kept unevaluated"
+        | none => guard ()
+      | "\\in", [l, S] => match g.targetT tb fuel ρ l with
+        | some x => if (t.lookup x).isSome then guard () else do
+          let vs ← asSet (← g.eval t ρ S)
+          if vs.all Val.ground then pure (vs.map (g.put t x)) else unknown s!"{x} given a value kept unevaluated"
+        | none => guard ()
+      | "UNCHANGED", [v] => unchanged v
+      | _, _ => guard ()
+  | .bind .ex x S body => do
+    (← asSet (← g.eval t ρ S)).flatMapM fun v => go t ((x, .val v) :: ρ) body
+  | .case arms other => do
+    let guards ← arms.mapM fun (p, _) => g.cond t ρ p
+    let taken := (arms.zip guards).filterMap fun ((_, a), b) => if b == some false then none else some a
+    let rest ← (if guards.contains (some true) then pure [] else match other with
+      | some o => go t ρ o
+      | none => guard () : M (List State))
+    pure ((← taken.flatMapM (go t ρ ·)) ++ rest)
+  | .letIn x ps d body => go t ((x, if ps.isEmpty then .expr d ρ else .op ps d ρ) :: ρ) body
+  | .name x => match Ctx.lookupT tb ρ x with
+    | some (.expr d ρ') | some (.op [] d ρ') => go t ρ' d
+    | _ => guard ()
+  | _ => guard ()
+
+variable {g tb}
+
+theorem lookupT_fn (ht : g.c.Table tb) : Ctx.lookupT tb = g.c.lookup :=
+  funext fun ρ => funext (g.c.lookupT_eq ht ρ)
+
+theorem argT_fn (ht : g.c.Table tb) : Ctx.argT tb = g.c.arg := funext (g.c.argT_eq ht)
+
+theorem varT_eq (ht : g.c.Table tb) : ∀ n, g.varT tb n = g.var n
+  | 0 => rfl
+  | n + 1 => by
+    funext ρ e; simp only [varT, lookupT_fn ht, argT_fn ht, varT_eq ht n]
+    rw [var.eq_def g (n + 1) ρ e]; cases e <;> rfl
+
+theorem targetT_eq (ht : g.c.Table tb) : ∀ n, g.targetT tb n = g.target n
+  | 0 => rfl
+  | n + 1 => by
+    funext ρ e; simp only [targetT, lookupT_fn ht, varT_eq ht n, targetT_eq ht n]
+    rw [target.eq_def g (n + 1) ρ e]; cases e <;> first | rfl | (split <;> split <;> first | rfl | simp_all)
+
+theorem leavesT_eq (ht : g.c.Table tb) : ∀ n, g.leavesT tb n = g.leaves n
+  | 0 => rfl
+  | n + 1 => by
+    funext ρ e; simp only [leavesT, lookupT_fn ht, argT_fn ht, leavesT_eq ht n]
+    rw [leaves.eq_def g (n + 1) ρ e]; cases e <;> first | rfl | (split <;> split <;> first | rfl | simp_all)
+
+theorem statesT_eq (ht : g.c.Table tb) : ∀ n, g.statesT tb n = g.states n
+  | 0 => rfl
+  | n + 1 => by
+    funext t ρ e
+    simp only [statesT, lookupT_fn ht, argT_fn ht, targetT_eq ht n, leavesT_eq ht n, statesT_eq ht n]
+    rw [states.eq_def g (n + 1) t ρ e]; cases e <;> rfl
+
+/-- `states`, from a table of the world's definitions. -/
+def statesFast (g : Gen) : Nat → State → Env → Expr → M (List State) := g.statesT (table g.c.w.defs)
+
+@[csimp] theorem states_fast : @states = @statesFast := by
+  funext g n; exact (statesT_eq (table_get _) n).symm
+
+end Gen
+
+/-- `genStates` through `statesFast`, which its compiled code, built
+before `states_fast`, does not call. -/
+def genStatesFast (c : Ctx) (s : Option State) (ρ : Env) (e : Expr) (any := false) : M (List State) :=
+  (Gen.mk c s).statesFast 1000 [] ρ e >>= fillStates c s any
+
+@[csimp] theorem genStates_fast : @genStates = @genStatesFast := by
+  funext c s ρ e any; rw [genStates_fill, genStatesFast, Gen.states_fast]
+
 /-- `ENABLED A` from `s` with no universe: whether `A` allows a state it
 enumerates, with nothing kept unevaluated, a variable it leaves open as
 in `s`. `FALSE` only where each state it enumerates gives each variable:
