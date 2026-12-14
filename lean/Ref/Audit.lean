@@ -63,6 +63,8 @@ namespace Ref
 #assert_axioms tie_fast canon_fast
 -- Two values of one shape in order, compared deep enough, are `=` where they are the same value.
 #assert_axioms equal_shape
+-- `X \in SUBSET S` of sets in order of one shape is `X` a sublist of `S`, without the subsets of `S`.
+#assert_axioms member_subsets
 -- An answer at a next state enumeration has unfinished is the answer once it is whole (`Ref/Ext.lean`).
 #assert_axioms sem_ext
 -- Enumeration gives exactly the states an action or initial predicate allows (`Ref/GenComplete.lean`).

@@ -1331,6 +1331,100 @@ def anyAtom (v : Val) : List Val → Option Bool
     | some false => anyAtom v l
     | none => none
 
+/-! ## `v \in SUBSET S` of a set of up to 16 elements, without its subsets -/
+
+/-- The subsets `SUBSET` enumerates. -/
+def subsets (l : List Val) : List Val :=
+  l.foldr (fun v acc => acc ++ acc.map (fun s => match s with | .set m => .set (v :: m) | s => s)) [.set []]
+
+theorem subsets_mem : ∀ (l : List Val) (X : Val), X ∈ subsets l ↔ ∃ m, X = .set m ∧ m.Sublist l
+  | [], X => by simp [subsets]
+  | v :: l, X => by
+    have ih := subsets_mem l
+    show X ∈ subsets l ++ (subsets l).map _ ↔ _
+    simp only [List.mem_append, List.mem_map, List.sublist_cons_iff]
+    constructor
+    · rintro (hx | ⟨Y, hY, rfl⟩)
+      · obtain ⟨m, rfl, hm⟩ := (ih X).1 hx; exact ⟨m, rfl, .inl hm⟩
+      · obtain ⟨m, rfl, hm⟩ := (ih Y).1 hY; exact ⟨v :: m, rfl, .inr ⟨m, rfl, hm⟩⟩
+    · rintro ⟨m, rfl, hm | ⟨r, rfl, hr⟩⟩
+      · exact .inl ((ih _).2 ⟨m, rfl, hm⟩)
+      · exact .inr ⟨.set r, (ih _).2 ⟨r, rfl, hr⟩, rfl⟩
+
+/-- Whether `xs` is a sublist of `l`, read with `cmp`. -/
+def sublC : List Val → List Val → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | x :: xs, y :: l => if x.cmp y == .eq then sublC xs l else sublC (x :: xs) l
+
+theorem sublC_iff : ∀ {xs l : List Val}, (∀ x ∈ xs, x.ground) → (∀ y ∈ l, y.ground) →
+    (sublC xs l = true ↔ xs.Sublist l)
+  | [], _, _, _ => by simp [sublC]
+  | _ :: _, [], _, _ => by simp [sublC]
+  | x :: xs, y :: l, hx, hy => by
+    have gx := hx x (.head _)
+    have gy := hy y (.head _)
+    by_cases e : x = y
+    · subst e
+      have : (x.cmp x == .eq) = true := by simp [(cmp_eq_iff gx gx).2 rfl]
+      rw [sublC]; simp only [this, ↓reduceIte]
+      rw [sublC_iff (fun u hu => hx u (.tail _ hu)) (fun u hu => hy u (.tail _ hu)),
+        List.cons_sublist_cons]
+    · have : (x.cmp y == .eq) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]; exact fun h => e ((cmp_eq_iff gx gy).1 h)
+      rw [sublC]; simp only [this, Bool.false_eq_true, ↓reduceIte]
+      rw [sublC_iff hx (fun u hu => hy u (.tail _ hu)),
+        List.sublist_cons_iff]
+      simp [e]
+
+theorem canon_sublist {l m : List Val} (hl : Canon (.set l)) (hm : m.Sublist l) : Canon (.set m) := by
+  cases hl with
+  | set hc hs => exact .set (fun a ha => hc a (hm.subset ha)) (hs.sublist hm)
+
+open Classical in
+/-- `xs \in SUBSET l` is `xs` a sublist of `l`, of sets in order of one shape compared deep enough. -/
+theorem member_subsets {p : Ctx} {k : Nat} (hk : p.EqShape k) {l xs : List Val} {e : Sh}
+    (hlo : (Val.set l).inOrder = true) (hlg : (Val.set l).ground = true)
+    (hxo : (Val.set xs).inOrder = true) (hxg : (Val.set xs).ground = true)
+    (he : shapeL (xs ++ l) = some e) (hn : e.need + 2 < k) :
+    p.member (.set xs) (Val.set (subsets l)).canon = .ok (sublC xs l) := by
+  have cl := inOrder_canon _ hlo
+  have gl := (ground_set l).1 hlg
+  have gx := (ground_set xs).1 hxg
+  have sh := shapeL_shaped he
+  have shs : ∀ m : List Val, (∀ u ∈ m, u ∈ xs ++ l) → Shaped (.set e) (.set m) := fun m hm => by
+    unfold Shaped; exact fun u hu => sh u (hm u hu)
+  rw [canon_set]
+  have hY : ∀ Y ∈ sortBy Val.code ((subsets l).attach.map fun ⟨a, _⟩ => a.canon),
+      ∃ m, Y = .set m ∧ m.Sublist l := by
+    intro Y hY
+    obtain ⟨⟨Z, hZ⟩, -, rfl⟩ := List.mem_map.1 (mem_sortBy _ hY)
+    obtain ⟨m, rfl, hm⟩ := (subsets_mem l Z).1 hZ
+    exact ⟨m, canon_idem _ (canon_sublist cl hm), hm⟩
+  simp only [Ctx.member]
+  rw [anyOf_map_ok (g := fun Y => decide (Val.set xs = Y)) fun Y hYm => by
+    obtain ⟨m, rfl, hm⟩ := hY Y hYm
+    exact hk (.set e) _ _ (by simp only [Sh.need]; omega)
+      (shs xs fun u hu => List.mem_append_left _ hu) (shs m fun u hu => List.mem_append_right _ (hm.subset hu))
+      (inOrder_canon _ hxo) (canon_sublist cl hm)]
+  congr 1
+  apply Bool.eq_iff_iff.2
+  rw [List.any_eq_true, sublC_iff gx gl]
+  constructor
+  · rintro ⟨Y, hYm, hyy⟩
+    obtain ⟨m, rfl, hm⟩ := hY Y hYm
+    simp only [decide_eq_true_eq, Val.set.injEq] at hyy
+    exact hyy ▸ hm
+  · intro hs
+    have hz : Val.set xs ∈ subsets l := (subsets_mem l _).2 ⟨xs, rfl, hs⟩
+    obtain ⟨b, hb, hcode⟩ := sortBy_complete Val.code
+      (List.mem_map.2 ⟨⟨_, hz⟩, List.mem_attach _ _, rfl⟩ :
+        (Val.set xs).canon ∈ (subsets l).attach.map fun ⟨a, _⟩ => a.canon)
+    rw [canon_idem _ (canon_sublist cl hs)] at hcode
+    obtain ⟨m, rfl, hm⟩ := hY b hb
+    have gm : (Val.set m).ground := (ground_set m).2 fun u hu => gl u (hm.subset hu)
+    exact ⟨_, hb, by simp [code_inj gm hxg hcode]⟩
+
 namespace Ctx
 variable (c : Ctx)
 
@@ -1534,40 +1628,158 @@ theorem argT_eq {t} (ht : c.Table t) (ρ : Env) : argT t ρ = c.arg ρ := by
   funext e
   cases e <;> (simp only [argT, lookupT_eq c ht]; try rfl)
 
-/-- `op`, its operator looked up once, in `t`. -/
-def opT (t : Std.HashMap String Def) (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+/-- `p` is the context `c` evaluates its operands in: `c.ev` is `p.eval`'s,
+in order, and `c.mem` `p.member`, which compares deep enough below `k`. -/
+def Below (p : Ctx) (k : Nat) : Prop :=
+  (∀ σ ρ e, c.ev σ ρ e = Val.canon <$> p.eval σ ρ e) ∧ p.w = c.w ∧ c.mem = p.member ∧ p.EqShape (k - 1)
+
+/-- `v \in SUBSET S` and `v \notin SUBSET S`, `p` the context `c`
+evaluates in: of a set `S` of up to 16 elements, both in order, of one
+shape, `v` a sublist of `S`, without the subsets of `S`. -/
+def subsetIn (p : Ctx) (k : Nat) (σ : St) (ρ : Env) (o : String) (a T : Expr) : M Val :=
+  let X : M Val := do p.force (← operand "SUBSET" (p.ev σ ρ T))
+  let slow (A : Val) : M Val := do
+    let B ← operand o (canonFast <$> (X >>= p.strict1 "SUBSET"))
+    c.strictS k o (← [A, B].mapM c.force)
+  boolean do
+    let A ← operand o (c.ev σ ρ a)
+    match X with
+    | .ok (.set l) =>
+      if l.length ≤ 16 && (Val.set l).inOrder && (Val.set l).ground then
+        match ← c.force A with
+        | .set xs => match shapeL (xs ++ l) with
+          | some e => if e.need + 3 < k && (Val.set xs).inOrder && (Val.set xs).ground then
+                        pure (.bool (if o == "\\notin" then !sublC xs l else sublC xs l))
+                      else slow A
+          | none => slow A
+        | _ => slow A
+      else slow A
+    | _ => slow A
+
+theorem ev_subset {p : Ctx} {k : Nat} (hp : c.Below p k) {σ : St} {ρ : Env} {T : Expr}
+    (hS : c.lookup ρ "SUBSET" = none) :
+    c.ev σ ρ (.op "SUBSET" [T]) =
+      Val.canon <$> ((do p.force (← operand "SUBSET" (p.ev σ ρ T))) >>= p.strict1 "SUBSET") := by
+  have hS' : p.lookup ρ "SUBSET" = none := by simpa [lookup, hp.2.1] using hS
+  rw [hp.1]
+  show Val.canon <$> p.op σ ρ "SUBSET" [T] = _
+  have hc : strictOps.contains "SUBSET" = true := by decide
+  have hpr : ∀ r, predicate "SUBSET" r = r := fun r => by unfold predicate; rw [if_neg (by decide)]
+  simp only [op, hS', op.strictOp, hc, hpr, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.mapM_cons,
+    List.mapM_nil, bind_assoc, pure_bind]
+  rfl
+
+theorem subsetIn_eq {p : Ctx} {k : Nat} (hp : c.Below p k) (h : c.EqShape k) {σ : St} {ρ : Env} {o : String}
+    {a T : Expr} (ho : o = "\\in" ∨ o = "\\notin") (hS : c.lookup ρ "SUBSET" = none) :
+    c.subsetIn p k σ ρ o a T = op.strictOp c σ ρ o [a, .op "SUBSET" [T]] := by
+  have hc : strictOps.contains o = true := by rcases ho with rfl | rfl <;> decide
+  have hpr : ∀ r, predicate o r = boolean r := fun r => by
+    unfold predicate; rw [if_pos (by rcases ho with rfl | rfl <;> decide)]
+  have happ : (o == "app") = false := by rcases ho with rfl | rfl <;> decide
+  simp only [op.strictOp, hc, hpr, happ, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.mapM_cons,
+    List.mapM_nil, bind_assoc, pure_bind, ev_subset c hp hS]
+  unfold subsetIn
+  simp only [c.strictS_eq h, canonFast_eq, List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+  congr 1
+  rcases operand o (c.ev σ ρ a) with err | A
+  · rfl
+  generalize operand "SUBSET" (p.ev σ ρ T) = Y
+  rcases Y with err | y
+  · rfl
+  simp only [bind, Except.bind, pure, Except.pure]
+  generalize p.force y = Z
+  rcases Z with err | S
+  · rfl
+  dsimp only
+  split
+  · next l hl =>
+    obtain rfl : S = .set l := by injection hl
+    split
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+      obtain ⟨⟨h16, hlo⟩, hlg⟩ := hcond
+      have hs1 : p.strict1 "SUBSET" (.set l) = .ok (.set (subsets l)) := by
+        show (if l.length > 16 then (pure (.lazy (.subset (.set l))) : M Val) else pure (.set (subsets l))) = _
+        rw [if_neg (by omega)]; rfl
+      have hB : c.force (Val.set (subsets l)).canon = .ok (Val.set (subsets l)).canon := by
+        rw [canon_set]; rfl
+      simp only [hs1, Functor.map, Except.map, operand_ok, hB]
+      rcases c.force A with err | A'
+      · rfl
+      dsimp only
+      split
+      · next xs =>
+        split
+        · next e he =>
+          split
+          · next hc2 =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+            obtain ⟨⟨hn, hxo⟩, hxg⟩ := hc2
+            have hm := member_subsets hp.2.2.2 hlo hlg hxo hxg he (by omega)
+            rcases ho with rfl | rfl
+            · show _ = Val.bool <$> c.mem _ _
+              rw [hp.2.2.1, hm]; rfl
+            · show _ = Val.bool <$> (! ·) <$> c.mem _ _
+              rw [hp.2.2.1, hm]; rfl
+          · rfl
+        · rfl
+      · rfl
+    · rfl
+  · rfl
+
+/-- `op`, its operator looked up once, in `t`; `v \in SUBSET S` through
+`subsetIn`, `p` the context `c` evaluates in, if there is one. -/
+def opT (t : Std.HashMap String Def) (k : Nat) (p : Option Ctx) (σ : St) (ρ : Env) (o : String)
+    (args : List Expr) : M Val :=
   match lookupT t ρ o with
   | some (.op ps body ρ') =>
     if ps.length != args.length then undef s!"{o} applied to {args.length} arguments"
     else c.ev σ (ps.zip (args.map (argT t ρ)) ++ ρ') body
   | some _ => undef s!"{o} applied to arguments, though it takes none"
-  | none => c.opB k σ ρ o args
+  | none => match p, args with
+    | some q, [a, .op "SUBSET" [T]] =>
+      if (o == "\\in" || o == "\\notin") && (lookupT t ρ "SUBSET").isNone then c.subsetIn q k σ ρ o a T
+      else c.opB k σ ρ o args
+    | _, _ => c.opB k σ ρ o args
 
-theorem opT_eq {t k} (ht : c.Table t) (h : c.EqShape k) : c.opT t k = c.op := by
+theorem opT_eq {t k p} (ht : c.Table t) (h : c.EqShape k) (hp : ∀ q, p = some q → c.Below q k) :
+    c.opT t k p = c.op := by
   funext σ ρ o args
   unfold opT
   rw [lookupT_eq c ht, argT_eq c ht]
   cases hl : c.lookup ρ o with
-  | none => exact opB_eq c h hl
+  | none =>
+    dsimp only
+    split
+    · next q a T =>
+      split
+      · next hc =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none,
+          lookupT_eq c ht] at hc
+        rw [c.subsetIn_eq (hp q rfl) h hc.1 hc.2]
+        rcases hc.1 with rfl | rfl <;> (simp only [op, hl]; rfl)
+      · exact opB_eq c h hl
+    · exact opB_eq c h hl
   | some d => cases d <;> simp [op, hl]
 
 /-- `eval`, through `opT` and `binderF`. -/
-def evalT (t : Std.HashMap String Def) (k : Nat) (σ : St) (ρ : Env) : Expr → M Val
+def evalT (t : Std.HashMap String Def) (k : Nat) (p : Option Ctx) (σ : St) (ρ : Env) : Expr → M Val
   | .name x => match lookupT t ρ x with
     | some (.val v) => pure v
     | some (.expr d ρ') => c.ev σ ρ' d
     | some (.op [] d ρ') => c.ev σ ρ' d
     | some (.op ..) => undef s!"the operator {x} without its arguments"
     | none => if c.w.vars.contains x then var σ x else constant x
-  | .op o args => c.opT t k σ ρ o args
+  | .op o args => c.opT t k p σ ρ o args
   | .bind b x s body => do c.binderF k σ ρ b x (← c.ev σ ρ s >>= c.force) body
   | e => c.eval σ ρ e
 
-theorem evalT_eq {t k} (ht : c.Table t) (h : c.EqShape k) : c.evalT t k = c.eval := by
+theorem evalT_eq {t k p} (ht : c.Table t) (h : c.EqShape k) (hp : ∀ q, p = some q → c.Below q k) :
+    c.evalT t k p = c.eval := by
   funext σ ρ e
   cases e <;> first
     | (simp only [evalT, lookupT_eq c ht]; rfl)
-    | simp [evalT, eval, opT_eq c ht h, binderF_eq c h]
+    | simp [evalT, eval, opT_eq c ht h hp, binderF_eq c h]
 
 end Ctx
 
@@ -1597,17 +1809,19 @@ theorem table_get (defs : Env) (x : String) : (table defs)[x]? = defs.lookup x :
       have h2 : (x == y) = false := beq_false_of_ne (Ne.symm h)
       simp [h1, h2]
 
-/-- `tie`, evaluating through `evalT` with the world's definitions in `t`. -/
-def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx
+/-- `tie`, evaluating through `evalT` with the world's definitions in `t`,
+and the context below, which the operands of the one below are evaluated in. -/
+def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx × Option Ctx
   | 0 =>
     let deep {α} : M α := unknown "an expression nested too deep"
-    { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
+    ({ O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }, none)
   | n + 1 =>
-    let c := tieT O w t n
-    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t n σ ρ e, mem := c.memberA (n != 0) n, eq := c.equal, app := c.apply }
+    let (c, p) := tieT O w t n
+    ({ O, w, ev := fun σ ρ e => canonFast <$> c.evalT t n p σ ρ e, mem := c.memberA (n != 0) n, eq := c.equal,
+       app := c.apply }, some c)
 
 /-- `tie`, its world's definitions read from a table built once. -/
-def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) n
+def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := (tieT O w (table w.defs) n).1
 
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
@@ -1621,10 +1835,18 @@ def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) 
     | succ n =>
       show (tie O w n).equal a b = _
       cases a <;> cases b <;> simp_all [atomEq, Ctx.equal, pure, Except.pure]
+  have hb : ∀ n q, (match n with | 0 => none | m + 1 => some (tie O w m)) = some q → (tie O w n).Below q n := by
+    intro n q e
+    cases n with
+    | zero => cases e
+    | succ m => cases e; exact ⟨fun _ _ _ => rfl, by cases m <;> rfl, rfl, eqShape_tie O w m⟩
+  suffices ∀ n, tieT O w (table w.defs) n = (tie O w n, match n with | 0 => none | m + 1 => some (tie O w m)) by
+    rw [this]
+  intro n
   induction n with
   | zero => rfl
   | succ n ih =>
-    simp only [tieT, ← ih, Ctx.evalT_eq _ (ht n) (eqShape_tie O w n), canonFast_eq,
+    simp only [tieT, ih, Ctx.evalT_eq _ (ht n) (eqShape_tie O w n) (hb n), canonFast_eq,
       Ctx.memberA_eq _ (ha n) (eqShape_tie O w n)]
     rfl
 

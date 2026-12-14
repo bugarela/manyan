@@ -438,7 +438,9 @@ differ in kind), in order, it compares by `Val.cmp`, as `=` compares
 them kind with kind and never asks what TLA⁺ leaves open
 (`equal_shape`): it reads `v \in S` of them so (`memberS`), and makes a
 set of them as `distinct` does, a list that sorting keeps whole kept as
-it is (`distinctF`).
+it is (`distinctF`). `X \in SUBSET S` of such sets, `S` of up to 16
+elements, it reads as `X` a sublist of `S`, both in order, without the
+subsets of `S` (`subsetIn`, `member_subsets`).
 `tie_fast`, a `@[csimp]` theorem, proves it equal to `tie`, so the
 proofs about `tie` are about what runs; and it sorts a value comparing
 elements in place too (`canonV`, `canon_fast`). `ENABLED A`, with no universe
