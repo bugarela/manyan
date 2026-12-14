@@ -139,7 +139,9 @@ every state the search of `ref model` is given is such, of the universe
 or enumerated, else `unknown` (`Model.candidates`); so the search is
 `explore`, with no assumption on its keys left (`Model.explore_eq`), and
 the states it counts are the reachable states, each once
-(`Model.states_exact`, by `explore_nodup`).
+(`Model.states_exact`, by `explore_nodup`). It reads no `SYMMETRY`: where TLC
+counts one state of each class of states a permutation of model values
+maps to each other, `ref` counts them all.
 
 A property's verdict comes from the tableau (`Ref/Tableau.lean`).
 `number` numbers a formula by its subformulas, each operand before the
