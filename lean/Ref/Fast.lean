@@ -1271,10 +1271,47 @@ def mkSetF (k : Nat) (vs : List Val) : M Val :=
 theorem mkSetF_eq {k} (h : c.EqShape k) : c.mkSetF k = c.mkSet := by
   funext vs; simp only [mkSetF, mkSet, c.distinctF_eq h]
 
+/-- `v`, of one shape in order, is an element of `l` by `cmp`: then it
+is in `l` whatever the other elements are. -/
+def hitS (k : Nat) (v : Val) (l : List Val) : Bool :=
+  match v.shape with
+  | some s => s.need < k && v.inOrder && l.any fun x => v.cmp x == .eq && x.ground
+  | none => false
+
+theorem anyOf_of_mem_true : ∀ {l : List (M Bool)}, Except.ok true ∈ l → anyOf l = .ok true
+  | [], h => nomatch h
+  | m :: l, h => by
+    rcases List.mem_cons.1 h with e | h
+    · subst e; rfl
+    · have ih := anyOf_of_mem_true h
+      match m with
+      | .ok true => rfl
+      | .ok false => simp only [anyOf, ih]
+      | .error e => simp only [anyOf, ih]; rfl
+
+theorem member_hitS {k} (h : c.EqShape k) {v : Val} {l : List Val} (e : hitS k v l = true) :
+    c.member v (.set l) = .ok true := by
+  unfold hitS at e
+  split at e
+  · next s hs =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, beq_iff_eq] at e
+    obtain ⟨⟨hn, hv⟩, x, hx, hc, hg⟩ := e
+    have sv := shape_shaped hs
+    have ex : v = x := (cmp_eq_iff sv.ground hg).1 hc
+    subst ex
+    simp only [member]
+    apply anyOf_of_mem_true
+    refine List.mem_map.2 ⟨v, hx, ?_⟩
+    rw [h s v v hn sv sv (inOrder_canon v hv) (inOrder_canon v hv)]
+    simp
+  · cases e
+
 /-- `member` of a set enumerated, `v` and its elements of one shape in
-order, read with `cmp`. -/
+order, read with `cmp`: first whether `v` is one of them, which needs no
+other's shape. -/
 def memberS (k : Nat) (v : Val) : Val → M Bool
-  | .set l => if l.length < 8 then c.member v (.set l) else match v.shape, shapeL l with
+  | .set l => if l.length < 8 then c.member v (.set l) else
+    if hitS k v l then .ok true else match v.shape, shapeL l with
     | some s, some t => match s.join t with
       | some u => if u.need < k && v.inOrder && l.all Val.inOrder then .ok (l.any fun x => v.cmp x == .eq)
                   else c.member v (.set l)
@@ -1288,6 +1325,8 @@ theorem memberS_eq {k} (h : c.EqShape k) : c.memberS k = c.member := by
   next l =>
   split
   · rfl
+  split
+  · next e => exact (c.member_hitS h e).symm
   split
   · next s t hs ht =>
     split

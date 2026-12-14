@@ -436,7 +436,9 @@ more values of one shape (`Sh`: each atom's kind, a set's elements', a
 function's keys' and its values' key by key, so a record's fields may
 differ in kind), in order, it compares by `Val.cmp`, as `=` compares
 them kind with kind and never asks what TLA⁺ leaves open
-(`equal_shape`): it reads `v \in S` of them so (`memberS`), and makes a
+(`equal_shape`): it reads `v \in S` of them so (`memberS`), first
+looking for `v` among the elements, which needs no other's shape
+(`hitS`), and makes a
 set of them as `distinct` does, a list that sorting keeps whole kept as
 it is (`distinctF`). `X \in SUBSET S` of such sets, `S` of up to 16
 elements, it reads as `X` a sublist of `S`, both in order, without the
