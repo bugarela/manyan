@@ -47,19 +47,51 @@ any, and below the depths a model asks them at, where they have the same
 value (`sem_mono`). -/
 def constDepth : Nat := fuel / 2
 
+/-- The sets of records `e` builds where no name is bound: not under a
+binder, `LET` or `LAMBDA`. -/
+partial def recordSets (e : Expr) : List Expr :=
+  match e with
+  | .recordSet _ => [e]
+  | .op _ args => args.flatMap recordSets
+  | .record fs => fs.flatMap fun p => recordSets p.2
+  | .except f ups => recordSets f ++ ups.flatMap fun (ks, e) => ks.flatMap recordSets ++ recordSets e
+  | .case arms other => arms.flatMap (fun (g, e) => recordSets g ++ recordSets e) ++ (other.map recordSets).getD []
+  | _ => []
+
+/-- The sets of records of constant level the world's definitions build
+where no name is bound, each with its value in `c`: not in a definition
+of constant level, whose value is kept whole (`constVal`). -/
+def keptSets (c : Ctx) : List (Expr × Val) :=
+  let parts (e : Expr) := if c.constE 100 [] e then [] else recordSets e
+  (c.w.defs.flatMap fun | (_, .expr e []) | (_, .op [] e []) => parts e | _ => []).filterMap fun e =>
+    if c.constE 100 [] e then ((c.ev .empty [] e).toOption).map (e, ·) else none
+
 /-- `tie .exec w n`, the definitions of constant level evaluated once at
-depth `b`, as TLC evaluates them, each value the same at every depth above
-(`sem_mono`) and in every state (`tie_const`). -/
+depth `b`, as TLC evaluates them, and the sets of records of constant
+level they build (`keptSets`), each value the same at every depth above (`sem_mono`)
+and in every state (`tie_constE`). -/
 def constsTie (w : World) (b n : Nat) : Ctx :=
-  let base := tieUp .exec w (table w.defs) (namesOf w) 0 (tie0 .exec w, none) b
+  let base := tieUp .exec w (table w.defs) (namesOf w) [] 0 (tie0 .exec w, none) b
   let ns := table (w.defs.map fun p => (p.1, p.2, constVal base.1 p.2))
-  (tieUp .exec w (table w.defs) ns b base (n - b)).1
+  (tieUp .exec w (table w.defs) ns (keptSets base.1) b base (n - b)).1
 
 theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n = tie .exec w n := by
-  have hb : tieUp .exec w (table w.defs) (namesOf w) 0 (tie0 .exec w, none) b = tieBelow .exec w b := by
-    have := tieUp_eq (fun m _ => namesOf_names .exec w m) b (O := .exec) (w := w) (b := 0)
+  have hb : tieUp .exec w (table w.defs) (namesOf w) [] 0 (tie0 .exec w, none) b = tieBelow .exec w b := by
+    have := tieUp_eq (fun m _ => namesOf_names .exec w m) (fun _ _ _ _ h => by simp at h) b
+      (O := .exec) (w := w) (cs := []) (b := 0)
     rw [Nat.zero_add] at this
     exact this
+  -- a value of constant level at depth `b` is the value at every depth above, in every state
+  have hv : ∀ m, b ≤ m → ∀ {e ρ' v} σ, (tie .exec w b).constE 100 ρ' e = true →
+      ((tie .exec w b).ev .empty ρ' e).toOption = some v → (tie .exec w m).ev σ ρ' e = .ok v := by
+    intro m hm e ρ' v σ hl ho
+    have hok : (tie .exec w b).ev .empty ρ' e = .ok v := by
+      revert ho; cases (tie .exec w b).ev .empty ρ' e <;> simp [Except.toOption]
+    have hm' := sem_mono .exec w mono_exec hm .empty ρ' e
+    simp only [sem, hok, Refines] at hm'
+    rw [← hm']
+    exact tie_constE .exec w m 100 ρ' e
+      ((Ctx.constE_w (c1 := tie .exec w b) (c2 := tie .exec w m) (by rw [tie_w, tie_w])) ▸ hl) _ _
   have hn : ∀ m, b ≤ m →
       (tie .exec w m).Names (table (w.defs.map fun p => (p.1, p.2, constVal (tie .exec w b) p.2))) := by
     intro m hm x
@@ -71,32 +103,31 @@ theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n =
       rw [hd] at h
       simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, h⟩ := h
-      have hv : ∀ {e ρ'}, (tie .exec w b).constE 100 ρ' e = true →
-          ((tie .exec w b).ev .empty ρ' e).toOption = some v → (tie .exec w m).ev σ ρ' e = .ok v := by
-        intro e ρ' hl ho
-        have hok : (tie .exec w b).ev .empty ρ' e = .ok v := by
-          revert ho; cases (tie .exec w b).ev .empty ρ' e <;> simp [Except.toOption]
-        have hm' := sem_mono .exec w mono_exec hm .empty ρ' e
-        simp only [sem, hok, Refines] at hm'
-        rw [← hm']
-        exact tie_constE .exec w m 100 ρ' e
-          ((Ctx.constE_w (c1 := tie .exec w b) (c2 := tie .exec w m) (by rw [tie_w, tie_w])) ▸ hl) _ _
       cases d' with
       | expr e ρ' =>
         simp only [constVal] at h
         split at h
-        · next hl => exact hv hl h
+        · next hl => exact hv m hm σ hl h
         · cases h
       | op ps e ρ' =>
         cases ps with
         | nil =>
           simp only [constVal] at h
           split at h
-          · next hl => exact hv hl h
+          · next hl => exact hv m hm σ hl h
           · cases h
         | cons => cases h
       | val => cases h
-  have := tieUp_eq hn (n - b) (b := b)
+  have hc : ∀ m, b ≤ m → ∀ e v, (e, v) ∈ keptSets (tie .exec w b) → ∀ σ, (tie .exec w (m + 1)).ev σ [] e = .ok v := by
+    intro m hm e v h σ
+    obtain ⟨e', -, he⟩ := List.mem_filterMap.1 h
+    split at he
+    · next hl =>
+      obtain ⟨v', ho, he⟩ := Option.map_eq_some_iff.1 he
+      cases he
+      exact hv (m + 1) (Nat.le_succ_of_le hm) σ hl ho
+    · cases he
+  have := tieUp_eq hn hc (n - b) (b := b)
   rw [Nat.add_sub_cancel' hle] at this
   have h1 : (tieBelow .exec w b).1 = tie .exec w b := rfl
   unfold constsTie

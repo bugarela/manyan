@@ -453,6 +453,11 @@ proofs about `tie` are about what runs; and it sorts a value comparing
 elements in place too (`canonV`, `canon_fast`). `ENABLED A`, with no universe
 (`enabledBy`), lists its states once and stops at the first that allows
 `A`.
+A model's context evaluates once its definitions of constant level, and
+the sets of records of constant level they build where no name is bound
+(`[a : S, b : T]`, `keptSets`), each the same in every state
+(`tie_constE`) and at every depth above (`sem_mono`), so a `TypeOK`'s
+are built once, not in each state (`constsTie_eq`, by `cached_ev`).
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one
 way: it equals `{0, 1}` (`lt2_eq_pair` in `Ref/Lazy.lean`). For sets,
 `Ref/Lazy.lean` proves that the definition's answers depend only on

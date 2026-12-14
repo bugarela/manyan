@@ -1,4 +1,5 @@
 import Ref.Canon
+import Ref.Fragment
 import Std.Data.HashMap.Lemmas
 import Std.Data.HashSet.Lemmas
 
@@ -2379,29 +2380,81 @@ def tie0 (O : Oracle) (w : World) : Ctx :=
   let deep {α} : M α := unknown "an expression nested too deep"
   { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
 
+/-- The value `cs` keeps for `e`, where no name is bound. -/
+def cached (cs : List (Expr × Val)) (ρ : Env) (e : Expr) : Option Val :=
+  if ρ.isEmpty then (cs.find? (·.1.same e)).map (·.2) else none
+
+/-- `f`, the values `cs` keeps for sets of records read first. (`v \in
+[S -> T]` and `v \in SUBSET S` need no set: `funIn`, `subsetIn`.) -/
+def readKept (cs : List (Expr × Val)) (f : St → Env → Expr → M Val) (σ : St) (ρ : Env) (e : Expr) : M Val :=
+  match e with
+  | .recordSet _ => match cached cs ρ e with
+    | some v => pure v
+    | none => f σ ρ e
+  | _ => f σ ρ e
+
+/-- An evaluation as a value: a function returning one is called once,
+not on each evaluation as a function of three more arguments is. -/
+structure EvFn where
+  ev : St → Env → Expr → M Val
+
+/-- `f`, reading the values `cs` keeps where it has any: `f` itself where
+it has none. -/
+@[noinline] def keepEv (cs : List (Expr × Val)) (f : St → Env → Expr → M Val) : EvFn :=
+  if cs.isEmpty then ⟨f⟩ else ⟨readKept cs f⟩
+
+/-- An evaluation that reads the values `cs` keeps is the evaluation, where
+each is its value. -/
+theorem cached_ev {cs : List (Expr × Val)} {f : St → Env → Expr → M Val}
+    (h : ∀ e v, (e, v) ∈ cs → ∀ σ, f σ [] e = .ok v) : (keepEv cs f).ev = f := by
+  unfold keepEv
+  split
+  · rfl
+  funext σ ρ e
+  show readKept cs f σ ρ e = f σ ρ e
+  unfold readKept
+  split
+  case h_2 => rfl
+  unfold cached
+  split
+  · next v hv =>
+    split at hv
+    · next hc =>
+      obtain ⟨⟨e', v'⟩, hf, he⟩ := Option.map_eq_some_iff.1 hv
+      cases he
+      have hs := List.find?_some hf
+      simp only at hs
+      cases Expr.eq_of_same _ hs
+      have hρ : ρ = [] := List.isEmpty_iff.1 hc
+      subst hρ
+      exact (h _ _ (List.mem_of_find?_eq_some hf) σ).symm
+    · cases hv
+  · rfl
+
 /-- The context of depth `n + 1` over `c`, of depth `n`, and the context
 below `c`, evaluating through `evalT` with the world's definitions in `t`
-and its names in `ns`. -/
+and its names in `ns`, and the sets `cs` keeps (`cached`) read. -/
 def stepT (O : Oracle) (w : World) (t : Std.HashMap String Def) (ns : Std.HashMap String (Def × Option Val))
-    (n : Nat) (cp : Ctx × Option Ctx) : Ctx × Option Ctx :=
+    (cs : List (Expr × Val)) (n : Nat) (cp : Ctx × Option Ctx) : Ctx × Option Ctx :=
   let (c, p) := cp
-  ({ O, w, ev := fun σ ρ e => canonFast <$> c.evalT t ns n p σ ρ e, mem := c.memberA (n != 0) n, eq := c.equal,
-     app := c.apply }, some c)
+  ({ O, w, ev := (keepEv cs fun σ ρ e => canonFast <$> c.evalT t ns n p σ ρ e).ev,
+     mem := c.memberA (n != 0) n, eq := c.equal, app := c.apply }, some c)
 
 /-- The contexts `k` levels above `cp`, of depth `b`. -/
 def tieUp (O : Oracle) (w : World) (t : Std.HashMap String Def) (ns : Std.HashMap String (Def × Option Val))
-    (b : Nat) (cp : Ctx × Option Ctx) : Nat → Ctx × Option Ctx
+    (cs : List (Expr × Val)) (b : Nat) (cp : Ctx × Option Ctx) : Nat → Ctx × Option Ctx
   | 0 => cp
-  | k + 1 => stepT O w t ns (b + k) (tieUp O w t ns b cp k)
+  | k + 1 => stepT O w t ns cs (b + k) (tieUp O w t ns cs b cp k)
 
 /-- `tie` at depth `n` and the context below it. -/
 def tieBelow (O : Oracle) (w : World) (n : Nat) : Ctx × Option Ctx :=
   (tie O w n, match n with | 0 => none | m + 1 => some (tie O w m))
 
-/-- Contexts built above `tie`'s, its names in `ns` at every depth from
-`b`, are `tie`'s. -/
-theorem tieUp_eq {O w ns b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns) :
-    ∀ k, tieUp O w (table w.defs) ns b (tieBelow O w b) k = tieBelow O w (b + k) := by
+/-- Contexts built above `tie`'s, its names in `ns` and the sets `cs`
+keeps, at every depth from `b`, are `tie`'s. -/
+theorem tieUp_eq {O w ns cs b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns)
+    (hc : ∀ m, b ≤ m → ∀ e v, (e, v) ∈ cs → ∀ σ, (tie O w (m + 1)).ev σ [] e = .ok v) :
+    ∀ k, tieUp O w (table w.defs) ns cs b (tieBelow O w b) k = tieBelow O w (b + k) := by
   have ht : ∀ n, (tie O w n).Table (table w.defs) := fun n x => by
     rw [table_get]; cases n <;> rfl
   have ha : ∀ n, (n != 0) = true → (tie O w n).EqAtoms := by
@@ -2423,7 +2476,9 @@ theorem tieUp_eq {O w ns b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns) :
     rw [tieUp, ih]
     simp only [stepT, tieBelow, Nat.add_succ,
       Ctx.evalT_eq _ (ht _) (hn _ (Nat.le_add_right b k)) (eqShape_tie O w _) (hb _), canonFast_eq,
-      Ctx.memberA_eq _ (ha _) (eqShape_tie O w _)]
+      Ctx.memberA_eq _ (ha _) (eqShape_tie O w _),
+      cached_ev (f := fun σ ρ e => Val.canon <$> (tie O w (b + k)).eval σ ρ e)
+        (fun e v h σ => hc _ (Nat.le_add_right b k) e v h σ)]
     rfl
 
 /-- The world's names, none with a value. -/
@@ -2436,12 +2491,12 @@ theorem namesOf_names (O w n) : (tie O w n).Names (namesOf w) := by
   cases hd : w.defs.lookup x <;> rw [hd] at h <;> cases h
 
 /-- `tie`, its world's definitions read from a table built once. -/
-def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := (tieUp O w (table w.defs) (namesOf w) 0 (tie0 O w, none) n).1
+def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := (tieUp O w (table w.defs) (namesOf w) [] 0 (tie0 O w, none) n).1
 
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
   unfold tieFast
-  have := tieUp_eq (fun m _ => namesOf_names O w m) n (O := O) (w := w) (b := 0)
+  have := tieUp_eq (fun m _ => namesOf_names O w m) (fun _ _ _ _ h => by simp at h) n (O := O) (w := w) (cs := []) (b := 0)
   simp only [Nat.zero_add] at this
   exact (congrArg Prod.fst this).symm
 
