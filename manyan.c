@@ -17124,6 +17124,9 @@ static int64_t get_int(const char **p) {
 }
 
 static const char *interned_at(const char **p, uint32_t *id);
+static int layout_store;   /* MANYAN_LAYOUT=store: a laid-out value is stored packed */
+static const char *ly_unpacked(const char **p);
+static int ly_store(Buf *b, int i, Value *v);
 
 /* Liveness decodes an interned value once (state_values), as its states
    share it: each id's value, while decoding_ids, until they are dropped. */
@@ -17146,6 +17149,7 @@ static uint32_t *exp_ids;
 /* A value of a state, with its hash: the successors that keep or update it
    need not hash it again. */
 static Value *decode(const char **p) {
+    if (**p == 'P') { const char *q = ly_unpacked(p); return decode(&q); }
     if (**p == 'v') {
         uint32_t id;
         const char *q = interned_at(p, &id);
@@ -17214,6 +17218,7 @@ static Value *decode(const char **p) {
 
 /* fp_value of the value encoded at *p, as decode reads it. */
 static uint64_t fp_encoded(uint64_t fp, const char **p) {
+    if (**p == 'P') { const char *q = ly_unpacked(p); return fp_encoded(fp, &q); }
     if (**p == 'v') { uint32_t id; const char *q = interned_at(p, &id); return fp_encoded(fp, &q); }
     char tag = *(*p)++;
     int n;
@@ -18106,6 +18111,7 @@ static void encode_state(Buf *b, Value **st) {
         enc_last_id = xcalloc((size_t)nvars + 1, sizeof(uint32_t));
     }
     for (int i = 0; i < nvars; i++) {
+        if (layout_store && ly_store(b, i, st[i])) continue;
         if (!enc_whole[i] && exp_vals && st[i] == exp_vals[i] && exp_ids[i]) { put_tagged(b, 'v', exp_ids[i] - 1); continue; }   /* as intern_into finds it */
         if (enc_whole[i] == 2) { encode(b, st[i]); continue; }
         uint32_t id = 0;
@@ -39545,8 +39551,6 @@ static int check_model(const ManyanOptions *o) {
     }
     split_next();
     handler = NULL;
-    if (getenv("MANYAN_LAYOUT") && !strcmp(getenv("MANYAN_LAYOUT"), "check")) layout_infer(), layout_checking = 1;
-    else if (getenv("MANYAN_LAYOUT")) { layout_report(); return MANYAN_OK; }
     if (o->dump && !o->simulate) {
         if (!(dump_file = fopen(o->dump, "w+b"))) { fprintf(stderr, "manyan: cannot write %s\n", o->dump); return MANYAN_ERROR; }
         dump_actions = o->dump_actions;
@@ -39556,6 +39560,10 @@ static int check_model(const ManyanOptions *o) {
     /* A 32-bit build has one worker, which prints what TLC's of any number print. */
     nworkers = o->workers > 1 && !o->simulate && FORKS ? o->workers : 1;
     if (o->workers > 1 && o->simulate) one_process("-simulate");
+    const char *ly = getenv("MANYAN_LAYOUT");
+    if (ly && !strcmp(ly, "print")) { layout_report(); return MANYAN_OK; }
+    if (ly && !strcmp(ly, "check")) layout_infer(), layout_checking = 1;
+    if (ly && !strcmp(ly, "store") && nworkers == 1 && !o->simulate) layout_infer(), layout_store = 1;
     if (o->length < 0) { fprintf(stderr, "manyan: -length must be non-negative\n"); return MANYAN_ERROR; }
     sym_length = o->length_given ? o->length : (o->length ? o->length : 10);
     sym_max_error = o->max_error > 0 ? o->max_error : 1;

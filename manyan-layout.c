@@ -317,3 +317,42 @@ static void layout_check_report(void) {
     for (int i = 0; i < nvars; i++)
         if (layouts[i]) fprintf(stderr, "layout check %s: %ld not packed, %ld unpacked wrong\n", S(vars[i]->name), ly_misses ? ly_misses[i] : 0, ly_wrong ? ly_wrong[i] : 0);
 }
+
+/* MANYAN_LAYOUT=store: a value packed into the store as 'P', its variable
+   and its layout's bytes; read back as the encoding it unpacks to. */
+static int ly_store(Buf *b, int i, Value *v) {
+    Layout *l = layouts[i];
+    if (!l) return 0;
+    size_t bytes = (size_t)(l->bits + 7) / 8;
+    uint64_t *w = xcalloc((bytes + 7) / 8 + 1, sizeof *w);
+    int64_t at = 0;
+    EvalState es = eval_save();
+    sigjmp_buf here, *was = handler;
+    int silent = silent_errors, ok;
+    handler = &here, silent_errors = 1;
+    if (sigsetjmp(here, 0)) { eval_restore(es); error_reset(); ok = 0; }
+    else ok = ly_pack(l, v, w, &at);
+    handler = was, silent_errors = silent;
+    if (ok) {
+        put_tagged(b, 'P', i);
+        buf_add(b, (const char *)w, bytes);
+    }
+    xfree(w);
+    return ok;
+}
+
+static Buf ly_unpacking;
+
+static const char *ly_unpacked(const char **p) {
+    (*p)++;
+    Layout *l = layouts[get_int(p)];
+    size_t bytes = (size_t)(l->bits + 7) / 8;
+    uint64_t *w = xcalloc((bytes + 7) / 8 + 1, sizeof *w);
+    memcpy(w, *p, bytes);
+    *p += bytes;
+    int64_t at = 0;
+    ly_unpacking.n = 0;
+    ly_emit(l, w, &at, &ly_unpacking);
+    xfree(w);
+    return ly_unpacking.s;
+}
