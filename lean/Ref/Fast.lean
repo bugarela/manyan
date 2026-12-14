@@ -1606,8 +1606,106 @@ theorem strictF_eq {k} (h : c.EqShape k) (σ : St) (ρ : Env) (o : String) (args
   rw [predicate_set]
   simp [strictSet, Std.HashSet.contains_ofList, strictF.go, c.strictS_eq h]
 
+end Ctx
+
+/-- An operator of two arguments, `f` applying it as `strictS` does; and
+whether `operand` takes a part of its operands, `predicate` makes a
+Boolean of it and `strictF` forces its operands. -/
+structure Bin where
+  name : String
+  part : Bool
+  pred : Bool
+  force : Bool
+  f : Ctx → Nat → Val → Val → M Val
+  hf : ∀ c k A B, f c k A B = c.strictS k name [A, B] := by intros; rfl
+  hs : name ∈ Ctx.strictOps := by decide
+  hpart : ["{}", "<<>>", "Append"].contains name = part := by decide
+  hpred : ["=", "#", "\\in", "\\notin", "\\subseteq", "~", "<=>", "/\\", "\\/", "=>"].contains name = pred := by decide
+  hforce : (name == "app") = !force := by decide
+
+/-- The operators of Integers, sets and sequences most evaluated. -/
+def bins : List Bin := [
+  { name := "+", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.int ((← asInt A) + (← asInt B))) },
+  { name := "-", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.int ((← asInt A) - (← asInt B))) },
+  { name := "*", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.int ((← asInt A) * (← asInt B))) },
+  { name := "%", part := false, pred := false, force := true, f := fun _ _ A B => do
+      let a ← asInt A; let b ← asInt B
+      if b > 0 then pure (.int (a % b)) else undef "% by a number that is not positive" },
+  { name := "<", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.bool ((← asInt A) < (← asInt B))) },
+  { name := ">", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.bool ((← asInt A) > (← asInt B))) },
+  { name := "<=", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.bool ((← asInt A) ≤ (← asInt B))) },
+  { name := ">=", part := false, pred := false, force := true, f := fun _ _ A B => do pure (.bool ((← asInt A) ≥ (← asInt B))) },
+  { name := "..", part := false, pred := false, force := true, f := fun _ _ A B => do
+      let a ← asInt A; let b ← asInt B
+      if b - a ≥ limit then unknown "a range too large to enumerate"
+      else pure (.set ((List.range (b - a + 1).toNat).map fun (i : Nat) => .int (a + i))) },
+  { name := "\\in", part := false, pred := true, force := true, f := fun c _ A B => .bool <$> c.mem A B },
+  { name := "\\notin", part := false, pred := true, force := true, f := fun c _ A B => .bool <$> (! ·) <$> c.mem A B },
+  { name := "\\subseteq", part := false, pred := true, force := true, f := fun c _ A B => .bool <$> c.subseteq A B },
+  { name := "Append", part := true, pred := false, force := true, f := fun _ _ A B => do pure (tuple ((← Ctx.seqArg A) ++ [B])) },
+  { name := ":>", part := false, pred := false, force := true, f := fun _ _ A B => pure (.fcn [(A, B)]) },
+  { name := "app", part := false, pred := false, force := false, f := fun c _ A B => c.app A B },
+  { name := "->", part := false, pred := false, force := true, f := fun c _ A B => c.funSet A B }]
+
+/-- `bins` by name. -/
+def binTable : Std.HashMap String Bin := .ofList (bins.map fun b => (b.name, b))
+
+/-- The operator of `bins` named `o`, if there is one: its name checked,
+so that nothing of the table needs proof. -/
+def bin (o : String) : Option Bin :=
+  match binTable[o]? with
+  | some b => if b.name == o then some b else none
+  | none => none
+
+theorem bin_name {o b} (h : bin o = some b) : b.name = o := by
+  unfold bin at h
+  split at h
+  · split at h
+    · cases h; simp_all
+    · cases h
+  · cases h
+
+namespace Ctx
+variable (c : Ctx)
+
+/-- `opB` of an operator of `bins`: `strictF`, as it is of one. -/
+def binOp (k : Nat) (σ : St) (ρ : Env) (b : Bin) (a v : Expr) : M Val :=
+  let go (_ : Unit) : M Val := do
+    let x ← openBool (if b.part then part (c.ev σ ρ a) else c.ev σ ρ a)
+    let y ← openBool (if b.part then part (c.ev σ ρ v) else c.ev σ ρ v)
+    if b.force then b.f c k (← c.force x) (← c.force y) else b.f c k x y
+  if b.pred then boolean (go ()) else go ()
+
+theorem binOp_eq {k} (σ : St) (ρ : Env) (b : Bin) (a v : Expr) :
+    c.binOp k σ ρ b a v = c.strictF k σ ρ b.name [a, v] := by
+  have hs : strictSet.contains b.name = true := by
+    simpa [strictSet, Std.HashSet.contains_ofList] using b.hs
+  have hp : predicateSet.contains b.name = b.pred := by
+    rw [← b.hpred]; simp [predicateSet, Std.HashSet.contains_ofList]
+  have hop : ∀ r, operand b.name r = openBool (if b.part then part r else r) := by
+    intro r; unfold operand; rw [b.hpart]
+  unfold binOp strictF strictF.go
+  rw [b.hforce]
+  cases b.force <;>
+  simp only [hs, hp, hop, Bool.not_true, Bool.not_false, Bool.false_eq_true, ite_false, ite_true, List.mapM_cons,
+    List.mapM_nil, bind_assoc, pure_bind, ← b.hf]
+
+/-- `strictF` of two arguments, an operator of `bins` found at once. -/
+def binF (k : Nat) (σ : St) (ρ : Env) (o : String) (a v : Expr) : M Val :=
+  match bin o with
+  | some b => c.binOp k σ ρ b a v
+  | none => c.strictF k σ ρ o [a, v]
+
+theorem binF_eq {k} (σ : St) (ρ : Env) (o : String) (a v : Expr) :
+    c.binF k σ ρ o a v = c.strictF k σ ρ o [a, v] := by
+  unfold binF
+  split
+  · next b hb => rw [binOp_eq, bin_name hb]
+  · rfl
+
 /-- `op` of an operator no definition names: a connective's second side,
-`[A]_v`'s action and `ENABLED`'s states run only where needed. -/
+`[A]_v`'s action and `ENABLED`'s states run only where needed, and an
+operator of two arguments of `bins` found at once (`binF`). -/
 def opB (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
   match args with
   | [p, a, b] => if o == "IF" then do c.ev σ ρ (if ← guard (c.ev σ ρ p) then a else b)
@@ -1642,7 +1740,7 @@ def opB (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :
     | "~>" | "WF_" | "SF_" => unknown "a temporal formula where a value is needed"
     | "/\\" | "\\/" | "=>" => .bool <$>
       connectiveL o (c.ev σ ρ a >>= asBool) fun _ => c.ev σ ρ v >>= asBool
-    | _ => c.strictF k σ ρ o args
+    | _ => c.binF k σ ρ o a v
   | _ => c.strictF k σ ρ o args
 
 theorem opB_eq {k} (h : c.EqShape k) {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.lookup ρ o = none) :
@@ -1674,6 +1772,7 @@ theorem opB_eq {k} (h : c.EqShape k) {σ : St} {ρ : Env} {o : String} {args : L
     case h_11 =>
       unfold op
       simp only [hl]
+      rw [binF_eq]
       exact c.strictF_eq h σ ρ o _
     all_goals simp only [op, hl, connectiveL_eq]
   · simp only [opB, op, hl, c.strictF_eq h]
