@@ -429,12 +429,14 @@ stops at the side or member that decides a connective, quantifier or
 `ENABLED`, leaves a value already in order unsorted, compares two values
 in place, not by their codes, reads the world's definitions from a table
 built once and finds a built-in operator in a set, and reads `v \in S`
-of atoms of one kind with `==`, stopping at the first equal. Two values
-of one shape (`Sh`: each atom's kind, a set's elements', a function's
-keys' and its values' key by key, so a record's fields may differ in
-kind), in order, it compares by `Val.cmp`, as `=` compares
+of atoms of one kind with `==`, stopping at the first equal. Eight or
+more values of one shape (`Sh`: each atom's kind, a set's elements', a
+function's keys' and its values' key by key, so a record's fields may
+differ in kind), in order, it compares by `Val.cmp`, as `=` compares
 them kind with kind and never asks what TLA⁺ leaves open
-(`equal_shape`).
+(`equal_shape`): it reads `v \in S` of them so (`memberS`), and makes a
+set of them as `distinct` does, a list that sorting keeps whole kept as
+it is (`distinctF`).
 `tie_fast`, a `@[csimp]` theorem, proves it equal to `tie`, so the
 proofs about `tie` are about what runs; and it sorts a value comparing
 elements in place too (`canonV`, `canon_fast`). `ENABLED A`, with no universe

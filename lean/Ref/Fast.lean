@@ -14,11 +14,12 @@ not in order, comparing two values in place, there and in sorting
 once, the world's definitions in a table built once, and a built-in
 operator in a set; and it reads `v \in S`, `S` an enumerated set of
 Booleans, numbers, strings or model values of `v`'s kind, with `==` up
-to the first element equal to `v`. Values of one shape (`Sh`) in order
-it compares with `Val.cmp` (`equal_shape`). `tie_fast` proves the two
-equal, and as `@[csimp]` makes the compiled `ref` run `tieFast` wherever
-`tie` is called after this module: every proof is about `tie`, and stays
-true of what runs.
+to the first element equal to `v`. Eight or more values of one shape
+(`Sh`) in order it compares with `Val.cmp` (`equal_shape`), reading
+`v \in S` (`memberS`) and making a set (`distinctF`), a list that
+sorting keeps whole kept as listed. `tie_fast` proves the two equal, and as `@[csimp]` makes the compiled `ref` run
+`tieFast` wherever `tie` is called after this module: every proof is
+about `tie`, and stays true of what runs.
 -/
 
 namespace Ref
@@ -657,25 +658,6 @@ termination_by g => sizeOf g
 decreasing_by all_goals (simp_wf; try (cases p; simp; omega))
 end
 
-namespace Ctx
-
-/-- `equal`, two values of one shape in order compared in place
-(`equal_shape`), where `n` is the depth `c` compares at. -/
-def equalG (c : Ctx) (n : Nat) (a b : Val) : M Bool :=
-  match a.shape, b.shape with
-  | some s, some t => match s.join t with
-    | some u => if u.need ≤ n && a.inOrder && b.inOrder then .ok (a.cmp b == .eq) else c.equal a b
-    | none => c.equal a b
-  | _, _ => c.equal a b
-
-/-- `equalG` of two sets or of two functions: two atoms `equal` compares at once. -/
-def equalS (c : Ctx) (n : Nat) (a b : Val) : M Bool :=
-  match a, b with
-  | .set _, .set _ | .fcn _, .fcn _ => c.equalG n a b
-  | _, _ => c.equal a b
-
-end Ctx
-
 /-! ### Two values of one shape in order: `equal` is `cmp`'s -/
 
 section
@@ -1156,34 +1138,179 @@ decreasing_by
     | omega
     | (have := Sh.at_size v d; omega)
 
-theorem equalG_tie (O w n) (a b : Val) : (tie O w n).equalG n a b = (tie O w n).equal a b := by
-  unfold Ctx.equalG
+/-! ### A list of values of one shape in order, each once -/
+
+theorem nub_sublist {α : Type} : ∀ (l : List (List Int × α)), (sortBy.nub l).Sublist l
+  | [] => by simp [sortBy.nub]
+  | p :: l => by
+    rw [sortBy.nub]
+    exact ((nub_sublist _).trans (List.dropWhile_suffix _).sublist).cons₂ p
+termination_by l => l.length
+decreasing_by simp_wf; exact Nat.lt_succ_of_le ((List.dropWhile_suffix _).length_le)
+
+/-- `sortBy` keeps each of a list whose keys differ, each but `[6]`. -/
+theorem sortBy_apart {α : Type} (k : α → List Int) {l : List α} (h : (sortBy k l).length = l.length) :
+    l.Pairwise fun a b => k a ≠ k b ∨ k a = [6] := by
+  unfold sortBy at h
+  rw [List.length_map] at h
+  have hp := List.mergeSort_perm (l.map fun a => (k a, a)) fun p q => decide (p.1 ≤ q.1)
+  have he := (nub_sublist _).eq_of_length (h.trans (by rw [hp.length_eq, List.length_map]))
+  have hs := List.pairwise_mergeSort (le := fun p q : List Int × α => decide (p.1 ≤ q.1))
+    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; exact List.le_trans h1 h2)
+    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact List.le_total _ _)
+    (l.map fun a => (k a, a))
+  have hb := pairwise_nub (by simpa using hs)
+  rw [he] at hb
+  have := (hp.pairwise_iff (R := fun p q : List Int × α => p.1 ≠ q.1 ∨ p.1 = [6])
+    fun {p q} r => by
+      by_cases e : p.1 = q.1
+      · rw [e] at r; exact .inr (r.resolve_left (· rfl))
+      · exact .inl (Ne.symm e)).1
+    (hb.imp fun {p q} r => by
+      by_cases e : p.1 = q.1
+      · exact .inr (r.2 e)
+      · exact .inl e)
+  exact List.pairwise_map.1 this
+
+/-- `c.eq` compares two values of one shape in order, of a shape `c`
+compares deep enough, as `cmp` does. -/
+def Ctx.EqShape (c : Ctx) (k : Nat) : Prop :=
+  ∀ s a b, s.need < k → Shaped s a → Shaped s b → Canon a → Canon b → c.eq a b = .ok (decide (a = b))
+
+theorem eqShape_tie (O w) : ∀ n, (tie O w n).EqShape n
+  | 0 => fun _ _ _ h => absurd h (Nat.not_lt_zero _)
+  | n + 1 => fun s a b h sa sb ca cb => equal_shape O w s n a b (by omega) sa sb ca cb
+
+theorem shapeL_shaped {l : List Val} {s : Sh} (h : shapeL l = some s) : ∀ u ∈ l, Shaped s u :=
+  (shape_shaped_n _).2.1 l (Nat.lt_succ_self _) s h
+
+end
+
+namespace Ctx
+variable (c : Ctx)
+
+/-- `distinct` of values `cmp` compares as `c.eq` does. -/
+def dedupV (vs : List Val) : List Val :=
+  vs.foldl (fun out v => if out.any (v.cmp · == .eq) then out else out ++ [v]) []
+
+theorem distinct_cmp {vs : List Val} (h : ∀ v ∈ vs, ∀ u ∈ vs, c.eq v u = .ok (v.cmp u == .eq)) :
+    c.distinct vs = .ok (dedupV vs) := by
+  suffices ∀ l out : List Val, (∀ u ∈ out, u ∈ vs) → (∀ v ∈ l, v ∈ vs) →
+      l.foldlM (fun out v => do pure (if ← settle (anyOf (out.map (c.eq v))) then out else out ++ [v])) out =
+        .ok (l.foldl (fun out v => if out.any (v.cmp · == .eq) then out else out ++ [v]) out) from
+    this vs [] (fun _ h => nomatch h) fun _ h => h
+  intro l
+  induction l with
+  | nil => intro out _ _; rfl
+  | cons v l ih =>
+    intro out ho hl
+    rw [List.foldlM_cons, List.foldl_cons,
+      anyOf_map_ok (g := (v.cmp · == .eq)) fun u hu => h v (hl v (.head _)) u (ho u hu)]
+    simp only [soft_pure, bind, Except.bind, pure, Except.pure]
+    apply ih
+    · intro u hu
+      split at hu
+      · exact ho u hu
+      · rcases List.mem_append.1 hu with hu | hu
+        · exact ho u hu
+        · rw [List.mem_singleton.1 hu]; exact hl v (.head _)
+    · exact fun u hu => hl u (.tail _ hu)
+
+/-- `distinct`, of values of one shape in order: a list that sorting
+keeps whole kept as it is, its values each differing from the others,
+else the first of each value kept, compared with `cmp`. -/
+def distinctF (k : Nat) (vs : List Val) : M (List Val) :=
+  if vs.length < 8 then c.distinct vs else
+  match shapeL vs with
+  | some u => if u.need < k && vs.all Val.inOrder then
+                if (sortV id vs).length == vs.length then .ok vs else .ok (dedupV vs)
+              else c.distinct vs
+  | none => c.distinct vs
+
+open Classical in
+theorem distinctF_eq {k} (h : c.EqShape k) : c.distinctF k = c.distinct := by
+  funext vs
+  unfold distinctF
+  split
+  · rfl
+  split
+  · next u hu =>
+    split
+    · next hc =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hc
+      obtain ⟨hn, hi⟩ := hc
+      have sh := shapeL_shaped hu
+      have he : ∀ a ∈ vs, ∀ b ∈ vs, c.eq a b = .ok (decide (a = b)) := fun a ha b hb =>
+        h u a b hn (sh a ha) (sh b hb) (inOrder_canon a (hi a ha)) (inOrder_canon b (hi b hb))
+      split
+      · next hl =>
+        simp only [beq_iff_eq] at hl
+        rw [sortV_eq] at hl
+        refine (distinct_apart c ((sortBy_apart Val.code hl).imp_of_mem fun {a b} ha hb r => ?_)).symm
+        have ne : b ≠ a := fun e => by
+          subst e
+          rcases r with r | r
+          · exact r rfl
+          · exact absurd (r ▸ code_lt_six (sh b ha).ground) (List.lt_irrefl _)
+        rw [he b hb a ha]
+        simp [ne]
+      · refine (distinct_cmp c fun a ha b hb => ?_).symm
+        rw [he a ha b hb]
+        congr 1
+        by_cases e : a = b
+        · subst e; simp [(cmp_eq_iff (sh a ha).ground (sh a ha).ground).2 rfl]
+        · have : a.cmp b ≠ .eq := fun h => e ((cmp_eq_iff (sh a ha).ground (sh b hb).ground).1 h)
+          simp [e, this]
+    · rfl
+  · rfl
+
+/-- `mkSet`, through `distinctF`. -/
+def mkSetF (k : Nat) (vs : List Val) : M Val :=
+  if vs.length > limit then unknown "a set too large to enumerate" else .set <$> c.distinctF k vs
+
+theorem mkSetF_eq {k} (h : c.EqShape k) : c.mkSetF k = c.mkSet := by
+  funext vs; simp only [mkSetF, mkSet, c.distinctF_eq h]
+
+/-- `member` of a set enumerated, `v` and its elements of one shape in
+order, read with `cmp`. -/
+def memberS (k : Nat) (v : Val) : Val → M Bool
+  | .set l => if l.length < 8 then c.member v (.set l) else match v.shape, shapeL l with
+    | some s, some t => match s.join t with
+      | some u => if u.need < k && v.inOrder && l.all Val.inOrder then .ok (l.any fun x => v.cmp x == .eq)
+                  else c.member v (.set l)
+      | none => c.member v (.set l)
+    | _, _ => c.member v (.set l)
+  | S => c.member v S
+
+theorem memberS_eq {k} (h : c.EqShape k) : c.memberS k = c.member := by
+  funext v S
+  cases S <;> simp only [memberS]
+  next l =>
+  split
+  · rfl
   split
   · next s t hs ht =>
     split
     · next u hu =>
       split
       · next hc =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨⟨hn, ia⟩, ib⟩ := hc
-        have sa := (join_shaped hu a).1 (shape_shaped hs)
-        have sb := (join_shaped hu b).2 (shape_shaped ht)
-        rw [equal_shape O w u n a b hn sa sb (inOrder_canon a ia) (inOrder_canon b ib)]
-        congr 1
-        by_cases e : a = b
-        · subst e; simp [(cmp_eq_iff sa.ground sa.ground).2 rfl]
-        · have : a.cmp b ≠ .eq := fun h => e ((cmp_eq_iff sa.ground sb.ground).1 h)
-          simp [e, this]
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hc
+        obtain ⟨⟨hn, hv⟩, hl⟩ := hc
+        have sv := (join_shaped hu v).1 (shape_shaped hs)
+        have sl := fun x hx => (join_shaped hu x).2 (shapeL_shaped ht x hx)
+        simp only [member]
+        rw [anyOf_map_ok (g := fun x => v.cmp x == .eq) fun x hx => by
+          rw [h u v x hn sv (sl x hx) (inOrder_canon v hv) (inOrder_canon x (hl x hx))]
+          congr 1
+          by_cases e : v = x
+          · subst e; simp [(cmp_eq_iff sv.ground sv.ground).2 rfl]
+          · have : v.cmp x ≠ .eq := fun h => e ((cmp_eq_iff sv.ground (sl x hx).ground).1 h)
+            simp [e, this]]
       · rfl
     · rfl
   · rfl
 
-theorem equalS_tie (O w n) : (tie O w n).equalS n = (tie O w n).equal := by
-  funext a b
-  unfold Ctx.equalS
-  split <;> (try split) <;> first | rfl | exact equalG_tie O w n _ _
-
-end
+end Ctx
 
 /-! ## Membership of a value of one kind of atoms -/
 
@@ -1208,20 +1335,25 @@ namespace Ctx
 variable (c : Ctx)
 
 /-- `binder`, a quantifier over an enumerated set stopping at the member
-that decides it. -/
-def binderF (σ : St) (ρ : Env) (b : Binder) (x : String) (S : Val) (body : Expr) : M Val :=
+that decides it, a set made through `mkSetF`. -/
+def binderF (k : Nat) (σ : St) (ρ : Env) (b : Binder) (x : String) (S : Val) (body : Expr) : M Val :=
   match b, S with
   | .all, .set l => .bool <$> boolean ((! ·) <$>
       anyOfL (l.map fun v _ => (! ·) <$> (c.ev σ ((x, .val v) :: ρ) body >>= asBool)))
   | .ex, .set l => .bool <$> boolean (anyOfL (l.map fun v _ => c.ev σ ((x, .val v) :: ρ) body >>= asBool))
+  | .filter, .set l => do
+    c.mkSetF k (← l.filterM fun v => soft "a set whose members TLA⁺ leaves open" (c.ev σ ((x, .val v) :: ρ) body >>= asBool))
+  | .map, S => do c.mkSetF k (← (← asSet S).mapM fun v => part (c.ev σ ((x, .val v) :: ρ) body))
   | _, _ => c.binder σ ρ b x S body
 
-theorem binderF_eq : c.binderF = c.binder := by
+theorem binderF_eq {k} (h : c.EqShape k) : c.binderF k = c.binder := by
   funext σ ρ b x S body
   unfold binderF
   split
   · simp only [binder, allOf, anyOfL_map, List.map_map]; rfl
   · simp only [binder, anyOfL_map]
+  · simp only [binder, c.mkSetF_eq h]
+  · simp only [binder, c.mkSetF_eq h]
   · rfl
 
 /-- `c.eq` answers `a = b` of two Booleans, numbers, strings or model
@@ -1241,19 +1373,20 @@ theorem anyAtom_eq {v : Val} {b : Bool} (h : c.EqAtoms) :
 /-- `member`, `v` and each element of an enumerated set a value of one
 kind of Booleans, numbers, strings or model values compared with `==`;
 `atoms` says `c.eq` compares such values so. -/
-def memberA (atoms : Bool) (v : Val) : Val → M Bool
+def memberA (atoms : Bool) (k : Nat) (v : Val) : Val → M Bool
   | .set l => match atoms, anyAtom v l with
     | true, some b => .ok b
-    | _, _ => c.member v (.set l)
+    | _, _ => c.memberS k v (.set l)
   | S => c.member v S
 
-theorem memberA_eq {atoms : Bool} (h : atoms = true → c.EqAtoms) : c.memberA atoms = c.member := by
+theorem memberA_eq {atoms : Bool} {k} (h : atoms = true → c.EqAtoms) (hs : c.EqShape k) :
+    c.memberA atoms k = c.member := by
   funext v S
   cases S <;> simp only [memberA]
   next l =>
     split
     · next e => rw [member, anyAtom_eq c (h rfl) e]
-    · rfl
+    · rw [c.memberS_eq hs]
 
 /-- `strictOps`, as a set: a name is found in it at once. -/
 def strictSet : Std.HashSet String := .ofList strictOps
@@ -1266,28 +1399,54 @@ theorem predicate_set (o : String) (r : M Val) :
     (if predicateSet.contains o then boolean r else r) = predicate o r := by
   simp [predicateSet, predicate, Std.HashSet.contains_ofList]
 
+/-- `strict`, its sets made through `mkSetF`. -/
+def strictS (k : Nat) (o : String) (vs : List Val) : M Val :=
+  match o, vs with
+  | "{}", _ => c.mkSetF k vs
+  | "UNION", [S] => do
+    let members ← asSet S
+    if !members.all Val.isSet then unknown "UNION of values whose elements TLA⁺ leaves open" else
+    match members.mapM (fun m => match m with | .set l => some l | _ => none) with
+    | some ls => c.mkSetF k ls.flatten
+    | none => pure (.lazy (.union members))
+  | "Cardinality", [.set l] => do
+    let m ← c.distinctF k l
+    let _ ← m.mapM fun u => c.eq u u
+    pure (.int m.length)
+  | "\\cup", [.set a, .set b] => c.mkSetF k (a ++ b)
+  | "\\cap", [.set a, B] => do c.mkSetF k (← a.filterM (c.mem · B))
+  | "\\", [.set a, B] => do
+    if !B.isSet then unknown "\\ of a value whose elements TLA⁺ leaves open"
+    else c.mkSetF k (← a.filterM fun v => (! ·) <$> c.mem v B)
+  | _, _ => c.strict o vs
+
+theorem strictS_eq {k} (h : c.EqShape k) : c.strictS k = c.strict := by
+  funext o vs
+  unfold strictS
+  split <;> simp only [c.mkSetF_eq h, c.distinctF_eq h] <;> rfl
+
 /-- `op.strictOp`, its operator found in `strictSet`. -/
-def strictF (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+def strictF (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
   if !strictSet.contains o then unknown s!"the operator {o}" else
   if predicateSet.contains o then boolean (go ()) else go ()
 where
   go (_ : Unit) : M Val := do
     let vs ← args.mapM fun a => operand o (c.ev σ ρ a)
-    c.strict o (← if o == "app" then pure vs else vs.mapM c.force)
+    c.strictS k o (← if o == "app" then pure vs else vs.mapM c.force)
 
-theorem strictF_eq (σ : St) (ρ : Env) (o : String) (args : List Expr) :
-    c.strictF σ ρ o args = op.strictOp c σ ρ o args := by
+theorem strictF_eq {k} (h : c.EqShape k) (σ : St) (ρ : Env) (o : String) (args : List Expr) :
+    c.strictF k σ ρ o args = op.strictOp c σ ρ o args := by
   unfold strictF op.strictOp
   rw [predicate_set]
-  simp [strictSet, Std.HashSet.contains_ofList, strictF.go]
+  simp [strictSet, Std.HashSet.contains_ofList, strictF.go, c.strictS_eq h]
 
 /-- `op` of an operator no definition names: a connective's second side,
 `[A]_v`'s action and `ENABLED`'s states run only where needed. -/
-def opB (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+def opB (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
   match args with
   | [p, a, b] => if o == "IF" then do c.ev σ ρ (if ← guard (c.ev σ ρ p) then a else b)
                  else if o == "$in" then c.ev σ ρ p
-                 else c.strictF σ ρ o args
+                 else c.strictF k σ ρ o args
   | [e] => match o with
     | "'" => if σ.primed then undef "a primed expression primed again"
              else c.ev (.mk σ.cur σ.nxt true) ρ e
@@ -1304,7 +1463,7 @@ def opB (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
         | some f => .bool <$> f σ.cur ρ e
         | none => unknown "ENABLED without a universe of states"
     | "[]" | "<>" => unknown "a temporal formula where a value is needed"
-    | _ => c.strictF σ ρ o args
+    | _ => c.strictF k σ ρ o args
   | [a, v] => match o with
     | "=" | "#" => if a.same v then pure (.bool (o == "=")) else
       predicate o <| bothOpen (operand o (c.ev σ ρ a)) (operand o (c.ev σ ρ v)) fun x y => do
@@ -1317,13 +1476,13 @@ def opB (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
     | "~>" | "WF_" | "SF_" => unknown "a temporal formula where a value is needed"
     | "/\\" | "\\/" | "=>" => .bool <$>
       connectiveL o (c.ev σ ρ a >>= asBool) fun _ => c.ev σ ρ v >>= asBool
-    | _ => c.strictF σ ρ o args
-  | _ => c.strictF σ ρ o args
+    | _ => c.strictF k σ ρ o args
+  | _ => c.strictF k σ ρ o args
 
-theorem opB_eq {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.lookup ρ o = none) :
-    c.opB σ ρ o args = c.op σ ρ o args := by
+theorem opB_eq {k} (h : c.EqShape k) {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.lookup ρ o = none) :
+    c.opB k σ ρ o args = c.op σ ρ o args := by
   rcases args with _ | ⟨p, _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩⟩
-  · simp only [opB, op, hl, strictF_eq]
+  · simp only [opB, op, hl, c.strictF_eq h]
   · unfold opB
     dsimp only
     split
@@ -1337,7 +1496,7 @@ theorem opB_eq {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.look
     case h_6 =>
       unfold op
       simp only [hl]
-      exact c.strictF_eq σ ρ o _
+      exact c.strictF_eq h σ ρ o _
     all_goals simp only [op, hl]
   · unfold opB
     dsimp only
@@ -1349,10 +1508,10 @@ theorem opB_eq {σ : St} {ρ : Env} {o : String} {args : List Expr} (hl : c.look
     case h_11 =>
       unfold op
       simp only [hl]
-      exact c.strictF_eq σ ρ o _
+      exact c.strictF_eq h σ ρ o _
     all_goals simp only [op, hl, connectiveL_eq]
-  · simp only [opB, op, hl, strictF_eq]
-  · simp only [opB, op, hl, strictF_eq]
+  · simp only [opB, op, hl, c.strictF_eq h]
+  · simp only [opB, op, hl, c.strictF_eq h]
 
 /-- `lookup`, the world's definitions read from `t`. -/
 def lookupT (t : Std.HashMap String Def) (ρ : Env) (x : String) : Option Def := ρ.lookup x <|> t[x]?
@@ -1376,39 +1535,39 @@ theorem argT_eq {t} (ht : c.Table t) (ρ : Env) : argT t ρ = c.arg ρ := by
   cases e <;> (simp only [argT, lookupT_eq c ht]; try rfl)
 
 /-- `op`, its operator looked up once, in `t`. -/
-def opT (t : Std.HashMap String Def) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
+def opT (t : Std.HashMap String Def) (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
   match lookupT t ρ o with
   | some (.op ps body ρ') =>
     if ps.length != args.length then undef s!"{o} applied to {args.length} arguments"
     else c.ev σ (ps.zip (args.map (argT t ρ)) ++ ρ') body
   | some _ => undef s!"{o} applied to arguments, though it takes none"
-  | none => c.opB σ ρ o args
+  | none => c.opB k σ ρ o args
 
-theorem opT_eq {t} (ht : c.Table t) : c.opT t = c.op := by
+theorem opT_eq {t k} (ht : c.Table t) (h : c.EqShape k) : c.opT t k = c.op := by
   funext σ ρ o args
   unfold opT
   rw [lookupT_eq c ht, argT_eq c ht]
   cases hl : c.lookup ρ o with
-  | none => exact opB_eq c hl
+  | none => exact opB_eq c h hl
   | some d => cases d <;> simp [op, hl]
 
 /-- `eval`, through `opT` and `binderF`. -/
-def evalT (t : Std.HashMap String Def) (σ : St) (ρ : Env) : Expr → M Val
+def evalT (t : Std.HashMap String Def) (k : Nat) (σ : St) (ρ : Env) : Expr → M Val
   | .name x => match lookupT t ρ x with
     | some (.val v) => pure v
     | some (.expr d ρ') => c.ev σ ρ' d
     | some (.op [] d ρ') => c.ev σ ρ' d
     | some (.op ..) => undef s!"the operator {x} without its arguments"
     | none => if c.w.vars.contains x then var σ x else constant x
-  | .op o args => c.opT t σ ρ o args
-  | .bind b x s body => do c.binderF σ ρ b x (← c.ev σ ρ s >>= c.force) body
+  | .op o args => c.opT t k σ ρ o args
+  | .bind b x s body => do c.binderF k σ ρ b x (← c.ev σ ρ s >>= c.force) body
   | e => c.eval σ ρ e
 
-theorem evalT_eq {t} (ht : c.Table t) : c.evalT t = c.eval := by
+theorem evalT_eq {t k} (ht : c.Table t) (h : c.EqShape k) : c.evalT t k = c.eval := by
   funext σ ρ e
   cases e <;> first
     | (simp only [evalT, lookupT_eq c ht]; rfl)
-    | simp [evalT, eval, opT_eq c ht, binderF_eq]
+    | simp [evalT, eval, opT_eq c ht h, binderF_eq c h]
 
 end Ctx
 
@@ -1445,7 +1604,7 @@ def tieT (O : Oracle) (w : World) (t : Std.HashMap String Def) : Nat → Ctx
     { O, w, ev := fun _ _ _ => deep, mem := fun _ _ => deep, eq := fun _ _ => deep, app := fun _ _ => deep }
   | n + 1 =>
     let c := tieT O w t n
-    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t σ ρ e, mem := c.memberA (n != 0), eq := c.equalS n, app := c.apply }
+    { O, w, ev := fun σ ρ e => canonFast <$> c.evalT t n σ ρ e, mem := c.memberA (n != 0) n, eq := c.equal, app := c.apply }
 
 /-- `tie`, its world's definitions read from a table built once. -/
 def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) n
@@ -1465,8 +1624,8 @@ def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := tieT O w (table w.defs) 
   induction n with
   | zero => rfl
   | succ n ih =>
-    simp only [tieT, ← ih, Ctx.evalT_eq _ (ht n), canonFast_eq,
-      Ctx.memberA_eq _ (ha n), equalS_tie]
+    simp only [tieT, ← ih, Ctx.evalT_eq _ (ht n) (eqShape_tie O w n), canonFast_eq,
+      Ctx.memberA_eq _ (ha n) (eqShape_tie O w n)]
     rfl
 
 end Ref
