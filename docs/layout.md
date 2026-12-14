@@ -99,6 +99,21 @@ the engine expands is as safe, a wrong guess costing a restart and never
 a wrong answer. That reaches the variables TypeOK leaves out, as long as
 their values keep a fixed shape (not a sequence that grows).
 
+## Representations
+
+A value is more than its TLA⁺ meaning: the store keeps how it is written
+(encode's tags: an interval or a set, a tuple, a function of an interval,
+another function, a record; a record's field order; an empty interval's
+bounds), and TLC's errors and Manyan's output follow it. So a layout packs
+the tag with the value (two bits a function, one a set), learns a
+function's keys and an empty interval's bounds from the first value it
+packs, and refuses a value written otherwise. `MANYAN_LAYOUT=check` packs
+every state the search stores, unpacks it, and compares the bytes with
+encode's: on the 64 of the 69 fully laid-out models that finish in 120 s
+and 1500 MB, 17,574,959 states and 251 variables, none refused and none
+unpacked wrong. MCBoulanger needed both the tags (its `unchecked` holds
+tuples and functions of `1..3`) and the empty interval (`1..0`).
+
 ## Plan
 
 1. **Infer layouts**, and print them with a diagnostic option; count how

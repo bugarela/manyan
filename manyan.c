@@ -18120,8 +18120,12 @@ static void encode_state(Buf *b, Value **st) {
     }
 }
 
+static int layout_checking;
+static void layout_check(Value **st);
+
 static Buf add_one;   /* the state's values go in the store before it */
 static int add_state(Value **st, uint64_t fp, int parent, int action, int depth) {
+    if (layout_checking) layout_check(st);
     add_one.n = 0;
     encode_state(&add_one, st);
     return add_record(store_put(add_one.s, add_one.n), fp, parent, action, depth);
@@ -39541,7 +39545,8 @@ static int check_model(const ManyanOptions *o) {
     }
     split_next();
     handler = NULL;
-    if (getenv("MANYAN_LAYOUT")) { layout_report(); return MANYAN_OK; }
+    if (getenv("MANYAN_LAYOUT") && !strcmp(getenv("MANYAN_LAYOUT"), "check")) layout_infer(), layout_checking = 1;
+    else if (getenv("MANYAN_LAYOUT")) { layout_report(); return MANYAN_OK; }
     if (o->dump && !o->simulate) {
         if (!(dump_file = fopen(o->dump, "w+b"))) { fprintf(stderr, "manyan: cannot write %s\n", o->dump); return MANYAN_ERROR; }
         dump_actions = o->dump_actions;
@@ -39561,6 +39566,7 @@ static int check_model(const ManyanOptions *o) {
     }
     if (loading) return MANYAN_OK;
     status = o->symbolic ? symbolic() : o->simulate ? simulate(o) : search();
+    if (layout_checking) layout_check_report();
     handler = NULL;
     if (dump_file) dump_close();
     stop_workers();

@@ -16,7 +16,19 @@ typedef struct Layout {
     Value **names;         /* LY_REC: its fields' names */
     struct Layout **sub;   /* LY_FCN, LY_SUBSET: one; LY_REC: one per field */
     int64_t bits;          /* a value's, packed */
+    /* A value's representation is part of it, as encode writes it: a
+       function's tag (a tuple, a function of an interval, another, a
+       record) and a set's (an interval or not) are packed with it, a
+       function's keys are those of the first one packed, and a value
+       whose keys or atoms are written otherwise does not pack. */
+    struct LyEnc *keys;    /* LY_FCN, LY_REC: the keys of the first packed that is not a tuple */
+    int *perm;             /* LY_REC: the field of each key */
+    struct LyEnc *canon;   /* LY_ATOM: each rank's value, encoded, once packed */
+    int empty;             /* LY_SUBSET: an empty interval packed, from elo to ehi */
+    int64_t elo, ehi;
 } Layout;
+
+typedef struct LyEnc { char *s; int n; } LyEnc;
 
 static Layout **layouts;   /* each variable's, NULL if none */
 static const char **layout_why;   /* why a variable has none */
@@ -48,12 +60,13 @@ static Layout *ly_of(Value *s, const char **why) {
         l->univ = enumerate(s->u.l.a);
         l->sub = xcalloc(1, sizeof *l->sub);
         l->sub[0] = e;
-        l->bits = n * e->bits;
+        l->bits = 2 + n * e->bits;
         return l;
     }
     if (s->kind == V_LAZY && s->lazy == L_RCDSET) {
         Layout *l = ly_new(LY_REC, s->n);
         l->names = s->u.l.names;
+        l->bits = 2;
         l->sub = xcalloc((size_t)s->n, sizeof *l->sub);
         for (int i = 0; i < s->n; i++) {
             if (!(l->sub[i] = ly_of(s->u.l.names[s->n + i], why))) return NULL;
@@ -68,7 +81,7 @@ static Layout *ly_of(Value *s, const char **why) {
         Layout *l = ly_new(LY_SUBSET, e->n);
         l->sub = xcalloc(1, sizeof *l->sub);
         l->sub[0] = e;
-        l->bits = e->n;
+        l->bits = 1 + e->n;
         return l;
     }
     if (set_is_infinite(s)) { *why = "an infinite set"; return NULL; }
@@ -115,12 +128,16 @@ static void ly_print(Layout *l, Buf *b) {
     }
 }
 
-/* MANYAN_LAYOUT=print: each variable's layout, and how many have one. */
-static void layout_report(void) {
+static void layout_infer(void) {
     layouts = xcalloc((size_t)nvars + 1, sizeof *layouts);
     layout_why = xcalloc((size_t)nvars + 1, sizeof *layout_why);
     for (int i = 0; i < nvars; i++) layout_why[i] = "no conjunct x \\in S of an invariant";
     for (int i = 0; i < ninvariants; i++) ly_walk(invariants[i].expr, 0);
+}
+
+/* MANYAN_LAYOUT=print: each variable's layout, and how many have one. */
+static void layout_report(void) {
+    layout_infer();
     int have = 0;
     int64_t bits = 0;
     for (int i = 0; i < nvars; i++) {
@@ -130,4 +147,173 @@ static void layout_report(void) {
         xfree(b.s);
     }
     printf("layout: %d of %d variables, %lld bits\n", have, nvars, (long long)bits);
+}
+
+/* ---------------------------------------------------------------- packing */
+
+static Buf ly_buf;
+
+static LyEnc ly_enc(Value *v) {
+    Buf b = {0};
+    encode(&b, v);
+    return (LyEnc){b.s, (int)b.n};
+}
+
+static int ly_same(LyEnc e, Value *v) {
+    ly_buf.n = 0;
+    encode(&ly_buf, v);
+    return e.n == (int)ly_buf.n && !memcmp(e.s, ly_buf.s, (size_t)e.n);
+}
+
+static void ly_put(uint64_t *w, int64_t *at, int64_t width, uint64_t v) {
+    for (int64_t k = 0; k < width; k++, (*at)++) if (v >> k & 1) w[*at >> 6] |= (uint64_t)1 << (*at & 63);
+}
+
+static uint64_t ly_get(const uint64_t *w, int64_t *at, int64_t width) {
+    uint64_t v = 0;
+    for (int64_t k = 0; k < width; k++, (*at)++) if (w[*at >> 6] >> (*at & 63) & 1) v |= (uint64_t)1 << k;
+    return v;
+}
+
+/* v's rank in atom l, as packed before: -1 if it has none. */
+static int ly_rank(Layout *l, Value *v) {
+    int lo = 0, hi = l->n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, c = vcmp(v, l->univ->u.set.elems[mid]);
+        if (c == 0) {
+            if (!l->canon) l->canon = xcalloc((size_t)l->n, sizeof *l->canon);
+            if (!l->canon[mid].s) l->canon[mid] = ly_enc(v);
+            else if (!ly_same(l->canon[mid], v)) return -1;
+            return mid;
+        }
+        if (c < 0) hi = mid - 1;
+        else lo = mid + 1;
+    }
+    return -1;
+}
+
+static int ly_pack(Layout *l, Value *v, uint64_t *w, int64_t *at) {
+    switch (l->kind) {
+    case LY_ATOM: {
+        int r = ly_rank(l, v);
+        if (r < 0) return 0;
+        ly_put(w, at, l->bits, (uint64_t)r);
+        return 1;
+    }
+    case LY_SUBSET: {
+        int interval = v->kind == V_INTERVAL;
+        if (interval && v->u.range.hi < v->u.range.lo) {   /* its bounds are the first one's */
+            if (!l->empty) l->empty = 1, l->elo = v->u.range.lo, l->ehi = v->u.range.hi;
+            else if (l->elo != v->u.range.lo || l->ehi != v->u.range.hi) return 0;
+        }
+        if (!interval && !is_set(v)) return 0;
+        if (!interval) v = enumerate(v);
+        ly_put(w, at, 1, (uint64_t)interval);
+        for (int64_t k = 0, n = interval ? v->u.range.hi - v->u.range.lo + 1 : v->n; k < n; k++) {
+            int r = ly_rank(l->sub[0], interval ? mk_int(v->u.range.lo + k) : v->u.set.elems[k]);
+            if (r < 0) return 0;
+            w[(*at + r) >> 6] |= (uint64_t)1 << ((*at + r) & 63);
+        }
+        *at += l->n;
+        return 1;
+    }
+    default: {
+        if ((v->kind != V_FCN && v->kind != V_TUPLE) || v->n != l->n) return 0;
+        int tag = v->kind == V_TUPLE || v->n == 0 ? 0 : v->range && v->made != MADE_RECORD ? 1 : v->made == MADE_RECORD ? 3 : 2;   /* of "TNFR" */
+        if (tag == 0 && l->kind == LY_REC) return 0;
+        if (tag && !l->keys) {
+            if (l->kind == LY_REC) {
+                l->perm = xcalloc((size_t)l->n, sizeof *l->perm);
+                for (int j = 0; j < l->n; j++) {
+                    int f = 0;
+                    while (f < l->n && !veq(l->names[f], v->u.fcn.keys[j])) f++;
+                    if (f == l->n) return 0;
+                    l->perm[j] = f;
+                }
+            }
+            l->keys = xcalloc((size_t)l->n, sizeof *l->keys);
+            for (int j = 0; j < l->n; j++) l->keys[j] = ly_enc(v->u.fcn.keys[j]);
+        } else if (tag) for (int j = 0; j < l->n; j++) if (!ly_same(l->keys[j], v->u.fcn.keys[j])) return 0;
+        ly_put(w, at, 2, (uint64_t)tag);
+        for (int j = 0; j < l->n; j++)
+            if (!ly_pack(l->kind == LY_FCN ? l->sub[0] : l->sub[l->perm[j]], v->u.fcn.vals[j], w, at)) return 0;
+        return 1;
+    }
+    }
+}
+
+/* The value packed at *at, as encode writes it. */
+static void ly_emit(Layout *l, const uint64_t *w, int64_t *at, Buf *b) {
+    switch (l->kind) {
+    case LY_ATOM: {
+        LyEnc e = l->canon[ly_get(w, at, l->bits)];
+        buf_add(b, e.s, (size_t)e.n);
+        return;
+    }
+    case LY_SUBSET: {
+        int interval = (int)ly_get(w, at, 1), n = 0, lo = -1, hi = -1;
+        for (int r = 0; r < l->n; r++)
+            if (w[(*at + r) >> 6] >> ((*at + r) & 63) & 1) n++, hi = r, lo = lo < 0 ? r : lo;
+        if (interval) {
+            put_tagged(b, 'I', n ? l->sub[0]->univ->u.set.elems[lo]->u.i : l->elo);
+            put_int(b, n ? l->sub[0]->univ->u.set.elems[hi]->u.i : l->ehi);
+            *at += l->n;
+            return;
+        }
+        put_tagged(b, 'S', n);
+        for (int r = 0; r < l->n; r++)
+            if (w[(*at + r) >> 6] >> ((*at + r) & 63) & 1) buf_add(b, l->sub[0]->canon[r].s, (size_t)l->sub[0]->canon[r].n);
+        *at += l->n;
+        return;
+    }
+    default: {
+        char tag = "TNFR"[ly_get(w, at, 2)];
+        put_tagged(b, tag, l->n);
+        for (int j = 0; j < l->n; j++) {
+            if (tag != 'T') buf_add(b, l->keys[j].s, (size_t)l->keys[j].n);
+            ly_emit(l->kind == LY_FCN ? l->sub[0] : l->sub[l->perm[j]], w, at, b);
+        }
+    }
+    }
+}
+
+/* MANYAN_LAYOUT=check: each state stored packed and unpacked again, which
+   must give what encode gives; counted, and reported as the search ends. */
+static int layout_checking;
+static long ly_checked, *ly_misses, *ly_wrong;
+
+static void layout_check(Value **st) {
+    if (!ly_misses) ly_misses = xcalloc((size_t)nvars + 1, sizeof *ly_misses), ly_wrong = xcalloc((size_t)nvars + 1, sizeof *ly_wrong);
+    ly_checked++;
+    Buf got = {0}, want = {0};
+    for (int i = 0; i < nvars; i++) {
+        Layout *l = layouts[i];
+        if (!l) continue;
+        uint64_t *w = xcalloc((size_t)(l->bits + 64) / 64, sizeof *w);
+        int64_t at = 0;
+        EvalState es = eval_save();
+        sigjmp_buf here, *was = handler;
+        int silent = silent_errors, ok;
+        handler = &here, silent_errors = 1;
+        if (sigsetjmp(here, 0)) { eval_restore(es); error_reset(); ok = 0; }
+        else ok = ly_pack(l, st[i], w, &at);
+        handler = was, silent_errors = silent;
+        if (!ok) ly_misses[i]++;
+        else {
+            got.n = want.n = 0;
+            at = 0;
+            ly_emit(l, w, &at, &got);
+            encode(&want, st[i]);
+            if (got.n != want.n || memcmp(got.s, want.s, got.n)) ly_wrong[i]++;
+        }
+        xfree(w);
+    }
+    xfree(got.s);
+    xfree(want.s);
+}
+
+static void layout_check_report(void) {
+    fprintf(stderr, "layout check: %ld states\n", ly_checked);
+    for (int i = 0; i < nvars; i++)
+        if (layouts[i]) fprintf(stderr, "layout check %s: %ld not packed, %ld unpacked wrong\n", S(vars[i]->name), ly_misses ? ly_misses[i] : 0, ly_wrong ? ly_wrong[i] : 0);
 }
