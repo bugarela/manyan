@@ -24686,6 +24686,8 @@ static int ly_elements(Ln *d, int64_t *ids, int cap) {
     return n;
 }
 
+static int ly_assign_holds(Ln *s);
+
 /* s, a statement, as a formula: as gen tests it (by), or as gen_cont
    evaluates it once every variable is assigned. They differ in the order
    \A takes its bindings, which says which error comes first. */
@@ -24705,7 +24707,8 @@ static int ly_formula_by(Ln *s, int by_gen) {
         }
         return 1;
     }
-    default: ly_fail();   /* x' = e of an assigned x, and \E, as formulas: the engine's */
+    case SN_ASSIGN: if (!ly_assigned[s->k]) ly_fail(); return ly_assign_holds(s);
+    default: ly_fail();   /* \E as a formula: the engine's */
     }
 }
 
@@ -24752,11 +24755,9 @@ static int ly_value_id(Ln *x) {
     return x->t == LT_ID ? (int)v : lid(x->t == LT_B ? BOOLV(v) : mk_int(v));
 }
 
-static void ly_assign(Ln *s, LyK *k) {
-    int var = (int)s->k;
-    if (ly_assigned[var]) ly_fail();   /* then a formula, x' = e: the engine's */
-    Layout *l = layouts[var];
-    uint64_t *w = ly_next[var];
+/* Writes the value x' = e gives x, of s, at w. */
+static void ly_assign_to(Ln *s, uint64_t *w) {
+    Layout *l = layouts[s->k];
     Ln *r = s->a[0];
     memset(w, 0, sizeof(uint64_t) * (size_t)((l->bits + 63) / 64));
     if (r->op == LN_EXCEPT || r->op == LN_WITH || r->t == LT_P) {
@@ -24785,6 +24786,29 @@ static void ly_assign(Ln *s, LyK *k) {
             }
         }
     } else ly_write_value(l, w, 0, r);
+}
+
+/* x' = e of an x assigned, a formula: whether e's value is x's. */
+static int ly_assign_holds(Ln *s) {
+    Layout *l = layouts[s->k];
+    size_t n = (size_t)(l->bits + 63) / 64;
+    uint64_t w[8];
+    if (n > 8 || s->a[0]->op == LN_EXCEPT) ly_fail();   /* EXCEPT writes in the successor's words */
+    ly_assign_to(s, w);
+    if (!memcmp(w, ly_next[s->k], n * sizeof *w)) return 1;   /* the same words: the same value */
+    if (l->kind != LY_ATOM) ly_fail();   /* others may be equal: the engine's */
+    int64_t at = 0, bt = 0;
+    int a = ly_rid(l, (int)ly_get(w, &at, l->bits)), b = ly_rid(l, (int)ly_get(ly_next[s->k], &bt, l->bits));
+    return ly_ids_equal(a, b);   /* as veq: its error the engine's */
+}
+
+static void ly_assign(Ln *s, LyK *k) {
+    int var = (int)s->k;
+    if (ly_assigned[var]) {   /* a formula, x' = e */
+        if (ly_assign_holds(s)) ly_cont(k);
+        return;
+    }
+    ly_assign_to(s, ly_next[var]);
     ly_assigned[var] = 1, ly_nassigned++;
     ly_cont(k);
     ly_assigned[var] = 0, ly_nassigned--;
