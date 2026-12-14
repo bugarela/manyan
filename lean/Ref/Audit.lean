@@ -61,6 +61,8 @@ namespace Ref
 #assert_axioms sem_agree sem_mono
 -- What `ref` runs is `tie`: `tieFast` only skips work whose answer is decided, and looks names up in tables (`Ref/Fast.lean`).
 #assert_axioms tie_fast canon_fast
+-- A model's context is `tie`'s, its definitions of constant level evaluated once, as TLC does (`Ref/Check.lean`).
+#assert_axioms modelCtx_fast
 -- Two values of one shape in order, compared deep enough, are `=` where they are the same value.
 #assert_axioms equal_shape
 -- `X \in SUBSET S` of sets in order of one shape is `X` a sublist of `S`, without the subsets of `S`.

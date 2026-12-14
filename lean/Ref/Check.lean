@@ -5,6 +5,8 @@ import Ref.Parse
 import Ref.Behavior
 import Ref.Canon
 import Ref.Gen
+import Ref.Mono
+import Ref.Const
 
 /-!
 # What a model's verdict is
@@ -29,6 +31,83 @@ namespace Ref
 def fuel : Nat := 10000
 
 def world (O : Oracle) (w : World) : Ctx := tie O w fuel
+
+/-- The context a model is checked in. -/
+def modelCtx (w : World) : Ctx := world .exec w
+
+/-- The value in `c` of a definition of constant level, where it has one. -/
+def constVal (c : Ctx) : Def → Option Val
+  | .expr e ρ | .op [] e ρ => if c.constLevel 100 ρ e then (c.ev .empty ρ e).toOption else none
+  | _ => none
+
+/-- The depth a model's constants are evaluated at, once: deep enough for
+any, and below the depths a model asks them at, where they have the same
+value (`sem_mono`). -/
+def constDepth : Nat := fuel / 2
+
+/-- `tie .exec w n`, the definitions of constant level evaluated once at
+depth `b`, as TLC evaluates them, each value the same at every depth above
+(`sem_mono`) and in every state (`tie_const`). -/
+def constsTie (w : World) (b n : Nat) : Ctx :=
+  let base := tieUp .exec w (table w.defs) (namesOf w) 0 (tie0 .exec w, none) b
+  let ns := table (w.defs.map fun p => (p.1, p.2, constVal base.1 p.2))
+  (tieUp .exec w (table w.defs) ns b base (n - b)).1
+
+theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n = tie .exec w n := by
+  have hb : tieUp .exec w (table w.defs) (namesOf w) 0 (tie0 .exec w, none) b = tieBelow .exec w b := by
+    have := tieUp_eq (fun m _ => namesOf_names .exec w m) b (O := .exec) (w := w) (b := 0)
+    rw [Nat.zero_add] at this
+    exact this
+  have hn : ∀ m, b ≤ m →
+      (tie .exec w m).Names (table (w.defs.map fun p => (p.1, p.2, constVal (tie .exec w b) p.2))) := by
+    intro m hm x
+    simp only [table_get, lookup_map _ x, Option.map_map, tie_w]
+    refine ⟨by cases w.defs.lookup x <;> rfl, fun d v h σ => ?_⟩
+    cases hd : w.defs.lookup x with
+    | none => rw [hd] at h; cases h
+    | some d' =>
+      rw [hd] at h
+      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      have hv : ∀ {e ρ'}, (tie .exec w b).constLevel 100 ρ' e = true →
+          ((tie .exec w b).ev .empty ρ' e).toOption = some v → (tie .exec w m).ev σ ρ' e = .ok v := by
+        intro e ρ' hl ho
+        have hok : (tie .exec w b).ev .empty ρ' e = .ok v := by
+          revert ho; cases (tie .exec w b).ev .empty ρ' e <;> simp [Except.toOption]
+        have hm' := sem_mono .exec w mono_exec hm .empty ρ' e
+        simp only [sem, hok, Refines] at hm'
+        rw [← hm']
+        exact tie_const .exec w m 100 ρ' e
+          ((Ctx.constLevel_w (c1 := tie .exec w b) (c2 := tie .exec w m) (by rw [tie_w, tie_w])) ▸ hl) _ _
+      cases d' with
+      | expr e ρ' =>
+        simp only [constVal] at h
+        split at h
+        · next hl => exact hv hl h
+        · cases h
+      | op ps e ρ' =>
+        cases ps with
+        | nil =>
+          simp only [constVal] at h
+          split at h
+          · next hl => exact hv hl h
+          · cases h
+        | cons => cases h
+      | val => cases h
+  have := tieUp_eq hn (n - b) (b := b)
+  rw [Nat.add_sub_cancel' hle] at this
+  have h1 : (tieBelow .exec w b).1 = tie .exec w b := rfl
+  unfold constsTie
+  simp only [hb, h1]
+  rw [this]
+  rfl
+
+/-- `modelCtx`, its constants evaluated once (`constsTie`). -/
+def modelCtxFast (w : World) : Ctx := constsTie w constDepth fuel
+
+@[csimp] theorem modelCtx_fast : @modelCtx = @modelCtxFast := by
+  funext w
+  exact (constsTie_eq w (by unfold constDepth; omega)).symm
 
 /-- The names an expression mentions. -/
 partial def Expr.names : Expr → List String
@@ -1005,7 +1084,7 @@ def mkModel (m : Module) (cfg : Config) (univ : Option Expr) : M Model := do
     | none => pure []
   let w := { w with states := univ.map fun _ => states }
   let w := if univ.isSome then w else { w with enabled := some (enabledAt (world .exec w)) }
-  let c := world .exec w
+  let c := modelCtx w
   let vars := Expr.op "<<>>" (m.vars.map .name)
   let (init, box, next, fairness) ← match cfg.spec, cfg.init, cfg.next with
     | some s, _, _ => do
