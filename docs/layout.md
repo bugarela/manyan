@@ -170,9 +170,21 @@ gave it back.
 - **Unpacking.** A packed value is unpacked once for its bytes and kept,
   as an interned one is: the search's until ids_arena is let go, liveness's
   until its decoded states are.
-- **Emitting.** A successor whose fingerprint is known is only counted;
-  a new one whose invariants lower and hold on its words is added as its
-  words; any other is unpacked and given to next_emit.
+- **Packing** takes only values of the set a layout came from: a
+  function's keys must be that set's domain, in its order, a tuple's
+  `1..n`. So the conjunct `x \in S` a layout was taken from lowers to
+  TRUE.
+- **Checks.** Constraints, then invariants, lower as expressions do, a
+  definition without parameters shared and computed once a state, as
+  fr_kept does. An `=` or `\in` of an atom slot and a constant is decided
+  by the slot's rank, each rank's answer kept once found. `=` of values of
+  other kinds is veq's, kept by the pair.
+- **Emitting**, as next_emit does. A successor whose fingerprint is known
+  is only counted. A new one whose constraints and invariants hold on its
+  words is added as its words. One a constraint is false of is outside the
+  model: counted, its invariants checked the first time it is found (kept
+  by fingerprint and a hash of its words). Any other is unpacked and given
+  to next_emit. `MANYAN_LAYOUT_STATS` counts each kind.
 - **Filters.** `\E m \in S : P(m) /\ ...` over a subset, P reading only m,
   remembers for each element of S's universe whether P holds, and skips
   those where it does not: the engine finds P false there and goes on.

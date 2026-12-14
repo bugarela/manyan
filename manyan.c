@@ -22472,7 +22472,9 @@ typedef struct Layout {
        function's tag (a tuple, a function of an interval, another, a
        record) and a set's (an interval or not) are packed with it, a
        function's keys are those of the first one packed, and a value
-       whose keys or atoms are written otherwise does not pack. */
+       whose keys or atoms are written otherwise does not pack. A value
+       packs only if it is of the set the layout was taken from: a
+       function's keys are that set's domain, a tuple's too. */
     struct LyEnc *keys;    /* LY_FCN, LY_REC: the keys of the first packed that is not a tuple */
     int *perm;             /* LY_REC: the field of each key */
     struct LyEnc *canon;   /* LY_ATOM: each rank's value, encoded, once packed */
@@ -22490,6 +22492,7 @@ typedef struct LyEnc { char *s; int n; } LyEnc;
 
 static Layout **layouts;   /* each variable's, NULL if none */
 static const char **layout_why;   /* why a variable has none */
+static Expr **layout_from;        /* the conjunct x \in S or x \subseteq S it was taken from: true of every state that packs */
 
 static int ly_width(int64_t n) { int b = 0; while (((int64_t)1 << b) < n) b++; return b; }
 
@@ -22561,7 +22564,7 @@ static void ly_conjunct(Expr *e, int subset) {
     Layout *l = subset ? ly_of(&(Value){.kind = V_LAZY, .lazy = L_SUBSET, .u.l.a = s}, &why) : ly_of(s, &why);
     handler = was;
     eval_restore(es);
-    if (l) layouts[i] = l, layout_why[i] = NULL;
+    if (l) layouts[i] = l, layout_why[i] = NULL, layout_from[i] = e;
     else layout_why[i] = why;
 }
 
@@ -22589,6 +22592,7 @@ static void ly_print(Layout *l, Buf *b) {
 static void layout_infer(void) {
     layouts = xcalloc((size_t)nvars + 1, sizeof *layouts);
     layout_why = xcalloc((size_t)nvars + 1, sizeof *layout_why);
+    layout_from = xcalloc((size_t)nvars + 1, sizeof *layout_from);
     for (int i = 0; i < nvars; i++) layout_why[i] = "no conjunct x \\in S of an invariant";
     for (int i = 0; i < ninvariants; i++) ly_walk(invariants[i].expr, 0);
 }
@@ -22690,6 +22694,11 @@ static int ly_pack(Layout *l, Value *v, uint64_t *w, int64_t *at) {
         if ((v->kind != V_FCN && v->kind != V_TUPLE) || v->n != l->n) return 0;
         int tag = v->kind == V_TUPLE || v->n == 0 ? 0 : v->range && v->made != MADE_RECORD ? 1 : v->made == MADE_RECORD ? 3 : 2;   /* of "TNFR" */
         if (tag == 0 && l->kind == LY_REC) return 0;
+        if (tag == 0)   /* a tuple: of a domain 1..n */
+            for (int j = 0; j < l->n; j++) {
+                Value *k = l->univ->u.set.elems[j];
+                if (k->kind != V_INT || k->u.i != j + 1) return 0;
+            }
         if (tag && !l->keys) {
             if (l->kind == LY_REC) {
                 l->perm = xcalloc((size_t)l->n, sizeof *l->perm);
@@ -22700,6 +22709,8 @@ static int ly_pack(Layout *l, Value *v, uint64_t *w, int64_t *at) {
                     l->perm[j] = f;
                 }
             }
+            if (l->kind == LY_FCN)
+                for (int j = 0; j < l->n; j++) if (!veq(v->u.fcn.keys[j], l->univ->u.set.elems[j])) return 0;   /* the domain's, in its order */
             l->keys = xcalloc((size_t)l->n, sizeof *l->keys);
             for (int j = 0; j < l->n; j++) l->keys[j] = ly_enc(v->u.fcn.keys[j]);
         } else if (tag) for (int j = 0; j < l->n; j++) if (!ly_same(l->keys[j], v->u.fcn.keys[j])) return 0;
@@ -23102,6 +23113,8 @@ enum {
        the successor, from LN_TARGET, and its value), a subset with ids added */
     LN_EXCEPT, LN_WITH, LN_TARGET,
     LN_TOBOOL,   /* an id's Boolean */
+    LN_KEPT,     /* a[0], a definition without parameters that checks share: its value for the state, kept */
+    LN_RANK,     /* a[1], an LN_EQ or LN_INSET of a[0], an atom read, and a constant: by a[0]'s rank, kept in tab */
     LN_ELEMS     /* the elements of the set a[0], an id, as a domain */
 };
 /* An action lowered: the generator's ways (gen_untracked) over statements,
@@ -23130,6 +23143,8 @@ struct Ln {
     int nfilt;
     uint64_t *fyes, *fno;
     int **lists;         /* LN_ELEMS: each set's elements' ids, by its id, where tab holds their number + 1 */
+    unsigned stamp;      /* LN_KEPT: the state its value k2 is of */
+    int k2;
 };
 
 /* A failure lowering, or running lowered code: the action is not
@@ -23213,8 +23228,11 @@ static int ly_free(Expr *e, Ctx c, LyEnv *env, LyEnv **in, int depth) {
     }
     case K_CALL: {
         Def *d = e->def;
+        Ctx at = c;
+        LyEnv *within = env;
+        if (d->replacement) d = d->replacement, at = (Ctx){NULL, NULL}, within = NULL;   /* the configuration's, of the root module */
         if (d->replacement || d->kind != D_OP || d->local || (d->native && impure_native(d))) return 0;
-        if (d->kind == D_OP && !d->native && (d->recursive || !d->body || !ly_free(d->body, c, env, in, depth + 1))) return 0;
+        if (!d->native && (d->recursive || !d->body || !ly_free(d->body, at, within, in, depth + 1))) return 0;
         break;
     }
     case X_NUM: case X_STR: case X_BOOL: case X_SETENUM: case X_TUPLE: case X_RECORD: case X_RCDSET: case X_FCNSET:
@@ -23345,8 +23363,28 @@ static Ln *ly_bound(Def *d, Ctx c, LyEnv *env) {
     ly_fail();
 }
 
+/* While the checks lower: each definition without parameters they call,
+   lowered once and shared, as fr_kept shares the engine's. */
+static Def **ly_shared_defs;
+static Ln **ly_shared;
+static int ly_nshared, ly_sharing;
+static unsigned ly_stamp;   /* the successor the checks run on */
+
 static Ln *ly_call(Def *d, Expr **args, int n, Ctx c, LyEnv *env, Expr *e) {
     if (d->kind != D_OP || d->native || d->recursive || d->nparams != n || !d->body) return ly_generic(e, c, env);
+    if (ly_sharing && !n && !c.inst && d->local != 2) {
+        for (int i = 0; i < ly_nshared; i++) if (ly_shared_defs[i] == d) return ly_shared[i];
+        Ln *x = ly_lower(d->body, c, env);
+        if (x->t == LT_B) {
+            Ln *k = ln_new(LN_KEPT, LT_B, 1);
+            k->a[0] = x;
+            x = k;
+        }
+        ly_shared_defs = xrealloc(ly_shared_defs, sizeof *ly_shared_defs * (size_t)(ly_nshared + 1));
+        ly_shared = xrealloc(ly_shared, sizeof *ly_shared * (size_t)(ly_nshared + 1));
+        ly_shared_defs[ly_nshared] = d, ly_shared[ly_nshared++] = x;
+        return x;
+    }
     for (int i = 0; i < n; i++) if (d->params[i]->arity) ly_fail();
     LyEnv *inner = env;
     for (int i = 0; i < n; i++) {
@@ -23471,8 +23509,28 @@ static void ly_filter(Ln *q, Ln **conj, int n, int stmt) {
     q->fyes = xcalloc(words, sizeof(uint64_t)), q->fno = xcalloc(words, sizeof(uint64_t));
 }
 
+/* x, an = or \in of an atom read and a constant, as a test of its rank. */
+static Ln *ly_by_rank(Ln *x) {
+    Ln *a = x->a[0], *b = x->a[1];
+    if (a->op != LN_READ || a->l->kind != LY_ATOM || b->op != LN_CONST || (x->op == LN_EQ && b->t != LT_ID)) return x;
+    Ln *r = ln_new(LN_RANK, LT_B, 2);
+    r->a[0] = a, r->a[1] = x, r->l = a->l;
+    r->ntab = a->l->n;
+    r->tab = xcalloc((size_t)r->ntab + 1, sizeof(int));
+    return r;
+}
+
 static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
     Ln *x, *a, *b;
+    switch (e->kind) {
+    case K_IN: case K_SUBSETEQ:   /* a conjunct a layout was taken from: its variable's value is packed */
+        if (!c.inst && e->args[0]->kind == K_DECL && e->args[0]->def->kind == D_VAR && e->args[0]->def->var_index >= 0
+            && layout_from[e->args[0]->def->var_index] == e)
+            return ln_const(LT_B, 1);
+        break;
+    default:
+        break;
+    }
     switch (e->kind) {
     case X_AT:
         if (!ly_at) ly_fail();
@@ -23539,7 +23597,14 @@ static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
         if (x->a[0]->t == LT_P || x->a[1]->t == LT_P) ly_fail();
         if ((x->a[0]->t == LT_I) != (x->a[1]->t == LT_I)) x->a[0] = ly_int(x->a[0]), x->a[1] = ly_int(x->a[1]);
         if ((x->a[0]->t == LT_B) != (x->a[1]->t == LT_B)) ly_fail();
-        return x;
+        if (x->a[1]->op == LN_READ && x->a[0]->op == LN_CONST) a = x->a[0], x->a[0] = x->a[1], x->a[1] = a;
+        if (e->kind == K_NEQ) {
+            x->op = LN_EQ;
+            Ln *not = ln_new(LN_NOT, LT_B, 1);
+            not->a[0] = ly_by_rank(x);
+            return not;
+        }
+        return ly_by_rank(x);
     case K_IN: case K_NOTIN: {
         a = ly_val(ly_lower(e->args[0], c, env));
         b = ly_lower(e->args[1], c, env);
@@ -23548,6 +23613,7 @@ static Ln *ly_lower(Expr *e, Ctx c, LyEnv *env) {
         b = ly_domain_of(b);
         Ln *in = ln_new(b->t == LT_P ? LN_IN : LN_INSET, LT_B, 2);
         in->a[0] = a, in->a[1] = b;
+        in = ly_by_rank(in);
         if (e->kind == K_IN) return in;
         x = ln_new(LN_NOT, LT_B, 1);
         x->a[0] = in;
@@ -23743,7 +23809,8 @@ static LyPlace ly_place(Ln *x) {
     case LN_FIELD:
         p = ly_place(x->a[0]);
         p.at += x->k;
-        return p;    case LN_TARGET:
+        return p;
+    case LN_TARGET:
         return (LyPlace){ly_next[x->k], 0};
     }
     ly_fail();
@@ -24024,6 +24091,16 @@ static int ly_b(Ln *x) {
         int64_t id = ly_id(x->a[0]);
         if (lid_v[id]->kind != V_BOOL) ly_fail();
         return (int)lid_v[id]->u.i;
+    }
+    case LN_KEPT:
+        if (x->stamp != ly_stamp) x->k2 = ly_b(x->a[0]), x->stamp = ly_stamp;
+        return x->k2;
+    case LN_RANK: {   /* each rank's answer kept once found: one the engine gives is not */
+        LyPlace p = ly_place(x->a[0]->a[0]);
+        int r = (int)ly_get(p.w, &p.at, x->l->bits);
+        if (r >= x->ntab) ly_fail();
+        if (!x->tab[r]) x->tab[r] = 1 + ly_b(x->a[1]);
+        return x->tab[r] - 1;
     }
     default: ly_fail();
     }
@@ -24523,43 +24600,81 @@ static int ly_invs_known;   /* 0 not tried, 1 they lower, 2 not */
 static int ly_inv_slots;
 static Buf ly_record;
 
+static long ly_nknown, ly_nadded, ly_noutside_found, ly_nengine;   /* successors of lowered actions: found before, added as words, the engine's */
+static int ly_inv_why[3];   /* the constraint or invariant that did not lower, the line, the kind */
+
 static int ly_invariants_lower(void) {
     if (ly_invs_known) return ly_invs_known == 1;
     ly_invs_known = 2;
-    ly_invs = xcalloc((size_t)ninvariants + 1, sizeof *ly_invs);
+    ly_invs = xcalloc((size_t)(ninvariants + nconstraints) + 1, sizeof *ly_invs);   /* the constraints, then the invariants, as next_emit takes them */
     sigjmp_buf here, *was = ly_fail_to;
     ly_fail_to = &here;
     int i = 0;
-    ly_nslots = 0, ly_at = NULL;
-    if (!sigsetjmp(here, 0))
-        for (; i < ninvariants; i++) {
-            if (invariants[i].possible || invariants[i].ctx.inst) ly_fail();
-            ly_invs[i] = ly_lower_b(invariants[i].expr, invariants[i].ctx, NULL);
+    ly_nslots = 0, ly_at = NULL, ly_fail_kind = -1, ly_sharing = 1;
+    if (sigsetjmp(here, 0)) ly_inv_why[0] = i, ly_inv_why[1] = ly_fail_line, ly_inv_why[2] = ly_fail_kind;
+    else
+        for (; i < ninvariants + nconstraints; i++) {
+            Check *k = i < nconstraints ? &constraints[i] : &invariants[i - nconstraints];
+            if (k->possible || k->ctx.inst) ly_fail();
+            ly_invs[i] = ly_lower_b(k->expr, k->ctx, NULL);
         }
     ly_fail_to = was;
+    ly_sharing = 0;
     ly_inv_slots = ly_nslots;
     if (ly_capframe < ly_inv_slots) ly_capframe = ly_inv_slots, ly_frame = xrealloc(ly_frame, sizeof(int64_t) * (size_t)ly_capframe);
-    if (i == ninvariants) ly_invs_known = 1;
+    if (i == ninvariants + nconstraints) ly_invs_known = 1;
     return ly_invs_known == 1;
 }
 
-/* Whether successor j passes every invariant, as its words say: 0 if one
-   fails or cannot say, which the engine then finds out. */
-static int ly_passes(int j) {
+/* Checks from to to of successor j, as its words say, in order: 1 if each
+   holds, 0 if one is false, the rest not run, -1 if one cannot say. */
+static int ly_checks(int j, int from, int to) {
     uint64_t *w = ly_out + (size_t)j * (size_t)ly_words, **saved = ly_cur;
     uint64_t *at[nvars ? nvars : 1];
     for (int i = 0; i < nvars; i++) at[i] = w + ly_woff[i];
     sigjmp_buf here, *was = ly_fail_to;
     ly_fail_to = &here;
-    int ok = 0;
+    volatile int ok = -1;
     ly_cur = at;
+    ly_stamp++;
     if (!sigsetjmp(here, 0)) {
         ok = 1;
-        for (int i = 0; i < ninvariants && ok; i++) ok = ly_b(ly_invs[i]);
+        for (int i = from; i < to && ok; i++) ok = ly_b(ly_invs[i]);
     }
     ly_cur = saved;
     ly_fail_to = was;
     return ok;
+}
+
+/* The successors outside the model whose invariants held, as the words
+   say: by fingerprint and a hash of the words, as outside_held keeps the
+   engine's. */
+static uint64_t *ly_outside;
+static size_t ly_capoutside, ly_noutside;
+
+static int ly_outside_held(int j, uint64_t fp, int add) {
+    const uint64_t *w = ly_out + (size_t)j * (size_t)ly_words;
+    uint64_t h = 0x9e3779b97f4a7c15ULL;
+    for (int i = 0; i < ly_words; i++) h = wymix(h ^ w[i], 0xa0761d6478bd642fULL + (uint64_t)i);
+    if (!fp && !h) h = 1;
+    if (add && (ly_noutside + 1) * 2 > ly_capoutside) {
+        size_t cap = ly_capoutside ? ly_capoutside * 2 : 1024;
+        uint64_t *t = xcalloc(2 * cap, sizeof *t);
+        for (size_t i = 0; i < ly_capoutside; i++)
+            if (ly_outside[2 * i] || ly_outside[2 * i + 1]) {
+                size_t k = ly_outside[2 * i] & (cap - 1);
+                while (t[2 * k] || t[2 * k + 1]) k = (k + 1) & (cap - 1);
+                t[2 * k] = ly_outside[2 * i], t[2 * k + 1] = ly_outside[2 * i + 1];
+            }
+        xfree(ly_outside);
+        ly_outside = t, ly_capoutside = cap;
+    }
+    if (!ly_capoutside) return 0;
+    size_t k = fp & (ly_capoutside - 1);
+    for (; ly_outside[2 * k] || ly_outside[2 * k + 1]; k = (k + 1) & (ly_capoutside - 1))
+        if (ly_outside[2 * k] == fp && ly_outside[2 * k + 1] == h) return 1;
+    if (add) ly_outside[2 * k] = fp, ly_outside[2 * k + 1] = h, ly_noutside++;
+    return 0;
 }
 
 /* Successor j, new, added as its words, as next_emit adds one that passes
@@ -24646,18 +24761,29 @@ static int ly_expand(int idx, int a) {
     /* A successor found before is, to next_emit, only counted, unless an
        edge, a step or a property is to be written or checked of it. */
     int counted = seen_first() && !ntemporal_props && !dump_file && !naction_props && gen_emit == next_emit;
-    int added = counted && !nconstraints && !naction_constraints && !npicked_explored && !layout_checking && ly_invariants_lower();
+    int added = counted && !naction_constraints && !npicked_explored && !layout_checking && ly_invariants_lower();
     Value **st = NEWN(Value *, nvars);
     for (int j = 0; j < ly_nout; j++) {
         uint64_t fp = ly_fp(j);
         if (counted && fp_find(fp) >= 0) {
             succ_count++, generated++, violation_fresh = 0;
+            ly_nknown++;
             continue;
         }
-        if (added && ly_passes(j)) {
+        int in = added ? ly_checks(j, 0, nconstraints) : -1;
+        if (in == 1 && ly_checks(j, nconstraints, nconstraints + ninvariants) == 1) {
             ly_add(j, fp);
+            ly_nadded++;
             continue;
         }
+        /* As next_emit: outside the model, not kept, its invariants checked
+           the first time it is found. */
+        if (in == 0 && (ly_outside_held(j, fp, 0) || (ly_checks(j, nconstraints, nconstraints + ninvariants) == 1 && !ly_outside_held(j, fp, 1)))) {
+            succ_count++, generated++, violation_fresh = 0;
+            ly_noutside_found++;
+            continue;
+        }
+        ly_nengine++;
         ly_values(j, st);
         memcpy(succ, st, sizeof(Value *) * (size_t)nvars);
         emit_fp = fp, emit_fp_known = seen_first();
@@ -24675,6 +24801,9 @@ static void layout_lower_report(void) {
     for (int a = 0; a < nactions; a++)
         if (ly_acts[a]) fprintf(stderr, "layout action %d: lowered, %ld ran, %ld given up (last at %d)\n", a, ly_acts[a]->ran, ly_acts[a]->gave_up, ly_acts[a]->why);
         else fprintf(stderr, "layout action %d: not lowered (at %d, kind %d)\n", a, ly_why[a], ly_why[nactions + a]);
+    fprintf(stderr, "layout successors: %ld found before, %ld added, %ld outside, %ld to the engine\n", ly_nknown, ly_nadded, ly_noutside_found, ly_nengine);
+    if (ly_invs_known == 1) fprintf(stderr, "layout invariants and constraints: lowered\n");
+    else if (ly_invs_known) fprintf(stderr, "layout invariant or constraint %d: not lowered (at %d, kind %d)\n", ly_inv_why[0], ly_inv_why[1], ly_inv_why[2]);
     if (layout_comparing) fprintf(stderr, "layout compare: %ld actions compared, %ld differ\n", ly_compared, ly_mismatched);
 }
 
