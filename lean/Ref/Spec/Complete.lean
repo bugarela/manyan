@@ -3392,16 +3392,15 @@ theorem fits_true (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) 
   · rfl
 
 universe u in
-/-- Where `ref validate` finds the first `c` states of a trace some
-behavior's, of a module and specification of the fragment, its
-next-state action `A` and constraints too, and the trace's values as
-`ref` checks them, each of a variable: in every model, no run of the
-specification, the first state initial, each step one the
-specification allows, in its constraints, and one of `A`, has as many
-as `k + 1` states each as the trace's has it by the model's `=`, unless
-`k < c`. So where ref says `not a behavior c + 1`, no behavior has the
-trace's first `c + 1`. -/
-theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+/-- Where `ref validate`'s search answers (each state that follows the
+trace has its steps known), of a module and specification of the
+fragment, its next-state action `A` and constraints too, and the
+trace's values as `ref` checks them, each of a variable: in every model,
+each run of the specification, the first state initial, each step one
+the specification allows, in its constraints, and one of `A`, its first
+`k + 1` states each as the trace's has it by the model's `=`, ends at a
+state that follows the trace to its state `k`, of ref's values. -/
+theorem follows_reach {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
     (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) (hu : md.univ = none)
@@ -3414,7 +3413,9 @@ theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_
     (hak : ∀ e ∈ md.actionConstraints, InvE θ (opsOf defs S) Rs defs e)
     {trace : List Event}
     (hev : ∀ e ∈ trace, ∀ q ∈ e, q.1 ∈ vars ∧ (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true)
-    {c : _root_.Nat} (h : md.followed trace = .ok c)
+    {init out : List State} (hin : md.initial = .ok (init, out)) {first : List (_root_.Nat × State)}
+    (hfirst : md.traceFirst trace init = .ok first)
+    (hnext : ∀ k s, md.Follows trace init k s → ∃ r, md.traceNext trace (k, s) = .ok r)
     {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
     (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
     {k : _root_.Nat} (hkt : k < trace.length) {x : _root_.Nat → _root_.String → V}
@@ -3422,9 +3423,9 @@ theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_
     (hxs : ∀ i < k, modelStep M ι Γ defs vars md (x i) (x (i + 1)) ∧
       ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι Γ) defs a ⟨x i, x (i + 1), false⟩))
     (hfit : ∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) :
-    k < c := by
+    ∃ s, md.Follows trace init k s ∧ StateOk M ι vars s ∧
+      x k = fun y => ((s.lookup y).map (M.ofVal ι)).getD M.default := by
   obtain ⟨hkM, hakM⟩ := constraints_den mo hc hwd hwv hst hen hd₀ hv₀ hk hak hM hι hΓw hsol
-  obtain ⟨init, out, first, hin, hfirst, hiff, hnext⟩ := Model.followed_next h
   obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hM hι hΓw hsol hkM hakM
   have hcw : md.c.w.vars = vars := by rw [hc, tie_w]; exact hwv
   have key : ∀ (s : State), s.plain md.c.w.vars → ∀ y ∈ vars, ∃ v, s.lookup y = some v := by
@@ -3479,7 +3480,44 @@ theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_
       have := fitsOf (i + 1) hi' e he u hpu hok' hbu r2 hr2
       subst this
       exact ⟨u, .step f hsucc hu' hnxa hb1 he hr2, hpu, hok', hbu⟩
-  obtain ⟨s, f, -⟩ := main k (Nat.le_refl _)
+  obtain ⟨s, f, -, hok, hx⟩ := main k (Nat.le_refl _)
+  exact ⟨s, f, hok, hx⟩
+
+universe u in
+/-- Where `ref validate` finds the first `c` states of a trace some
+behavior's, of a module and specification of the fragment, its
+next-state action `A` and constraints too, and the trace's values as
+`ref` checks them, each of a variable: in every model, no run of the
+specification, the first state initial, each step one the
+specification allows, in its constraints, and one of `A`, has as many
+as `k + 1` states each as the trace's has it by the model's `=`, unless
+`k < c`. So where ref says `not a behavior c + 1`, no behavior has the
+trace's first `c + 1`. -/
+theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+    (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (hwv : w.vars = vars) (hu : md.univ = none)
+    (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
+    (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
+    (hnx : ∀ a ρ, md.next = some (a, ρ) → ρ = [] ∧ Core θ (opsOf defs S) Rs a)
+    (hst : w.states = none) {w₀ : World} {k₀ : _root_.Nat}
+    (hen : w.enabled = some (enabledAt (tie Oracle.exec w₀ k₀))) (hd₀ : w₀.defs = w.defs) (hv₀ : w₀.vars = w.vars)
+    (hk : ∀ e ∈ md.constraints, InvE θ (opsOf defs S) Rs defs e)
+    (hak : ∀ e ∈ md.actionConstraints, InvE θ (opsOf defs S) Rs defs e)
+    {trace : List Event}
+    (hev : ∀ e ∈ trace, ∀ q ∈ e, q.1 ∈ vars ∧ (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true)
+    {c : _root_.Nat} (h : md.followed trace = .ok c)
+    {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+    (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+    {k : _root_.Nat} (hkt : k < trace.length) {x : _root_.Nat → _root_.String → V}
+    (hx0 : modelInit M ι Γ defs vars md (x 0))
+    (hxs : ∀ i < k, modelStep M ι Γ defs vars md (x i) (x (i + 1)) ∧
+      ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι Γ) defs a ⟨x i, x (i + 1), false⟩))
+    (hfit : ∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) :
+    k < c := by
+  obtain ⟨init, out, first, hin, hfirst, hiff, hnext⟩ := Model.followed_next h
+  obtain ⟨s, f, -⟩ := follows_reach mo hc hwd hwv hu hi hb hnx hst hen hd₀ hv₀ hk hak hev hin hfirst hnext
+    hM hι hΓw hsol hkt hx0 hxs hfit
   exact (hiff k).2 ⟨s, f⟩
 
 end Ref.Spec.Model

@@ -368,8 +368,11 @@ one of the action, each state as the trace has it by the model's `=`
 (`model_validate_follows`, by `follows_model`); and no such run, in the
 constraints, has one state more (`not a behavior K`: `model_validate_none`,
 by `follows_complete`, as `reached` takes each step of the model to one
-ref finds). `ref proof -validate M.tla M.cfg TRACE` says which
-(`validateProofReport`; `tests/ref/validate-proofs.out`).
+ref finds). Likewise each state `ref next` gives comes next after the
+trace's in some such run, and every run's next state is one it gives
+(`model_next_follows`, `model_next_all`). `ref proof -validate` or
+`-next M.tla M.cfg TRACE` says which (`onTraceProofReport`;
+`tests/ref/validate-proofs.out`).
 
 The search is `explore` (`Ref/Behavior.lean`) of the states paired with
 their place in the trace, its steps the model's from a state that the
@@ -1012,9 +1015,8 @@ What the proofs rest on but do not cover, each checked another way:
 - Printing: what `ref` prints of a value (`Val.show`, `Val.itf`) is not
   proved to be that value. It is read back (`ref print`, `make
   fuzz-ref`).
-- `ref next` and an expression's value read on standard input are
-  proved of `ref`'s own semantics (`Model.reachedNext_iff`, `sem_agree`),
-  not against TLAPS's `den`.
+- An expression's value read on standard input is proved of `ref`'s own
+  semantics (`sem_agree`), not against TLAPS's `den`.
 - `undefined` and `unknown` are not theorems: no proof says that models
   of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
   could not have decided an `unknown`.

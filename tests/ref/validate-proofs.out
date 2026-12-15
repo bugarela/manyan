@@ -1,12 +1,18 @@
 ValidateOpen validate_same.itf.json
 behavior proved
+next proved
 ValidateOpen validate_other.itf.json
 not a behavior 1 proved
+next proved
 ValidateOpen validate_empty_tuple.itf.json
 not proved: ref validate leaves it open
+not proved: ref next leaves it open
 ValidateOpen validate_empty_set.itf.json
 not proved: ref validate leaves it open
+not proved: ref next leaves it open
 ValidateCount validate_count.itf.json
 behavior proved
+next proved
 ValidateCount validate_count_wrong.itf.json
 not a behavior 3 proved
+next proved

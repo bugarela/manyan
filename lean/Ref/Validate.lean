@@ -373,6 +373,28 @@ theorem Model.reachedNext_iff {ts} (h : md.reachedNext trace = .ok ts) :
         rw [hl]
         exact List.mem_map.2 ⟨v, hv, by rw [e]⟩
 
+/-- Where `ref next`'s search answers, each state that follows the
+trace and a state after it to some state has its steps from there known. -/
+theorem Model.reachedNext_next {ts} (h : md.reachedNext trace = .ok ts) :
+    ∃ init out first, md.initial = .ok (init, out) ∧ md.traceFirst (trace ++ [[]]) init = .ok first ∧
+      (∀ t, t ∈ ts ↔ md.Follows (trace ++ [[]]) init trace.length t) ∧
+      ∀ k s, md.Follows (trace ++ [[]]) init k s → ∃ r, md.traceNext (trace ++ [[]]) (k, s) = .ok r := by
+  obtain ⟨init, out, hi, hiff⟩ := Model.reachedNext_iff h
+  unfold Model.reachedNext at h
+  rw [hi] at h
+  simp only [bind, Except.bind, exploreFast_eq] at h
+  split at h
+  · cases h
+  · next first hfirst =>
+  split at h
+  · cases h
+  · next levels he =>
+    refine ⟨init, out, first, hi, hfirst, hiff, fun k s f => ?_⟩
+    obtain ⟨v, hv, hv1⟩ := follows_found hfirst hi he f
+    have hn := (explore_levels he).next_ok k v hv
+    rw [hv1] at hn
+    exact ⟨_, hn⟩
+
 end
 
 end Ref

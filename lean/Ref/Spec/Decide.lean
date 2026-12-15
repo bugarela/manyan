@@ -1567,6 +1567,102 @@ theorem model_validate_none {m : Module} {cfg : Config} (h3 : cfg.rows = [])
   exact follows_complete (modOk?_sound hok) hc hwd hv hu hi hb (actOk?_sound hact) hst hen hd''.symm hv''.symm
     hk hak (eventsOk?_sound hev) h hM hι ((modOk?_sound hok).wf hM hι) hsol hkt hx0 hxs hfit
 
+universe u in
+/-- Each state `ref next` gives after a trace, of such a module and
+configuration, its next-state action of the fragment and the trace's
+states as `ref` checks them, is, in every model of TLAPS's axioms where
+the constants are as ref has them, the last of a run of the
+specification, its first state initial, each step one it allows and one
+of the next-state action, its states before the last each as the
+trace's has it by the model's `=`. -/
+theorem model_next_follows {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    (hact : actOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
+    {trace : List Event} (hev : eventsOk? m.vars trace = true) {ts : List State} (h : md.reachedNext trace = .ok ts) :
+    ∀ t ∈ ts, ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∃ p : _root_.Nat → State, p trace.length = t ∧ (∀ i ≤ trace.length, StateOk M ι m.vars (p i)) ∧
+        (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init (p 0) ∧
+        (∀ i < trace.length, (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step (p i) (p (i + 1)) ∧
+          ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a (M.moment ι (p i) (p (i + 1))))) ∧
+        ∀ i < trace.length, ∀ e, trace[i]? = some e →
+          ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, -, -⟩ := specOk?_sound hspec
+  obtain ⟨init, out, hin, hiff⟩ := Model.reachedNext_iff h
+  intro t ht V M hM ι hι hsol
+  have hev' : ∀ e ∈ trace ++ [[]], ∀ q ∈ e, (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true := by
+    intro e he q hq
+    rcases List.mem_append.1 he with he | he
+    · exact (eventsOk?_sound hev e he q hq).2
+    · simp only [List.mem_singleton] at he; subst he; cases hq
+  obtain ⟨p, hpk, ok, h0, hst, hfit⟩ := follows_model (modOk?_sound hok) hc hwd hv hu hi hb (actOk?_sound hact) hev'
+    hin hM hι ((modOk?_sound hok).wf hM hι) hsol ((hiff t).1 ht)
+  refine ⟨p, hpk, ok, h0, hst, fun i hi' e he q hq => ?_⟩
+  obtain ⟨e', he', hq'⟩ := hfit i (by omega)
+  rw [List.getElem?_append_left hi', he] at he'
+  cases he'
+  exact hq' q hq
+
+universe u in
+/-- Of such a module and configuration, its next-state action of the
+fragment and the trace's states as `ref` checks them: in every model of
+TLAPS's axioms where the constants are as ref has them, each run of the
+specification, its first state initial, each step one it allows in its
+constraints and one of the next-state action, its states before the
+last each as the trace's has it by the model's `=`, ends at a state
+`ref next` gives, by the model's values. -/
+theorem model_next_all {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    (hact : actOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
+    {trace : List Event} (hev : eventsOk? m.vars trace = true) {ts : List State} (h : md.reachedNext trace = .ok ts) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∀ x : _root_.Nat → _root_.String → V,
+        modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (x 0) →
+        (∀ i < trace.length, modelStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (x i) (x (i + 1)) ∧
+          ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a ⟨x i, x (i + 1), false⟩)) →
+        (∀ i < trace.length, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) →
+        ∃ t ∈ ts, x trace.length = fun y => ((t.lookup y).map (M.ofVal ι)).getD M.default := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨w₁, w'', -, hc'', hd'', hv'', -, hst, hen⟩ := mkModel_ctx hmd
+  obtain rfl : w' = w'' := by simpa [tie_w] using congrArg Ctx.w (hc.symm.trans hc'')
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  obtain ⟨init, out, first, hin, hfirst, hiff, hnext⟩ := Model.reachedNext_next h
+  intro V M hM ι hι hsol x hx0 hxs hfit
+  have hev' : ∀ e ∈ trace ++ [[]], ∀ q ∈ e, q.1 ∈ m.vars ∧
+      (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true := by
+    intro e he q hq
+    rcases List.mem_append.1 he with he | he
+    · exact eventsOk?_sound hev e he q hq
+    · simp only [List.mem_singleton] at he; subst he; cases hq
+  have hfit' : ∀ i ≤ trace.length, ∀ e, (trace ++ [[]])[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2 := by
+    intro i hi' e he q hq
+    rcases Nat.lt_or_ge i trace.length with hlt | hge
+    · rw [List.getElem?_append_left hlt] at he
+      exact hfit i hlt e he q hq
+    · obtain rfl : i = trace.length := by omega
+      rw [List.getElem?_append_right (Nat.le_refl _)] at he
+      simp at he; subst he; cases hq
+  obtain ⟨t, f, -, hx⟩ := follows_reach (modOk?_sound hok) hc hwd hv hu hi hb (actOk?_sound hact) hst hen hd''.symm
+    hv''.symm hk hak hev' hin hfirst hnext hM hι ((modOk?_sound hok).wf hM hι) hsol
+    (by simp) hx0 hxs hfit'
+  exact ⟨t, (hiff t).2 f, hx⟩
+
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it) and the
 configuration are of the fragment. -/
@@ -1817,12 +1913,15 @@ where
       | .error _ => ["loop not proved: ref trace leaves it open"]
     else ["not a lasso proved"]
 
-/-- Of what `ref validate` prints of `trace`, whether a theorem above
-says it is right in every model of TLAPS's axioms: that some behavior
-has the trace's first states, as many as it finds
-(`model_validate_follows`), and none one more (`model_validate_none`). -/
-def validateProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List Event) :
-    List _root_.String :=
+/-- Of what `ref validate` or `ref next` (`cmd`) prints of `trace`,
+whether a theorem above says it is right in every model of TLAPS's
+axioms: that some behavior has the trace's first states, as many as
+`ref validate` finds (`model_validate_follows`), and none one more
+(`model_validate_none`); that each state `ref next` gives comes next in
+some behavior with the trace's states (`model_next_follows`), and none
+other (`model_next_all`). -/
+def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
+    (trace : List Event) : List _root_.String :=
   match fragmentOf? m cfg w md with
   | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
   | some (order, S, Rs) =>
@@ -1833,6 +1932,9 @@ def validateProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
       ["not proved: a value of the trace whose functions' arguments = leaves open"]
     else if !actOk? (kindsOf defs) (opsOf defs S) Rs md then
       ["not proved: the next-state action is not of the fragment"]
+    else if cmd == "next" then match md.reachedNext trace with
+      | .ok _ => [s!"next {proved}"]
+      | .error _ => ["not proved: ref next leaves it open"]
     else match md.followed trace with
       | .ok k =>
         if k == trace.length then [s!"behavior {proved}"] else [s!"not a behavior {k + 1} {proved}"]

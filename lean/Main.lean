@@ -331,13 +331,14 @@ def checkTrace (args : List String) : IO UInt32 := do
 with a trace, which lines of `ref trace` (`traceProofReport`), one line
 each. -/
 def proof (args : List String) : IO UInt32 := do
-  let (validate, args) := match args with
-    | "-validate" :: rest => (true, rest)
-    | _ => (false, args)
-  let (mPath, cPath, tPath) ← match args, validate with
-    | [m, c], false => pure (m, c, none)
+  let (cmd, args) := match args with
+    | "-validate" :: rest => (some "validate", rest)
+    | "-next" :: rest => (some "next", rest)
+    | _ => (none, args)
+  let (mPath, cPath, tPath) ← match args, cmd with
+    | [m, c], none => pure (m, c, none)
     | [m, c, t], _ => pure (m, c, some t)
-    | _, _ => throw (IO.userError "usage: ref proof M.tla M.cfg [TRACE], ref proof -validate M.tla M.cfg TRACE")
+    | _, _ => throw (IO.userError "usage: ref proof [-validate | -next] M.tla M.cfg [TRACE]")
   let tText ← tPath.mapM IO.FS.readFile
   let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
     | .ok (m :: own) => pure (m, own)
@@ -355,7 +356,7 @@ def proof (args : List String) : IO UInt32 := do
     match tText with
     | none => pure (Spec.Model.proofReport m cfg w md)
     | some t =>
-      if validate then pure (Spec.Model.validateProofReport m cfg w md (← readEvents md m.vars t)) else
+      if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)) else
       let (trace, loopTo) ← traceOf md m cfg t
       pure (Spec.Model.traceProofReport m cfg w md trace loopTo)
   pure 0

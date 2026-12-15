@@ -271,9 +271,11 @@ def failing():
     if proofs != open('trace-proofs.out').read(): bad.append('trace proofs')
     for line in open('validates'):
         m, t = line.split()
-        got = subprocess.run([R, 'validate', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True)
-        if got.stdout + got.stderr != open(f'{m}.{t}.validate.out').read(): bad.append(f'validate {m} {t}')
-    proofs = ''.join(f'{m} {t}\n' + subprocess.run([R, 'proof', '-validate', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True).stdout
+        for c in ('validate', 'next'):
+            got = subprocess.run([R, c, f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True)
+            if got.stdout + got.stderr != open(f'{m}.{t}.{c}.out').read(): bad.append(f'{c} {m} {t}')
+    proofs = ''.join(f'{m} {t}\n' + ''.join(subprocess.run([R, 'proof', f'-{c}', f'{m}.tla', f'{m}.cfg', t],
+                                                          capture_output=True, text=True).stdout for c in ('validate', 'next'))
                      for m, t in map(str.split, open('validates')))
     if proofs != open('validate-proofs.out').read(): bad.append('validate proofs')
     got = subprocess.run([R], stdin=open('exprs'), capture_output=True, text=True).stdout
