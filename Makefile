@@ -293,6 +293,7 @@ proofs-ref: $(TLA_JAR)
 # and on LibraryPath, whose module is in the directory -DTLA-Library names
 # (without it, LibraryPath.nolib.out: a module not found is an error).
 # ref proof of each trace without a universe; trace-proofs.out.
+# ref validate on each line of tests/ref/validates, a module M and a trace T: M.T.validate.out.
 # ref on each expression of tests/ref/exprs; exprs.out its values.
 # Then what tests/spec expects: its traces, its models' verdicts, the values it prints.
 test-ref: $(REF) proofs-ref
@@ -305,7 +306,9 @@ test-ref: $(REF) proofs-ref
 	while read -r m u; do [ -z "$$u" ] && { echo "$$m"; ../../$(REF) proof $$m.tla $$m.cfg; }; \
 	done < models | diff -u proofs.out - || fail=1; \
 	while read -r m t u; do [ -z "$$u" ] && { echo "$$m $$t"; ../../$(REF) proof $$m.tla $$m.cfg $$t; }; \
-	done < cases | diff -u trace-proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
+	done < cases | diff -u trace-proofs.out - || fail=1; while read -r m t; do \
+	  ../../$(REF) validate $$m.tla $$m.cfg $$t 2>&1 | diff -u $$m.$$t.validate.out - || fail=1; \
+	done < validates; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
 	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \
 	../../$(REF) print < prints | diff -u prints.out - || fail=1; exit $$fail
 	$(REF) print $$(git ls-files '*.tla' ':!tests/lint')

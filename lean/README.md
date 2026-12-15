@@ -354,6 +354,10 @@ trace's have them, each after the first a step of the next-state action
 trace validation, where each event is an action (`Ref/Validate.lean`).
 It prints `states N`, then `behavior`, or `not a behavior K` where some
 behavior has the trace's first K − 1 states and none its first K.
+A state is as the trace has it where each variable the trace names has
+its value by `=` (`Model.fits`), which TLA⁺ may leave open: a trace's
+`<<>>` for a state's `""` is equal in every model, `{}` for `<<>>` left
+open, so `ref` says neither fits (`tests/ref/validates`).
 
 The search is `explore` (`Ref/Behavior.lean`) of the states paired with
 their place in the trace, its steps the model's from a state that the
