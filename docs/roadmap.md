@@ -269,13 +269,17 @@ TypeScript code already do through `manyan.h`.
    least kept where several find it; the level's new states sorted by
    position once it is done, which is one process's order; a violation
    cutting the level at the least position. Init's slices the same way.
-   First, on a quiet machine, measure how much of the one process's time
-   at eight workers is the merge (MCKVSSafetyMedium, MultiPaxos_MC); on
-   MCBoulanger it may be a sixth of it, most of the rest expanding
-   batches as a worker does. A smaller step, if the merge is what
-   bounds it: the workers fingerprint each successor and drop those of
-   earlier levels, reading the seen table the one process alone writes
-   (shared, grown between levels); the order and counts stay as they are.
+   Measured in December 2026 on an Apple M2 (4 performance and 4
+   efficiency cores, under other load): at eight workers the one process
+   spends 70–80% of its time expanding batches as a worker does, the
+   merge itself (merge_level, merge_found, add_record) 5% of it on
+   MCBoulanger and 18% on MCKVSSafetyMedium, emptying the claim table
+   between parts 3% and 11% (emptied by every process at once, it was no
+   faster: 102.5 s against 101.5 s). What bounds the speedup is the work
+   per state, which doubles from one worker to eight (MCBoulanger: 25 s
+   of CPU with one, 50 s with eight; 30.8 s, 12.6 s and 9.3 s with one,
+   four and eight). Set aside until a machine with more cores of one kind
+   shows the merge bounding it.
 
 ## Considering
 
