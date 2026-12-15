@@ -199,6 +199,8 @@ MUTANTS = [
      '        let i ← binding values (instanceP x ps)\n        let y := x\n'),
     ("LOCAL definitions seen by the modules extending theirs", 'Ref/Check.lean',
      '      let e := hideLocals (← flattenParts mods e over fuel)\n', '      let e ← flattenParts mods e over fuel\n'),
+    ("a definition that uses itself, RECURSIVE not declaring it", 'Ref/Parse.lean',
+     'fun u => ((defined u).getD 0) > k then', 'fun u => ((defined u).getD 0) > k + 1 then'),
     ("LOCAL after a RECURSIVE that is not: LOCAL", 'Ref/Parse.lean',
      '        if !recursive.contains x then m := { m with locals := m.locals ++ [x] }\n',
      '        m := { m with locals := m.locals ++ [x] }\n'),

@@ -82,7 +82,9 @@ specification that shows the error. Modules beside `M.tla` that it
 extends or instantiates are read too, and then, as TLC finds
 CommunityModules on its class path, those of a directory of
 `-DTLA-Library=d1:d2...` that are not SANY's own; one not found is an
-error, as SANY has it. `I!D` is `D` with the
+error, as SANY has it, and so is a module that uses a definition or
+instance before it writes it, or one in itself that `RECURSIVE` does not
+declare. `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 `I(k) == INSTANCE N WITH v <- e` with `p` for `k`. But an `ENABLED`,
 `WF_v` or `SF_v` of `N` takes `N`'s variables as its own, as

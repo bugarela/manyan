@@ -286,6 +286,7 @@ BagToSet(B) == DOMAIN B
 SetToBag(S) == [e \\in S |-> 1]
 BagIn(e, B) == e \\in BagToSet(B)
 EmptyBag == SetToBag({})
+CopiesIn(e, B) == IF BagIn(e, B) THEN B[e] ELSE 0
 B1 (+) B2 == [e \\in (DOMAIN B1) \\cup (DOMAIN B2) |->
   (IF e \\in DOMAIN B1 THEN B1[e] ELSE 0) + (IF e \\in DOMAIN B2 THEN B2[e] ELSE 0)]
 B1 (-) B2 ==
@@ -300,7 +301,6 @@ SubBag(B) == UNION {{SB \\in [S -> UNION {1..B[e] : e \\in S}] : \\A e \\in S : 
 BagOfAll(F(_), B) == [e \\in {F(d) : d \\in BagToSet(B)} |->
   Cardinality(UNION {{<<d, i>> : i \\in 1..B[d]} : d \\in {d \\in BagToSet(B) : F(d) = e}})]
 BagCardinality(B) == Cardinality(UNION {{<<e, i>> : i \\in 1..B[e]} : e \\in DOMAIN B})
-CopiesIn(e, B) == IF BagIn(e, B) THEN B[e] ELSE 0
 ===="
   | _ => none
 

@@ -972,6 +972,7 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
   let mut m : Module := { name := path ++ name }
   modify fun s => { s with module := m.name }
   let mut recursive : List String := []   -- the operators RECURSIVE declares
+  let mut assumed : List (Nat × Expr) := []   -- each assumption, after how many definitions
   let mut inner := []
   let mut scope := scope
   repeat
@@ -1003,7 +1004,10 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         let x ← ident
         let _ ← next
         m := { m.define x [] (← expr) with assumes := m.assumes ++ [.name x] }
-      else m := { m with assumes := m.assumes ++ [lower (← expr)] }
+      else
+        let e := lower (← expr)
+        assumed := assumed ++ [(m.defs.length, e)]
+        m := { m with assumes := m.assumes ++ [e] }
     | .id "THEOREM" | .id "LEMMA" | .id "PROPOSITION" | .id "COROLLARY" =>
       -- ref checks no proofs: the statement and its proof are skipped, up to a token
       -- no further in than the theorem that is not a step (<1>2) or of a proof
@@ -1050,6 +1054,21 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
     m := (← get).liftedDefs.foldl (fun m (x, ps, e) => m.define x ps e)
       { m with instances := m.instances ++ (← get).lifted.toList.map ({ · with after := m.defs.length }) }
     modify fun s => { s with lifted := #[], liftedDefs := #[] }
+  -- as SANY: each definition, assumption and substitution uses only what is
+  -- defined before it, or what RECURSIVE declares (each name lifted from a LET,
+  -- with a `$`, is defined after the definition it is in, and is its own)
+  let defined (u : String) : Option Nat :=   -- after how many definitions `u` may be used
+    let h := (u.splitOn "!").head!
+    if h.contains '$' || recursive.contains h then none
+    else match m.defs.findIdx? (·.1 == h) with
+      | some j => some (j + 1)
+      | none => (m.instances.find? (·.name == h)).map (·.after)
+  let uses := (m.defs.zipIdx.map fun ((_, ps, e), j) => (j, e.uses.filter (!ps.contains ·))) ++
+    assumed.map (fun (k, e) => (k, e.uses)) ++
+    m.instances.map fun i => (i.after, (i.substs.flatMap (·.2.uses)).filter (!i.params.contains ·))
+  for (k, us) in uses do
+    if let some u := us.find? fun u => ((defined u).getD 0) > k then
+      throw s!"{u} used before it is defined"
   let seen (i : Instance) := { i with module := (scope.lookup i.module).getD i.module }
   pure ({ m with instances := m.instances.map seen }, inner)
 

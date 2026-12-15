@@ -361,3 +361,9 @@ invariant TypeOK proved
 deadlock proved
 Cycle
 undefined: CycleBack, a module that extends or instantiates itself
+Fwd
+error: B used before it is defined
+FwdInst
+error: K used before it is defined
+FwdSelf
+error: F used before it is defined
