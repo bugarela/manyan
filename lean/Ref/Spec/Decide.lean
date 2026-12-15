@@ -1317,6 +1317,93 @@ theorem model_assume_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
   exact (fragment_holds hM hι (modOk?_sound hok) hΓw hsol hwd hv (stRep_state (vars := m.vars) fun _ h => by cases h)
     (core?_sound ha) ev)
 
+universe u in
+/-- Where `ref trace` says a trace is a behavior, of such a module and
+configuration, its states as `ref` checks them: its first state is
+initial and each step one the specification allows, in every model of
+TLAPS's axioms where the constants are as ref has them. -/
+theorem model_trace_behaves {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {trace : List State} (htr : ∀ s ∈ trace, (s.plain m.vars && s.canonical && s.apart) = true)
+    (h : md.firstWrong trace = .ok none) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∃ s0, trace.head? = some s0 ∧ (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init s0 ∧
+        ∀ i (hi : i + 1 < trace.length), (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step trace[i] trace[i + 1] := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  intro V M hM ι hι hsol
+  exact trace_behaves (modOk?_sound hok) hc hwd hv hi hb hM hι ((modOk?_sound hok).wf hM hι) hsol htr h
+
+universe u in
+/-- Where `ref trace` says state `k` of a trace is the first not of a
+behavior, of such a module and configuration, its states as `ref`
+checks them, in every model: the trace is empty, or its first state is
+not initial (`k = 1`), or it is and each step before state `k` is one
+the specification allows and the step to state `k` is not. -/
+theorem model_trace_wrong {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {trace : List State} (htr : ∀ s ∈ trace, (s.plain m.vars && s.canonical && s.apart) = true)
+    {k : _root_.Nat} (h : md.firstWrong trace = .ok (some k)) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      trace = [] ∨ ∃ s0 rest, trace = s0 :: rest ∧ (k = 1 → ¬ (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init s0) ∧
+        ((h2 : 2 ≤ k) → (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init s0 ∧ ∃ hk : k ≤ trace.length,
+          (∀ i (hi : i + 2 < k), (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step trace[i] trace[i + 1]) ∧
+          ¬ (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step trace[k - 2] trace[k - 1]) := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  intro V M hM ι hι hsol
+  exact trace_wrong (modOk?_sound hok) hc hwd hv hi hb hM hι ((modOk?_sound hok).wf hM hι) hsol htr h
+
+universe u in
+/-- Where `ref trace` says state `k` of a trace is the first an
+invariant `I` of the fragment (`invOk?`) is false of, of such a module
+and configuration, its states as `ref` checks them, `I` is false there
+and true at each state before, in every model; where it says none, `I`
+is true at each. -/
+theorem model_trace_invariant {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {trace : List State} (htr : ∀ s ∈ trace, (s.plain m.vars && s.canonical && s.apart) = true)
+    {e : Expr}
+    (hinv : invOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) e = true)
+    {r : Option _root_.Nat} (h : md.firstViolation trace e = .ok r) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∀ i (hi : i < trace.length), (∀ k, r = some k → i + 1 ≤ k) →
+        (M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) e (M.moment ι trace[i] trace[i])) ↔ r ≠ some (i + 1)) := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  obtain ⟨w₁, w'', -, hc'', hd'', hv'', -, hst, hen⟩ := mkModel_ctx hmd
+  obtain rfl : w' = w'' := by simpa [tie_w] using congrArg Ctx.w (hc.symm.trans hc'')
+  intro V M hM ι hι hsol
+  exact first_violation (modOk?_sound hok) hc hwd hv hst hen hd''.symm hv''.symm hM hι ((modOk?_sound hok).wf hM hι)
+    hsol htr (invOk?_sound hinv) h
+
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it) and the
 configuration are of the fragment. -/
@@ -1507,6 +1594,34 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Option Ref.Model) 
 def recurs (m : Module) (cfg : Config) : _root_.String :=
   if (substDefs cfg.allSubsts m.defs ++ m.defs).any (fun q => mentions? q.1 q.2.2) then
     " its recursive operators have solutions" else ""
+
+/-- Of each line `ref trace` prints of `trace` (with no universe),
+whether a theorem above says it is right in every model of TLAPS's
+axioms: whether it is a behavior (`model_trace_behaves`,
+`model_trace_wrong`) and the first state each invariant is false of
+(`model_trace_invariant`), one line each, where ref decides it; a
+lasso's are not yet. -/
+def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List State)
+    (loopTo : Option _root_.Nat) : List _root_.String :=
+  match fragmentOf? m cfg w md with
+  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
+  | some (order, S, Rs) =>
+    if !trace.all (fun s => s.plain m.vars && s.canonical && s.apart) then
+      ["not proved: a state of the trace that is not of the module's variables, or a value of it whose functions' arguments = leaves open"]
+    else
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let open_ (r : M (Option _root_.Nat)) := r matches .error _
+    (if open_ (md.firstWrong trace) then "behavior not proved: ref trace leaves it open"
+     else s!"behavior {proved}") :: md.invariants.map (fun (x, e) =>
+      if !invOk? θ O Rs defs e then
+        s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment"
+      else if open_ (md.firstViolation trace e) then s!"invariant {x} not proved: ref trace leaves it open"
+      else s!"invariant {x} {proved}") ++
+    (if loopTo.isSome then ["lasso not proved"] else [])
 
 /-- Whether a theorem above says `ref model` is right of each assumption
 it finds TRUE or FALSE, one line each. -/

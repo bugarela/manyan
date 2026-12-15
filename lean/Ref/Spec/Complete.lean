@@ -2807,6 +2807,52 @@ theorem invariant_den {Γ : List (_root_.String × Val)} {defs : List (_root_.St
     M.holds (M.sem (M.constScope ι Γ) defs e (M.moment ι s s)) ↔ b = true :=
   invE_den mo hc hwd hwv hst hen hd₀ hv₀ hM hι hΓw hsol hs (fun _ h => by cases h) ie ev
 
+/-- Where `ref trace` says state `k` of a trace is the first the
+invariant is false of (`firstViolation`), it is false there in every
+model and true at each state before; where it says none, it is true at
+each. The trace's states are as `ref` checks them. -/
+theorem first_violation {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+    (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (hwv : w.vars = vars) (hst : w.states = none) {w₀ : World} {k₀ : _root_.Nat}
+    (hen : w.enabled = some (enabledAt (tie Oracle.exec w₀ k₀))) (hd₀ : w₀.defs = w.defs) (hv₀ : w₀.vars = w.vars)
+    (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
+    (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+    {trace : List State} (hok : ∀ s ∈ trace, (s.plain vars && s.canonical && s.apart) = true)
+    {e : Expr} (ie : InvE θ (opsOf defs S) Rs defs e) {r : Option _root_.Nat} (h : md.firstViolation trace e = .ok r) :
+    ∀ i (hi : i < trace.length), (∀ k, r = some k → i + 1 ≤ k) →
+      (M.holds (M.sem (M.constScope ι Γ) defs e (M.moment ι trace[i] trace[i])) ↔ r ≠ some (i + 1)) := by
+  have den : ∀ i (hi : i < trace.length) b, Ref.holds md.c trace[i] none [] e = .ok b →
+      (M.holds (M.sem (M.constScope ι Γ) defs e (M.moment ι trace[i] trace[i])) ↔ b = true) :=
+    fun i hi b hb => invariant_den mo hc hwd hwv hst hen hd₀ hv₀ hM hι hΓw hsol
+      (stateOk_of_check hM hι (hok _ (List.getElem_mem _))) ie hb
+  have bad : ∀ k b, (fun k => match trace[k - 1]? with
+      | some s => (! ·) <$> Ref.holds md.c s none [] e
+      | none => pure false) k = .ok b → ∀ i (hi : i < trace.length), k = i + 1 →
+        ∃ a, Ref.holds md.c trace[i] none [] e = .ok a ∧ b = !a := by
+    intro k b hk i hi hki
+    subst hki
+    simp only [Nat.add_sub_cancel, List.getElem?_eq_getElem hi] at hk
+    obtain ⟨a, ha, rfl⟩ := map_ok hk
+    exact ⟨a, ha, rfl⟩
+  intro i hi hle
+  unfold Model.firstViolation at h
+  cases r with
+  | none =>
+    obtain ⟨a, ha, hab⟩ := bad _ _ (firstAt_none h (i + 1) (by omega) (by omega)) i hi rfl
+    cases a <;> simp at hab
+    simpa using den i hi _ ha
+  | some k =>
+    obtain ⟨h1, hkn, hk, hbefore⟩ := firstAt_some h
+    rcases Nat.eq_or_lt_of_le (hle k rfl) with heq | hlt
+    · subst heq
+      obtain ⟨a, ha, hab⟩ := bad _ _ hk i hi rfl
+      cases a <;> simp at hab
+      simpa using den i hi _ ha
+    · obtain ⟨a, ha, hab⟩ := bad _ _ (hbefore (i + 1) (by omega) hlt) i hi rfl
+      cases a <;> simp at hab
+      simpa [show k ≠ i + 1 by omega] using den i hi _ ha
+
 universe u in
 /-- Where ref finds a constraint of `InvE` FALSE at a state, or an action
 constraint at a step, no model has it TRUE there; where it has

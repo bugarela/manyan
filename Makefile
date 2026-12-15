@@ -292,6 +292,7 @@ proofs-ref: $(TLA_JAR)
 # on each line of tests/ref/models, a module M and maybe a universe U; MU.model.out,
 # and on LibraryPath, whose module is in the directory -DTLA-Library names
 # (without it, LibraryPath.nolib.out: a module not found is an error).
+# ref proof of each trace without a universe; trace-proofs.out.
 # ref on each expression of tests/ref/exprs; exprs.out its values.
 # Then what tests/spec expects: its traces, its models' verdicts, the values it prints.
 test-ref: $(REF) proofs-ref
@@ -302,7 +303,9 @@ test-ref: $(REF) proofs-ref
 	done < models; ../../$(REF) model -DTLA-Library=lib LibraryPath.tla LibraryPath.cfg | diff -u LibraryPath.model.out - || fail=1; \
 	../../$(REF) model LibraryPath.tla LibraryPath.cfg 2>&1 | diff -u LibraryPath.nolib.out - || fail=1; \
 	while read -r m u; do [ -z "$$u" ] && { echo "$$m"; ../../$(REF) proof $$m.tla $$m.cfg; }; \
-	done < models | diff -u proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
+	done < models | diff -u proofs.out - || fail=1; \
+	while read -r m t u; do [ -z "$$u" ] && { echo "$$m $$t"; ../../$(REF) proof $$m.tla $$m.cfg $$t; }; \
+	done < cases | diff -u trace-proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
 	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \
 	../../$(REF) print < prints | diff -u prints.out - || fail=1; exit $$fail
 	$(REF) print $$(git ls-files '*.tla' ':!tests/lint')

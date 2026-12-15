@@ -940,7 +940,16 @@ Not proved there yet:
 universe) these theorems cover, one line for each assumption, which it
 checks first (`model_assume_holds`, `assumeReport`), for each invariant,
 for deadlock and for each property: `proved`, `not proved`, or `proved
-where it holds` (a property of a specification with constraints). It runs the
+where it holds` (a property of a specification with constraints). With
+a trace, `ref proof M.tla M.cfg TRACE` says which lines of `ref trace`
+they cover (`traceProofReport`): that it is a behavior, or the first
+state that is not, its first state not initial or the step to it one
+no model allows (`model_trace_behaves`, `model_trace_wrong`), and the
+first state each invariant is false of, true at each before it
+(`model_trace_invariant`), where each state is of the module's
+variables, its functions' arguments apart (`stateOk_of_check`), and
+`ref trace` decides the line; not yet a lasso's `loop`, `fair` and
+`property` lines. It reads the trace as `ref trace` does (`traceOf`). It runs the
 checkers on the order, sets and opaque definitions it guesses
 (`fragmentOf?`, `fragmentOf?_sound`), on the module as TLC reads it: a
 configuration's override of a built-in, `Nat <- NatOverride` or `Seq <-
@@ -949,7 +958,7 @@ the module is not of the fragment, it names the first part that is not
 (`fragmentWhy`): in the initial predicate or the next-state action, the
 least expression the checkers refuse, followed into the definitions it
 calls (`coreWhy`); of an invariant not proved, the same (`atomWhy`). `make test-ref` pins its answer for each model of
-`tests/ref` (`proofs.out`).
+`tests/ref` (`proofs.out`) and each trace (`trace-proofs.out`).
 
 `ref` evaluates the initial predicate as enumeration does, the state as
 the next from none (`Ltl.holdsInit`); the claims above read it, as TLA⁺

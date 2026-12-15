@@ -968,4 +968,126 @@ theorem Model.check_violated {md : Model} {v} (h : md.check = .ok v) {x} (hm : (
   · exact ⟨levels, init, e, hx, hxe, .inl ho⟩
   · exact ⟨levels, init, e, hx, hxe, .inr (Model.violatedIn_true hv)⟩
 
+/-! ## What `ref trace` says of a trace -/
+
+/-- `r`, its error saying it came from state `k` (from 1). -/
+def atState (k : Nat) (r : M α) : M α :=
+  match r with
+  | .error (.undef why) => undef s!"{why}, at state {k}"
+  | .error (.undefBool why) => .error (.undefBool s!"{why}, at state {k}")
+  | .error (.unknown why) => unknown s!"{why}, at state {k}"
+  | ok => ok
+
+/-- The first `k` (from 1) of `n` that `bad` holds of, if any. Where
+TLA⁺ leaves it open at one, a later one it holds of shows it holds of
+some, but not which is first: `unknown`, not `undef`. -/
+def firstAt (n : Nat) (bad : Nat → M Bool) : M (Option Nat) := go 1 none (n + 1)
+where
+  go (k : Nat) (opened : Option Err) : Nat → M (Option Nat)
+    | 0 => pure none
+    | fuel + 1 => if k > n then (match opened with | some e => .error e | none => pure none) else
+      match atState k (bad k) with
+      | .ok true => match opened with
+        | none => pure (some k)
+        | some (.undef why) | some (.undefBool why) | some (.unknown why) =>
+          unknown s!"which is first, as TLA⁺ leaves one before {k} open: {why}"
+      | .ok false => go (k + 1) opened fuel
+      | .error (.unknown why) => unknown why
+      | .error e => go (k + 1) (opened <|> some e) fuel
+
+/-- The first state (from 1) that is not initial, or the step to it not
+allowed, if any. -/
+def Model.firstWrong (md : Model) (trace : List State) : M (Option Nat) := do
+  let some s0 := trace.head? | pure (some 1)
+  let steps := (trace.zip trace.tail).toArray
+  firstAt trace.length fun k => if k == 1 then (! ·) <$> md.init.allM (·.holdsInit md.c s0)
+    else match steps[k - 2]? with
+      | some (s, t) => (! ·) <$> md.step s t
+      | none => pure false
+
+/-- The first state (from 1) of `trace` that the invariant `e` is false of, if any. -/
+def Model.firstViolation (md : Model) (trace : List State) (e : Expr) : M (Option Nat) :=
+  firstAt trace.length fun k => match trace[k - 1]? with
+    | some s => (! ·) <$> holds md.c s none [] e
+    | none => pure false
+
+/-- Once a state is left open, `firstAt` answers no state, nor none. -/
+theorem firstAt.go_opened {n : Nat} {bad : Nat → M Bool} : ∀ {fuel k e} {r : Option Nat},
+    fuel + k = n + 2 → k ≤ n + 1 → firstAt.go n bad k (some e) fuel = .ok r → False
+  | 0, _, _, _, hf, hk, _ => by omega
+  | fuel + 1, k, e, r, hf, hk, h => by
+    unfold firstAt.go at h
+    split at h
+    · cases h
+    rename_i hkn
+    rcases hb : bad k with e' | b
+    · rw [hb] at h
+      cases e' <;> simp only [atState, undef, unknown, throw, throwThe, MonadExceptOf.throw, Option.orElse] at h
+      all_goals first | cases h | exact firstAt.go_opened (by omega) (by omega) h
+    · rw [hb] at h
+      cases b <;> simp only [atState] at h
+      · exact firstAt.go_opened (by omega) (by omega) h
+      · cases e <;> simp [unknown, throw, throwThe, MonadExceptOf.throw] at h
+
+/-- Where `firstAt` finds `r`, `bad` holds of it and of none before it. -/
+theorem firstAt.go_some {n : Nat} {bad : Nat → M Bool} : ∀ {fuel k opened r},
+    fuel + k = n + 2 → k ≤ n + 1 → firstAt.go n bad k opened fuel = .ok (some r) →
+      k ≤ r ∧ r ≤ n ∧ bad r = .ok true ∧ ∀ k', k ≤ k' → k' < r → bad k' = .ok false
+  | 0, _, _, _, hf, hk, _ => by omega
+  | fuel + 1, k, opened, r, hf, hk, h => by
+    cases opened with
+    | some e => exact (firstAt.go_opened hf hk h).elim
+    | none =>
+    unfold firstAt.go at h
+    split at h
+    · simp [pure, Except.pure] at h
+    rename_i hkn
+    rcases hb : bad k with e' | b
+    · rw [hb] at h
+      cases e' <;> simp only [atState, undef, unknown, throw, throwThe, MonadExceptOf.throw, Option.orElse] at h
+      all_goals first | cases h | exact (firstAt.go_opened (by omega) (by omega) h).elim
+    · rw [hb] at h
+      cases b <;> simp only [atState] at h
+      · obtain ⟨hkr, hrn, hr, hbefore⟩ := firstAt.go_some (by omega) (by omega) h
+        refine ⟨by omega, hrn, hr, fun k' h1 h2 => ?_⟩
+        rcases Nat.eq_or_lt_of_le h1 with rfl | h1
+        · exact hb
+        · exact hbefore k' h1 h2
+      · simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at h
+        subst h
+        exact ⟨Nat.le_refl _, by omega, hb, fun k' h1 h2 => by omega⟩
+
+/-- Where `firstAt` finds none, `bad` holds of none of `k` to `n`. -/
+theorem firstAt.go_none {n : Nat} {bad : Nat → M Bool} : ∀ {fuel k opened},
+    fuel + k = n + 2 → k ≤ n + 1 → firstAt.go n bad k opened fuel = .ok none →
+      ∀ k', k ≤ k' → k' ≤ n → bad k' = .ok false
+  | 0, _, _, hf, hk, _ => by omega
+  | fuel + 1, k, opened, hf, hk, h => by
+    cases opened with
+    | some e => exact (firstAt.go_opened hf hk h).elim
+    | none =>
+    intro k' h1 h2
+    unfold firstAt.go at h
+    split at h
+    · omega
+    rename_i hkn
+    rcases hb : bad k with e' | b
+    · rw [hb] at h
+      cases e' <;> simp only [atState, undef, unknown, throw, throwThe, MonadExceptOf.throw, Option.orElse] at h
+      all_goals first | cases h | exact (firstAt.go_opened (by omega) (by omega) h).elim
+    · rw [hb] at h
+      cases b <;> simp only [atState] at h
+      · rcases Nat.eq_or_lt_of_le h1 with rfl | h1
+        · exact hb
+        · exact firstAt.go_none (by omega) (by omega) h k' h1 h2
+      · simp [pure, Except.pure] at h
+
+theorem firstAt_some {n : Nat} {bad : Nat → M Bool} {r : Nat} (h : firstAt n bad = .ok (some r)) :
+    1 ≤ r ∧ r ≤ n ∧ bad r = .ok true ∧ ∀ k', 1 ≤ k' → k' < r → bad k' = .ok false :=
+  firstAt.go_some (by omega) (by omega) h
+
+theorem firstAt_none {n : Nat} {bad : Nat → M Bool} (h : firstAt n bad = .ok none) :
+    ∀ k', 1 ≤ k' → k' ≤ n → bad k' = .ok false :=
+  firstAt.go_none (by omega) (by omega) h
+
 end Ref

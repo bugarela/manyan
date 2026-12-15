@@ -276,4 +276,181 @@ theorem run_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     exact (fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_step (ok i (by omega)) (ok (i + 1) (by omega)))
       (hb _ hbe).2 h1).2 rfl
 
+
+/-- A state `ref` checks, as it checks a counterexample's (`violatedIn`):
+of the variables, each value whole and in canonical form, its functions'
+arguments apart. Every model has such a state. -/
+theorem stateOk_of_check (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {vars : List _root_.String}
+    {s : State} (hp : (s.plain vars && s.canonical && s.apart) = true) : StateOk M ι vars s := by
+  intro q hq
+  simp only [State.plain, State.canonical, State.apart, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hp
+  obtain ⟨⟨⟨hk, hg⟩, hcn⟩, ha⟩ := hp
+  have g := hg q hq
+  have cn : Canon q.2 := (code_inj (ground_canon _ g) g (hcn q hq)) ▸ canon_canon q.2
+  have gq := ground_of_canon _ cn g
+  exact ⟨hk ▸ List.mem_map_of_mem hq, gq, wf_of_apart hM hι gq (ha q hq)⟩
+
+/-- What `firstWrong` asks of state `k` of a trace `s0 :: rest`. -/
+theorem firstWrong_bad {md : Ref.Model} {s0 : State} {rest : List State} {k : _root_.Nat} {b : Bool}
+    (h : (fun k => if k == 1 then (! ·) <$> md.init.allM (·.holdsInit md.c s0)
+      else match ((s0 :: rest).zip (s0 :: rest).tail).toArray[k - 2]? with
+        | some (s, t) => (! ·) <$> md.step s t
+        | none => pure false) k = .ok b) :
+    (k = 1 → ∃ a, md.init.allM (·.holdsInit md.c s0) = .ok a ∧ b = !a) ∧
+    ∀ i (hi : i + 1 < (s0 :: rest).length), k = i + 2 →
+      ∃ a, md.step (s0 :: rest)[i] (s0 :: rest)[i + 1] = .ok a ∧ b = !a := by
+  refine ⟨fun hk => ?_, fun i hi hk => ?_⟩
+  · subst hk
+    obtain ⟨a, ha, rfl⟩ := map_ok h
+    exact ⟨a, ha, rfl⟩
+  · subst hk
+    have hz : ((s0 :: rest).zip (s0 :: rest).tail).toArray[i + 2 - 2]? =
+        some ((s0 :: rest)[i], (s0 :: rest)[i + 1]) := by
+      simp only [Nat.add_sub_cancel, List.getElem?_toArray, List.tail_cons]
+      rw [List.getElem?_zip_eq_some]
+      exact ⟨List.getElem?_eq_getElem _, by simpa using List.getElem?_eq_getElem (by simpa using hi)⟩
+    simp only [show (i + 2 == 1) = false from rfl, Bool.false_eq_true, ↓reduceIte, hz] at h
+    obtain ⟨a, ha, rfl⟩ := map_ok h
+    exact ⟨a, ha, rfl⟩
+
+section
+variable {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+  {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+  (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+  (hwv : w.vars = vars)
+  (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
+  (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
+  {V : Type _} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+  (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+include mo hc hwd hwv hi hM hι hΓw hsol
+
+/-- Where ref finds each conjunct of the initial predicate as it is of
+`s` (`holdsInit`), `s` is initial in every model, and where it finds one
+not so, in none. -/
+theorem init_iff {s : State} (hs : StateOk M ι vars s) {b : Bool}
+    (h : md.init.allM (·.holdsInit md.c s) = .ok b) : (specSys M ι Γ defs md).init s ↔ b = true := by
+  subst hwv
+  have den : ∀ f ∈ md.init, ∀ b', f.holdsInit md.c s = .ok b' → ∃ e pos, f = .atom (e, []) pos ∧
+      ((M.holds (M.sem (M.constScope ι Γ) defs e (M.moment ι s s)) ↔ pos = true) ↔ b' = true) := by
+    intro f hf b' h1
+    obtain ⟨e, pos, rfl, ce⟩ := hi f hf
+    simp only [Ltl.holdsInit, hc] at h1
+    obtain ⟨b'', eb, hpos⟩ := bind_ok h1
+    have hd := fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_init hs rfl) ce eb
+    simp only [pure, Except.pure, Except.ok.injEq] at hpos
+    subst hpos
+    refine ⟨e, pos, rfl, ?_⟩
+    rw [hd]; cases b'' <;> cases pos <;> simp
+  have := allM_ok h
+  cases b
+  · obtain ⟨f, hf, hfb⟩ := this
+    obtain ⟨e, pos, rfl, hd⟩ := den f hf false hfb
+    simp only [Bool.false_eq_true, iff_false] at hd ⊢
+    exact fun hinit => hd (hinit e pos hf)
+  · simp only [iff_true]
+    intro e pos hat
+    obtain ⟨e', pos', he, hd⟩ := den _ hat true (this _ hat)
+    cases he
+    exact hd.2 rfl
+
+include hb in
+/-- Where ref finds each action under `[]` TRUE of a step (`Model.step`),
+the specification allows the step in every model, and where it finds one
+FALSE, in none. -/
+theorem step_iff {s t : State} (hs : StateOk M ι vars s) (ht : StateOk M ι vars t) {b : Bool}
+    (h : md.step s t = .ok b) : (specSys M ι Γ defs md).step s t ↔ b = true := by
+  subst hwv
+  have den : ∀ a ∈ md.box, ∀ b', Ref.holds md.c s (some t) a.2 a.1 = .ok b' →
+      (M.holds (M.sem (M.constScope ι Γ) defs a.1 (M.moment ι s t)) ↔ b' = true) := by
+    intro a ha b' h1
+    obtain ⟨h2, ca⟩ := hb a ha
+    rw [h2] at h1
+    simp only [Ref.holds, hc] at h1
+    exact fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_step hs ht) ca h1
+  unfold Model.step at h
+  have := allM_ok h
+  cases b
+  · obtain ⟨a, ha, hab⟩ := this
+    simp only [Bool.false_eq_true, iff_false]
+    intro hstep
+    have := (den a ha false hab).1 (hstep a.1 (by have := (hb a ha).1; rw [← this]; exact ha))
+    cases this
+  · simp only [iff_true]
+    intro e he
+    exact (den _ he true (this _ he)).2 rfl
+
+include hb in
+/-- Where `ref trace` says a trace is a behavior (`firstWrong`), its
+first state is initial and each step one the specification allows, in
+every model. The trace's states are as `ref` checks them. -/
+theorem trace_behaves {trace : List State}
+    (hok : ∀ s ∈ trace, (s.plain vars && s.canonical && s.apart) = true)
+    (h : md.firstWrong trace = .ok none) :
+    ∃ s0, trace.head? = some s0 ∧ (specSys M ι Γ defs md).init s0 ∧
+      ∀ i (hi : i + 1 < trace.length), (specSys M ι Γ defs md).step trace[i] trace[i + 1] := by
+  have ok : ∀ s ∈ trace, StateOk M ι vars s := fun s hs => stateOk_of_check hM hι (hok s hs)
+  unfold Model.firstWrong at h
+  cases trace with
+  | nil => simp [pure, Except.pure] at h
+  | cons s0 rest =>
+  simp only [List.head?_cons] at h
+  have hn := firstAt_none h
+  refine ⟨s0, rfl, ?_, fun i hl => ?_⟩
+  · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hn 1 (Nat.le_refl _) (by simp))).1 rfl
+    cases a <;> simp at hab
+    exact (init_iff mo hc hwd hwv hi hM hι hΓw hsol (ok s0 (.head _)) ha).2 rfl
+  · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hn (i + 2) (by omega) (by simp at hl ⊢; omega))).2 i hl rfl
+    cases a <;> simp at hab
+    exact (step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) ha).2 rfl
+
+include hb in
+/-- Where `ref trace` says state `k` of a trace is the first that is
+not of a behavior (`firstWrong`), in every model: the trace is empty, or
+its first state is not initial (`k = 1`), or it is and each step before
+state `k` is one the specification allows and the step to state `k` is
+not. -/
+theorem trace_wrong {trace : List State}
+    (hok : ∀ s ∈ trace, (s.plain vars && s.canonical && s.apart) = true) {k : _root_.Nat}
+    (h : md.firstWrong trace = .ok (some k)) :
+    trace = [] ∨ ∃ s0 rest, trace = s0 :: rest ∧ (k = 1 → ¬ (specSys M ι Γ defs md).init s0) ∧
+      ((h2 : 2 ≤ k) → (specSys M ι Γ defs md).init s0 ∧ ∃ hk : k ≤ trace.length,
+        (∀ i (hi : i + 2 < k), (specSys M ι Γ defs md).step trace[i] trace[i + 1]) ∧
+        ¬ (specSys M ι Γ defs md).step trace[k - 2] trace[k - 1]) := by
+  have ok : ∀ s ∈ trace, StateOk M ι vars s := fun s hs => stateOk_of_check hM hι (hok s hs)
+  unfold Model.firstWrong at h
+  cases trace with
+  | nil => exact .inl rfl
+  | cons s0 rest =>
+  right
+  simp only [List.head?_cons] at h
+  obtain ⟨h1, hkn, hk, hbefore⟩ := firstAt_some h
+  have hstep : ∀ i (hl : i + 1 < (s0 :: rest).length) b, md.step (s0 :: rest)[i] (s0 :: rest)[i + 1] = .ok b →
+      ((specSys M ι Γ defs md).step (s0 :: rest)[i] (s0 :: rest)[i + 1] ↔ b = true) := fun i hl b hsb =>
+    step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hsb
+  have hinit : ∀ b, md.init.allM (·.holdsInit md.c s0) = .ok b → ((specSys M ι Γ defs md).init s0 ↔ b = true) :=
+    fun b hb => init_iff mo hc hwd hwv hi hM hι hΓw hsol (ok s0 (.head _)) hb
+  refine ⟨s0, rest, rfl, fun hk1 => ?_, fun hk2 => ?_⟩
+  · subst hk1
+    obtain ⟨a, ha, hab⟩ := (firstWrong_bad hk).1 rfl
+    cases a <;> simp at hab
+    simp [hinit _ ha]
+  · refine ⟨?_, hkn, fun i hi => ?_, ?_⟩
+    · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hbefore 1 (Nat.le_refl _) (by omega))).1 rfl
+      cases a <;> simp at hab
+      exact (hinit _ ha).2 rfl
+    · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hbefore (i + 2) (by omega) hi)).2 i (by omega) rfl
+      cases a <;> simp at hab
+      exact (hstep i (by omega) _ ha).2 rfl
+    · obtain ⟨j, rfl⟩ : ∃ j, k = j + 2 := ⟨k - 2, by omega⟩
+      obtain ⟨a, ha, hab⟩ := (firstWrong_bad hk).2 j (by omega) rfl
+      cases a <;> simp at hab
+      have h' := hstep j (by omega) _ ha
+      intro hs
+      have e1 : (s0 :: rest)[j + 2 - 2]'(by omega) = (s0 :: rest)[j]'(by omega) := by simp
+      have e2 : (s0 :: rest)[j + 2 - 1]'(by omega) = (s0 :: rest)[j + 1]'(by omega) := by simp
+      rw [e1, e2] at hs
+      exact absurd (h'.1 hs) (by simp)
+
+end
+
 end Ref.Spec.Model

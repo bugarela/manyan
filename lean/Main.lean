@@ -240,77 +240,17 @@ def model (args : List String) : IO UInt32 := do
   | .error why => IO.println s!"error: {why}"
   pure 0
 
-/-- Which verdicts of `ref model` (with no universe) are theorems
-(`Spec.Model.proofReport`, or of assumptions only `assumeReport`), one
-line each. -/
-def proof (args : List String) : IO UInt32 := do
-  let (mPath, cPath) ← match args with
-    | [m, c] => pure (m, c)
-    | _ => throw (IO.userError "usage: ref proof M.tla M.cfg")
-  let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
-    | .ok (m :: own) => pure (m, own)
-    | .ok [] => IO.println "error: no module"; return 0
-    | .error why => IO.println s!"error: {why}"; return 0
-  let mods ← modules ((System.FilePath.mk mPath).parent.getD ".") m own
-  match parseConfig (← IO.FS.readFile cPath) with
-  | .error why => IO.println s!"error: {why}"
-  | .ok cfg => IO.println <| answer do
-    let (m, cfg) ← checked mods m cfg
-    let w ← mkWorld m cfg
-    "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
-      pure (Spec.Model.assumeReport m cfg w) else Spec.Model.proofReport m cfg w <$> mkModel m cfg none
-  pure 0
-
-/-- `r`, its error saying it came from state `k` (from 1). -/
-def atState (k : Nat) (r : M α) : M α :=
-  match r with
-  | .error (.undef why) => undef s!"{why}, at state {k}"
-  | .error (.undefBool why) => .error (.undefBool s!"{why}, at state {k}")
-  | .error (.unknown why) => unknown s!"{why}, at state {k}"
-  | ok => ok
-
-/-- The first `k` (from 1) of `n` that `bad` holds of, if any. Where
-TLA⁺ leaves it open at one, a later one it holds of shows it holds of
-some, but not which is first: `unknown`, not `undef`. -/
-def firstBad (n : Nat) (bad : Nat → M Bool) : M (Option Nat) := go 1 none (n + 1)
-where
-  go (k : Nat) (opened : Option Err) : Nat → M (Option Nat)
-    | 0 => pure none
-    | fuel + 1 => if k > n then (match opened with | some e => .error e | none => pure none) else
-      match atState k (bad k) with
-      | .ok true => match opened with
-        | none => pure (some k)
-        | some (.undef why) | some (.undefBool why) | some (.unknown why) =>
-          unknown s!"which is first, as TLA⁺ leaves one before {k} open: {why}"
-      | .ok false => go (k + 1) opened fuel
-      | .error (.unknown why) => unknown why
-      | .error e => go (k + 1) (opened <|> some e) fuel
-
-/-- The first state (from 1) that is not initial, or the step to it not
-allowed, if any. -/
-def firstWrong (md : Model) (trace : List State) : M (Option Nat) := do
-  let some s0 := trace.head? | pure (some 1)
-  let steps := (trace.zip trace.tail).toArray
-  firstBad trace.length fun k => if k == 1 then (! ·) <$> md.init.allM (·.holdsInit md.c s0)
-    else match steps[k - 2]? with
-      | some (s, t) => (! ·) <$> md.step s t
-      | none => pure false
-
 /-- What a trace is: a behavior or not, the invariants it violates, and,
 for a lasso, whether it is fair and the properties it satisfies, each
 line answered on its own. -/
 def traceReport (md : Model) (trace : List State) (loopTo : Option Nat) : List String := Id.run do
   let mut out := [s!"states {trace.length}"]
-  match firstWrong md trace with
+  match md.firstWrong trace with
   | .ok (some k) => return out ++ [s!"not a behavior {k}"]
   | .ok none => out := out ++ ["behavior"]
   | r => return out ++ [s!"behavior {answer (r.map fun _ => "")}"]
   for (x, e) in md.invariants do
-    let states := trace.toArray
-    let bad := firstBad trace.length fun k => match states[k - 1]? with
-      | some s => (! ·) <$> holds md.c s none [] e
-      | none => pure false
-    match bad with
+    match md.firstViolation trace e with
     | .ok none => pure ()
     | .ok (some k) => out := out ++ [s!"invariant {x} {k}"]
     | r => out := out ++ [s!"invariant {x} {answer (r.map fun _ => "")}"]
@@ -345,6 +285,22 @@ def aliasShowsStates (md : Model) (vars : List String) (a : String) (trace : Lis
     | .ok _ => pure true
     | .error _ => pure false
 
+/-- The states of a trace TLC (or another checker) prints, and the
+state its loop goes back to, as `ref trace` reads them: under an `ALIAS`
+or a `VIEW`, only where they are the states. -/
+def traceOf (md : Model) (m : Module) (cfg : Config) (text : String) : M (List State × Option Nat) := do
+  let (trace, loopTo) ← match readTraceText md m.vars text with
+    | .error (.undef why) =>
+      match cfg.alias, cfg.other.contains "VIEW" with
+      | some a, _ => unknown s!"a trace TLC prints under ALIAS {a}, its values in place of states ({why})"
+      | none, true => unknown s!"a trace TLC prints under VIEW, the view's values in place of states ({why})"
+      | none, false => undef why
+    | r => r
+  if let some a := cfg.alias then
+    if !(← aliasShowsStates md m.vars a trace) then
+      unknown s!"a trace TLC prints under ALIAS {a}, which does not give each variable as it is"
+  pure (trace, loopTo)
+
 def checkTrace (args : List String) : IO UInt32 := do
   let (mPath, cPath, tPath, univ) ← match args with
     | [m, c, t] => pure (m, c, t, none)
@@ -363,21 +319,43 @@ def checkTrace (args : List String) : IO UInt32 := do
     pure <| answer do
       let (m, cfg) ← checked mods m cfg
       let md ← mkModel m cfg univ
-      let (trace, loopTo) ← match readTraceText md m.vars tText with
-        | .error (.undef why) =>
-          match cfg.alias, cfg.other.contains "VIEW" with
-          | some a, _ => unknown s!"a trace TLC prints under ALIAS {a}, its values in place of states ({why})"
-          | none, true => unknown s!"a trace TLC prints under VIEW, the view's values in place of states ({why})"
-          | none, false => undef why
-        | r => r
-      if let some a := cfg.alias then
-        if !(← aliasShowsStates md m.vars a trace) then
-          unknown s!"a trace TLC prints under ALIAS {a}, which does not give each variable as it is"
+      let (trace, loopTo) ← traceOf md m cfg tText
       pure ("\n".intercalate (traceReport md trace loopTo))
   match out with
   | .ok s => IO.println s
   | .error why => IO.println s!"error: {why}"
   pure 0
+
+/-- Which verdicts of `ref model` (with no universe) are theorems
+(`Spec.Model.proofReport`, or of assumptions only `assumeReport`), or
+with a trace, which lines of `ref trace` (`traceProofReport`), one line
+each. -/
+def proof (args : List String) : IO UInt32 := do
+  let (mPath, cPath, tPath) ← match args with
+    | [m, c] => pure (m, c, none)
+    | [m, c, t] => pure (m, c, some t)
+    | _ => throw (IO.userError "usage: ref proof M.tla M.cfg [TRACE]")
+  let tText ← tPath.mapM IO.FS.readFile
+  let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
+    | .ok (m :: own) => pure (m, own)
+    | .ok [] => IO.println "error: no module"; return 0
+    | .error why => IO.println s!"error: {why}"; return 0
+  let mods ← modules ((System.FilePath.mk mPath).parent.getD ".") m own
+  match parseConfig (← IO.FS.readFile cPath) with
+  | .error why => IO.println s!"error: {why}"
+  | .ok cfg => IO.println <| answer do
+    let (m, cfg) ← checked mods m cfg
+    let w ← mkWorld m cfg
+    "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
+      pure (Spec.Model.assumeReport m cfg w) else do
+    let md ← mkModel m cfg none
+    match tText with
+    | none => pure (Spec.Model.proofReport m cfg w md)
+    | some t =>
+      let (trace, loopTo) ← traceOf md m cfg t
+      pure (Spec.Model.traceProofReport m cfg w md trace loopTo)
+  pure 0
+
 
 def printBack : List String → IO UInt32
   | [] => do
