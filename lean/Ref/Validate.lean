@@ -320,6 +320,28 @@ theorem Model.followed_iff {m} (h : md.followed trace = .ok m) :
       · obtain ⟨v, ⟨l, hl, _⟩, _⟩ := follows_found hfirst hi he f
         exact (List.getElem?_eq_some_iff.1 hl).1
 
+/-- Where the search answers, each state that follows the trace to some
+state of it has its steps from there known. -/
+theorem Model.followed_next {c} (h : md.followed trace = .ok c) :
+    ∃ init out first, md.initial = .ok (init, out) ∧ md.traceFirst trace init = .ok first ∧
+      (∀ k, k < c ↔ ∃ s, md.Follows trace init k s) ∧
+      ∀ k s, md.Follows trace init k s → ∃ r, md.traceNext trace (k, s) = .ok r := by
+  obtain ⟨init, out, hi, hiff⟩ := Model.followed_iff h
+  unfold Model.followed at h
+  rw [hi] at h
+  simp only [bind, Except.bind, exploreFast_eq] at h
+  split at h
+  · cases h
+  · next first hfirst =>
+  split at h
+  · cases h
+  · next levels he =>
+    refine ⟨init, out, first, hi, hfirst, hiff, fun k s f => ?_⟩
+    obtain ⟨v, hv, hv1⟩ := follows_found hfirst hi he f
+    have hn := (explore_levels he).next_ok k v hv
+    rw [hv1] at hn
+    exact ⟨_, hn⟩
+
 /-- What follows a trace one step further is each state a behavior has
 after the trace's states, as `-validateTrace` takes them. -/
 theorem Model.reachedNext_iff {ts} (h : md.reachedNext trace = .ok ts) :

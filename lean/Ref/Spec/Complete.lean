@@ -1725,7 +1725,6 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
     (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
     (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
     {init outside : List State} (hin : md.initial = .ok (init, outside))
-    (hall : ∀ s, (searched md.successors init).Reachable s → ∃ r, md.successors s = .ok r)
     {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
     (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
     (hkM : ∀ e ∈ md.constraints, ∀ t, StateOk M ι vars t → Ref.holds md.c t none [] e = .ok false →
@@ -1734,10 +1733,9 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
       Ref.holds md.c s (some t) [] e = .ok false → ¬ M.holds (M.sem (M.constScope ι Γ) defs e (M.moment ι s t))) :
     (∀ m, modelInit M ι Γ defs vars md m → ∃ u ∈ init, StateOk M ι vars u ∧
       m = fun x => ((u.lookup x).map (M.ofVal ι)).getD M.default) ∧
-    (∀ s, (searched md.successors init).Reachable s → StateOk M ι vars s →
+    (∀ s ts out, md.successors s = .ok (ts, out) → StateOk M ι vars s →
       ∀ m', modelStep M ι Γ defs vars md (fun x => ((s.lookup x).map (M.ofVal ι)).getD M.default) m' →
-      ∃ u, (searched md.successors init).step s u ∧ StateOk M ι vars u ∧
-        m' = fun x => ((u.lookup x).map (M.ofVal ι)).getD M.default) := by
+      ∃ u ∈ ts, StateOk M ι vars u ∧ m' = fun x => ((u.lookup x).map (M.ofVal ι)).getD M.default) := by
   subst hwv
   have hr0 : EnvRep M ι θ w.defs (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) w n (opsOf defs S) Rs []
       (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
@@ -1769,7 +1767,7 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
         · rfl
       subst e2
       have : Except.ok (ε := Err) true = .ok b := h; cases this; rfl
-  refine ⟨fun m hb0 => ?_, fun s hrs hok m' hst => ?_⟩
+  refine ⟨fun m hb0 => ?_, fun s ts out hsucc hok m' hst => ?_⟩
   obtain ⟨hm, hI, hK⟩ := hb0
   unfold Model.initial at hin
   obtain ⟨is, his, hpart⟩ := bind_ok hin
@@ -1813,7 +1811,6 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
   subst hbi'
   exact ⟨u, partitionM_true hpart u hui hbi, hok, hbu⟩
   obtain ⟨hm, hB, hK, hA⟩ := hst
-  obtain ⟨⟨ts, out⟩, hsucc⟩ := hall s hrs
   have hsucc0 := hsucc
   unfold Model.successors at hsucc
   obtain ⟨ss, hss, hpart⟩ := bind_ok hsucc
@@ -1864,7 +1861,7 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
       (fun s1 e => by cases e; exact ⟨hok, fun e he => by have := hA e he; rw [hbu] at this; exact this⟩) hbm
     subst this
     simp [hbm, pure, Except.pure, bind, Except.bind])
-  exact ⟨u, ⟨ts, out, hsucc0, hin2⟩, hok', hbu⟩
+  exact ⟨u, hin2, hok', hbu⟩
 
 universe u in
 /-- Each state of each behavior of the specification in a model, of a
@@ -1888,7 +1885,7 @@ theorem behavior_reached {Γ : List (_root_.String × Val)} {defs : List (_root_
     (hbs : ∀ i, b (i + 1) = b i ∨ modelStep M ι Γ defs vars md (b i) (b (i + 1))) :
     ∀ k, ∃ s, (searched md.successors init).Reachable s ∧ StateOk M ι vars s ∧
       b k = fun x => ((s.lookup x).map (M.ofVal ι)).getD M.default := by
-  obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hall hM hι hΓw hsol hkM hakM
+  obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hM hι hΓw hsol hkM hakM
   intro k
   induction k with
   | zero =>
@@ -1899,7 +1896,9 @@ theorem behavior_reached {Γ : List (_root_.String × Val)} {defs : List (_root_
     rcases hbs k with hst | hst
     · exact ⟨s, hrs, hok, hst ▸ hbk⟩
     · rw [hbk] at hst
-      obtain ⟨u, hsu, hok', hbu⟩ := hS s hrs hok _ hst
+      obtain ⟨⟨ts, out⟩, hsucc⟩ := hall s hrs
+      obtain ⟨u, hu', hok', hbu⟩ := hS s ts out hsucc hok _ hst
+      have hsu : (searched md.successors init).step s u := ⟨ts, out, hsucc, hu'⟩
       obtain ⟨j, hj⟩ := hrs
       exact ⟨u, ⟨j + 1, .step hj hsu⟩, hok', hbu⟩
 
@@ -1926,7 +1925,7 @@ theorem behavior_run {Γ : List (_root_.String × Val)} {defs : List (_root_.Str
     (hbs : ∀ i, modelStep M ι Γ defs vars md (b i) (b (i + 1))) :
     ∃ r : _root_.Nat → State, r 0 ∈ init ∧ (∀ k, (searched md.successors init).step (r k) (r (k + 1))) ∧
       ∀ k, StateOk M ι vars (r k) ∧ b k = fun x => ((r k).lookup x).map (M.ofVal ι) |>.getD M.default := by
-  obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hall hM hι hΓw hsol hkM hakM
+  obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hM hι hΓw hsol hkM hakM
   let P (k : _root_.Nat) (s : State) : Prop := (searched md.successors init).Reachable s ∧ StateOk M ι vars s ∧
     b k = fun x => ((s.lookup x).map (M.ofVal ι)).getD M.default
   have h0 : ∃ s, s ∈ init ∧ P 0 s := by
@@ -1936,7 +1935,9 @@ theorem behavior_run {Γ : List (_root_.String × Val)} {defs : List (_root_.Str
     rintro k ⟨s, hrs, hok, hbk⟩
     have hst := hbs k
     rw [hbk] at hst
-    obtain ⟨u, hsu, hok', hbu⟩ := hS s hrs hok _ hst
+    obtain ⟨⟨ts, out⟩, hsucc⟩ := hall s hrs
+    obtain ⟨u, hu', hok', hbu⟩ := hS s ts out hsucc hok _ hst
+    have hsu : (searched md.successors init).step s u := ⟨ts, out, hsucc, hu'⟩
     obtain ⟨j, hj⟩ := hrs
     exact ⟨⟨u, ⟨j + 1, .step hj hsu⟩, hok', hbu⟩, hsu⟩
   let r' : (k : _root_.Nat) → {s // P k s} := fun k => Nat.rec ⟨h0.choose, h0.choose_spec.2⟩
@@ -3324,5 +3325,161 @@ theorem follows_model {Γ : List (_root_.String × Val)} {defs : List (_root_.St
         rw [this]
       · rw [hc] at hm
         exact (eq_sound hM hι w n hu'.2.1 Gv hu'.2.2 wv hm).1 rfl
+
+theorem first_total {md : Ref.Model} {trace : List Event} {init : List State} {first : List (_root_.Nat × State)}
+    (hfirst : md.traceFirst trace init = .ok first) {e : Event} (he : trace[0]? = some e) {s : State} (hs : s ∈ init) :
+    ∃ r, md.fits e s = .ok r := by
+  unfold Model.traceFirst at hfirst; rw [he] at hfirst; dsimp only at hfirst
+  cases hfs : init.filterM (md.fits e) with
+  | error => rw [hfs] at hfirst; cases hfirst
+  | ok fs => exact filterM_total hfs s hs
+
+theorem traceNext_total {md : Ref.Model} {trace : List Event} {k : _root_.Nat} {s : State} {r}
+    (h : md.traceNext trace (k, s) = .ok r) {e : Event} (he : trace[k + 1]? = some e)
+    {a : Expr} {ρ : Env} (hnx : md.next = some (a, ρ)) :
+    ∃ ts o, md.successors s = .ok (ts, o) ∧ (∀ t ∈ ts, ∃ b, Ref.holds md.c s (some t) ρ a = .ok b) ∧
+      ∀ t ∈ ts, Ref.holds md.c s (some t) ρ a = .ok true → ∃ b, md.fits e t = .ok b := by
+  unfold Model.traceNext at h
+  simp only [he, hnx, bind, Except.bind] at h
+  split at h
+  · cases h
+  · next r' hr =>
+    split at h
+    · cases h
+    · next us hus =>
+      split at h
+      · cases h
+      · next vs hvs =>
+        exact ⟨r'.1, r'.2, hr, fun t ht => filterM_total hus t ht,
+          fun t ht hh => filterM_total hvs t ((filterM_ok hus t).2 ⟨ht, hh⟩)⟩
+
+theorem lookup_of_key {α : Type _} : ∀ {s : List (_root_.String × α)} {x : _root_.String}, x ∈ s.map (·.1) →
+    ∃ v, s.lookup x = some v
+  | [], _, h => by cases h
+  | (y, u) :: s, x, h => by
+    by_cases hxy : x = y
+    · subst hxy; exact ⟨u, by simp [List.lookup]⟩
+    · simp only [List.map_cons, List.mem_cons] at h
+      rcases h with h | h
+      · exact absurd h hxy
+      · obtain ⟨v, hv⟩ := lookup_of_key h
+        have : (x == y) = false := by simpa using hxy
+        exact ⟨v, by simp only [List.lookup, this]; exact hv⟩
+
+/-- Where ref's `fits` answers of a state each of whose variables the
+trace names has the trace's value in the model, it answers that it fits. -/
+theorem fits_true (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {md : Ref.Model} {w : World}
+    {n : _root_.Nat} (hc : md.c = tie Oracle.exec w n) {e : Event} {s : State}
+    (hs : ∀ q ∈ s, Ground q.2 ∧ M.Wf ι q.2)
+    (hev : ∀ q ∈ e, (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true)
+    (hm : ∀ q ∈ e, ∃ u, s.lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2)
+    {r : Bool} (h : md.fits e s = .ok r) : r = true := by
+  cases r
+  · unfold Model.fits at h
+    obtain ⟨m, hmem, hm0⟩ := allOf_false h
+    obtain ⟨⟨x, v⟩, hq, rfl⟩ := List.mem_map.1 hmem
+    obtain ⟨u, hl, heq⟩ := hm _ hq
+    dsimp only at hm0 heq
+    rw [hl] at hm0
+    dsimp only at hm0
+    split at hm0
+    · cases hm0
+    · rw [hc] at hm0
+      obtain ⟨-, Gv, wv⟩ := valOk_of_check hM hι (hev _ hq)
+      have hu := hs _ (mem_of_lookup hl)
+      have := eq_sound hM hι w n hu.1 Gv hu.2 wv hm0
+      exact absurd (this.2 heq) Bool.false_ne_true
+  · rfl
+
+universe u in
+/-- Where `ref validate` finds the first `c` states of a trace some
+behavior's, of a module and specification of the fragment, its
+next-state action `A` and constraints too, and the trace's values as
+`ref` checks them, each of a variable: in every model, no run of the
+specification, the first state initial, each step one the
+specification allows, in its constraints, and one of `A`, has as many
+as `k + 1` states each as the trace's has it by the model's `=`, unless
+`k < c`. So where ref says `not a behavior c + 1`, no behavior has the
+trace's first `c + 1`. -/
+theorem follows_complete {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+    (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (hwv : w.vars = vars) (hu : md.univ = none)
+    (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
+    (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
+    (hnx : ∀ a ρ, md.next = some (a, ρ) → ρ = [] ∧ Core θ (opsOf defs S) Rs a)
+    (hst : w.states = none) {w₀ : World} {k₀ : _root_.Nat}
+    (hen : w.enabled = some (enabledAt (tie Oracle.exec w₀ k₀))) (hd₀ : w₀.defs = w.defs) (hv₀ : w₀.vars = w.vars)
+    (hk : ∀ e ∈ md.constraints, InvE θ (opsOf defs S) Rs defs e)
+    (hak : ∀ e ∈ md.actionConstraints, InvE θ (opsOf defs S) Rs defs e)
+    {trace : List Event}
+    (hev : ∀ e ∈ trace, ∀ q ∈ e, q.1 ∈ vars ∧ (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true)
+    {c : _root_.Nat} (h : md.followed trace = .ok c)
+    {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+    (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+    {k : _root_.Nat} (hkt : k < trace.length) {x : _root_.Nat → _root_.String → V}
+    (hx0 : modelInit M ι Γ defs vars md (x 0))
+    (hxs : ∀ i < k, modelStep M ι Γ defs vars md (x i) (x (i + 1)) ∧
+      ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι Γ) defs a ⟨x i, x (i + 1), false⟩))
+    (hfit : ∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) :
+    k < c := by
+  obtain ⟨hkM, hakM⟩ := constraints_den mo hc hwd hwv hst hen hd₀ hv₀ hk hak hM hι hΓw hsol
+  obtain ⟨init, out, first, hin, hfirst, hiff, hnext⟩ := Model.followed_next h
+  obtain ⟨hI0, hS⟩ := reached mo hc hwd hwv hu hi hb hin hM hι hΓw hsol hkM hakM
+  have hcw : md.c.w.vars = vars := by rw [hc, tie_w]; exact hwv
+  have key : ∀ (s : State), s.plain md.c.w.vars → ∀ y ∈ vars, ∃ v, s.lookup y = some v := by
+    intro s hp y hy
+    simp only [State.plain, Bool.and_eq_true, beq_iff_eq] at hp
+    exact lookup_of_key (by rw [hp.1, hcw]; exact hy)
+  have fitsOf : ∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ s : State, s.plain md.c.w.vars → StateOk M ι vars s →
+      x i = (fun y => ((s.lookup y).map (M.ofVal ι)).getD M.default) → ∀ r, md.fits e s = .ok r → r = true := by
+    intro i hi' e he s hp hok hxs' r hr
+    have hme : e ∈ trace := by
+      obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.1 he
+      exact List.getElem_mem hl
+    refine fits_true hM hι hc (fun q hq => ⟨(hok q hq).2.1, (hok q hq).2.2⟩) (fun q hq => (hev e hme q hq).2)
+      (fun q hq => ?_) hr
+    obtain ⟨v, hv⟩ := key s hp q.1 (hev e hme q hq).1
+    refine ⟨v, hv, ?_⟩
+    have := hfit i hi' e he q hq
+    rw [hxs'] at this
+    simpa [hv] using this
+  have main : ∀ i ≤ k, ∃ s, md.Follows trace init i s ∧ s.plain md.c.w.vars ∧ StateOk M ι vars s ∧
+      x i = fun y => ((s.lookup y).map (M.ofVal ι)).getD M.default := by
+    intro i
+    induction i with
+    | zero =>
+      intro _
+      obtain ⟨e, he⟩ : ∃ e, trace[0]? = some e := ⟨trace[0], List.getElem?_eq_getElem (by omega)⟩
+      obtain ⟨u, hu', hok, hbu⟩ := hI0 _ hx0
+      have hp := Model.initial_plain hin u hu'
+      obtain ⟨r, hr⟩ := first_total hfirst he hu'
+      have := fitsOf 0 (Nat.zero_le _) e he u hp hok hbu r hr
+      subst this
+      exact ⟨u, .init hu' he hr, hp, hok, hbu⟩
+    | succ i ih =>
+      intro hi'
+      obtain ⟨s, f, hp, hok, hxs'⟩ := ih (by omega)
+      obtain ⟨e, he⟩ : ∃ e, trace[i + 1]? = some e := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+      obtain ⟨hstep, a, hnxa, hA⟩ := hxs i (by omega)
+      obtain ⟨r, hr⟩ := hnext i s f
+      obtain ⟨ts, o, hsucc, htot, hftot⟩ := traceNext_total hr he hnxa
+      rw [hxs'] at hstep
+      obtain ⟨u, hu', hok', hbu⟩ := hS s ts o hsucc hok _ hstep
+      have hpu := Model.successors_plain hsucc u hu'
+      obtain ⟨b1, hb1⟩ := htot u hu'
+      obtain ⟨-, ca⟩ := hnx a [] hnxa
+      have hb1' := hb1
+      simp only [Ref.holds, hc] at hb1'
+      have hiffA := fragment_holds hM hι mo hΓw hsol hwd hwv (stRep_step hok hok') ca hb1'
+      rw [hxs', hbu] at hA
+      have hbt : b1 = true := hiffA.1 hA
+      subst hbt
+      obtain ⟨r2, hr2⟩ := hftot u hu' hb1
+      have := fitsOf (i + 1) hi' e he u hpu hok' hbu r2 hr2
+      subst this
+      exact ⟨u, .step f hsucc hu' hnxa hb1 he hr2, hpu, hok', hbu⟩
+  obtain ⟨s, f, -⟩ := main k (Nat.le_refl _)
+  exact (hiff k).2 ⟨s, f⟩
 
 end Ref.Spec.Model

@@ -1,7 +1,7 @@
 ValidateOpen validate_same.itf.json
 behavior proved
 ValidateOpen validate_other.itf.json
-not a behavior 1 not proved
+not a behavior 1 proved
 ValidateOpen validate_empty_tuple.itf.json
 not proved: ref validate leaves it open
 ValidateOpen validate_empty_set.itf.json
@@ -9,4 +9,4 @@ not proved: ref validate leaves it open
 ValidateCount validate_count.itf.json
 behavior proved
 ValidateCount validate_count_wrong.itf.json
-not a behavior 3: its first 2 states a behavior's proved, that none has its first 3 not proved
+not a behavior 3 proved

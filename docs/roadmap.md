@@ -312,8 +312,7 @@ tactics fall short, a solver's answer is checked, not trusted.
    2. The parser: a proved printer and parser that read back each
       other, or modules read from SANY's syntax tree.
    3. Reading traces (TLC's text, ITF) and the configuration.
-   4. `ref validate`'s `not a behavior K`, `ref next` and values on
-      standard input against `den`.
+   4. `ref next` and values on standard input against `den`.
    5. `undefined` as a theorem: two models that give the value apart.
    6. The fragment: functions over a domain left unevaluated, operators
       given operators, `\cdot`, `SYMMETRY`, lassos through states

@@ -229,8 +229,8 @@ namespace Ref
 #assert_axioms Spec.Model.model_trace_behaves Spec.Model.model_trace_wrong Spec.Model.model_trace_invariant
 #assert_axioms Spec.Model.model_trace_lasso Spec.Model.model_trace_sat
 -- What `ref validate` says of a trace whose states name some of the variables: its first states a behavior's,
--- as many as it finds, each as the trace has it by the model's `=` (`Ref/Spec/Decide.lean`).
-#assert_axioms Spec.Model.model_validate_follows
+-- as many as it finds, and none one more, each as the trace has it by the model's `=` (`Ref/Spec/Decide.lean`).
+#assert_axioms Spec.Model.model_validate_follows Spec.Model.model_validate_none
 -- What `ref proof` reports proved meets those premises; a verdict of a search cut short is covered too.
 #assert_axioms Spec.Model.fragmentOf?_sound Model.reports_invariant Model.reports_deadlock
 

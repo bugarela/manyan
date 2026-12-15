@@ -360,13 +360,15 @@ its value by `=` (`Model.fits`), which TLA⁺ may leave open: a trace's
 open, so `ref` says neither fits (`tests/ref/validates`).
 
 Against TLAPS: of a module of the fragment whose next-state action is of
-`Core` too (`actOk?`), and a trace whose values are whole and apart
-(`eventsOk?`), the first states `ref validate` finds some behavior's are,
-in every model of TLAPS's axioms, a run's from an initial state, each
-step one the specification allows and one of the action, each state as
-the trace has it by the model's `=` (`model_validate_follows`, by
-`follows_model`). Not yet proved: that no behavior has one state more
-(`not a behavior K`). `ref proof -validate M.tla M.cfg TRACE` says which
+`Core` too (`actOk?`), and a trace whose states name only variables,
+their values whole and apart (`eventsOk?`), in every model of TLAPS's
+axioms: the first states `ref validate` finds some behavior's are a
+run's from an initial state, each step one the specification allows and
+one of the action, each state as the trace has it by the model's `=`
+(`model_validate_follows`, by `follows_model`); and no such run, in the
+constraints, has one state more (`not a behavior K`: `model_validate_none`,
+by `follows_complete`, as `reached` takes each step of the model to one
+ref finds). `ref proof -validate M.tla M.cfg TRACE` says which
 (`validateProofReport`; `tests/ref/validate-proofs.out`).
 
 The search is `explore` (`Ref/Behavior.lean`) of the states paired with
@@ -1010,10 +1012,9 @@ What the proofs rest on but do not cover, each checked another way:
 - Printing: what `ref` prints of a value (`Val.show`, `Val.itf`) is not
   proved to be that value. It is read back (`ref print`, `make
   fuzz-ref`).
-- `ref validate`'s `not a behavior K`, that no behavior has the trace's
-  first K states, `ref next` and an expression's value read on standard
-  input are proved of `ref`'s own semantics (`Model.followed_iff`,
-  `Model.reachedNext_iff`, `sem_agree`), not against TLAPS's `den`.
+- `ref next` and an expression's value read on standard input are
+  proved of `ref`'s own semantics (`Model.reachedNext_iff`, `sem_agree`),
+  not against TLAPS's `den`.
 - `undefined` and `unknown` are not theorems: no proof says that models
   of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
   could not have decided an `unknown`.
