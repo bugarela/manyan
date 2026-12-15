@@ -165,7 +165,7 @@ MUTANTS = [
      'for (a, b) in needed do', 'for (a, b) in needed.take 0 do'),
     ("an operator out of scope accepted", 'Ref/Check.lean',
      '  checkScope mods m\n', ''),
-    ("evaluation errors lose their state", 'Main.lean',
+    ("evaluation errors lose their state", 'Ref/Graph.lean',
      '  | .error (.undef why) => undef s!"{why}, at state {k}"', '  | .error (.undef why) => undef why'),
     ("Permutations: one order only", 'Ref/Sem.lean',
      '  | a :: l => (orders l).flatMap fun p => (List.range (p.length + 1)).map (p.insertIdx · a)',
