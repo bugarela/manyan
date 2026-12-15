@@ -458,7 +458,9 @@ the sets of records and products of constant level they build where no
 name is bound, but those of fewer than eight elements (`[a : S, b : T]`,
 `S \X T`, `keptSets`), each the same in every state
 (`tie_constE`) and at every depth above (`sem_mono`), so a `TypeOK`'s
-are built once, not in each state (`constsTie_eq`, by `cached_ev`).
+are built once, not in each state (`constsTie_eq`, by `cached_ev`). A
+name of such a definition gives its value as it is, not looked over for
+order again (`evalC`): a value of `tie` is in order (`tie_ev_canon`).
 A value kept unevaluated, as `{x \in Nat : x < 2}`, is not written one
 way: it equals `{0, 1}` (`lt2_eq_pair` in `Ref/Lazy.lean`). For sets,
 `Ref/Lazy.lean` proves that the definition's answers depend only on

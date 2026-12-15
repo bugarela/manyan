@@ -42,6 +42,30 @@ def constVal (c : Ctx) : Def → Option Val
   | .expr e ρ | .op [] e ρ => if c.constE 100 ρ e then (c.ev .empty ρ e).toOption else none
   | _ => none
 
+/-- A value of `tie` is in order. -/
+theorem tie_ev_canon {O w n σ ρ e v} (h : (tie O w n).ev σ ρ e = .ok v) : v.canon = v := by
+  cases n with
+  | zero => cases h
+  | succ n =>
+    simp only [tie, Functor.map, Except.map] at h
+    split at h
+    · cases h
+    · cases h; exact canon_idem _ (canon_canon _)
+
+theorem constVal_canon {O w n d v} (h : constVal (tie O w n) d = some v) : v.canon = v := by
+  have k : ∀ {ρ e}, (if (tie O w n).constE 100 ρ e then ((tie O w n).ev .empty ρ e).toOption else none) =
+      some v → v.canon = v := by
+    intro ρ e h
+    split at h
+    · rcases e' : (tie O w n).ev .empty ρ e with _ | u <;> rw [e'] at h <;> simp [Except.toOption] at h
+      cases h; exact tie_ev_canon e'
+    · cases h
+  unfold constVal at h
+  split at h
+  · exact k h
+  · exact k h
+  · cases h
+
 /-- The depth a model's constants are evaluated at, once: deep enough for
 any, and below the depths a model asks them at, where they have the same
 value (`sem_mono`). -/
@@ -88,7 +112,7 @@ def constsTie (w : World) (b n : Nat) : Ctx :=
 
 theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n = tie .exec w n := by
   have hb : tieUp .exec w (table w.defs) (namesOf w) [] 0 (tie0 .exec w, none) b = tieBelow .exec w b := by
-    have := tieUp_eq (fun m _ => namesOf_names .exec w m) (fun _ _ _ _ h => by simp at h) b
+    have := tieUp_eq (fun m _ => namesOf_names .exec w m) (namesOf_none w) (fun _ _ _ _ h => by simp at h) b
       (O := .exec) (w := w) (cs := []) (b := 0)
     rw [Nat.zero_add] at this
     exact this
@@ -138,7 +162,18 @@ theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n =
       cases he
       exact hv (m + 1) (Nat.le_succ_of_le hm) σ hl (large_some ho)
     · cases he
-  have := tieUp_eq hn hc (n - b) (b := b)
+  have hcn : ∀ (x : String) (d : Def) (v : Val), (table (w.defs.map fun p => (p.1, p.2, constVal (tie .exec w b) p.2)))[x]? =
+      some (d, some v) → v.canon = v := by
+    intro x d v h
+    simp only [table_get, lookup_map _ x] at h
+    cases hd : w.defs.lookup x with
+    | none => rw [hd] at h; cases h
+    | some d' =>
+      rw [hd] at h
+      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, h⟩ := h
+      exact constVal_canon h
+  have := tieUp_eq hn hcn hc (n - b) (b := b)
   rw [Nat.add_sub_cancel' hle] at this
   have h1 : (tieBelow .exec w b).1 = tie .exec w b := rfl
   unfold constsTie

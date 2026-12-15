@@ -2435,13 +2435,48 @@ theorem cached_ev {cs : List (Expr × Val)} {f : St → Env → Expr → M Val}
     · cases hv
   · rfl
 
+namespace Ctx
+variable (c : Ctx)
+
+/-- `evalT`, in order (`canonFast`): but the value `ns` gives a name is
+in order already, so not looked over again, as a large set of constant
+level would be in each state. -/
+def evalC (t : Std.HashMap String Def) (ns : Std.HashMap String (Def × Option Val)) (k : Nat) (p : Option Ctx)
+    (σ : St) (ρ : Env) : Expr → M Val
+  | .name x => match ρ.lookup x with
+    | some d => canonFast <$> c.defT σ x (some d)
+    | none => match ns[x]? with
+      | some (_, some v) => pure v
+      | some (d, none) => canonFast <$> c.defT σ x (some d)
+      | none => canonFast <$> c.defT σ x none
+  | e => canonFast <$> c.evalT t ns k p σ ρ e
+
+theorem evalC_eq {t ns k p} (ht : c.Table t) (hn : c.Names ns) (h : c.EqShape k)
+    (hp : ∀ q, p = some q → c.Below q k)
+    (hcn : ∀ (x : String) (d : Def) (v : Val), ns[x]? = some (d, some v) → v.canon = v) :
+    c.evalC t ns k p = fun σ ρ e => Val.canon <$> c.eval σ ρ e := by
+  funext σ ρ e
+  rw [← c.evalT_eq ht hn h hp]
+  cases e
+  case name x =>
+    simp only [evalC, evalT, canonFast_eq]
+    split
+    · rfl
+    · split
+      · next d v hv => simp only [Functor.map, Except.map, pure, Except.pure, hcn x d v hv]
+      · rfl
+      · rfl
+  all_goals simp only [evalC, canonFast_eq]
+
+end Ctx
+
 /-- The context of depth `n + 1` over `c`, of depth `n`, and the context
 below `c`, evaluating through `evalT` with the world's definitions in `t`
 and its names in `ns`, and the sets `cs` keeps (`cached`) read. -/
 def stepT (O : Oracle) (w : World) (t : Std.HashMap String Def) (ns : Std.HashMap String (Def × Option Val))
     (cs : List (Expr × Val)) (n : Nat) (cp : Ctx × Option Ctx) : Ctx × Option Ctx :=
   let (c, p) := cp
-  ({ O, w, ev := (keepEv cs fun σ ρ e => canonFast <$> c.evalT t ns n p σ ρ e).ev,
+  ({ O, w, ev := (keepEv cs (c.evalC t ns n p)).ev,
      mem := c.memberA (n != 0) n, eq := c.equal, app := c.apply }, some c)
 
 /-- The contexts `k` levels above `cp`, of depth `b`. -/
@@ -2457,7 +2492,7 @@ def tieBelow (O : Oracle) (w : World) (n : Nat) : Ctx × Option Ctx :=
 /-- Contexts built above `tie`'s, its names in `ns` and the sets `cs`
 keeps, at every depth from `b`, are `tie`'s. -/
 theorem tieUp_eq {O w ns cs b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns)
-    (hc : ∀ m, b ≤ m → ∀ e v, (e, v) ∈ cs → ∀ σ, (tie O w (m + 1)).ev σ [] e = .ok v) :
+    (hcn : ∀ (x : String) (d : Def) (v : Val), ns[x]? = some (d, some v) → v.canon = v) (hc : ∀ m, b ≤ m → ∀ e v, (e, v) ∈ cs → ∀ σ, (tie O w (m + 1)).ev σ [] e = .ok v) :
     ∀ k, tieUp O w (table w.defs) ns cs b (tieBelow O w b) k = tieBelow O w (b + k) := by
   have ht : ∀ n, (tie O w n).Table (table w.defs) := fun n x => by
     rw [table_get]; cases n <;> rfl
@@ -2479,7 +2514,7 @@ theorem tieUp_eq {O w ns cs b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns)
   | succ k ih =>
     rw [tieUp, ih]
     simp only [stepT, tieBelow, Nat.add_succ,
-      Ctx.evalT_eq _ (ht _) (hn _ (Nat.le_add_right b k)) (eqShape_tie O w _) (hb _), canonFast_eq,
+      Ctx.evalC_eq _ (ht _) (hn _ (Nat.le_add_right b k)) (eqShape_tie O w _) (hb _) hcn,
       Ctx.memberA_eq _ (ha _) (eqShape_tie O w _),
       cached_ev (f := fun σ ρ e => Val.canon <$> (tie O w (b + k)).eval σ ρ e)
         (fun e v h σ => hc _ (Nat.le_add_right b k) e v h σ)]
@@ -2487,6 +2522,11 @@ theorem tieUp_eq {O w ns cs b} (hn : ∀ m, b ≤ m → (tie O w m).Names ns)
 
 /-- The world's names, none with a value. -/
 def namesOf (w : World) : Std.HashMap String (Def × Option Val) := table (w.defs.map fun p => (p.1, p.2, none))
+
+theorem namesOf_none (w : World) : ∀ (x : String) (d : Def) (v : Val), (namesOf w)[x]? = some (d, some v) → v.canon = v := by
+  intro x d v h
+  simp only [namesOf, table_get, lookup_map _ x, Option.map_map] at h
+  cases hd : w.defs.lookup x <;> rw [hd] at h <;> cases h
 
 theorem namesOf_names (O w n) : (tie O w n).Names (namesOf w) := by
   intro x
@@ -2500,7 +2540,7 @@ def tieFast (O : Oracle) (w : World) (n : Nat) : Ctx := (tieUp O w (table w.defs
 @[csimp] theorem tie_fast : @tie = @tieFast := by
   funext O w n
   unfold tieFast
-  have := tieUp_eq (fun m _ => namesOf_names O w m) (fun _ _ _ _ h => by simp at h) n (O := O) (w := w) (cs := []) (b := 0)
+  have := tieUp_eq (fun m _ => namesOf_names O w m) (namesOf_none w) (fun _ _ _ _ h => by simp at h) n (O := O) (w := w) (cs := []) (b := 0)
   simp only [Nat.zero_add] at this
   exact (congrArg Prod.fst this).symm
 
