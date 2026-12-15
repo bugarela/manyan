@@ -1010,6 +1010,12 @@ What the proofs rest on but do not cover, each checked another way:
   `Model.steps_iff`), but outside the fragment `Model.check_holds_spec`
   takes the run to be one the search found. `tests/ref_model_spec.py`
   compares the distinct states and the depth with TLC's.
+- The counts `ref model` prints, `states`, `init` and `depth`, are
+  TLC's: states distinct as values (`Model.states_exact`), not proved of
+  TLAPS's models, and `ref proof` says nothing of them. Two states
+  distinct as values can be one in every model: `x = ""` and
+  `x = <<>>`, as `"" = <<>>` there. `tests/ref_model_spec.py` compares
+  them with TLC's.
 - Reading modules: finding each module's file (`uses`, `Main.lean`),
   and flattening `EXTENDS`, `INSTANCE` and `LOCAL` into one module
   (`flattenParts`, `stdScope`, `reachable`, `Ref/Check.lean`), are
