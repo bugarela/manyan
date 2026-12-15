@@ -137,6 +137,8 @@ structure Instance where
   substs : List (String × Expr)
   /-- `LOCAL INSTANCE`: seen in its module only. -/
   isLocal : Bool := false
+  /-- How many of its module's definitions are before it. -/
+  after : Nat := 0
 
 structure Parser where
   toks : Array Token
@@ -983,7 +985,8 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         -- it, and those inside it, have what this module has before it
         let within (n : Module) : Module :=
           { n with extends_ := m.extends_ ++ n.extends_, consts := m.consts ++ n.consts, vars := m.vars ++ n.vars,
-                   defs := m.defs ++ n.defs, instances := m.instances ++ n.instances, surface := m.surface ++ n.surface }
+                   defs := m.defs ++ n.defs, surface := m.surface ++ n.surface,
+                   instances := m.instances ++ n.instances.map fun i => { i with after := m.defs.length + i.after } }
         let n := within n
         inner := inner ++ n :: ns.map within
         scope := ((n.name.splitOn "/").getLast!, n.name) :: scope
@@ -1025,26 +1028,27 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
     | .id "LOCAL" =>
       let _ ← next
       if ← isId "INSTANCE" then   -- seen in this module only
-        m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true }] }
+        m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true, after := m.defs.length }] }
       -- as SANY: an operator a RECURSIVE that is not LOCAL declares is not LOCAL
       else if let .id x ← peek then
         if !recursive.contains x then m := { m with locals := m.locals ++ [x] }
     | .id "RECURSIVE" => let _ ← next; recursive := recursive ++ (← names)
-    | .id "INSTANCE" => m := { m with instances := m.instances ++ [← instanceP ""] }
+    | .id "INSTANCE" => m := { m with instances := m.instances ++ [{ ← instanceP "" with after := m.defs.length }] }
     | _ =>
       if (← peek 1) == .sym "==" && (← peek 2) == .id "INSTANCE" then
         let x ← ident
         expect "=="
-        m := { m with instances := m.instances ++ [← instanceP x] }
+        m := { m with instances := m.instances ++ [{ ← instanceP x with after := m.defs.length }] }
       else if ← instanceAhead then
         let x ← ident
         let ps ← params
         expect "=="
-        m := { m with instances := m.instances ++ [← instanceP x ps] }
+        m := { m with instances := m.instances ++ [{ ← instanceP x ps with after := m.defs.length }] }
       else
         let (f, ps, d) ← definition
         m := m.define f ps d
-    m := (← get).liftedDefs.foldl (fun m (x, ps, e) => m.define x ps e) { m with instances := m.instances ++ (← get).lifted.toList }
+    m := (← get).liftedDefs.foldl (fun m (x, ps, e) => m.define x ps e)
+      { m with instances := m.instances ++ (← get).lifted.toList.map ({ · with after := m.defs.length }) }
     modify fun s => { s with lifted := #[], liftedDefs := #[] }
   let seen (i : Instance) := { i with module := (scope.lookup i.module).getD i.module }
   pure ({ m with instances := m.instances.map seen }, inner)

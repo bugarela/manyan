@@ -156,7 +156,7 @@ MUTANTS = [
     ("a module's part D!p not defined", 'Ref/Check.lean',
      '{ m with defs := m.defs ++ parts.foldl', '{ m with defs := m.defs ++ [].foldl'),
     ("an instance in a LET not the module's", 'Ref/Parse.lean',
-     '{ m with instances := m.instances ++ (← get).lifted.toList }', 'm'),
+     '{ m with instances := m.instances ++ (← get).lifted.toList.map ({ · with after := m.defs.length }) }', 'm'),
     ("a module inside another without what the other has before it", 'Ref/Parse.lean',
      '        let n := within n\n', ''),
     ("the tableau accepting a cycle that leaves a <> unfulfilled", 'Ref/Check.lean',
