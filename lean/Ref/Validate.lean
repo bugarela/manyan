@@ -92,6 +92,35 @@ inductive Model.Follows (md : Model) (trace : List Event) (init : List State) : 
       md.next = some (a, ρ) → holds md.c s (some t) ρ a = .ok true →
       trace[k + 1]? = some e → md.fits e t = .ok true → Model.Follows md trace init (k + 1) t
 
+/-- A state that follows the trace to its state `k` ends a run of the
+search's states: the first initial, each next a step it keeps of the
+next-state action, each as the trace has it. -/
+theorem Model.Follows.run {md : Model} {trace : List Event} {init : List State} {k s}
+    (f : md.Follows trace init k s) :
+    ∃ p : Nat → State, p k = s ∧ p 0 ∈ init ∧
+      (∀ i < k, ∃ ts o a ρ, md.successors (p i) = .ok (ts, o) ∧ p (i + 1) ∈ ts ∧ md.next = some (a, ρ) ∧
+        holds md.c (p i) (some (p (i + 1))) ρ a = .ok true) ∧
+      ∀ i ≤ k, ∃ e, trace[i]? = some e ∧ md.fits e (p i) = .ok true := by
+  induction f with
+  | @init s e hs he hf =>
+    exact ⟨fun _ => s, rfl, hs, fun i hi => absurd hi (by omega),
+      fun i hi => ⟨e, by rw [show i = 0 by omega]; exact he, hf⟩⟩
+  | @step k s t ts o a ρ e _ hs ht hnx hh he hf ih =>
+    obtain ⟨p, hpk, h0, hst, hfit⟩ := ih
+    refine ⟨fun i => if i = k + 1 then t else p i, by simp, by simpa using h0, fun i hi => ?_, fun i hi => ?_⟩
+    · by_cases hik : i = k
+      · subst hik
+        exact ⟨ts, o, a, ρ, by simpa [hpk] using hs, by simpa using ht, hnx, by simpa [hpk] using hh⟩
+      · obtain ⟨ts', o', a', ρ', h1, h2, h3, h4⟩ := hst i (by omega)
+        have e1 : (if i = k + 1 then t else p i) = p i := if_neg (by omega)
+        have e2 : (if i + 1 = k + 1 then t else p (i + 1)) = p (i + 1) := if_neg (by omega)
+        exact ⟨ts', o', a', ρ', by dsimp only; rw [e1]; exact h1, by dsimp only; rw [e2]; exact h2, h3,
+          by dsimp only; rw [e1, e2]; exact h4⟩
+    · by_cases hik : i = k + 1
+      · subst hik; exact ⟨e, he, by simpa using hf⟩
+      · obtain ⟨e', h1, h2⟩ := hfit i (by omega)
+        exact ⟨e', h1, by dsimp only; rw [if_neg hik]; exact h2⟩
+
 section
 variable {σ κ β : Type} [DecidableEq κ]
 

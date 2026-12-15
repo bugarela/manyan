@@ -273,6 +273,9 @@ def failing():
         m, t = line.split()
         got = subprocess.run([R, 'validate', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True)
         if got.stdout + got.stderr != open(f'{m}.{t}.validate.out').read(): bad.append(f'validate {m} {t}')
+    proofs = ''.join(f'{m} {t}\n' + subprocess.run([R, 'proof', '-validate', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True).stdout
+                     for m, t in map(str.split, open('validates')))
+    if proofs != open('validate-proofs.out').read(): bad.append('validate proofs')
     got = subprocess.run([R], stdin=open('exprs'), capture_output=True, text=True).stdout
     if got != open('exprs.out').read(): bad.append('exprs')
     got = subprocess.run([R, 'print'], stdin=open('prints'), capture_output=True, text=True).stdout

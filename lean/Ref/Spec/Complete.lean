@@ -1,6 +1,7 @@
 import Ref.Spec.Verdict
 import Ref.GenComplete
 import Ref.Temporal
+import Ref.Validate
 
 /-!
 # Every state a model allows, enumerated
@@ -3209,5 +3210,119 @@ theorem trace_sat {Γ : List (_root_.String × Val)} {defs : List (_root_.String
       cases v <;> cases pos <;> simp)
     f hf (by omega) h
   simpa only [Nat.zero_add] using this
+
+theorem initial_sub {md : Ref.Model} {init out : List State} (h : md.initial = .ok (init, out)) :
+    ∃ is, md.initStates = .ok is ∧ ∀ t ∈ init, t ∈ is := by
+  unfold Model.initial at h
+  cases hi : md.initStates with
+  | error => rw [hi] at h; cases h
+  | ok is => rw [hi] at h; exact ⟨is, rfl, fun t ht => (partitionM_sub h).1 t ht⟩
+
+theorem successors_sub {md : Ref.Model} {s : State} {ts out : List State} (h : md.successors s = .ok (ts, out)) :
+    ∃ ss, md.steps s = .ok ss ∧ ∀ t ∈ ts, t ∈ ss := by
+  unfold Model.successors at h
+  cases hs : md.steps s with
+  | error => rw [hs] at h; cases h
+  | ok ss => rw [hs] at h; exact ⟨ss, rfl, fun t ht => (partitionM_sub h).1 t ht⟩
+
+theorem initStates_holds {md : Ref.Model} {is : List State} (h : md.initStates = .ok is) {t} (ht : t ∈ is) :
+    md.init.allM (·.holdsInit md.c t) = .ok true := by
+  unfold Model.initStates at h
+  obtain ⟨cs, -, hf⟩ := bind_ok h
+  exact ((filterM_ok hf t).1 ht).2
+
+theorem steps_step {md : Ref.Model} {s : State} {ss : List State} (h : md.steps s = .ok ss) {t} (ht : t ∈ ss) :
+    md.step s t = .ok true := by
+  unfold Model.steps at h
+  obtain ⟨cs, -, hf⟩ := bind_ok h
+  exact ((filterM_ok hf t).1 ht).2
+
+/-- A value whole (`ground`), canonical and whose functions' arguments `=`
+finds apart, as `ref` checks a trace's values, is one every model has. -/
+theorem valOk_of_check (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {v : Val}
+    (h : (v.ground && v.canon.code == v.code && v.apart) = true) : v.ground ∧ Ground v ∧ M.Wf ι v := by
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨g, hcn⟩, ha⟩ := h
+  have cn : Canon v := (code_inj (ground_canon _ g) g hcn) ▸ canon_canon v
+  have gv := ground_of_canon _ cn g
+  exact ⟨g, gv, wf_of_apart hM hι gv ha⟩
+
+universe u in
+/-- Where `ref validate`'s search has a state follow a trace to its state
+`k` (`Model.Follows`), of a module and specification of the fragment, its
+next-state action `A` too, and the trace's values as `ref` checks them:
+in every model, a run of states to it, the first initial, each step one
+the specification allows and one of `A`, each state as the trace's has
+it by the model's `=`. -/
+theorem follows_model {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+    (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (hwv : w.vars = vars) (hu : md.univ = none)
+    (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
+    (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
+    (hnx : ∀ a ρ, md.next = some (a, ρ) → ρ = [] ∧ Core θ (opsOf defs S) Rs a)
+    {trace : List Event} (hev : ∀ e ∈ trace, ∀ q ∈ e, (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true)
+    {init out : List State} (hin : md.initial = .ok (init, out))
+    {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+    (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+    {k : _root_.Nat} {s : State} (f : md.Follows trace init k s) :
+    ∃ p : _root_.Nat → State, p k = s ∧ (∀ i ≤ k, StateOk M ι vars (p i)) ∧
+      (specSys M ι Γ defs md).init (p 0) ∧
+      (∀ i < k, (specSys M ι Γ defs md).step (p i) (p (i + 1)) ∧
+        ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι Γ) defs a (M.moment ι (p i) (p (i + 1))))) ∧
+      ∀ i ≤ k, ∃ e, trace[i]? = some e ∧
+        ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
+  obtain ⟨p, hpk, h0, hst, hfit⟩ := f.run
+  obtain ⟨is, his, hsub⟩ := initial_sub hin
+  have hsteps : ∀ i < k, ∃ ss, md.steps (p i) = .ok ss ∧ p (i + 1) ∈ ss := fun i hi' => by
+    obtain ⟨ts, o, a, ρ, h1, h2, -⟩ := hst i hi'
+    obtain ⟨ss, hss, hsub'⟩ := successors_sub h1
+    exact ⟨ss, hss, hsub' _ h2⟩
+  have ok := run_ok mo hc hwd hwv hu hi hb his (hsub _ h0) hsteps hM hι hΓw hsol
+  have gr : ∀ i ≤ k, ∀ q ∈ p i, q.2.ground = true := by
+    intro i hi' q hq
+    have hp : (p i).plain md.c.w.vars := by
+      cases i with
+      | zero => exact Model.initStates_plain his _ (hsub _ h0)
+      | succ j =>
+        obtain ⟨ss, hss, hm⟩ := hsteps j (by omega)
+        exact Model.steps_plain hss _ hm
+    simp only [State.plain, Bool.and_eq_true, List.all_eq_true] at hp
+    exact hp.2 q hq
+  refine ⟨p, hpk, ok, ?_, fun i hi' => ?_, fun i hi' => ?_⟩
+  · exact (init_iff mo hc hwd hwv hi hM hι hΓw hsol (ok 0 (Nat.zero_le _)) (initStates_holds his (hsub _ h0))).2 rfl
+  · obtain ⟨ts, o, a, ρ, h1, h2, h3, h4⟩ := hst i hi'
+    obtain ⟨ss, hss, hsub'⟩ := successors_sub h1
+    have hs := ok i (by omega)
+    have ht := ok (i + 1) (by omega)
+    obtain ⟨rfl, ca⟩ := hnx a ρ h3
+    refine ⟨(step_iff mo hc hwd hwv hi hb hM hι hΓw hsol hs ht (steps_step hss (hsub' _ h2))).2 rfl, a, h3, ?_⟩
+    simp only [Ref.holds, hc] at h4
+    exact (fragment_holds hM hι mo hΓw hsol hwd hwv (stRep_step hs ht) ca h4).2 rfl
+  · obtain ⟨e, he, hfe⟩ := hfit i hi'
+    refine ⟨e, he, fun ⟨x, v⟩ hq => ?_⟩
+    have hme : e ∈ trace := by
+      obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.1 he
+      exact List.getElem_mem hl
+    obtain ⟨gv, Gv, wv⟩ := valOk_of_check hM hι (hev e hme _ hq)
+    unfold Model.fits at hfe
+    have hm := allOf_true hfe _ (List.mem_map_of_mem (f := fun (q : _root_.String × Val) => match (p i).lookup q.1 with
+      | some u => if u.enc == q.2.enc then pure true else md.c.eq u q.2
+      | none => pure false) hq)
+    simp only at hm
+    cases hl : (p i).lookup x with
+    | none => rw [hl] at hm; cases hm
+    | some u =>
+      rw [hl] at hm
+      dsimp only at hm
+      have hu' := ok i hi' _ (mem_of_lookup hl)
+      refine ⟨u, rfl, ?_⟩
+      split at hm
+      · next hen =>
+        have := enc_inj (gr i hi' _ (mem_of_lookup hl)) gv (beq_iff_eq.1 hen)
+        simp only at this ⊢
+        rw [this]
+      · rw [hc] at hm
+        exact (eq_sound hM hι w n hu'.2.1 Gv hu'.2.2 wv hm).1 rfl
 
 end Ref.Spec.Model

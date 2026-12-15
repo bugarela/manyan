@@ -1462,6 +1462,68 @@ theorem model_trace_sat {m : Module} {cfg : Config} (h3 : cfg.rows = [])
   exact trace_sat (modOk?_sound hok) hc hwd hv hst hen hd''.symm hv''.symm hM hι ((modOk?_sound hok).wf hM hι) hsol
     htr hj (hf.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, valsOk?_apart h1, propAtomOk?_sound h2⟩) h
 
+/-- Whether the next-state action `A` (of `[A]_v`) is of `Core`, evaluated
+with no binding: as `ref validate` checks each step against it. -/
+def actOk? (θ : Kinds) (O R : List _root_.String) (md : Ref.Model) : Bool :=
+  match md.next with
+  | some (a, []) => core? θ O R a
+  | some _ => false
+  | none => true
+
+theorem actOk?_sound {O R : List _root_.String} {md : Ref.Model} (h : actOk? θ O R md = true) :
+    ∀ a ρ, md.next = some (a, ρ) → ρ = [] ∧ Core θ O R a := by
+  intro a ρ hn
+  unfold actOk? at h
+  rw [hn] at h
+  cases ρ with
+  | nil => exact ⟨rfl, core?_sound h⟩
+  | cons => cases h
+
+/-- Whether each value of each state of an ITF trace is whole, canonical
+and its functions' arguments apart, as `ref` checks a state's. -/
+def eventsOk? (trace : List Event) : Bool :=
+  trace.all fun e => e.all fun q => q.2.ground && q.2.canon.code == q.2.code && q.2.apart
+
+universe u in
+/-- Where `ref validate` finds the first `c` states of a trace some
+behavior's (`Model.followed`), of such a module and configuration, its
+next-state action of the fragment and the trace's values as `ref`
+checks them: in every model of TLAPS's axioms where the constants are
+as ref has them, for each `k < c` a run of states, the first initial,
+each step one the specification allows and one of the next-state action,
+each state as the trace's has it by the model's `=`. -/
+theorem model_validate_follows {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    (hact : actOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
+    {trace : List Event} (hev : eventsOk? trace = true) {c : _root_.Nat} (h : md.followed trace = .ok c) :
+    ∀ k < c, ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∃ p : _root_.Nat → State, (∀ i ≤ k, StateOk M ι m.vars (p i)) ∧
+        (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init (p 0) ∧
+        (∀ i < k, (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step (p i) (p (i + 1)) ∧
+          ∃ a, md.next = some (a, []) ∧ M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a (M.moment ι (p i) (p (i + 1))))) ∧
+        ∀ i ≤ k, ∃ e, trace[i]? = some e ∧
+          ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  obtain ⟨init, out, hin, hiff⟩ := Model.followed_iff h
+  intro k hk' V M hM ι hι hsol
+  obtain ⟨s, f⟩ := (hiff k).1 hk'
+  have hev' : ∀ e ∈ trace, ∀ q ∈ e, (q.2.ground && q.2.canon.code == q.2.code && q.2.apart) = true := by
+    unfold eventsOk? at hev
+    simp only [List.all_eq_true] at hev
+    exact hev
+  obtain ⟨p, -, rest⟩ := follows_model (modOk?_sound hok) hc hwd hv hu hi hb (actOk?_sound hact) hev' hin hM hι
+    ((modOk?_sound hok).wf hM hι) hsol f
+  exact ⟨p, rest⟩
+
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it) and the
 configuration are of the fragment. -/
@@ -1711,6 +1773,29 @@ where
       | .ok false => [s!"not a lasso {proved}"]
       | .error _ => ["loop not proved: ref trace leaves it open"]
     else ["not a lasso proved"]
+
+/-- Of what `ref validate` prints of `trace`, whether a theorem above
+says it is right in every model of TLAPS's axioms: that some behavior
+has the trace's first states, as many as it finds
+(`model_validate_follows`); not yet that none has one more. -/
+def validateProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List Event) :
+    List _root_.String :=
+  match fragmentOf? m cfg w md with
+  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
+  | some (order, S, Rs) =>
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    if !eventsOk? trace then
+      ["not proved: a value of the trace whose functions' arguments = leaves open"]
+    else if !actOk? (kindsOf defs) (opsOf defs S) Rs md then
+      ["not proved: the next-state action is not of the fragment"]
+    else match md.followed trace with
+      | .ok k =>
+        if k == trace.length then [s!"behavior {proved}"]
+        else if k == 0 then [s!"not a behavior 1 not proved"]
+        else [s!"not a behavior {k + 1}: its first {k} states a behavior's {proved}, that none has its first {k + 1} not proved"]
+      | .error _ => ["not proved: ref validate leaves it open"]
 
 /-- Whether a theorem above says `ref model` is right of each assumption
 it finds TRUE or FALSE, one line each. -/
