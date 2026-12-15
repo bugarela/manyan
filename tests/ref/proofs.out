@@ -359,3 +359,5 @@ assumption 1 proved
 assumption 2 proved
 invariant TypeOK proved
 deadlock proved
+Cycle
+undefined: CycleBack, a module that extends or instantiates itself

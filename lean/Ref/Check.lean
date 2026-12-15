@@ -329,14 +329,18 @@ def stdExports : String → List String
 
 /-- The standard modules whose operators `m` may use, or `none` if it
 uses a module not in `mods`, whose operators are not known; with `own`
-false, those a module extending `m` may use, not `m`'s `LOCAL` ones. -/
-partial def stdScope (mods : List Module) (m : Module) (own := true) : Option (List String) := do
-  let mut out := []
-  for x in m.extends_ ++ (m.instances.filter fun i => i.name.isEmpty && (own || !i.isLocal)).map (·.module) do
-    match mods.find? (·.name == x) with
-    | some n => out := out ++ (← stdScope mods n false)
-    | none => if standardModules.contains x then out := out ++ stdExports x else none
-  pure out
+false, those a module extending `m` may use, not `m`'s `LOCAL` ones.
+`fuel` bounds how deep modules nest: past it, a module uses itself. -/
+def stdScope (mods : List Module) (m : Module) (own := true) (fuel := mods.length + 1) : Option (List String) :=
+  match fuel with
+  | 0 => none
+  | fuel + 1 => do
+    let mut out := []
+    for x in m.extends_ ++ (m.instances.filter fun i => i.name.isEmpty && (own || !i.isLocal)).map (·.module) do
+      match mods.find? (·.name == x) with
+      | some n => out := out ++ (← stdScope mods n false fuel)
+      | none => if standardModules.contains x then out := out ++ stdExports x else none
+    pure out
 
 /-- `m`'s definitions use no built-in operator of a standard module it
 does not extend: TLA⁺ gives such an operator no meaning there. -/
@@ -379,12 +383,13 @@ def withParts (mods : List Module) : List Module :=
         | .error _ => none
     { m with defs := m.defs ++ parts.foldl (fun out p => if out.any (·.1 == p.1) then out else out ++ [p]) [] }
 
-/-- The definitions of `defs` that `xs` name, and those they use, in turn. -/
-partial def reachable (defs : List (String × List String × Expr)) (xs : List String) (seen : List String := []) :
-    List String :=
-  match xs.find? fun x => !seen.contains x && defs.any (·.1 == x) with
-  | none => seen
-  | some x => reachable defs (xs ++ (defs.filter (·.1 == x)).flatMap (·.2.2.uses)) (seen ++ [x])
+/-- The definitions of `defs` that `xs` name, and those they use, in turn:
+each step adds one of `defs`' names to `seen`, so `defs.length` steps do. -/
+def reachable (defs : List (String × List String × Expr)) (xs : List String) (seen : List String := [])
+    (fuel := defs.length) : List String :=
+  match xs.find? (fun x => !seen.contains x && defs.any (·.1 == x)), fuel with
+  | none, _ | _, 0 => seen
+  | some x, fuel + 1 => reachable defs (xs ++ (defs.filter (·.1 == x)).flatMap (·.2.2.uses)) (seen ++ [x]) fuel
 
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`
@@ -392,9 +397,13 @@ defines `I!D(p, q)` for each definition `D(q)` of `N`, its variables and
 constants `I!v(p)` the expressions substituted for them (by default, the
 names themselves). A module not in `mods` is a standard one. A definition
 `D` of a module `N` with `(N, D)` in `over` is what the configuration gives it,
-under a name no module can write, `$cfg!N!D`. -/
-partial def flattenParts (mods : List Module) (m : Module) (over : List (String × String) := []) :
-    M Module := do
+under a name no module can write, `$cfg!N!D`. `fuel` bounds how deep
+modules nest: past it, a module extends or instantiates itself. -/
+def flattenParts (mods : List Module) (m : Module) (over : List (String × String) := [])
+    (fuel := mods.length + 1) : M Module :=
+  match fuel with
+  | 0 => undef s!"{m.name}, a module that extends or instantiates itself"
+  | fuel + 1 => do
   checkScope mods m
   for (n, x) in over do
     let ns := (m :: mods).filter (·.name == n)
@@ -406,7 +415,7 @@ partial def flattenParts (mods : List Module) (m : Module) (over : List (String 
   let mut out : Module := { m with extends_ := [], instances := [], defs := [] }
   for x in m.extends_ do
     if let some e := find x then
-      let e := hideLocals (← flattenParts mods e over)
+      let e := hideLocals (← flattenParts mods e over fuel)
       out := { out with consts := e.consts ++ out.consts, vars := e.vars ++ out.vars, arities := e.arities ++ out.arities,
                         defs := out.defs ++ e.defs, assumes := e.assumes ++ out.assumes }
   for i in m.instances do
@@ -415,7 +424,7 @@ partial def flattenParts (mods : List Module) (m : Module) (over : List (String 
     let some n := find i.module |
       if libraryModules.contains i.module then unknown s!"INSTANCE {i.module}, a library module the reference does not have"
       else undef s!"INSTANCE {i.module}, a module not found"
-    let n := hideLocals (← flattenParts mods n over)
+    let n := hideLocals (← flattenParts mods n over fuel)
     let p := if i.name.isEmpty then "" else i.name ++ "!"
     let declared := n.vars ++ n.consts
     let own := declared ++ n.defs.map (·.1)
