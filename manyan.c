@@ -20842,9 +20842,9 @@ static Fast *fast_guards_of(Expr *e) {
     return g;
 }
 
-static int next_emit(void), worker_emit(void);
+static int next_emit(void), worker_emit(void), dist_emit(void);
 /* The search's successors, or a worker's: the fast forms find them. */
-static int fast_emitting(void) { return gen_emit == next_emit || gen_emit == worker_emit; }
+static int fast_emitting(void) { return gen_emit == next_emit || gen_emit == worker_emit || gen_emit == dist_emit; }
 
 /* Where the generator goes on in e, a conjunction, from the current state
    in c: -1 if a guard is FALSE, which leaves it nothing, as the interpreter
@@ -28146,8 +28146,8 @@ static int dist_merge(int first, int end, const Buf *r) {
 }
 
 /* The level [lo, hi): its batches sent to the workers as they have room,
-   and merged in order; a batch no worker holds as the merge reaches it
-   the search expands itself. */
+   and merged in order, the search waiting for each: it expands one
+   itself only with no worker, as its merge would keep them waiting. */
 static int dist_level(int lo, int hi) {
     int nb = (hi - lo + DIST_BATCH_STATES - 1) / DIST_BATCH_STATES;
     dist_serial++;
@@ -28162,14 +28162,17 @@ static int dist_level(int lo, int hi) {
     for (int b = 0; b < nb; b++) {
         int first = lo + b * DIST_BATCH_STATES, end = first + DIST_BATCH_STATES < hi ? first + DIST_BATCH_STATES : hi;
         for (;;) {
-            for (int i = 0, c = b; i < npeers; i++)
+            int ready = 0;
+            for (int i = 0, c = b; i < npeers; i++) {
+                ready |= peers[i].ready;
                 while (peers[i].ready && peers[i].held < DIST_HELD) {
                     while (c < nb && dist_batches[c].peer != -1) c++;
                     if (c == nb) break;
                     int f = lo + c * DIST_BATCH_STATES;
                     dist_send(i, c, f, f + DIST_BATCH_STATES < hi ? f + DIST_BATCH_STATES : hi);
                 }
-            if (dist_batches[b].peer < 0) break;
+            }
+            if (dist_batches[b].peer == -2 || (dist_batches[b].peer == -1 && !ready)) break;
             dist_poll(1000);
         }
         progress();
@@ -28483,6 +28486,7 @@ static void dist_wait(void) {}
 static void dist_stop(void) {}
 static int dist_level(int lo, int hi) { (void)lo, (void)hi; return 0; }
 static int dist_serve(void) { return MANYAN_ERROR; }
+static int dist_emit(void) { return 0; }
 static int dist_join(int argc, char **argv) { (void)argc, (void)argv; fputs("manyan: -join needs a build that can fork\n", stderr); return MANYAN_ERROR; }
 static int dist_argc, dist_clash, dist_level_min;
 static char **dist_argv;

@@ -387,7 +387,10 @@ workers (`tests/distributed.py`). Left, in order:
 
 1. **Measure on machines apart.** Where a coordinator's merge, its
    fingerprint set and the network bound it, against `-workers` on one
-   large machine.
+   large machine. On one (an M2 of 4 performance cores, under load),
+   MCBoulanger with 4 workers joined takes 13.9 s, `-workers 4` 12.8 s:
+   the coordinator waits on the workers half its time, and spends the
+   rest decoding each new state and checking its fingerprint.
 2. **A partitioned fingerprint set.** Each worker owning the
    fingerprints of a range, so neither the coordinator nor each worker
    holds them all, and a worker's successors go to their owners.
