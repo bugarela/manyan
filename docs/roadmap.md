@@ -124,15 +124,13 @@ until the output specification, then against that.
   go, and a trace rebuilds them from each state's fingerprint and
   predecessor, as TLC's `TLCTrace` does: of 823K states (bench/counters),
   the peak resident memory is 36 MB. The fingerprint file is runs merged
-  as they grow, and holds up to 2^31 states. Still in memory, in order of
-  what to move next:
-  - The values states share, interned once (`vals`), which TLC does
-    not share: each of its states holds its own, and goes to disk with
-    it. Most models have far fewer values than states, but one whose
-    states each make new values (a history, a growing sequence) is
-    bounded by them. `vals` could be mapped from a file in the run's
-    directory, as the states are, for the system to page; to do when a
-    model needs it.
+  as they grow, and holds up to 2^31 states. The values states share are
+  kept once, in a file of the run (`vals`), as the states are; the table
+  that finds them stays in a sixteenth of the memory, and a value met
+  past it is kept whole with its state. Interning keeps a value only
+  while that saves more than it costs, so the table holds far fewer
+  values than there are states: of 2.1M states with 65,536 values of a
+  variable met 32 times each, 16,384. Still in memory:
   - A little of a temporal property's check. Its product with the
     tableau, the lists of each state's nodes, the cache of its
     conditions, its arrays of an element per state, and each worker's
@@ -298,8 +296,9 @@ tactics fall short, a solver's answer is checked, not trusted.
    check, where Manyan is already over 20 times faster than TLC on the
    liveness bench.
 
-3. **Values past memory.** `vals` in a file of `-metadir`'s run
-   directory (goal 2), when a model's distinct values outgrow memory.
+3. **Values past memory.** Done in 0.29.1: with `-metadir` the values
+   are in a file of the run, and the table that finds them stays in a
+   sixteenth of the memory (goal 2).
 
 4. **The reference semantics, every answer a theorem.** Each answer
    of `ref` (`ref model`, `ref trace`, `ref validate`, a value) proved

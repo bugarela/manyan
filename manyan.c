@@ -18045,9 +18045,18 @@ static void intern_grow(size_t n) {
     nislots = n;
 }
 
+/* The table doubled; with -metadir, only while it and its values'
+   offsets fit in a sixteenth of the memory, a value met past that kept
+   whole, in the store's file. */
+static void intern_double(void) {
+    size_t n = nislots ? nislots * 2 : 1 << 12;
+    if (metadir && n * (sizeof(ISlot) + sizeof(uint64_t) / 2) > memory_size() / 16) return;
+    intern_grow(n);
+}
+
 /* Room for the values a level finds: a quarter of the table free as it starts. */
 static void intern_room(void) {
-    if (atomic_load(interned) * 4 >= nislots) intern_grow(nislots ? nislots * 2 : 1 << 12);
+    if (atomic_load(interned) * 4 >= nislots) intern_double();
 }
 
 static size_t store_put(const char *b, size_t n), vals_put(const char *b, size_t n);
@@ -18056,7 +18065,7 @@ static size_t store_put(const char *b, size_t n), vals_put(const char *b, size_t
    the table if it is new (*found 0, else 1); 0 if it is new and finds no
    room. */
 static uint32_t intern_value(const char *b, size_t n, uint64_t h, int *found) {
-    if (!in_worker && !intern_frozen && (atomic_load(interned) + 1) * 2 >= nislots) intern_grow(nislots ? nislots * 2 : 1 << 12);
+    if (!in_worker && !intern_frozen && (atomic_load(interned) + 1) * 2 >= nislots) intern_double();
     if (!nislots) return 0;
     if (atomic_load(interned) >= capids && !intern_region) ioff = xrealloc(ioff, sizeof(uint64_t) * (capids *= 2));
     h |= 1;
