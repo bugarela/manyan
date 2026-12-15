@@ -1,3 +1,37 @@
+2026-12-15 0.29.0:
+
+- Workers on other machines: `manyan SPEC -coordinator PORT` checks with
+  every `manyan -join HOST:PORT [-workers N]` that joins it, sending each
+  the modules, configuration, data files and options, so a worker needs
+  no copy of the spec. The coordinator keeps the one set of fingerprints,
+  checks each state a worker sends, and merges in order: the report is
+  the one process's. Workers may join and leave during a check;
+  `-checkpoint` and `-recover` work with them (a checkpoint recovers only
+  in the mode it was written in). Temporal properties, `-coverage`,
+  `-dump`, `-dfid`, `-validateTrace`, `-simulate` and `-symbolic` check on
+  the coordinator alone, with a warning. On MCBoulanger, four joined
+  workers on one machine take 13.9 s, `-workers 4` 12.8 s (docs/manual.md,
+  "Workers on other machines").
+- The output specification (docs/standards/output.md) decides what
+  Manyan prints: the expected outputs of the tests are Manyan's, and TLC
+  or Apalache as oracle must agree with each, but where a test's semantics
+  line says the oracle is wrong, where it must differ.
+- The oracle is TLC 1.8.0 at 5e4bb0c, the v1.8.0 release's jar rebuilt
+  again; `TLCGet("revision")` is 5e4bb0c's. Manyan follows its fixes:
+  - a function kept unevaluated (`[i \in UNION {1..2} |-> x = 0]`, a
+    domain TLC does not enumerate at once) is evaluated in the state it
+    was made in, as tlaplus#1532: one a state holds, out of a VIEW, was
+    evaluated in later states, giving a wrong trace, or crashed Manyan
+    where there was none; `F'[1]` within ENABLED, F's body read in the
+    current state, was FALSE where it holds;
+  - a filter over tuples TLC computes at once, `{<<a, b>> \in S : P}`,
+    leaves out a tuple of another length, as TLA+ (and `ref`) has it,
+    where it was an error; a value that is no tuple is still TLC's error,
+    now located at the filter.
+- The reference semantics (`lean/`): a model value is no value of another
+  kind, as TLC has it; sets of records and products of constant level are
+  built once, not in each state.
+
 2026-12-15 0.28.0:
 
 - Fixed layouts, behind `MANYAN_LAYOUT` (off by default; docs/layout.md):
