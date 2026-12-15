@@ -66,6 +66,7 @@ its file without it.
 | `-config FILE` | the model configuration; `SPEC.cfg` by default |
 | `-deadlock` | do not report deadlock, as TLC's `-deadlock` |
 | `-workers N` | expand states with N processes; `auto` uses one per core |
+| `-coordinator PORT` | take workers on other machines that join on PORT, `manyan -join HOST:PORT [-workers N]`, and wait for the first ([Workers on other machines](#workers-on-other-machines)) |
 | `-jit` | once the check has run about twice as long as compiling would take, compile the checks, guards and actions to native code with the system's C compiler (`cc`, or `MANYAN_JIT_CC`), the check going on meanwhile, and load it, in the workers too; the same report, faster where they dominate, and a short check compiles nothing. Without a compiler, or on Windows without Cygwin and WebAssembly, Manyan warns and checks as without it |
 | `-dump dot FILE` | write the state graph to `FILE.dot` (FILE if it ends in `.dot`) in Graphviz dot format, as TLC does, with one worker; `-dump dot,actionlabels FILE` labels each step with its action |
 | `-dump FILE` | write each state found to `FILE.dump` (FILE if it ends in `.dump`), `State N:` and the state as a trace prints it, numbered in the order written, as TLC does, with one worker; with temporal properties each state again after its successors |
@@ -523,6 +524,49 @@ those, one process expands what the workers cannot share out: a level
 smaller than 256 states, the states the workers give back (above), and
 `Init` with `-coverage`; and if the workers give back most states for a
 minute, Manyan says so on standard error.
+
+## Workers on other machines
+
+As TLC's distributed mode, a check can expand its states on other
+machines. Manyan, started with `-coordinator PORT`, searches as it would
+and waits, past `Init`, for a worker to join; on each machine, `manyan
+-join HOST:PORT -workers N` starts N workers that connect to it, retrying
+for a minute until it listens. A worker needs no files: it is sent the
+modules and configuration the coordinator read, the files in its folder
+the model read as it loaded, and its options, and loads them as the
+coordinator did (it must be the same version, on a machine of the same
+byte order). A worker that loads the model otherwise, as one whose
+environment `IOEnv` reads differs, leaves with a warning. Workers may
+join or leave at any time; the batches a worker held when it left are
+sent to others.
+
+A level of 256 states or more is sent to the workers in batches of 512,
+each worker holding two. With each batch go the strings and the
+fingerprints of the states found since its last, so a worker sends back
+only the successors it does not know to be seen, the first time it
+finds each; the coordinator merges them in order, as it merges its
+forked workers', and checks each new state's fingerprint against its
+own. A state whose expansion reports anything, or would make a string
+the coordinator has not, or read or set a `TLCSet` register, the worker
+gives back and the coordinator expands itself, so the output is one
+process's, whatever joins. `TLCGet`'s counts read in a worker are as its
+level began if the coordinator has more than one TLC worker
+(`-workers`), as its forked workers read them, and otherwise the
+coordinator's own.
+
+These checks the coordinator takes alone, warning on standard error
+(`manyan: warning: with -dump, the coordinator checks the model alone`):
+`-simulate`, `-symbolic`, temporal properties, `-coverage`, `-dump`,
+`-dfid`, `-checkpoint` and `-recover`, `-validateTrace`, `_POSSIBLE`
+predicates, and two files of one name in different folders. The
+coordinator keeps every state as a worker sends it, its values not
+interned, which takes more memory than a check without workers that
+join; each worker keeps the fingerprints of every state found.
+
+The coordinator listens on every interface and sends the model to
+whatever connects, and trusts what a worker sends back: use it on a
+network you trust. A worker joins a check with `-allow-io` only if it
+was started with `-allow-io` itself.
 
 ## Library
 

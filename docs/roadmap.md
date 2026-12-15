@@ -255,7 +255,11 @@ TypeScript code already do through `manyan.h`.
 4. **The reference semantics.** In `lean/`: functions kept unevaluated
    that a recursive function returns, `e = e'` for `e'` written
    otherwise, and membership in sets of sets, which change `sem` itself
-   ([lean/README.md](../lean/README.md)).
+   ([lean/README.md](../lean/README.md)). Each is research, not a step:
+   `\A x \in SUBSET Nat : P` has a value, so `ref`'s `unknown` stands;
+   a congruence rule for `=` breaks `Sound`'s proof or loses
+   `GenComplete`'s answers; functions kept unevaluated need a new
+   induction.
 
 5. **The search on every core.** The workers expand a level's states,
    but the one process merges every successor they find, in order, so
@@ -372,33 +376,29 @@ coordination cost. A distributed mode therefore fits large safety checks
 (invariants and deadlocks) first, alongside trivially parallel
 simulation (`-simulate` with distinct seeds or arils).
 
-Worth exploring, in order:
+Built in 0.29.0, as TLC's server and workers: `-coordinator PORT` takes
+workers that join (`manyan -join HOST:PORT`), sends them the model, and
+merges in order the successors they find of batches of a level, keeping
+the one fingerprint set itself; each worker holds a copy of the
+fingerprints, sent with each batch, and sends back only states it does
+not know to be seen ([manual](manual.md#workers-on-other-machines)). The
+output is one process's; the spec tests pass with every level sent to
+workers (`tests/distributed.py`). Left, in order:
 
-1. **Establish the single-machine ceiling first.** Finish multi-core
-   search without the single-process merge (item 5 of Next) and
-   disk-backed `vals` (item 3 of Next), then measure where one large
-   machine runs out of throughput, memory or disk on real models.
-   Compare against a minimal multi-node prototype, including
-   serialization and network overhead, to see the state-space size where
-   distribution pays off.
-2. **Self-contained state wire format and partitioned safety BFS.**
-   Serialize states independently of local string and `vals` tables,
-   partition the seen fingerprint set across nodes by fingerprint prefix
-   (each shard keeping its own `-metadir` spill to disk), and batch
-   level-synchronous successor exchanges for invariants and deadlocks.
-   Record each state's parent fingerprint and owner shard so a violation
-   reconstructs its trace backwards across nodes and replays it locally.
-3. **Exact output, recovery and simulation.** Preserve one-worker counts
-   and the same first violation using the per-level parent and successor
-   position ordering from item 5 of Next, integrate with `-checkpoint`
-   and `-recover` so long distributed runs survive worker loss, and
-   support distributed `-simulate` before considering a distributed
-   liveness behavior graph.
+1. **Measure on machines apart.** Where a coordinator's merge, its
+   fingerprint set and the network bound it, against `-workers` on one
+   large machine.
+2. **A partitioned fingerprint set.** Each worker owning the
+   fingerprints of a range, so neither the coordinator nor each worker
+   holds them all, and a worker's successors go to their owners.
+3. **`-checkpoint` and `-recover`, simulation and liveness** with
+   workers that join: a simulation's behaviors drawn on many machines from
+   one seed's arils, and the behavior graph's edges sent back with the
+   states.
 
 Pulling an RPC or cluster framework into the core breaks the one C file,
-no dependencies rule. Distributed checking belongs either behind opt-in
-coordinator/worker flags using plain POSIX sockets, or as a separate
-driver built on `manyan.h`, never changing single-node default results.
+no dependencies rule: the workers use plain POSIX sockets, behind
+opt-in options, never changing what a check without them prints.
 
 ## What stays
 

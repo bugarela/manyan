@@ -97,6 +97,7 @@ test: test-spec test-result test-again test-claims test-recover test-mcp test-py
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
 	python3 tests/spec_runner.py "./manyan -workers 4" --strict
+	python3 tests/spec_runner.py "python3 $(CURDIR)/tests/distributed.py $(CURDIR)/manyan" --strict
 
 # What a check found (ManyanOptions.result) is what it printed.
 $(OBJDIR)/manyan-result: tests/result.c $(SRC) $(HDR)

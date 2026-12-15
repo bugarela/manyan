@@ -681,6 +681,10 @@ static int in_worker;   /* this process expands states for the search: it change
 static int forked;      /* this process is a worker the search forked */
 static int as_worker;   /* expanding a state, as a worker of TLC: the search is worker 0, the process forked i is i + 1 */
 static int exit_requested;   /* TLCSet("exit", TRUE) */
+static const char *dist_port;   /* -coordinator PORT: workers on other machines may join the search */
+static int dist_remote;         /* this process is such a worker (-join) */
+static int dist_frozen;         /* and expands states: a string it has not is the search's to make */
+static long long inv_first, inv_next;   /* the names of -inv's expressions: see inv_name */
 static _Noreturn void worker_cannot(void);
 
 /* A string interned with workers: the slot it takes is marked as being
@@ -734,6 +738,7 @@ static int intern_n(const char *s, int len) {
         if (t->len == len && memcmp(t->s, s, (size_t)len) == 0) return str_table[j] - 1;
         j = (j + 1) & (str_table_size - 1);
     }
+    if (dist_frozen) worker_cannot();
     if (nstrs == capstrs) {
         capstrs = capstrs ? capstrs * 2 : 1024;
         strs = xrealloc(strs, sizeof(Str) * (size_t)capstrs);
@@ -5959,6 +5964,7 @@ static void finish_module(Module *m) {
 }
 static char *spec_dir;
 
+static void dist_keep(const char *path, const char *text, size_t n);
 static char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -5967,6 +5973,7 @@ static char *read_file(const char *path) {
     for (size_t got; (got = fread(chunk, 1, sizeof chunk, f)) > 0;) buf_add(&b, chunk, got);
     fclose(f);
     if (!b.s) buf_add(&b, "", 0);
+    if (dist_port) dist_keep(path, b.s, b.n);   /* a worker is sent it */
     return b.s;
 }
 
@@ -8700,7 +8707,7 @@ static void redefined_at(Def *old, Def *d, Expr *where, Expr *at) {
 }
 
 /* A new name in scope, which must not hide one (§5.6). */
-static Scope *bind(Scope *sc, int name, Def *d) {
+static Scope *scope_bind(Scope *sc, int name, Def *d) {
     if ((builtin_name(name) && d->where && d->kind != D_OP && d->kind != D_FCN) || d->builtin) {
         semantic_note(d->where, "Symbol %s is a built-in operator, and cannot be redefined.", d->builtin ? d->builtin : sany_name(name));
     } else {
@@ -9010,7 +9017,7 @@ static Def *operator_def(Expr *at, int op, Scope *sc) {
         w->params[i] = NEW(Def);
         w->params[i]->kind = D_PARAM;
         w->params[i]->name = intern(i ? "#b" : "#a");
-        inner = bind(inner, w->params[i]->name, w->params[i]);
+        inner = scope_bind(inner, w->params[i]->name, w->params[i]);
         Expr *ref = NEW(Expr);
         *ref = *at;
         ref->kind = X_NAME;
@@ -9080,7 +9087,7 @@ static void resolve_bounds(Expr *e, Scope **sc) {
             d->where = b->at[j];
             d->var_index = -1;
             b->defs[j] = d;
-            *sc = bind(*sc, d->name, d);
+            *sc = scope_bind(*sc, d->name, d);
             label_bounds = push_label_bound(label_bounds, d->name, d);
         }
     }
@@ -9764,7 +9771,7 @@ static void resolve_arg(Expr *a, Scope *sc, int want, int idx, const char *op_na
     if (want == 0) { resolve_expr(a, sc); return; }
     Scope *inner = sc;   /* a LAMBDA's parameters, bound first: as SANY, a conflict of theirs before its arity's */
     int written = a->kind == X_LAMBDA;   /* not one made of I!Op below */
-    for (int i = 0; written && i < a->def->nparams; i++) inner = bind(inner, a->def->params[i]->name, a->def->params[i]);
+    for (int i = 0; written && i < a->def->nparams; i++) inner = scope_bind(inner, a->def->params[i]->name, a->def->params[i]);
     int found = nsemantic_found;
     if (!operator_shaped(a)) {
         semantic_note(a, "An expression appears as argument number %d (counting from 1) to operator '%s', in a position an operator is required.",
@@ -9784,7 +9791,7 @@ static void resolve_arg(Expr *a, Scope *sc, int want, int idx, const char *op_na
     if (a->kind == X_LAMBDA) {
         Scope *saved_lb = label_bounds;
         for (int i = 0; i < a->def->nparams; i++) {
-            if (!written) inner = bind(inner, a->def->params[i]->name, a->def->params[i]);
+            if (!written) inner = scope_bind(inner, a->def->params[i]->name, a->def->params[i]);
             label_bounds = push_label_bound(label_bounds, a->def->params[i]->name, a->def->params[i]);
         }
         a->def->mod = cur_module;
@@ -10083,12 +10090,12 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
                     if (e->defs[k]->kind != D_RECURSIVE && e->defs[k]->name == d->name) found = e->defs[k];
                 if (!found) {
                     if (!undefined) undefined = d;
-                    inner = bind(inner, d->name, d);
+                    inner = scope_bind(inner, d->name, d);
                     continue;
                 }
                 found->recursive = 2, found->rec_decl = d;
                 if (found->kind == D_FCN && d->arity && !undefined) undefined = d;   /* as SANY, a function defines none with parameters */
-                inner = bind(inner, found->name, def_arity(found) == d->arity ? found : d);   /* as SANY, the declaration's arity */
+                inner = scope_bind(inner, found->name, def_arity(found) == d->arity ? found : d);   /* as SANY, the declaration's arity */
                 continue;
             }
             for (int j = 0; d->recursive == 2 && j < i; j++)   /* as SANY, where the definition is */
@@ -10107,7 +10114,7 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
                 continue;
             }
             resolve_def(d, inner);
-            if (!d->recursive) inner = bind(inner, d->name, d);
+            if (!d->recursive) inner = scope_bind(inner, d->name, d);
             real[nreal++] = d;
         }
         e->defs = real;
@@ -10154,7 +10161,7 @@ static Scope *resolve_assume(Expr *e, Scope *sc, int nested) {
         else {
             if (x->n) resolve_expr(x->args[0], sc);
             x->def->mod = cur_module;
-            sc = bind(sc, x->def->name, x->def);
+            sc = scope_bind(sc, x->def->name, x->def);
             if (nested && in_def_body) in_def_body = 2;   /* no label after a nested one's NEW */
         }
     }
@@ -10213,7 +10220,7 @@ static Scope *resolve_proof(Expr *e, Scope *sc) {
     if (e->op == S_DEFINE) {
         for (int i = 0; i < e->ndefs; i++) {
             resolve_def(e->defs[i], after);
-            after = bind(after, e->defs[i]->name, e->defs[i]);
+            after = scope_bind(after, e->defs[i]->name, e->defs[i]);
         }
     } else if (e->op == S_INSTANCE) {   /* M's definitions, in the steps after */
         Def *d = e->defs[0];
@@ -10227,7 +10234,7 @@ static Scope *resolve_proof(Expr *e, Scope *sc) {
             Sym *o = x ? NULL : module_lookup(cur_module, y->name);
             Def *old = x ? x->def : o ? o->def : NULL;
             if (!old) {
-                after = bind(after, y->name, y->def);
+                after = scope_bind(after, y->name, y->def);
                 after->from = e;
                 continue;
             }
@@ -10271,7 +10278,7 @@ static Scope *resolve_proof(Expr *e, Scope *sc) {
     if ((e->op == S_BY || e->op == S_USE || e->op == S_HIDE) && !listed)   /* as SANY, at the whole of it */
         semantic_note(e, e->op == S_BY ? "Empty BY" : "Empty USE or HIDE statement.");
     if (e->def) {   /* checked once */
-        after = bind(after, e->def->name, e->def);
+        after = scope_bind(after, e->def->name, e->def);
         Scope *s = NEW(Scope);
         *s = *after;
         s->next = in;
@@ -10318,7 +10325,7 @@ static void resolve_def(Def *d, Scope *sc) {
         }
     for (int i = 0; i < d->nparams; i++) {
         d->params[i]->var_index = -1;
-        inner = bind(inner, d->params[i]->name, d->params[i]);
+        inner = scope_bind(inner, d->params[i]->name, d->params[i]);
     }
     if (d->kind == D_FCN) {
         Expr tmp;
@@ -13726,6 +13733,8 @@ void manyan_io(ManyanCall *call, const char *path) {
     for (int i = 0; path && i < nio_files; i++) named |= !strcmp(path, io_files[i]);
     if (!allow_io && !named) manyan_throw(call, "Manyan runs programs, and reads and writes the environment and files, only with -allow-io");
     manyan_effect(call);
+    struct stat st;   /* a worker reads it as the search does: it is sent the file, if a plain one here */
+    if (dist_port && path && !strchr(path, '/') && !stat(path, &st) && S_ISREG(st.st_mode)) xfree(read_file(path));
 }
 
 Value *manyan_arg(ManyanCall *call, int i) { return realize(call->args ? call->args[i] : eval(call->call->args[i], call->c)); }
@@ -14096,7 +14105,7 @@ static Registers *registers_of(int w) {
 /* A worker's own registers are in its process; the others are as the
    level began, so it leaves the checker's reads and writes to the search. */
 static Registers *own_registers(void) {
-    if (!as_worker && in_worker) worker_cannot();
+    if ((!as_worker && in_worker) || dist_frozen) worker_cannot();
     return registers_of(as_worker ? tlc_worker() : 0);
 }
 static Value *register_get(Value *k) {
@@ -18107,7 +18116,7 @@ static Value **enc_last;
 static unsigned *enc_last_resets;
 static uint32_t *enc_last_id;
 static void encode_state(Buf *b, Value **st) {
-    if (simulating) {   /* a simulation empties the store for each behavior */
+    if (simulating || dist_port) {   /* a simulation empties the store for each behavior; a worker is sent the bytes */
         for (int i = 0; i < nvars; i++) encode(b, st[i]);
         return;
     }
@@ -26859,8 +26868,8 @@ static int64_t search_counter(const char *key) {
     if (!which || simulating) return -1;
     /* TLC's workers read the counts as the others change them: a worker
        here reads them as its level began. */
-    if (in_worker) {
-        if (!as_worker || live_expanded >= 0) worker_cannot();
+    if (in_worker) {   /* a worker that joined reads them so as TLC's workers are more than one: level_counts[0] */
+        if (!as_worker || live_expanded >= 0 || (dist_frozen && !level_counts[0])) worker_cannot();
         return level_counts[which];
     }
     /* In an atom of a temporal property on state live_expanded or a step
@@ -27821,6 +27830,661 @@ static int merge_atoms(void) {
     return 0;
 }
 
+/* ---------------------------------------------------------------- distributed
+
+   With -coordinator PORT the search takes workers on other machines, as
+   TLC's TLCServer takes TLCWorkers. `manyan -join HOST:PORT` connects, is
+   sent the modules and configuration the search read and its options,
+   and loads them as the search did. The search sends it batches of a
+   level's states, each with the strings and the fingerprints of the
+   states found since its last: it expands them as a forked worker does,
+   and sends back each state's successors it does not know to be seen,
+   the first time it finds each, or that the search must expand the state
+   itself, where a forked worker would give it back, or the worker would
+   have to make a string. The search merges the batches in order, as
+   merge_level does, so its output is a one-process run's. Only safety:
+   what needs more (temporal properties, -coverage, -dump, ...) the
+   coordinator checks alone.
+
+   The search stores states as encode writes them, so a state's bytes are
+   the same on the wire; strings are numbers, the search's, as a worker
+   makes none. Numbers go as this machine holds them: the machines are of
+   one byte order. */
+#if FORKS
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+
+enum { DIST_HELLO = 'H', DIST_SPEC = 'S', DIST_READY = 'R', DIST_BATCH = 'B', DIST_DONE = 'D' };
+#define DIST_BATCH_STATES 512   /* states a worker is sent at once */
+#define DIST_HELD 2             /* batches a worker holds at once, the next sent as it works */
+
+static int dist_argc;           /* the coordinator's command line, which a worker is sent */
+static char **dist_argv;
+static Buf dist_files;          /* the files the search read: name, text */
+static int dist_clash;          /* two of them of one name */
+
+static void dist_u32(Buf *b, uint32_t v) { buf_add(b, (const char *)&v, sizeof v); }
+static void dist_u64(Buf *b, uint64_t v) { buf_add(b, (const char *)&v, sizeof v); }
+static void dist_bytes(Buf *b, const char *s, size_t n) { dist_u32(b, (uint32_t)n); buf_add(b, s, n); }
+static uint32_t dist_get32(const char **p) { uint32_t v; memcpy(&v, *p, sizeof v); *p += sizeof v; return v; }
+static uint64_t dist_get64(const char **p) { uint64_t v; memcpy(&v, *p, sizeof v); *p += sizeof v; return v; }
+
+/* A message: its type and length, then what it says. */
+static size_t dist_begin(Buf *b, char type) {
+    size_t at = b->n;
+    buf_add(b, &type, 1);
+    dist_u64(b, 0);
+    return at;
+}
+static void dist_end(Buf *b, size_t at) {
+    uint64_t n = b->n - at - 9;
+    memcpy(b->s + at + 1, &n, sizeof n);
+}
+
+static void dist_keep(const char *path, const char *text, size_t n) {
+    const char *name = last_slash(path) ? last_slash(path) + 1 : path;
+    for (const char *p = dist_files.s, *end = p ? p + dist_files.n : p; p < end;) {
+        uint32_t k = dist_get32(&p);
+        int same = k == strlen(name) && !memcmp(p, name, k);
+        p += k;
+        uint32_t m = dist_get32(&p);
+        if (same) {
+            dist_clash |= m != n || memcmp(p, text, n);
+            return;
+        }
+        p += m;
+    }
+    dist_bytes(&dist_files, name, strlen(name));
+    dist_bytes(&dist_files, text, n);
+}
+
+/* The end of a value as encode writes it. */
+static const char *plain_end(const char *p) {
+    switch (*p++) {
+    case 'b': return p + 1;
+    case 'i': case 's': case 'm': get_int(&p); return p;
+    case 'I': get_int(&p); get_int(&p); return p;
+    case 'S': case 'T': { int64_t n = get_int(&p); while (n-- > 0) p = plain_end(p); return p; }
+    default: { int64_t n = get_int(&p); while (n-- > 0) p = plain_end(plain_end(p)); return p; }   /* a function's keys and values */
+    }
+}
+
+static uint64_t strs_hash(int n) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (int i = 0; i < n; i++) h = hash_bytes(strs[i].s, (size_t)strs[i].len + 1, h);
+    return h;
+}
+
+/* ------------------------------------------------ the coordinator */
+
+typedef struct {
+    int fd, ready;        /* ready: it loaded the model and said so */
+    int strs, fps;        /* the strings it has, and the states whose fingerprints it has */
+    int held;             /* the batches it holds */
+    Buf in, out;          /* what it sent that is not yet a whole message; what is still to send it */
+    size_t out_at;
+} Peer;
+static Peer *peers;
+static int npeers, dist_listener = -1;
+typedef struct { int peer; Buf result; } DistBatch;   /* peer: -1 unsent, -2 done */
+static DistBatch *dist_batches;
+static int ndist_batches, dist_serial;   /* serial: the level being merged, as the batches name it */
+static int64_t dist_counts[5];          /* the counts as the level began, which a worker reads, if [0] */
+static int dist_level_min = 256;        /* smaller levels the search expands alone */
+
+static int dist_listen(void) {
+    signal(SIGPIPE, SIG_IGN);
+    char *end;
+    long port = strtol(dist_port, &end, 10);
+    if (!*dist_port || *end || port < 1 || port > 65535) { fprintf(stderr, "manyan: -coordinator takes a port, not %s\n", dist_port); return 0; }
+    int on = 1, off = 0, fd = socket(AF_INET6, SOCK_STREAM, 0);
+    if (fd >= 0) {
+        struct sockaddr_in6 a = {.sin6_family = AF_INET6, .sin6_port = htons((uint16_t)port), .sin6_addr = in6addr_any};
+        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        if (bind(fd, (struct sockaddr *)&a, sizeof a)) close(fd), fd = -1;
+    }
+    if (fd < 0 && (fd = socket(AF_INET, SOCK_STREAM, 0)) >= 0) {
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY)};
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        if (bind(fd, (struct sockaddr *)&a, sizeof a)) close(fd), fd = -1;
+    }
+    if (fd < 0 || listen(fd, 64) || fcntl(fd, F_SETFL, O_NONBLOCK)) {
+        fprintf(stderr, "manyan: cannot listen on port %ld\n", port);
+        return 0;
+    }
+    dist_listener = fd;
+    const char *min = getenv("MANYAN_DIST_LEVEL");
+    if (min) dist_level_min = atoi(min) > 0 ? atoi(min) : 1;
+    return 1;
+}
+
+static void dist_flush(Peer *w) {
+    while (w->fd >= 0 && w->out_at < w->out.n) {
+        ssize_t k = write(w->fd, w->out.s + w->out_at, w->out.n - w->out_at);
+        if (k <= 0) return;   /* full, or gone: poll says which */
+        w->out_at += (size_t)k;
+    }
+    if (w->out_at == w->out.n) w->out.n = w->out_at = 0;
+}
+
+static void dist_drop(int i, const char *why) {
+    Peer *w = &peers[i];
+    if (why) fprintf(stderr, "manyan: warning: a worker %s\n", why);
+    close(w->fd);
+    xfree(w->in.s), xfree(w->out.s);
+    *w = (Peer){.fd = -1};
+    for (int b = 0; b < ndist_batches; b++) if (dist_batches[b].peer == i) dist_batches[b].peer = -1;   /* sent again */
+}
+
+/* Lets the workers go, which leave as their connections close. */
+static void dist_stop(void) {
+    for (int i = 0; i < npeers; i++) if (peers[i].fd >= 0) dist_drop(i, NULL);
+    if (dist_listener >= 0) close(dist_listener);
+    dist_listener = -1;
+    npeers = ndist_batches = dist_serial = dist_clash = 0;
+    dist_files.n = 0;
+    dist_level_min = 256;
+}
+
+static void dist_handle(int i, char type, const char *p, size_t n) {
+    Peer *w = &peers[i];
+    if (type == DIST_HELLO) {
+        const char *me = "manyan " MANYAN_VERSION;
+        if (n != strlen(me) || memcmp(p, me, n)) { dist_drop(i, "of another version left"); return; }
+        size_t at = dist_begin(&w->out, DIST_SPEC);
+        dist_u64(&w->out, (uint64_t)inv_first);
+        dist_u32(&w->out, (uint32_t)dist_argc - 1);
+        for (int k = 1; k < dist_argc; k++) dist_bytes(&w->out, dist_argv[k], strlen(dist_argv[k]));
+        buf_add(&w->out, dist_files.s, dist_files.n);
+        dist_end(&w->out, at);
+    } else if (type == DIST_READY) {
+        uint32_t ns = dist_get32(&p);
+        if (ns > (uint32_t)nstrs || dist_get64(&p) != strs_hash((int)ns)) { dist_drop(i, "read the model otherwise and left"); return; }
+        w->strs = (int)ns, w->ready = 1;
+    } else if (type == DIST_DONE) {
+        uint32_t serial = dist_get32(&p), b = dist_get32(&p);
+        w->held--;
+        if ((int)serial == dist_serial && b < (uint32_t)ndist_batches && dist_batches[b].peer == i) {
+            Buf *r = &dist_batches[b].result;
+            r->n = 0;
+            buf_add(r, p, n - 2 * sizeof(uint32_t));
+            dist_batches[b].peer = -2;
+        }
+    } else dist_drop(i, "sent what it should not and left");
+}
+
+/* Takes workers that join, sends what waits to be sent, and handles what
+   they sent, waiting up to ms for any of it. */
+static void dist_poll(int ms) {
+    static struct pollfd *fds;
+    fds = xrealloc(fds, sizeof *fds * (size_t)(npeers + 1));
+    fds[0] = (struct pollfd){.fd = dist_listener, .events = POLLIN};
+    for (int i = 0; i < npeers; i++) fds[i + 1] = (struct pollfd){.fd = peers[i].fd, .events = POLLIN | (peers[i].out.n ? POLLOUT : 0)};
+    int n = npeers;
+    if (poll(fds, (nfds_t)n + 1, ms) <= 0) return;
+    if (fds[0].revents & POLLIN)
+        for (int fd; (fd = accept(dist_listener, NULL, NULL)) >= 0;) {
+            int on = 1;
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+            fcntl(fd, F_SETFL, O_NONBLOCK);
+            int i = 0;
+            while (i < npeers && peers[i].fd >= 0) i++;
+            if (i == npeers) peers = xrealloc(peers, sizeof *peers * (size_t)++npeers);
+            peers[i] = (Peer){.fd = fd};
+        }
+    for (int i = 0; i < n; i++) {
+        Peer *w = &peers[i];
+        if (w->fd < 0 || !fds[i + 1].revents) continue;
+        if (fds[i + 1].revents & POLLOUT) dist_flush(w);
+        if (!(fds[i + 1].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+        for (;;) {
+            buf_room(&w->in, 1 << 16);
+            ssize_t k = read(w->fd, w->in.s + w->in.n, 1 << 16);
+            if (k > 0) { w->in.n += (size_t)k; continue; }
+            if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
+            dist_drop(i, w->ready ? "left" : "left before it loaded the model");
+            break;
+        }
+        size_t at = 0;
+        while (w->fd >= 0 && w->in.n - at >= 9) {
+            uint64_t len;
+            memcpy(&len, w->in.s + at + 1, sizeof len);
+            if (w->in.n - at - 9 < len) break;
+            dist_handle(i, w->in.s[at], w->in.s + at + 9, len);
+            at += 9 + len;
+        }
+        if (w->fd >= 0 && at) memmove(w->in.s, w->in.s + at, w->in.n -= at);
+        if (w->fd >= 0) dist_flush(w);
+    }
+}
+
+/* The search waits for a worker, as TLC's server does. */
+static void dist_wait(void) {
+    for (;;) {
+        for (int i = 0; i < npeers; i++) if (peers[i].ready) return;
+        dist_poll(1000);
+    }
+}
+
+static void dist_send(int i, int b, int first, int end) {
+    Peer *w = &peers[i];
+    size_t at = dist_begin(&w->out, DIST_BATCH);
+    dist_u32(&w->out, (uint32_t)dist_serial);
+    dist_u32(&w->out, (uint32_t)b);
+    dist_u32(&w->out, (uint32_t)state_depth(first));
+    for (int k = 0; k <= 4; k++) dist_u64(&w->out, (uint64_t)dist_counts[k]);
+    dist_u32(&w->out, (uint32_t)(nstrs - w->strs));
+    for (; w->strs < nstrs; w->strs++) dist_bytes(&w->out, strs[w->strs].s, (size_t)strs[w->strs].len);
+    dist_u32(&w->out, (uint32_t)(nstates - w->fps));
+    for (; w->fps < nstates; w->fps++) dist_u64(&w->out, state_fp(w->fps));
+    dist_u32(&w->out, (uint32_t)(end - first));
+    for (int idx = first; idx < end; idx++) {
+        const char *p = store.s + state_off(idx), *q = p;
+        for (int v = 0; v < nvars; v++) q = plain_end(q);
+        dist_bytes(&w->out, p, (size_t)(q - p));
+    }
+    dist_end(&w->out, at);
+    w->held++;
+    dist_batches[b].peer = i;
+    dist_flush(w);
+}
+
+/* A worker's successor, checked: the search's fingerprint of it is the
+   worker's, or the two do not hold the same model. */
+static void dist_verify(const char *p, uint64_t fp, int depth) {
+    Region *r = region_open();
+    Value **st = NEWN(Value *, nvars);
+    for (int i = 0; i < nvars; i++) st[i] = decode(&p);
+    if (fingerprint(st, depth) != fp) {
+        fputs("manyan: a worker's state is not the search's\n", stderr);
+        stop(MANYAN_ERROR);
+    }
+    region_close(r);
+    scratch_resets++;   /* a value's address may now be another's */
+}
+
+/* Merges a worker's results for the states [first, end), as merge_level
+   merges a forked worker's. */
+static int dist_merge(int first, int end, const Buf *r) {
+    const char *p = r->s;
+    for (int idx = first; idx < end; idx++) {
+        uint32_t clean = dist_get32(&p), count = dist_get32(&p), nnew = dist_get32(&p), nprinted = dist_get32(&p);
+        if (!clean) {   /* the search expands it, and reports what the worker would not */
+            given_back++;
+            int status = expand_state(idx);
+            if (status || exit_requested) return status;
+            continue;
+        }
+        if (nprinted && !reprinting) {
+            FILE *out = user_file ? user_file : stdout;
+            fwrite(p, 1, nprinted, out);
+            fflush(out);
+        }
+        p += nprinted;
+        expanding = idx;
+        expanded = idx + 1;
+        generated += count;
+        int depth = state_depth(idx) + 1;
+        for (uint32_t k = 0; k < nnew; k++) {
+            int action = (int)dist_get32(&p);
+            uint64_t fp = dist_get64(&p);
+            uint32_t len = dist_get32(&p);
+            const char *bytes = p;
+            p += len;
+            if (fp_find(fp) >= 0) continue;   /* an earlier batch's */
+            dist_verify(bytes, fp, depth);
+            add_record(store_put(bytes, len), fp, idx, action, depth);
+            if (depth > max_depth) max_depth = depth;
+        }
+        note_expanded(idx);
+    }
+    return 0;
+}
+
+/* The level [lo, hi): its batches sent to the workers as they have room,
+   and merged in order; a batch no worker holds as the merge reaches it
+   the search expands itself. */
+static int dist_level(int lo, int hi) {
+    int nb = (hi - lo + DIST_BATCH_STATES - 1) / DIST_BATCH_STATES;
+    dist_serial++;
+    if (nb > ndist_batches) {
+        dist_batches = xrealloc(dist_batches, sizeof *dist_batches * (size_t)nb);
+        memset(dist_batches + ndist_batches, 0, sizeof *dist_batches * (size_t)(nb - ndist_batches));
+        ndist_batches = nb;
+    }
+    for (int b = 0; b < ndist_batches; b++) dist_batches[b].peer = b < nb ? -1 : -2;
+    dist_counts[0] = tlc_nworkers > 1;
+    for (int k = 1; k <= 4; k++) dist_counts[k] = search_counter(k == 1 ? "distinct" : k == 2 ? "queue" : k == 3 ? "diameter" : "generated");
+    for (int b = 0; b < nb; b++) {
+        int first = lo + b * DIST_BATCH_STATES, end = first + DIST_BATCH_STATES < hi ? first + DIST_BATCH_STATES : hi;
+        for (;;) {
+            for (int i = 0, c = b; i < npeers; i++)
+                while (peers[i].ready && peers[i].held < DIST_HELD) {
+                    while (c < nb && dist_batches[c].peer != -1) c++;
+                    if (c == nb) break;
+                    int f = lo + c * DIST_BATCH_STATES;
+                    dist_send(i, c, f, f + DIST_BATCH_STATES < hi ? f + DIST_BATCH_STATES : hi);
+                }
+            if (dist_batches[b].peer < 0) break;
+            dist_poll(1000);
+        }
+        progress();
+        int status = 0;
+        if (dist_batches[b].peer == -1)
+            for (int idx = first; idx < end && !status && !exit_requested; idx++) status = expand_state(idx);
+        else status = dist_merge(first, end, &dist_batches[b].result);
+        dist_batches[b].peer = -2;
+        if (status || exit_requested) return status;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------ a worker */
+
+typedef struct { uint64_t *k; size_t n, cap; } FpSet;
+static int fpset_has(const FpSet *s, uint64_t fp) {
+    for (size_t j = fp & (s->cap - 1); s->cap && s->k[j]; j = (j + 1) & (s->cap - 1))
+        if (s->k[j] == fp) return 1;
+    return 0;
+}
+static int fpset_add(FpSet *s, uint64_t fp) {
+    if (2 * (s->n + 1) > s->cap) {
+        FpSet t = {xcalloc(s->cap ? 2 * s->cap : 1024, sizeof(uint64_t)), 0, s->cap ? 2 * s->cap : 1024};
+        for (size_t j = 0; j < s->cap; j++) if (s->k[j]) fpset_add(&t, s->k[j]);
+        xfree(s->k);
+        *s = t;
+    }
+    size_t j = fp & (s->cap - 1);
+    for (; s->k[j]; j = (j + 1) & (s->cap - 1)) if (s->k[j] == fp) return 0;
+    s->k[j] = fp;
+    s->n++;
+    return 1;
+}
+static void fpset_clear(FpSet *s) {
+    if (s->n) memset(s->k, 0, sizeof(uint64_t) * s->cap);
+    s->n = 0;
+}
+
+static int dist_fd = -1;
+static FpSet dist_known, dist_sent;   /* the fingerprints of the search's states; of the successors sent this batch */
+static uint64_t *dist_order;          /* those sent, in order, to undo a state's */
+static size_t ndist_order, capdist_order;
+static Buf dist_found;                /* the successors of the state expanded, as they are sent */
+static uint32_t dist_count, dist_new;
+
+static int dist_write(const char *p, size_t n) {
+    while (n) {
+        ssize_t k = write(dist_fd, p, n);
+        if (k <= 0) { if (k < 0 && errno == EINTR) continue; return 0; }
+        p += k, n -= (size_t)k;
+    }
+    return 1;
+}
+static int dist_read(char *p, size_t n) {
+    while (n) {
+        ssize_t k = read(dist_fd, p, n);
+        if (k <= 0) { if (k < 0 && errno == EINTR) continue; return 0; }
+        p += k, n -= (size_t)k;
+    }
+    return 1;
+}
+static int dist_recv(char *type, Buf *b) {
+    char h[9];
+    uint64_t n;
+    if (!dist_read(h, 9)) return 0;
+    *type = h[0];
+    memcpy(&n, h + 1, sizeof n);
+    b->n = 0;
+    buf_room(b, n);
+    if (!dist_read(b->s, n)) return 0;
+    b->n = n;
+    return 1;
+}
+
+/* A successor, as worker_emit takes it: one the search may not have is
+   sent, its invariants checked, the first time the batch finds it. */
+static int dist_emit(void) {
+    succ_count++;
+    for (int i = 0; i < nvars; i++) if (!succ[i]) { w_clean = 0; return 1; }
+    dist_count++;
+    if (check_list(constraints, nconstraints, succ) < 0 && check_actions(action_constraints, naction_constraints, cur_state, succ) < 0) {
+        uint64_t fp = emit_fp_known ? emit_fp : fingerprint(succ, cur_level + 1);
+        if (!fp || check_actions(action_props, naction_props, cur_state, succ) >= 0) { w_clean = 0; return 1; }
+        if (fpset_has(&dist_known, fp) || !fpset_add(&dist_sent, fp)) return 0;
+        if (ndist_order == capdist_order) dist_order = xrealloc(dist_order, sizeof(uint64_t) * (capdist_order = capdist_order ? 2 * capdist_order : 1024));
+        dist_order[ndist_order++] = fp;
+        settling = 1;
+        int bad = check_list(invariants, ninvariants, succ);
+        settling = 0;
+        if (bad >= 0) { w_clean = 0; return 1; }
+        dist_u32(&dist_found, (uint32_t)cur_action);
+        dist_u64(&dist_found, fp);
+        size_t at = dist_found.n;
+        dist_u32(&dist_found, 0);
+        for (int i = 0; i < nvars; i++) encode(&dist_found, succ[i]);
+        uint32_t len = (uint32_t)(dist_found.n - at - sizeof len);
+        memcpy(dist_found.s + at, &len, sizeof len);
+        dist_new++;
+    } else if (check_list(invariants, ninvariants, succ) >= 0 || check_actions(action_props, naction_props, cur_state, succ) >= 0) {
+        w_clean = 0;   /* outside the model: the search reports it */
+        return 1;
+    }
+    return 0;
+}
+
+/* Expands st, as worker_expand does, its result put in out. */
+static void dist_expand(Value **st, int level, Buf *out) {
+    size_t mark = ndist_order;
+    w_clean = 1;
+    dist_count = dist_new = 0;
+    dist_found.n = w_printed.n = 0;
+    as_worker = 1;
+    EvalState saved = eval_save();
+    sigjmp_buf here;
+    handler = &here;
+    if (sigsetjmp(here, 0)) {
+        w_clean = 0;
+    } else {
+        cur_level = level;
+        cur_state = st;
+        fast_stamp++;
+        draw_restart(cur_state);
+        succ_count = 0;
+        for (int a = 0, ready = 0; a < nactions && w_clean; a++) {
+            if (a == ready) ready = fast_expand(a);
+            cur_action = a;
+            next_state = succ;
+            gen_target = succ;
+            if (!fast_emit(a)) {
+                memset(succ, 0, sizeof(Value *) * (size_t)nvars);
+                gen(actions[a].e, actions[a].c, NULL);
+            }
+        }
+        if (succ_count == 0 && check_deadlock) w_clean = 0;
+    }
+    eval_restore(saved);
+    as_worker = settling = 0;
+    if (!w_clean) {
+        dist_count = dist_new = 0;
+        dist_found.n = w_printed.n = 0;
+        if (ndist_order > mark) {   /* the search finds them again, expanding it */
+            ndist_order = mark;
+            fpset_clear(&dist_sent);
+            for (size_t k = 0; k < mark; k++) fpset_add(&dist_sent, dist_order[k]);
+        }
+    }
+    dist_u32(out, (uint32_t)w_clean);
+    dist_u32(out, dist_count);
+    dist_u32(out, dist_new);
+    dist_bytes(out, w_printed.s, w_printed.n);
+    buf_add(out, dist_found.s, dist_found.n);
+    arena_reset(&scratch_arena);
+}
+
+/* A worker, the model loaded: says so, then expands what it is sent
+   until the search closes the connection. */
+static int dist_serve(void) {
+    Buf msg = {0}, out = {0};
+    size_t at = dist_begin(&out, DIST_READY);
+    dist_u32(&out, (uint32_t)nstrs);
+    dist_u64(&out, strs_hash(nstrs));
+    dist_end(&out, at);
+    if (!dist_write(out.s, out.n)) return MANYAN_ERROR;
+    in_worker = dist_frozen = 1;
+    gen_init = 0;
+    gen_emit = dist_emit;
+    level_counts = dist_counts;
+    char type;
+    while (dist_recv(&type, &msg) && type == DIST_BATCH) {
+        const char *p = msg.s;
+        uint32_t serial = dist_get32(&p), b = dist_get32(&p);
+        int level = (int)dist_get32(&p);
+        for (int k = 0; k <= 4; k++) dist_counts[k] = (int64_t)dist_get64(&p);
+        dist_frozen = 0;
+        for (uint32_t k = 0, n = dist_get32(&p); k < n; k++) {
+            uint32_t len = dist_get32(&p);
+            int had = nstrs;
+            if (intern_n(p, (int)len) != had) { fputs("manyan: the search's strings are not this worker's\n", stderr); return MANYAN_ERROR; }
+            p += len;
+        }
+        dist_frozen = 1;
+        for (uint32_t k = 0, n = dist_get32(&p); k < n; k++) fpset_add(&dist_known, dist_get64(&p));
+        out.n = 0;
+        at = dist_begin(&out, DIST_DONE);
+        dist_u32(&out, serial);
+        dist_u32(&out, b);
+        fpset_clear(&dist_sent);
+        ndist_order = 0;
+        for (uint32_t k = 0, n = dist_get32(&p); k < n; k++) {
+            uint32_t len = dist_get32(&p);
+            const char *q = p;
+            p += len;
+            Value **st = NEWN(Value *, nvars);
+            for (int i = 0; i < nvars; i++) st[i] = decode(&q);
+            dist_expand(st, level, &out);
+        }
+        dist_end(&out, at);
+        if (!dist_write(out.s, out.n)) break;
+    }
+    return MANYAN_OK;
+}
+
+/* manyan -join HOST:PORT [-workers N]: N workers for the coordinator
+   there, which may not be up yet. */
+static int command_options(int argc, char **argv, ManyanOptions *o);
+static int dist_join(int argc, char **argv) {
+    const char *addr = NULL;
+    long n = 1;
+    int allow_io = 0;
+    for (int i = 2; i < argc; i++)
+        if (!strcmp(argv[i], "-allow-io")) allow_io = 1;
+        else if (!strcmp(argv[i], "-workers") && i + 1 < argc) n = !strcmp(argv[++i], "auto") ? sysconf(_SC_NPROCESSORS_ONLN) : atol(argv[i]);
+        else if (!addr && argv[i][0] != '-') addr = argv[i];
+        else { fprintf(stderr, "manyan: unknown option %s\n", argv[i]); return MANYAN_ERROR; }
+    const char *colon = addr ? strrchr(addr, ':') : NULL;
+    if (!colon || n < 1) { fputs("usage: manyan -join HOST:PORT [-workers N|auto] [-allow-io]\n", stderr); return MANYAN_ERROR; }
+    char *host = xmalloc((size_t)(colon - addr) + 1);
+    memcpy(host, addr, (size_t)(colon - addr));
+    host[colon - addr] = 0;
+    if (host[0] == '[' && colon[-1] == ']') memmove(host, host + 1, strlen(host)), host[strlen(host) - 1] = 0;   /* [::1]:PORT */
+    fflush(stdout);
+    pid_t *kids = xmalloc(sizeof(pid_t) * (size_t)n);
+    long k = 1;
+    for (; k < n; k++) if ((kids[k] = fork()) == 0) break;
+    int parent = k == n;
+    signal(SIGPIPE, SIG_IGN);
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM}, *ai = NULL;
+    for (int tries = 0; dist_fd < 0 && tries < 600; tries++) {   /* a minute */
+        if (tries) usleep(100000);
+        if (getaddrinfo(host, colon + 1, &hints, &ai)) continue;
+        for (struct addrinfo *a = ai; a && dist_fd < 0; a = a->ai_next) {
+            int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+            if (fd >= 0 && connect(fd, a->ai_addr, a->ai_addrlen)) close(fd), fd = -1;
+            dist_fd = fd;
+        }
+        freeaddrinfo(ai);
+    }
+    int status = MANYAN_ERROR;
+    char dir[] = "/tmp/manyan-join-XXXXXX";
+    Buf msg = {0}, hello = {0};
+    char type;
+    if (dist_fd < 0) fprintf(stderr, "manyan: cannot reach %s\n", addr);
+    else {
+        int on = 1;
+        setsockopt(dist_fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        size_t at = dist_begin(&hello, DIST_HELLO);
+        buf_puts(&hello, "manyan " MANYAN_VERSION);
+        dist_end(&hello, at);
+    }
+    if (dist_fd >= 0 && dist_write(hello.s, hello.n) && dist_recv(&type, &msg) && type == DIST_SPEC && mkdtemp(dir)) {
+        const char *p = msg.s, *end = msg.s + msg.n;
+        inv_first = (long long)dist_get64(&p);
+        int nargs = (int)dist_get32(&p), m = 1;
+        char **args = xcalloc((size_t)nargs + 2, sizeof(char *));
+        args[0] = "manyan";
+        for (int i = 0; i < nargs; i++) {
+            uint32_t len = dist_get32(&p);
+            char *a = xmalloc(len + 1);
+            memcpy(a, p, len), a[len] = 0, p += len;
+            if (!strcmp(a, "-coordinator") || !strcmp(a, "-result")) {   /* the coordinator's */
+                uint32_t skip = dist_get32(&p);
+                p += skip, i++;
+                continue;
+            }
+            args[m++] = a;
+        }
+        Buf names = {0};
+        int ok = chdir(dir) == 0;
+        while (ok && p < end) {
+            uint32_t len = dist_get32(&p);
+            char *name = xmalloc(len + 1);
+            memcpy(name, p, len), name[len] = 0, p += len;
+            uint32_t size = dist_get32(&p);
+            FILE *f = fopen(name, "wb");
+            ok = f && fwrite(p, 1, size, f) == size && !fclose(f);
+            p += size;
+            buf_add(&names, name, len + 1);
+        }
+        ManyanOptions o;
+        int parsed = ok && command_options(m, args, &o) < 0;
+        if (parsed && o.allow_io && !allow_io)
+            fputs("manyan: the model is checked with -allow-io: join with -allow-io to let it run programs here\n", stderr);
+        else if (parsed) {
+            if (o.config) o.config = last_slash(o.config) ? last_slash(o.config) + 1 : o.config;
+            o.spec = last_slash(o.spec) ? last_slash(o.spec) + 1 : o.spec;
+            o.workers = 1;
+            o.dump = o.user_file = o.metadir = o.run_dir = o.recover = NULL;
+            o.checkpoint = 0;
+            o.coverage_given = 0;
+            dist_remote = 1;
+            int null = open("/dev/null", O_WRONLY);
+            if (null >= 0) dup2(null, 1), close(null);   /* the search prints */
+            status = manyan_check(&o);
+        }
+        if (!dist_frozen) fputs("manyan: this worker cannot load the model\n", stderr);
+        for (const char *q = names.s; q && q < names.s + names.n; q += strlen(q) + 1) remove(q);
+        if (chdir("/") == 0) rmdir(dir);
+    }
+    if (parent) for (long i = 1; i < n; i++) waitpid(kids[i], NULL, 0);
+    else _exit(status);
+    return status;
+}
+#else
+static void dist_keep(const char *path, const char *text, size_t n) { (void)path, (void)text, (void)n; }
+static int dist_listen(void) { fputs("manyan: -coordinator needs a build that can fork\n", stderr); return 0; }
+static void dist_wait(void) {}
+static void dist_stop(void) {}
+static int dist_level(int lo, int hi) { (void)lo, (void)hi; return 0; }
+static int dist_serve(void) { return MANYAN_ERROR; }
+static int dist_join(int argc, char **argv) { (void)argc, (void)argv; fputs("manyan: -join needs a build that can fork\n", stderr); return MANYAN_ERROR; }
+static int dist_argc, dist_clash, dist_level_min;
+static char **dist_argv;
+#endif
+
 /* Init's slices, numbered by the choices of a depth that gives the
    workers enough of them; 0 if Init is better computed by one process:
    too few, or evaluating it down to that depth fails, draws or prints. */
@@ -28502,6 +29166,14 @@ static int search(void) {
     if (dump_file || (coverage >= 0 && (nsymmetry || view_expr || keep_going))) nworkers = 1;   /* where a worker may count a state's coverage twice */
     if (tlc_nworkers > 1 && nworkers == 1)
         one_process(!FORKS ? "a build that cannot fork" : dump_file ? "-dump" : keep_going ? "-coverage and -continue" : "-coverage and SYMMETRY or VIEW");
+    if (dist_port) {
+        const char *why = ntemporal_props ? "temporal properties" : coverage >= 0 ? "-coverage" : dump_file ? "-dump" : dfid_max >= 0 ? "-dfid"
+                        : checkpoint_minutes || recover_from ? "-checkpoint or -recover" : validating ? "-validateTrace"
+                        : npossibles ? "_POSSIBLE predicates" : layout_store || layout_lowering ? "MANYAN_LAYOUT"
+                        : dist_clash ? "two files of one name" : NULL;
+        if (why) fprintf(stderr, "manyan: warning: with %s, the coordinator checks the model alone\n", why), dist_port = NULL;
+        else if (!dist_listen()) return MANYAN_ERROR;
+    }
     if (nworkers > 1) share_search();
     else if (!states && (states = region("states", sizeof(StateRec) * (size_t)MAX_STATES, 0))) {
         capstates = MAX_STATES, states_mapped = 1;
@@ -28711,6 +29383,7 @@ static int search(void) {
     arena = &scratch_arena;
     init_draws = draw_model;
     draw_restart(NULL);
+    if (dist_remote) return dist_serve();
     if (!recover_from) tool_message(2189, "Computing initial states...\n");
     int start = recover_from ? recover() : 0;
     if (!recover_from && !init_parallel()) gen(init_expr, root_ctx, NULL);
@@ -28745,13 +29418,15 @@ static int search(void) {
     queue_only = metadir && !ntemporal_props && !validating;   /* the verdict reads the deepest states again */
     gen_emit = next_emit;
     clock_gettime(CLOCK_MONOTONIC, &checkpoint_last);
+    if (dist_port) dist_wait();
     progress_from_now();
     int last = validating ? trace_lines()->n : INT_MAX;   /* the trace's last level: no step of it leaves there */
     for (int lo = start; lo < nstates;) {
         int depth = state_depth(lo), hi = depth < nlevels ? level_at[depth] : nstates, status = 0;   /* its level's end */
         int64_t generated_before = generated;
         if (depth >= last) break;
-        if (nworkers > 1 && hi - lo >= PARALLEL_LEVEL && !exit_requested) status = expand_level(lo, hi);
+        if (dist_port && hi - lo >= dist_level_min && !exit_requested) status = dist_level(lo, hi);
+        else if (nworkers > 1 && hi - lo >= PARALLEL_LEVEL && !exit_requested) status = expand_level(lo, hi);
         else for (int idx = lo; idx < hi && !status && !exit_requested; idx++)
             if (!(status = expand_state(idx)) && idx % 256 == 255) {
                 if (nworkers <= 1) let_go(idx + 1);
@@ -41659,16 +42334,22 @@ static SVal *sym_gen(Expr *e, SCtx sc) {
 
 /* The invariant -inv expr names, as TLC's: an operator of the root, or
    expr defined as __DebuggerExpr__N in a module __DebuggerModule__N that
-   extends the root, N the time in milliseconds. */
+   extends the root, N the time in milliseconds as the first is named,
+   and one more for each after it: inv_first, which a worker that joins
+   is sent. */
 static int inv_name(const char *expr) {
     Sym *s = root_sym(intern(expr));
     if (s && s->def->kind == D_OP) return s->name;
-    struct timespec now;
-    clock_gettime(CLOCK_REALTIME, &now);
-    long long n = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    if (!inv_first) {
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        inv_first = (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    }
+    long long n = inv_next ? inv_next : inv_first;
     char name[64];
     do sprintf(name, "__DebuggerModule__%lld", n++); while (find_module(intern(name)));
     char *text = xmalloc(strlen(expr) + strlen(S(root->name)) + 128);
+    inv_next = n;
     sprintf(text, "---- MODULE %s ----\nEXTENDS %s\n\n__DebuggerExpr__%lld == %s\n====\n", name, S(root->name), n - 1, expr);
     breakpoint = expr;
     Module *m = parse_text(text, xstrdup(name));
@@ -42748,6 +43429,7 @@ static int format_file(const char *spec) {
    manyan_module registered: each check is the first. */
 static void reset_check(void) {
     jit_abandon();   /* a build of the check before */
+    dist_stop();
     free_check();
     layout_reset();
     if (user_file) fclose(user_file);
@@ -42839,6 +43521,7 @@ static void reset_check(void) {
     Z(dfid_error); Z(dfid_pos); Z(dfid_again_pos); Z(dfid_stop); Z(dfid_found); Z(dfid_succ); Z(dfid_level); Z(dfid_leveled); Z(dfid_top); Z(dfid_nonleaf); Z(terse); Z(tool);
     Z(cov_at); Z(cov_all); Z(cov_noting); Z(cov_undos); Z(ncov_undos); Z(capcov_undos); Z(cov_roots); Z(ncov_roots); Z(cov_inits); Z(cov_reached); Z(cov_stop); Z(cov_hll); Z(cov_due); Z(ncov_walking);
     Z(cov_lets); Z(ncov_lets); Z(cov_walking); Z(cov_enumerated); Z(ncov); Z(eval_cov_fns); Z(exception_buf);
+    Z(dist_port); Z(dist_remote); Z(dist_frozen); Z(dist_argc); Z(dist_argv); Z(inv_first); Z(inv_next);
     sym_ovf_guard = L_TRUE;
     coverage = dfid_max = -1;
     set_bound = 1000000;
@@ -43234,12 +43917,15 @@ static int check_model(const ManyanOptions *o) {
         return MANYAN_ERROR;
     }
     if (loading) return MANYAN_OK;
+    if (dist_port && (o->symbolic || o->simulate))
+        fprintf(stderr, "manyan: warning: with %s, the coordinator checks the model alone\n", o->symbolic ? "-symbolic" : "-simulate"), dist_port = NULL;
     status = o->symbolic ? symbolic() : o->simulate ? simulate(o) : search();
     if (layout_checking) layout_check_report();
     if (layout_lowering && getenv("MANYAN_LAYOUT_STATS")) layout_lower_report();
     handler = NULL;
     if (dump_file) dump_close();
     stop_workers();
+    dist_stop();
     return status;
 }
 
@@ -44141,6 +44827,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             o->fp = *n && !*end && k == (int)k ? (int)k : -1;
         }
         else if (!strcmp(argv[i], "-metadir") && i + 1 < argc) o->metadir = argv[++i];
+        else if (!strcmp(argv[i], "-coordinator") && i + 1 < argc) dist_port = argv[++i], dist_argc = argc, dist_argv = argv;
         else if (!strcmp(argv[i], "-maxSetSize") && i + 1 < argc) {
             o->max_set_size = integer_arg(argv, &i), o->max_set_size_given = 1;
             if (o->max_set_size < 0 || o->max_set_size > INT32_MAX) { fprintf(stderr, "manyan: -maxSetSize takes an integer from 0 to %d\n", INT32_MAX); return MANYAN_ERROR; }
@@ -44206,6 +44893,7 @@ int main(int argc, char **argv) {
 #endif
     if (manyan_std_init()) { fprintf(stderr, "manyan: out of memory\n"); return MANYAN_ERROR; }
     if (argc == 2 && !strcmp(argv[1], "-mcp")) return mcp_serve(argv[0]);
+    if (argc >= 2 && !strcmp(argv[1], "-join")) return dist_join(argc, argv);
     ManyanOptions o;
     int status = command_options(argc, argv, &o);
     if (status >= 0) return status;

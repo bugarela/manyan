@@ -59,8 +59,12 @@ first line is `manyan version V`, but for `-fmt` (§10). Standard error
 has only a command line Manyan cannot run, as `manyan: unknown option
 -x`, with exit status 255; as a check starts, a warning where `-workers`
 asks for more processes than it can take (`manyan: warning: with -dump,
-one process checks the model, ...`); and, past a minute of a search,
-one line if the workers gave back most of the states.
+one process checks the model, ...`), or `-coordinator` cannot share the
+check (`manyan: warning: with -dump, the coordinator checks the model
+alone`); as workers that joined leave, a line for each; and, past a
+minute of a search, one line if the workers gave back most of the
+states. The output on standard output is the same with any workers,
+forked or joined.
 
 TLC's banner and its lines of the run's stages, times and progress
 (`Running ...`, `Parsing file`, `Semantic processing`, `Starting...`,
