@@ -19,8 +19,14 @@ import sys
 import tempfile
 
 manyan, args = sys.argv[1], sys.argv[2:]
+# A port of this process's own, below the ones the system gives out:
+# a free one it gives out, released for the coordinator, may be given
+# to another test's meanwhile, or to a connection's end.
 with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
+    try:
+        s.bind(("127.0.0.1", 20000 + os.getpid() % 28000))
+    except OSError:
+        s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
 env = dict(os.environ, MANYAN_DIST_LEVEL="1")
 with tempfile.TemporaryFile() as said:
