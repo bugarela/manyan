@@ -161,24 +161,51 @@ inductive Err where
 
 abbrev M := Except Err
 
+theorem sizeOf_mem_fst {α β} [SizeOf α] [SizeOf β] {l : List (α × β)} {p : α × β} (h : p ∈ l) :
+    sizeOf p.1 < sizeOf l := by
+  have := List.sizeOf_lt_of_mem h; obtain ⟨_, _⟩ := p; simp at this ⊢; omega
+
+theorem sizeOf_mem_snd {α β} [SizeOf α] [SizeOf β] {l : List (α × β)} {p : α × β} (h : p ∈ l) :
+    sizeOf p.2 < sizeOf l := by
+  have := List.sizeOf_lt_of_mem h; obtain ⟨_, _⟩ := p; simp at this ⊢; omega
+
+theorem sizeOf_of_some {α} [SizeOf α] {o : Option α} {a : α} (h : o = some a) : sizeOf a < sizeOf o := by
+  subst h; simp
+
+/-- Recursion into an expression's parts: each is smaller. -/
+macro "expr_dec" : tactic => `(tactic| all_goals (
+  (try simp_wf)
+  (try have := List.sizeOf_lt_of_mem ‹(_ : Expr) ∈ (_ : List Expr)›)
+  (try have := sizeOf_mem_snd ‹(_ : String × Expr) ∈ _›)
+  (try have := sizeOf_mem_fst ‹(_ : List Expr × Expr) ∈ _›)
+  (try have := sizeOf_mem_snd ‹(_ : List Expr × Expr) ∈ _›)
+  (try have := sizeOf_mem_fst ‹(_ : Expr × Expr) ∈ _›)
+  (try have := sizeOf_mem_snd ‹(_ : Expr × Expr) ∈ _›)
+  (try have := sizeOf_of_some ‹(_ : Option Expr) = some _›)
+  (try simp only [Expr.op.sizeOf_spec, Expr.bind.sizeOf_spec, Expr.lambda.sizeOf_spec, Expr.record.sizeOf_spec,
+    Expr.recordSet.sizeOf_spec, Expr.except.sizeOf_spec, Expr.letIn.sizeOf_spec, Expr.case.sizeOf_spec] at *)
+  omega))
+
 /-- The names `e` uses as operators or values, those it binds left out. -/
-partial def Expr.uses : Expr → List String
+def Expr.uses : Expr → List String
   | .name x => [x]
-  | .op o args => o :: args.flatMap Expr.uses
+  | .op o args => o :: args.flatMap fun a => a.uses
   | .bind _ x S body => S.uses ++ (body.uses.filter (· != x))
   | .lambda ps body => body.uses.filter (!ps.contains ·)
   | .record fs | .recordSet fs => fs.flatMap (·.2.uses)
-  | .except f us => f.uses ++ us.flatMap fun (ks, v) => ks.flatMap Expr.uses ++ v.uses
+  | .except f us => f.uses ++ us.flatMap fun u => u.1.flatMap (fun k => k.uses) ++ u.2.uses
   | .letIn x ps d body => (d.uses.filter (!ps.contains ·)) ++ (body.uses.filter (· != x))
-  | .case arms other => arms.flatMap (fun (p, a) => p.uses ++ a.uses) ++ (other.map Expr.uses).getD []
+  | .case arms other => arms.flatMap (fun pa => pa.1.uses ++ pa.2.uses) ++ (other.attach.map fun ⟨o, _⟩ => o.uses).getD []
   | _ => []
+termination_by e => sizeOf e
+decreasing_by expr_dec
 
 def undef {α} (why : String) : M α := throw (.undef why)
 def unknown {α} (why : String) : M α := throw (.unknown why)
 
 /-- `e` with each free name `x` that `f` renames written as `f x` says,
 alone (`none`) or applied to arguments. -/
-partial def Expr.rename (f : String → Option (Option (List Expr) → Expr)) (bound : List String := []) :
+def Expr.rename (f : String → Option (Option (List Expr) → Expr)) (bound : List String := []) :
     Expr → Expr
   | .name x => match if bound.contains x then none else f x with
     | some g => g none
@@ -190,26 +217,32 @@ partial def Expr.rename (f : String → Option (Option (List Expr) → Expr)) (b
     | none => .op o args
   | .bind b x s body => .bind b x (s.rename f bound) (body.rename f (x :: bound))
   | .lambda ps body => .lambda ps (body.rename f (ps ++ bound))
-  | .record fs => .record (fs.map fun (k, e) => (k, e.rename f bound))
-  | .recordSet fs => .recordSet (fs.map fun (k, e) => (k, e.rename f bound))
-  | .except g us => .except (g.rename f bound) (us.map fun (p, e) => (p.map (·.rename f bound), e.rename f bound))
+  | .record fs => .record (fs.map fun ke => (ke.1, ke.2.rename f bound))
+  | .recordSet fs => .recordSet (fs.map fun ke => (ke.1, ke.2.rename f bound))
+  | .except g us => .except (g.rename f bound) (us.map fun u => (u.1.map (·.rename f bound), u.2.rename f bound))
   | .letIn x ps d body => .letIn x ps (d.rename f (ps ++ bound)) (body.rename f (x :: bound))
-  | .case arms o => .case (arms.map fun (p, e) => (p.rename f bound, e.rename f bound)) (o.map (·.rename f bound))
+  | .case arms o => .case (arms.map fun pe => (pe.1.rename f bound, pe.2.rename f bound))
+      (o.attach.map fun ⟨e, _⟩ => e.rename f bound)
   | e => e
+termination_by e => sizeOf e
+decreasing_by expr_dec
 
 /-- The actions of each `ENABLED A`, `WF_v(A)` and `SF_v(A)` of `e`. -/
-partial def Expr.enabledActs (e : Expr) : List Expr :=
+def Expr.enabledActs (e : Expr) : List Expr :=
   match e with
   | .op "ENABLED" [a] => [a]
   | .op "WF_" [v, a] | .op "SF_" [v, a] => [a, v]
-  | .op _ args => args.flatMap Expr.enabledActs
+  | .op _ args => args.flatMap fun a => a.enabledActs
   | .bind _ _ S body => S.enabledActs ++ body.enabledActs
   | .lambda _ body => body.enabledActs
   | .record fs | .recordSet fs => fs.flatMap (·.2.enabledActs)
-  | .except f us => f.enabledActs ++ us.flatMap fun (ks, v) => ks.flatMap Expr.enabledActs ++ v.enabledActs
+  | .except f us => f.enabledActs ++ us.flatMap fun u => u.1.flatMap (fun k => k.enabledActs) ++ u.2.enabledActs
   | .letIn _ _ d body => d.enabledActs ++ body.enabledActs
-  | .case arms other => arms.flatMap (fun (p, a) => p.enabledActs ++ a.enabledActs) ++ (other.map Expr.enabledActs).getD []
+  | .case arms other => arms.flatMap (fun pa => pa.1.enabledActs ++ pa.2.enabledActs) ++
+      (other.attach.map fun ⟨o, _⟩ => o.enabledActs).getD []
   | _ => []
+termination_by sizeOf e
+decreasing_by expr_dec
 
 /-- Whether `e` is an instance's marked action (`markEnabled`). -/
 def Expr.marked : Expr → Bool
