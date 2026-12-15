@@ -107,6 +107,7 @@ assumption 2 proved
 assumption 3 proved
 assumption 4 proved
 AssumeFalse
+assumption 1 proved
 deadlock proved
 FunDef
 invariant Inv proved
@@ -131,6 +132,7 @@ deadlock proved
 UnboundKept
 deadlock proved
 AssumeNamedFalse
+assumption 1 proved
 deadlock proved
 Keeps
 deadlock proved
@@ -353,5 +355,7 @@ RecFcnNext
 invariant Small proved
 deadlock proved
 ModelApart
+assumption 1 proved
+assumption 2 proved
 invariant TypeOK proved
 deadlock proved

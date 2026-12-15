@@ -934,11 +934,10 @@ Not proved there yet:
   of it.
 
 `ref proof M.tla M.cfg` says which of `ref model`'s verdicts (with no
-universe) these theorems cover, one line for each invariant, for
-deadlock and for each property: `proved`, `not proved`, or `proved where
-it holds` (a property of a specification with constraints); of a
-configuration that names no behavior, one for each assumption
-(`model_assume_holds`, `assumeReport`). It runs the
+universe) these theorems cover, one line for each assumption, which it
+checks first (`model_assume_holds`, `assumeReport`), for each invariant,
+for deadlock and for each property: `proved`, `not proved`, or `proved
+where it holds` (a property of a specification with constraints). It runs the
 checkers on the order, sets and opaque definitions it guesses
 (`fragmentOf?`, `fragmentOf?_sound`), on the module as TLC reads it: a
 configuration's override of a built-in, `Nat <- NatOverride` or `Seq <-

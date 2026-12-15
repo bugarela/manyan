@@ -1466,7 +1466,7 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Option Ref.Model) 
   | some q => s!"the override of {q.1}"
   | none =>
   let Γ := constsOf w.defs all.length
-  match Γ.find? (fun p => decide (p.1 ∈ reserved) || decide (p.1 ∈ defs.map (·.1)) || !groundCanon? p.2) with
+  match Γ.find? (fun p => decide (p.1 ∈ reserved) || decide (p.1 ∈ defs.map (·.1)) || !groundCanon? p.2 || !p.2.apart) with
   | some p => s!"the constant {p.1}"
   | none =>
   match ["BOOLEAN", "Nat", "Int", "STRING"].find? (· ∈ m.vars) with
@@ -1508,10 +1508,26 @@ def recurs (m : Module) (cfg : Config) : _root_.String :=
   if (substDefs cfg.allSubsts m.defs ++ m.defs).any (fun q => mentions? q.1 q.2.2) then
     " its recursive operators have solutions" else ""
 
+/-- Whether a theorem above says `ref model` is right of each assumption
+it finds TRUE or FALSE, one line each. -/
+def assumeReport (m : Module) (cfg : Config) (w : World) : List _root_.String :=
+  match moduleOf? m cfg w with
+  | none => [s!"not proved: {fragmentWhy m cfg w none} is not of the fragment"]
+  | some (order, S, Rs) =>
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    m.assumes.zipIdx.map fun (a, i) =>
+      if core? θ O Rs a then s!"assumption {i + 1} proved" ++ (if recur.isEmpty then "" else " where" ++ recur)
+      else s!"assumption {i + 1} not proved: {shortly (coreWhy θ defs O Rs a)} is not of the fragment"
+
 /-- Of each verdict `ref model` gives of `m` and `cfg`, whether a theorem
-above says it is right in every model of TLAPS's axioms: the invariants,
-deadlock and each property, one line each. -/
+above says it is right in every model of TLAPS's axioms: the
+assumptions, which it checks first, the invariants, deadlock and each
+property, one line each. -/
 def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List _root_.String :=
+  (if (moduleOf? m cfg w).isSome then assumeReport m cfg w else []) ++
   match fragmentOf? m cfg w md with
   | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
   | some (order, S, Rs) =>
@@ -1543,19 +1559,5 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
           else "a value it is evaluated with is not of the fragment"
       | .error _ => s!"property {x} not proved"
 
-/-- Of a configuration that names no behavior, whether a theorem above
-says `ref model` is right of each assumption it finds TRUE, one line
-each. -/
-def assumeReport (m : Module) (cfg : Config) (w : World) : List _root_.String :=
-  match moduleOf? m cfg w with
-  | none => [s!"not proved: {fragmentWhy m cfg w none} is not of the fragment"]
-  | some (order, S, Rs) =>
-    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
-    let θ := kindsOf defs
-    let O := opsOf defs S
-    let recur := recurs m cfg
-    m.assumes.zipIdx.map fun (a, i) =>
-      if core? θ O Rs a then s!"assumption {i + 1} proved" ++ (if recur.isEmpty then "" else " where" ++ recur)
-      else s!"assumption {i + 1} not proved: {shortly (coreWhy θ defs O Rs a)} is not of the fragment"
 
 end Ref.Spec.Model
