@@ -11493,14 +11493,25 @@ static Value **snapshot(Value **st) {
 }
 
 /* Copies: the states being generated change as generation goes on, and
-   under a prime or \cdot cur_state is restored when evaluation returns. */
+   under a prime or \cdot cur_state is restored when evaluation returns.
+   A function kept to be applied at once (keep_lazy) does not outlive
+   them; one a state holds does, as tlaplus#1532's [i \in UNION {1..2} |->
+   x = 0], read in a later state. */
 static MadeIn *made_in(void) {
-    if (!simulating && !shifted) return NULL;
+    if (!simulating && !shifted && (keep_lazy || (!cur_state && !next_state))) return NULL;
     MadeIn *m = NEW(MadeIn);
     m->cur = snapshot(cur_state);
     m->next = snapshot(next_state);
     m->level = cur_level;
     return m;
+}
+
+/* Whether lazy f was made in the state being read. */
+static int made_here(Value *f) {
+    MadeIn *m = f->u.l.made_in;
+    if (!m) return 1;
+    if (m->level != cur_level || !m->cur != !cur_state) return 0;
+    return !cur_state || !memcmp(m->cur, cur_state, sizeof *cur_state * (size_t)nvars);
 }
 
 /* A function kept as its definition: [x \in S |-> e] (expr) or a
@@ -12140,8 +12151,10 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     Bound *b = &e->bounds[0];
     Env *env = s->u.l.env;
     if (b->tuple) {
+        int at_once = reducible(s->u.l.a);   /* a filter TLC computes at once leaves out a tuple of another length */
+        if (is_fcn(v) && fcn_is_tuple(v) && v->n != b->n && at_once) return FALSEV;
         if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
-            fail("Attempted to check if the value:\n%s\nis an element of a set of %d-tuples.", pretty(v), b->n);
+            fail_at(at_once ? e : NULL, "Attempted to check if the value:\n%s\nis an element of a set of %d-tuples.", pretty(v), b->n);
         for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
     } else {
         env = mk_binding(b->defs[0], v, env);
@@ -16256,11 +16269,13 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
     }
     case X_APPLY: {
         /* As TLC: a lazy function applied is its body, part of the
-           action; TLC computes initial states without keeping it lazy. */
+           action; TLC computes initial states without keeping it lazy.
+           One made in another state, as F' or one a state holds, is its
+           value there (tlaplus#1532). */
         Value *key, *f = apply_parts(e, c, !gen_init, gen_what(), &key);
         Ctx at = c;
         Expr *body = !f ? fcndef_bind(e->args[0]->def, key, &at, e->args[0])
-                   : f->kind == V_LAMBDA && !f->n ? lambda_bind(f, key, &at, e->args[0]) : NULL;
+                   : f->kind == V_LAMBDA && !f->n && made_here(f) ? lambda_bind(f, key, &at, e->args[0]) : NULL;
         if (!body) {
             Value *v = fcn_apply(f, key, e);
             if (v->kind != V_BOOL) fail_at(e, "In computing %s, TLC expected a boolean expression,\nbut didn't find one.", gen_what());
@@ -26850,8 +26865,8 @@ static Value *search_config(void) {
    Makefile's oracle. */
 static Value *tlc_revision(void) {
     const char *names[] = {"timestamp", "date", "count", "tag", "calver"};
-    Value *vals[] = {mk_int(1797188436), mk_str(intern("2026-12-13T19:00:36.848Z")), mk_int(9117),
-                     mk_str(intern("5b5eae3")), mk_str(intern("2026.12.13.190036"))};
+    Value *vals[] = {mk_int(1797299762), mk_str(intern("2026-12-15T01:56:02.305Z")), mk_int(9125),
+                     mk_str(intern("5e4bb0c")), mk_str(intern("2026.12.15.015602"))};
     return mk_record(5, names, vals);
 }
 

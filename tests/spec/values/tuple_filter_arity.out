@@ -1,0 +1,11 @@
+{<<1, 2>>}
+{<<1, 2>>}
+{<<2, 1>>}
+FALSE
+{{}}
+Error: Evaluating assumption line 12, col 8 to line 12, col 40 of module tuple_filter_arity failed.
+Attempted to check if the value:
+7
+is an element of a set of 2-tuples.
+line 12, col 15 to line 12, col 39 of module tuple_filter_arity
+exit 10

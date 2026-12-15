@@ -1,0 +1,21 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant Inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ f = <<TRUE, TRUE>>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 12, col 8 to line 14, col 28 of module github1532_enabled>
+/\ f = <<TRUE, TRUE>>
+/\ x = 1
+/\ y = 0
+
+State 3: <Next line 15, col 8 to line 18, col 28 of module github1532_enabled>
+/\ f = <<TRUE, TRUE>>
+/\ x = 1
+/\ y = 1
+
+4 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 12
