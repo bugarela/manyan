@@ -391,6 +391,60 @@ def reachable (defs : List (String × List String × Expr)) (xs : List String) (
   | none, _ | _, 0 => seen
   | some x, fuel + 1 => reachable defs (xs ++ (defs.filter (·.1 == x)).flatMap (·.2.2.uses)) (seen ++ [x]) fuel
 
+/-- The definitions an instance `i` of module `n` (flattened) adds: for each
+definition `D(q)` of `n`, `I!D(p, q)`, `n`'s names in it renamed to the
+instance's; for each constant or variable `c` of `n`, one for what it
+stands for (its substitution); and the twins `ENABLED` reads. -/
+def instanceDefs (i : Instance) (n : Module) : List (String × List String × Expr) :=
+  let p := if i.name.isEmpty then "" else i.name ++ "!"
+  let declared := n.vars ++ n.consts
+  let own := declared ++ n.defs.map (·.1)
+  -- what a constant or variable of `N` stands for, under a name no module can
+  -- write: as SANY, `I!v` names nothing (a trivial one of `INSTANCE N` is `v` itself)
+  let trivial (v : String) := match (i.substs.lookup v).getD (.name v) with | .name y => y == v | _ => false
+  -- (`N$v` for an instance without a name, as `N`'s LOCAL definitions are)
+  let inner (x : String) :=
+    if !declared.contains x || p.isEmpty && trivial x then p ++ x
+    else (if p.isEmpty then i.module else p) ++ "$" ++ x
+  -- The instance's parameters, passed on under names no module uses.
+  let fresh := (List.range i.params.length).map (s!"#{p}{·}")   -- apart from those of instances in `N`
+  let pre := fresh.map Expr.name
+  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module
+  let named (x : String) : Option String :=
+    if !declared.contains x then none else match (i.substs.lookup x).getD (.name x) with
+      | .name y => if i.params.contains y then none else some y
+      | _ => none
+  let f (x : String) : Option (Option (List Expr) → Expr) :=
+    if !own.contains x then none else some fun
+      | some args => match named x with
+        | some y => .op y args
+        | none => .op (inner x) (pre ++ args)
+      | none => match pre, ((n.defs.find? (·.1 == x)).map (·.2.1.length)).getD ((n.arities.lookup x).getD 0) with
+        | [], _ => .name (inner x)
+        | _, 0 => .op (inner x) pre
+        | _, k =>   -- an operator as an argument
+          let qs := (List.range k).map (s!"#q{·}")
+          .lambda qs (.op (inner x) (pre ++ qs.map Expr.name))
+  -- `Op <- LAMBDA x : e` for an operator constant `Op(_)`
+  let substs := declared.filterMap fun v =>
+    let e := (i.substs.lookup v).getD (.name v)
+    if p.isEmpty && trivial v then none else some <| match e, (n.arities.lookup v).getD 0 with
+      | .lambda qs body, _ => (inner v, i.params ++ qs, body)
+      | .name y, k@(_ + 1) =>   -- `Op <- F`, `F` an operator: `Op(a)` is `F(a)`
+        let qs := (List.range k).map (s!"#q{·}")
+        (inner v, i.params ++ qs, .op y (qs.map Expr.name))
+      | _, _ => (inner v, i.params, e)
+  -- the names `N`'s variables stand for, which its `ENABLED` takes as its own,
+  -- reading the twins of its definitions (`markEnabled`)
+  let reach := reachable n.defs (n.defs.flatMap fun (_, _, e) => e.enabledActs.flatMap Expr.uses)
+  let xs := if (n.defs.all fun (_, _, e) => e.enabledActs.isEmpty) then []
+    else n.vars.filterMap fun v => if p.isEmpty && trivial v then none else some (inner v)
+  let ds := reach.map (p ++ ·)
+  let twins := if xs.isEmpty then [] else n.defs.filterMap fun (d, ps, e) =>
+    if reach.contains d then some (p ++ d ++ "^", fresh ++ ps, (e.rename f ps).twin xs ds) else none
+  substs ++ twins ++ n.defs.map fun (d, ps, e) =>
+    (p ++ d, fresh ++ ps, (e.rename f ps).markEnabled xs ds)
+
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`
 defines `I!D(p, q)` for each definition `D(q)` of `N`, its variables and
@@ -425,54 +479,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
       if libraryModules.contains i.module then unknown s!"INSTANCE {i.module}, a library module the reference does not have"
       else undef s!"INSTANCE {i.module}, a module not found"
     let n := hideLocals (← flattenParts mods n over fuel)
-    let p := if i.name.isEmpty then "" else i.name ++ "!"
-    let declared := n.vars ++ n.consts
-    let own := declared ++ n.defs.map (·.1)
-    -- what a constant or variable of `N` stands for, under a name no module can
-    -- write: as SANY, `I!v` names nothing (a trivial one of `INSTANCE N` is `v` itself)
-    let trivial (v : String) := match (i.substs.lookup v).getD (.name v) with | .name y => y == v | _ => false
-    -- (`N$v` for an instance without a name, as `N`'s LOCAL definitions are)
-    let inner (x : String) :=
-      if !declared.contains x || p.isEmpty && trivial x then p ++ x
-      else (if p.isEmpty then i.module else p) ++ "$" ++ x
-    -- The instance's parameters, passed on under names no module uses.
-    let fresh := (List.range i.params.length).map (s!"#{p}{·}")   -- apart from those of instances in `N`
-    let pre := fresh.map Expr.name
-    -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module
-    let named (x : String) : Option String :=
-      if !declared.contains x then none else match (i.substs.lookup x).getD (.name x) with
-        | .name y => if i.params.contains y then none else some y
-        | _ => none
-    let f (x : String) : Option (Option (List Expr) → Expr) :=
-      if !own.contains x then none else some fun
-        | some args => match named x with
-          | some y => .op y args
-          | none => .op (inner x) (pre ++ args)
-        | none => match pre, ((n.defs.find? (·.1 == x)).map (·.2.1.length)).getD ((n.arities.lookup x).getD 0) with
-          | [], _ => .name (inner x)
-          | _, 0 => .op (inner x) pre
-          | _, k =>   -- an operator as an argument
-            let qs := (List.range k).map (s!"#q{·}")
-            .lambda qs (.op (inner x) (pre ++ qs.map Expr.name))
-    -- `Op <- LAMBDA x : e` for an operator constant `Op(_)`
-    let substs := declared.filterMap fun v =>
-      let e := (i.substs.lookup v).getD (.name v)
-      if p.isEmpty && trivial v then none else some <| match e, (n.arities.lookup v).getD 0 with
-        | .lambda qs body, _ => (inner v, i.params ++ qs, body)
-        | .name y, k@(_ + 1) =>   -- `Op <- F`, `F` an operator: `Op(a)` is `F(a)`
-          let qs := (List.range k).map (s!"#q{·}")
-          (inner v, i.params ++ qs, .op y (qs.map Expr.name))
-        | _, _ => (inner v, i.params, e)
-    -- the names `N`'s variables stand for, which its `ENABLED` takes as its own,
-    -- reading the twins of its definitions (`markEnabled`)
-    let reach := reachable n.defs (n.defs.flatMap fun (_, _, e) => e.enabledActs.flatMap Expr.uses)
-    let xs := if (n.defs.all fun (_, _, e) => e.enabledActs.isEmpty) then []
-      else n.vars.filterMap fun v => if p.isEmpty && trivial v then none else some (inner v)
-    let ds := reach.map (p ++ ·)
-    let twins := if xs.isEmpty then [] else n.defs.filterMap fun (d, ps, e) =>
-      if reach.contains d then some (p ++ d ++ "^", fresh ++ ps, (e.rename f ps).twin xs ds) else none
-    let added := substs ++ twins ++ n.defs.map fun (d, ps, e) =>
-      (p ++ d, fresh ++ ps, (e.rename f ps).markEnabled xs ds)
+    let added := instanceDefs i n
     -- a `LOCAL INSTANCE N` or `LOCAL I == INSTANCE N`: its definitions are
     -- this module's own, hidden from one that extends or instantiates it
     let isLocal := i.isLocal || !i.name.isEmpty && m.locals.contains i.name
