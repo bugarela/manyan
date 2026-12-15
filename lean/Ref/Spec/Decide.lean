@@ -1663,6 +1663,44 @@ theorem model_next_all {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (by simp) hx0 hxs hfit'
   exact ⟨t, (hiff t).2 f, hx⟩
 
+universe u in
+/-- The value ref gives an expression read on standard input, of the
+fragment with no module, is its meaning in every model of TLAPS's
+axioms, at every moment not primed. -/
+theorem model_value {e : Expr} (hc : core? (kindsOf []) [] [] e = true) {v : Val}
+    (ev : (world .exec {}).ev .empty [] e = .ok v) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      ∀ m : Moment V, m.primed = false → M.Wf ι v ∧ M.sem [] [] e m = M.ofVal ι v := by
+  intro V M hM ι hι m hm
+  have mo : ModOk (kindsOf []) [] [] [] [] [] := modOk?_sound (by decide)
+  have hs : StRep M ι .empty m := by
+    unfold St.empty StRep
+    exact ⟨fun h => absurd (hm.symm.trans h) Bool.false_ne_true, fun _ _ h => (by simp at h), fun _ _ h => (by cases h)⟩
+  have r : Rep M ι v (M.sem [] [] e m) := fragment_rep hM hι mo (fun _ h => by cases h) (fun _ _ _ _ _ h => by simp at h) (w := {})
+    (fun _ => rfl) rfl hs (core?_sound hc) ev
+  exact ⟨r.2.1, r.2.2⟩
+
+universe u in
+/-- Where ref finds two expressions read on standard input, of the
+fragment with no module, `same` or not, every model of TLAPS's axioms
+has them equal or not. -/
+theorem model_same {e₁ e₂ : Expr} (hc₁ : core? (kindsOf []) [] [] e₁ = true) (hc₂ : core? (kindsOf []) [] [] e₂ = true)
+    {a b : Val} (ea : (world .exec {}).ev .empty [] e₁ = .ok a) (eb : (world .exec {}).ev .empty [] e₂ = .ok b)
+    {r : Bool} (h : (world .exec {}).eq a b = .ok r) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      ∀ m : Moment V, m.primed = false → (r = true ↔ M.sem [] [] e₁ m = M.sem [] [] e₂ m) := by
+  intro V M hM ι hι m hm
+  have mo : ModOk (kindsOf []) [] [] [] [] [] := modOk?_sound (by decide)
+  have hs : StRep M ι .empty m := by
+    unfold St.empty StRep
+    exact ⟨fun h => absurd (hm.symm.trans h) Bool.false_ne_true, fun _ _ h => (by simp at h), fun _ _ h => (by cases h)⟩
+  have ra : Rep M ι a (M.sem [] [] e₁ m) := fragment_rep hM hι mo (fun _ h => by cases h) (fun _ _ _ _ _ h => by simp at h) (w := {})
+    (fun _ => rfl) rfl hs (core?_sound hc₁) ea
+  have rb : Rep M ι b (M.sem [] [] e₂ m) := fragment_rep hM hι mo (fun _ h => by cases h) (fun _ _ _ _ _ h => by simp at h) (w := {})
+    (fun _ => rfl) rfl hs (core?_sound hc₂) eb
+  rw [ra.2.2, rb.2.2]
+  exact eq_sound hM hι {} _ ra.1 rb.1 ra.2.1 rb.2.1 h
+
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it) and the
 configuration are of the fragment. -/

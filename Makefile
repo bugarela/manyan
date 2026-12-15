@@ -295,7 +295,7 @@ proofs-ref: $(TLA_JAR)
 # ref proof of each trace without a universe; trace-proofs.out.
 # ref validate and ref next on each line of tests/ref/validates, a module M and a trace T:
 # M.T.validate.out, M.T.next.out; ref proof -validate and -next of each, validate-proofs.out.
-# ref on each expression of tests/ref/exprs; exprs.out its values.
+# ref on each expression of tests/ref/exprs; exprs.out its values; ref proof -values, exprs.proofs.out.
 # Then what tests/spec expects: its traces, its models' verdicts, the values it prints.
 test-ref: $(REF) proofs-ref
 	@cd tests/ref && fail=0; while read -r m t u; do \
@@ -312,6 +312,7 @@ test-ref: $(REF) proofs-ref
 	done < validates; while read -r m t; do echo "$$m $$t"; for c in validate next; do \
 	  ../../$(REF) proof -$$c $$m.tla $$m.cfg $$t; done; \
 	done < validates | diff -u validate-proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
+	../../$(REF) proof -values < exprs | diff -u exprs.proofs.out - || fail=1; \
 	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \
 	../../$(REF) print < prints | diff -u prints.out - || fail=1; exit $$fail
 	$(REF) print $$(git ls-files '*.tla' ':!tests/lint')

@@ -233,6 +233,8 @@ namespace Ref
 #assert_axioms Spec.Model.model_validate_follows Spec.Model.model_validate_none
 -- What `ref next` gives after such a trace: each state, and only those, the next of some behavior with the trace's states.
 #assert_axioms Spec.Model.model_next_follows Spec.Model.model_next_all
+-- What `ref` gives an expression read on standard input, and `same` or not of two.
+#assert_axioms Spec.Model.model_value Spec.Model.model_same
 -- What `ref proof` reports proved meets those premises; a verdict of a search cut short is covered too.
 #assert_axioms Spec.Model.fragmentOf?_sound Model.reports_invariant Model.reports_deadlock
 

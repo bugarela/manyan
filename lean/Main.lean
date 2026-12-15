@@ -107,6 +107,19 @@ partial def loop (stdin stdout : IO.FS.Stream) : IO Unit := do
   stdout.flush
   loop stdin stdout
 
+/-- Whether a theorem says `line`'s answer is right in every model of
+TLAPS's axioms (`Spec.Model.model_value`, `model_same`). -/
+def proofLine (s : String) : String :=
+  let parts := match s.splitOn "\t" with
+    | [e, v] => [e, v]
+    | _ => [s]
+  match parts.mapM parse with
+  | .error why => s!"error: {why}"
+  | .ok es =>
+    if !es.all (Spec.Model.core? (Spec.Model.kindsOf []) [] []) then "not proved: not of the fragment"
+    else if (line s).startsWith "undefined" || (line s).startsWith "unknown" then "not proved: ref leaves it open"
+    else "proved"
+
 def report (v : Verdict) : String :=
   "\n".intercalate ([s!"states {v.states}", s!"init {v.init}", s!"depth {v.depth}"] ++
     v.invariants.map (fun (x, d) => s!"invariant {x} {d}") ++
@@ -334,11 +347,19 @@ def proof (args : List String) : IO UInt32 := do
   let (cmd, args) := match args with
     | "-validate" :: rest => (some "validate", rest)
     | "-next" :: rest => (some "next", rest)
+    | "-values" :: rest => (some "values", rest)
     | _ => (none, args)
+  if cmd == some "values" then
+    let stdin ← IO.getStdin
+    repeat
+      let s ← stdin.getLine
+      if s.isEmpty then break
+      IO.println (proofLine (s.dropEndWhile (· == '\n')).toString)
+    return 0
   let (mPath, cPath, tPath) ← match args, cmd with
     | [m, c], none => pure (m, c, none)
     | [m, c, t], _ => pure (m, c, some t)
-    | _, _ => throw (IO.userError "usage: ref proof [-validate | -next] M.tla M.cfg [TRACE]")
+    | _, _ => throw (IO.userError "usage: ref proof [-validate | -next] M.tla M.cfg [TRACE], ref proof -values")
   let tText ← tPath.mapM IO.FS.readFile
   let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
     | .ok (m :: own) => pure (m, own)

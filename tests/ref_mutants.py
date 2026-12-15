@@ -280,6 +280,8 @@ def failing():
     if proofs != open('validate-proofs.out').read(): bad.append('validate proofs')
     got = subprocess.run([R], stdin=open('exprs'), capture_output=True, text=True).stdout
     if got != open('exprs.out').read(): bad.append('exprs')
+    got = subprocess.run([R, 'proof', '-values'], stdin=open('exprs'), capture_output=True, text=True).stdout
+    if got != open('exprs.proofs.out').read(): bad.append('exprs proofs')
     got = subprocess.run([R, 'print'], stdin=open('prints'), capture_output=True, text=True).stdout
     if got != open('prints.out').read(): bad.append('prints')
     if subprocess.run([R, 'print'] + specs, cwd=root, capture_output=True).returncode: bad.append('the specs read back')

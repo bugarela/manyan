@@ -312,9 +312,8 @@ tactics fall short, a solver's answer is checked, not trusted.
    2. The parser: a proved printer and parser that read back each
       other, or modules read from SANY's syntax tree.
    3. Reading traces (TLC's text, ITF) and the configuration.
-   4. Values on standard input against `den`.
-   5. `undefined` as a theorem: two models that give the value apart.
-   6. The fragment: functions over a domain left unevaluated, operators
+   4. `undefined` as a theorem: two models that give the value apart.
+   5. The fragment: functions over a domain left unevaluated, operators
       given operators, `\cdot`, `SYMMETRY`, lassos through states
       outside a `CONSTRAINT`, `ENABLED` with a universe, TLC's and the
       community modules' operators.

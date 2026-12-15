@@ -24,6 +24,12 @@ A line `EXPR<TAB>VALUE` asks whether `EXPR` equals `VALUE`: `same`, or
 `differs: ` and its value. `make fuzz-ref` sends it random expressions
 with the values Manyan prints for them.
 
+Of an expression of the fragment, with no module, the value `ref`
+gives is its meaning in every model of TLAPS's axioms (`model_value`),
+and `same` or `differs` whether every model has the two equal
+(`model_same`). `ref proof -values` says, line by line, which answers a
+theorem covers (`tests/ref/exprs.proofs.out`).
+
 `ref print` writes an expression back as TLA⁺, with only the parentheses
 the precedence table needs (`Ref/Print.lean`), and checks that the
 parser reads the writing back as the same expression. The parser is
@@ -1015,8 +1021,6 @@ What the proofs rest on but do not cover, each checked another way:
 - Printing: what `ref` prints of a value (`Val.show`, `Val.itf`) is not
   proved to be that value. It is read back (`ref print`, `make
   fuzz-ref`).
-- An expression's value read on standard input is proved of `ref`'s own
-  semantics (`sem_agree`), not against TLAPS's `den`.
 - `undefined` and `unknown` are not theorems: no proof says that models
   of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
   could not have decided an `unknown`.
