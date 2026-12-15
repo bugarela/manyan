@@ -1,3 +1,22 @@
+2026-12-16 0.29.1:
+
+- `-metadir`: the table that finds the values states share stays in a
+  sixteenth of the memory, and a value met past it is kept whole with
+  its state, in the store's file; the values themselves were already in
+  a file of the run. A model's distinct values no longer bound what
+  `-metadir` checks (docs/manual.md, `-metadir`).
+- `ref proof` prints each line of `ref trace`, `ref validate` and
+  `ref next`, and each value read on standard input (`-values`), as a
+  Lean theorem that it is TLA⁺'s meaning in every model of TLAPS's
+  axioms; a lasso's lines are proved too.
+- The verdict theorems of `ref proof` hold in every model of TLAPS's
+  axioms, with no premise on the constants' values, and include a line
+  for each assumption `ref model` checks.
+- `ref validate`: a state fits a trace's when the values are equal (=),
+  however they are written.
+- `ref`: a module that extends or instantiates itself is undefined, where
+  `ref` used to loop.
+
 2026-12-15 0.29.0:
 
 - Workers on other machines: `manyan SPEC -coordinator PORT` checks with
