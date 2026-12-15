@@ -44,9 +44,11 @@ Manyan conforms when, for every test, it prints the normalized output
 tests' expected outputs (`tests/spec`, `tests/lint`, `tests/symbolic`,
 `tests/typecheck`, `tests/fmt`) are instances of it.
 
-TLC, SANY and Apalache run the same tests as cross-checks. Where one of
-them prints otherwise, the difference is a decision §12 lists, or a bug:
-in Manyan, in this Specification, or in the tool.
+The expected outputs are written from Manyan (`make bless`), so a change
+to one is a change to this Specification (§13). TLC, SANY and Apalache run
+the same tests as cross-checks. Where one of them prints otherwise, the
+difference is a decision §12 lists, or a bug: in Manyan, in this
+Specification, or in the tool.
 
 ## 3 Streams
 
@@ -414,6 +416,9 @@ decision:
   counterexamples are not written.
 - The trace spec's behavior in Java's serialization (`M_TTrace_N.bin`) is
   not written (§5.3).
+- Where TLC's or Apalache's verdict is wrong by TLA⁺'s semantics, the
+  test says why in a line `\* semantics: WHY`, and the runners require
+  the tool to differ there (the manual lists these).
 
 Where it differs by a gap, not yet closed, is in the manual's known gaps
 ([manual](../manual.md)).

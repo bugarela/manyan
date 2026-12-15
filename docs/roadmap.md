@@ -225,20 +225,12 @@ TypeScript code already do through `manyan.h`.
 
 ## Next
 
-1. **An output specification (0.24.0).** A document that says what
-   Manyan prints for each outcome of each mode (model checking,
-   simulation, `-symbolic`, `-typecheck`, `-lint`, `-fmt`): each message
-   and its wording, where it comes in the output, the form of a state, a
-   trace and a lasso, the counts, and the exit status. It starts as what
-   TLC and Apalache print, the differences already decided listed in it,
-   and changes by a new version of it, not by a new version of TLC. The
-   tests' expected outputs are then checked against it, by the runners,
-   instead of blessed from TLC; TLC and Apalache remain cross-checks, and
-   a difference from them is a decision written in the specification or
-   a bug. Version 0.1 is written ([output.md](standards/output.md)); left:
-   a runner's `--oracle` reporting a difference from TLC against §12's
-   decisions instead of failing, and blessing from Manyan once a change
-   is a new version of it.
+1. **An output specification.** Done: version 0.1
+   ([output.md](standards/output.md)) says what Manyan prints for each
+   outcome of each mode. The tests' expected outputs are blessed from
+   Manyan; TLC and Apalache cross-check them, and a test where their
+   verdict is wrong says why in a `semantics:` line, where the runners
+   require them to differ (§12).
 
 2. **Liveness on every core.** The workers evaluate a lone error model's
    `<>[]` conditions on a large product, and the conditions after the

@@ -153,12 +153,14 @@ test-mcp: manyan
 test-python: manyan $(LIB)
 	MANYAN_LIB=$(abspath $(LIB)) python3 python/test_manyan.py
 
-# The oracle must agree with every expected output, which validates the tests.
+# The oracle must agree with every expected output, but where a test's
+# semantics line says it is wrong (docs/standards/output.md, 2).
 test-spec-oracle: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/spec_runner.py ./manyan --strict --oracle "$(TLC)"
 
-# Rewrite the expected outputs from the oracle (after adding a test).
-bless: $(TLA_JAR) $(COMMUNITY)
+# Rewrite the expected outputs from Manyan (after adding a test, or with a
+# new version of the output specification), cross-checked by the oracle.
+bless: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/spec_runner.py ./manyan --oracle "$(TLC)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -symbolic against Apalache: the outcome of each test in tests/symbolic.
@@ -168,7 +170,7 @@ test-symbolic: manyan
 test-symbolic-oracle: manyan $(APALACHE)
 	python3 tests/symbolic_runner.py ./manyan --strict --oracle "$(APALACHE_RUN)"
 
-bless-symbolic: $(APALACHE)
+bless-symbolic: manyan $(APALACHE)
 	python3 tests/symbolic_runner.py ./manyan --oracle "$(APALACHE_RUN)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -typecheck against Apalache: the outcome of each test in tests/typecheck.
@@ -178,7 +180,7 @@ test-typecheck: manyan
 test-typecheck-oracle: manyan $(APALACHE)
 	python3 tests/typecheck_runner.py ./manyan --strict --oracle "$(APALACHE_RUN)"
 
-bless-typecheck: $(APALACHE)
+bless-typecheck: manyan $(APALACHE)
 	python3 tests/typecheck_runner.py ./manyan --oracle "$(APALACHE_RUN)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -lint against SANY: syntax, semantics, levels and warnings in tests/lint.

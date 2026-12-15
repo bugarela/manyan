@@ -9,9 +9,9 @@ compute and where each is, or its typing input error; then the exit status. Many
 `-typecheck` prints the same lines; the messages that explain a type
 error are not compared.
 
-With --oracle, Apalache must give NAME.out too; --bless writes NAME.out
-from it. The oracle does not run a test with a line `\\* semantics: WHY`:
-there Apalache's outcome is wrong, and NAME.out is Manyan's. Each run is
+NAME.out is Manyan's: --bless writes it. With --oracle, Apalache must
+give NAME.out too, but for a test with a line `\\* semantics: WHY`, where
+Apalache's outcome is wrong and must differ. Each run is
 killed past --memory MB resident (500, or 3000 with Apalache's JVM), and
 only as many run at once as keep to half the machine's memory.
 """
@@ -23,7 +23,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from spec_runner import ROOT, guarded, stage, workers
+from spec_runner import ROOT, cross_check, guarded, stage, workers
 
 TESTS = ROOT / "tests/typecheck"
 
@@ -75,17 +75,17 @@ def main():
     def check(path):
         expected_path = path.with_suffix(".out")
         notes = []
-        if oracle and not re.search(r"^\\\* semantics: ", path.read_text(), flags=re.M):
-            reference, log = run(oracle, path, True, memory)
-            if args.bless:
-                expected_path.write_text(reference)
-            elif not expected_path.exists() or reference != expected_path.read_text():
-                notes.append("oracle disagrees with " + expected_path.name + ": " + reference.replace("\n", " "))
+        actual, output = run(engine, path, False, memory)
+        if args.bless:
+            expected_path.write_text(actual)
         if not expected_path.exists():
             return path, False, ["no " + expected_path.name], ""
-        actual, output = run(engine, path, False, memory)
-        if actual != expected_path.read_text():
+        expected = expected_path.read_text()
+        if actual != expected:
             notes.append("outcome differs: " + actual.replace("\n", " "))
+        if oracle:
+            reference = run(oracle, path, True, memory)[0]
+            notes += cross_check(reference, expected, path)
         return path, not notes, notes, output
 
     failed = 0

@@ -4,16 +4,12 @@ usage: spec_runner.py "ENGINE [ARGS]" [--oracle TLC] [--bless] [--only SUBSTRING
 
 A test is NAME.tla: a module, then, after the line that ends it, the model
 configuration (SANY ignores text after a module). NAME.out is the
-normalized output (docs/standards/output.md, 3.2) and exit status, first
-taken from TLC.
+normalized output (docs/standards/output.md, 3.2) and exit status.
 Modules a test uses go in a sibling NAME.files directory. Each test is
 staged in a temporary directory and run as `ENGINE OPTIONS -config
 NAME.cfg NAME`, OPTIONS being those of a line `\\* options: ...` in it (which may give
 its own -config; the configuration is also the engine's standard input, or
-NAME.in where a test has one). The
-oracle does not run a test with an option in ORACLE_SKIPS, nor one with a
-line `\\* semantics: WHY`: there TLC's verdict is wrong, and NAME.out is
-Manyan's (docs/manual.md says where).
+NAME.in where a test has one).
 A state graph it dumps (`-dump dot FILE`) follows its output, its states
 numbered in order of appearance, as fingerprints differ; then the states
 it dumps (`-dump FILE`), the behaviors it writes (`-simulate file=FILE`)
@@ -21,8 +17,12 @@ and the counterexample (`-dumpTrace json|tla FILE`); with `-generateSpecTE`, the
 trace spec too, and the line naming it, its time N, but for the module that
 reads the behavior from TLC's own file. The time naming an `-inv` expression is N.
 
-With --oracle, the oracle (a command running TLC) must produce NAME.out
-too, which validates the test; --bless writes NAME.out from the oracle.
+NAME.out is Manyan's: --bless writes it from the engine, and a change to
+it is a change to the output specification. With --oracle, the oracle (a
+command running TLC) must produce NAME.out too, but for a test with a line
+`\\* semantics: WHY`, where TLC's verdict is wrong (docs/manual.md says
+where) and it must differ. The oracle does not run a test with an option
+in ORACLE_SKIPS.
 With --strict the exit status is nonzero when the engine fails any test.
 With --no-exec, a test that runs a process (IOExec) is left out, for an
 engine that cannot, as WebAssembly.
@@ -295,6 +295,15 @@ def semantic(path):
     return re.search(r"^\\\* semantics: ", path.read_text(), flags=re.M) is not None
 
 
+def cross_check(reference, expected, path):
+    """What an oracle's output says of a test's expected output: nothing
+    where they agree, or differ by decision (a line `\\* semantics: WHY`);
+    else a note, as a decision the oracle now agrees with is stale."""
+    if semantic(path):
+        return ["oracle agrees, but a semantics line says it does not"] if reference == expected else []
+    return [] if reference == expected else ["oracle disagrees with " + path.with_suffix(".out").name]
+
+
 def place(command, options):
     """command with options: TLC takes Java's -Dk=v before its class, and
     with CommunityModules does what Manyan does with -allow-io."""
@@ -354,18 +363,16 @@ def main():
     def check(path):
         expected_path = path.with_suffix(".out")
         notes = []
-        if args.oracle and not ORACLE_SKIPS & set(options(path)) and not semantic(path):
-            reference = run(oracle_command(args.oracle), path, memory)
-            if args.bless:
-                expected_path.write_text(reference)
-            elif not expected_path.exists() or reference != expected_path.read_text():
-                notes.append("oracle disagrees with " + expected_path.name)
-        expected = expected_path.read_text() if expected_path.exists() else None
-        if expected is None:
-            return path, False, ["no " + expected_path.name], ""
         actual = run(engine, path, memory)
+        if args.bless:
+            expected_path.write_text(actual)
+        if not expected_path.exists():
+            return path, False, ["no " + expected_path.name], ""
+        expected = expected_path.read_text()
         if actual != expected:
             notes.append("output differs")
+        if args.oracle and not ORACLE_SKIPS & set(options(path)):
+            notes += cross_check(run(oracle_command(args.oracle), path, memory), expected, path)
         return path, not notes, notes, actual if actual != expected else ""
 
     failed = 0

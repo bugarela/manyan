@@ -19,10 +19,10 @@ Manyan replays each of its own through its evaluator. But where a test
 has NAME.itf.json, Manyan's -run-dir must write it, the last
 counterexample in ITF, as violation.itf.json.
 
-With --oracle, Apalache (its apalache-mc) must give NAME.out too, which
-validates the test; --bless writes NAME.out from it. The oracle does not
-run a test with a line `\\* semantics: WHY`: there Apalache's outcome is
-wrong, and NAME.out is Manyan's. Each run is killed
+NAME.out is Manyan's: --bless writes it. With --oracle, Apalache (its
+apalache-mc) must give NAME.out too, but for a test with a line
+`\\* semantics: WHY`, where Apalache's outcome is wrong and must
+differ. Each run is killed
 past --memory MB resident (1000, or 3000 with Apalache's JVM), and only
 as many run at once as keep to half the machine's memory.
 """
@@ -34,7 +34,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from spec_runner import ROOT, guarded, stage, workers
+from spec_runner import ROOT, cross_check, guarded, stage, workers
 
 TESTS = ROOT / "tests/symbolic"
 
@@ -175,17 +175,17 @@ def main():
     def check(path):
         expected_path = path.with_suffix(".out")
         notes = []
-        if args.oracle and not re.search(r"^\\\* semantics: ", path.read_text(), flags=re.M):
-            reference, log, _ = run(oracle, path, True, memory)
-            if args.bless:
-                expected_path.write_text(reference)
-            elif not expected_path.exists() or reference != expected_path.read_text():
-                notes.append("oracle disagrees with " + expected_path.name + ": " + reference.replace("\n", " "))
+        actual, output, itf = run(engine, path, False, memory)
+        if args.bless:
+            expected_path.write_text(actual)
         if not expected_path.exists():
             return path, False, ["no " + expected_path.name], ""
-        actual, output, itf = run(engine, path, False, memory)
-        if actual != expected_path.read_text():
+        expected = expected_path.read_text()
+        if actual != expected:
             notes.append("outcome differs: " + actual.replace("\n", " "))
+        if oracle:
+            reference = run(oracle, path, True, memory)[0]
+            notes += cross_check(reference, expected, path)
         itf_path = path.with_suffix(".itf.json")
         if itf_path.exists() and itf != itf_path.read_text():
             notes.append("ITF differs from " + itf_path.name)
