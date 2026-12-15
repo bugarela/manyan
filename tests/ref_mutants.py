@@ -79,6 +79,8 @@ MUTANTS = [
     ("Stuttering line read as no lasso", 'Ref/Trace.lean',
      'if l.endsWith ": Stuttering" then loopTo := some (states.size - 1); break',
      'if l.endsWith ": Stuttering" then break'),
+    ("a trace's state fits by how its values are written", 'Ref/Validate.lean',
+     '    | some u => if u.enc == v.enc then pure true else md.c.eq u v', '    | some u => pure (u.enc == v.enc)'),
     ("the step back to the loop not checked", 'Main.lean',
      '| .ok false => return out ++ [s!"not a lasso {j + 1}"]', '| .ok false => out := out ++ [s!"loop {j + 1}"]'),
     ("logic strict again: FALSE /\\ Head(<<>>) = 1 undefined", 'Ref/Sem.lean',
@@ -264,6 +266,13 @@ def failing():
     proofs = ''.join(f'{m}\n' + subprocess.run([R, 'proof', f'{m}.tla', f'{m}.cfg'], capture_output=True, text=True).stdout
                      for m, *u in map(str.split, open('models')) if not u)
     if proofs != open('proofs.out').read(): bad.append('proofs')
+    proofs = ''.join(f'{m} {t}\n' + subprocess.run([R, 'proof', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True).stdout
+                     for m, t, *u in map(str.split, open('cases')) if not u)
+    if proofs != open('trace-proofs.out').read(): bad.append('trace proofs')
+    for line in open('validates'):
+        m, t = line.split()
+        got = subprocess.run([R, 'validate', f'{m}.tla', f'{m}.cfg', t], capture_output=True, text=True)
+        if got.stdout + got.stderr != open(f'{m}.{t}.validate.out').read(): bad.append(f'validate {m} {t}')
     got = subprocess.run([R], stdin=open('exprs'), capture_output=True, text=True).stdout
     if got != open('exprs.out').read(): bad.append('exprs')
     got = subprocess.run([R, 'print'], stdin=open('prints'), capture_output=True, text=True).stdout
