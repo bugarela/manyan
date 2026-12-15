@@ -28339,6 +28339,7 @@ static int dist_serve(void) {
     gen_emit = dist_emit;
     level_counts = dist_counts;
     char type;
+    long expanded_here = 0;
     while (dist_recv(&type, &msg) && type == DIST_BATCH) {
         const char *p = msg.s;
         uint32_t serial = dist_get32(&p), b = dist_get32(&p);
@@ -28366,10 +28367,12 @@ static int dist_serve(void) {
             Value **st = NEWN(Value *, nvars);
             for (int i = 0; i < nvars; i++) st[i] = decode(&q);
             dist_expand(st, level, &out);
+            expanded_here++;
         }
         dist_end(&out, at);
         if (!dist_write(out.s, out.n)) break;
     }
+    fprintf(stderr, "manyan: this worker expanded %ld states\n", expanded_here);
     return MANYAN_OK;
 }
 
@@ -43521,7 +43524,8 @@ static void reset_check(void) {
     Z(dfid_error); Z(dfid_pos); Z(dfid_again_pos); Z(dfid_stop); Z(dfid_found); Z(dfid_succ); Z(dfid_level); Z(dfid_leveled); Z(dfid_top); Z(dfid_nonleaf); Z(terse); Z(tool);
     Z(cov_at); Z(cov_all); Z(cov_noting); Z(cov_undos); Z(ncov_undos); Z(capcov_undos); Z(cov_roots); Z(ncov_roots); Z(cov_inits); Z(cov_reached); Z(cov_stop); Z(cov_hll); Z(cov_due); Z(ncov_walking);
     Z(cov_lets); Z(ncov_lets); Z(cov_walking); Z(cov_enumerated); Z(ncov); Z(eval_cov_fns); Z(exception_buf);
-    Z(dist_port); Z(dist_remote); Z(dist_frozen); Z(dist_argc); Z(dist_argv); Z(inv_first); Z(inv_next);
+    Z(dist_frozen); Z(inv_next);
+    if (!dist_remote) Z(inv_first);   /* a worker's is the coordinator's */
     sym_ovf_guard = L_TRUE;
     coverage = dfid_max = -1;
     set_bound = 1000000;

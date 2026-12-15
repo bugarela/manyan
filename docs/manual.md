@@ -538,7 +538,8 @@ coordinator did (it must be the same version, on a machine of the same
 byte order). A worker that loads the model otherwise, as one whose
 environment `IOEnv` reads differs, leaves with a warning. Workers may
 join or leave at any time; the batches a worker held when it left are
-sent to others.
+sent to others. As the check ends, each worker says on standard error
+how many states it expanded.
 
 A level of 256 states or more is sent to the workers in batches of 512,
 each worker holding two. With each batch go the strings and the

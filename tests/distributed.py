@@ -5,27 +5,41 @@ usage: distributed.py MANYAN [ARGS]
 Runs `MANYAN -coordinator PORT ARGS` and `MANYAN -join localhost:PORT
 -workers 2 -allow-io` on a free port, both in one environment, with every
 level, however small, sent to the workers (MANYAN_DIST_LEVEL=1), and exits
-as the coordinator does: its output must be a one-process run's.
+as the coordinator does: its output must be a one-process run's. With
+MANYAN_DIST_SERVED=FILE, the states the workers expanded are added to
+FILE, a line each run: a coordinator that checked every model alone would
+print the same.
 """
 import os
+import re
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 
 manyan, args = sys.argv[1], sys.argv[2:]
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
 env = dict(os.environ, MANYAN_DIST_LEVEL="1")
-worker = subprocess.Popen([manyan, "-join", f"127.0.0.1:{port}", "-workers", "2", "-allow-io"], env=env, start_new_session=True,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-try:
-    status = subprocess.call([manyan, "-coordinator", str(port)] + args, env=env)
-finally:
+with tempfile.TemporaryFile() as said:
+    worker = subprocess.Popen([manyan, "-join", f"127.0.0.1:{port}", "-workers", "2", "-allow-io"], env=env,
+                              start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=said)
     try:
-        os.killpg(worker.pid, signal.SIGKILL)   # and the workers it forked
-    except OSError:   # they have left: macOS says EPERM of a group of zombies
+        status = subprocess.call([manyan, "-coordinator", str(port)] + args, env=env)
+        worker.wait(0.5)   # they leave as the coordinator closes, saying what they did
+    except subprocess.TimeoutExpired:
         pass
-    worker.wait()
+    finally:
+        try:
+            os.killpg(worker.pid, signal.SIGKILL)   # and the workers it forked
+        except OSError:   # they have left: macOS says EPERM of a group of zombies
+            pass
+        worker.wait()
+    said.seek(0)
+    served = sum(int(n) for n in re.findall(rb"this worker expanded (\d+) states", said.read()))
+if os.environ.get("MANYAN_DIST_SERVED"):
+    with open(os.environ["MANYAN_DIST_SERVED"], "a") as log:
+        log.write(f"{served}\n")
 sys.exit(status)
