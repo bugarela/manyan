@@ -187,6 +187,14 @@ def modules (dir : System.FilePath) (m : Module) (own : List Module) : IO (List 
   pure (files ++ after.filter fun n =>
     !files.any (·.name == n.name) && !libraryModules.contains n.name)
 
+/-- The module and configuration `ref` checks: `m` flattened, and each
+override of a built-in, `Nat <- D`, as `D` written in its place, as TLC
+reads it (`Spec.Model.overrides`). Every command checks these, so what
+`ref model` checks is what `ref proof`'s theorems are of. -/
+def checked (mods : List Module) (m : Module) (cfg : Config) : M (Module × Config) := do
+  pure (Spec.Model.overrides (← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++
+    cfg.modConsts.map (fun (n, x, _) => (n, x)))) cfg)
+
 def model (args : List String) : IO UInt32 := do
   let (mPath, cPath, univ, trace) ← match args with
     | [m, c] => pure (m, c, "-", none)
@@ -205,7 +213,7 @@ def model (args : List String) : IO UInt32 := do
     let cfg ← parseConfig cText
     let univ ← if univ == "-" then pure none else some <$> parse univ
     pure <| answer do
-      let m ← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++ cfg.modConsts.map (fun (n, x, _) => (n, x)))
+      let (m, cfg) ← checked mods m cfg
       -- The assumptions first, as TLC; with no behavior named, they are all there is to check.
       let c := world .exec (← mkWorld m cfg)
       for a in m.assumes do
@@ -257,8 +265,7 @@ def proof (args : List String) : IO UInt32 := do
   match parseConfig (← IO.FS.readFile cPath) with
   | .error why => IO.println s!"error: {why}"
   | .ok cfg => IO.println <| answer do
-    let m ← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++ cfg.modConsts.map (fun (n, x, _) => (n, x)))
-    let (m, cfg) := Spec.Model.overrides m cfg
+    let (m, cfg) ← checked mods m cfg
     let w ← mkWorld m cfg
     "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
       pure (Spec.Model.assumeReport m cfg w) else Spec.Model.proofReport m cfg w <$> mkModel m cfg none
@@ -364,7 +371,7 @@ def checkTrace (args : List String) : IO UInt32 := do
     let cfg ← parseConfig cText
     let univ ← univ.mapM parse
     pure <| answer do
-      let m ← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++ cfg.modConsts.map (fun (n, x, _) => (n, x)))
+      let (m, cfg) ← checked mods m cfg
       let md ← mkModel m cfg univ
       let (trace, loopTo) ← match readTraceText md m.vars tText with
         | .error (.undef why) =>
@@ -445,7 +452,7 @@ def onTrace (cmd : String) (args : List String) (f : Model → List Event → M 
   let out : Except String String := do
     let cfg ← parseConfig cText
     pure <| answer do
-      let m ← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++ cfg.modConsts.map (fun (n, x, _) => (n, x)))
+      let (m, cfg) ← checked mods m cfg
       let md ← mkModel m cfg none
       f md (← readEvents md m.vars tText)
   match out with
