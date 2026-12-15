@@ -4,7 +4,8 @@ Manyan aims to be the TLC people run every day. It should give the answers
 TLA⁺ means and the output people know from TLC, start instantly, need
 nothing installed, and be easy to embed. Past that, it can check what TLC
 cannot: TLA⁺ that TLC leaves out, and properties that are not TLA⁺-shaped,
-opt-in, on the same core.
+opt-in, on the same core. And with `ref` it can prove what no finite model
+shows: a TLAPS alternative, shipped with each release.
 
 The goals come in order. A later goal never costs an earlier one.
 
@@ -223,6 +224,54 @@ The core's API (goal 3) is where they meet: a language compiles to states,
 actions and the properties the core checks, as tanny's models of Rust and
 TypeScript code already do through `manyan.h`.
 
+## 5. Proofs, by `ref`
+
+`ref` grows from a reference into a prover: an alternative to TLAPS,
+written and checked in Lean 4, in each Manyan release as `ref` is now. A
+model check covers one finite configuration; a proof covers every one:
+any number of processes, any quorums, logs and counters over `Nat`.
+
+What exists: `lean/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, and
+proves it consistent (`Spec/Models.lean`); lemmas of every model of it
+are proved there already (`Peano`, `Arith`, `Tuples`, `Card`). `ref proof`
+says a finite verdict holds in every model of those axioms, for that
+configuration only. So the prover and the checkers agree on what an
+obligation means from the start. Manyan parses and resolves proof syntax
+as SANY does, and `-fmt` and `-lint` handle proofs.
+
+In order:
+
+1. **Obligations, conformant with tlapm.** `tlapm -N --toolbox 0 0
+   --printallobs` prints the obligations without proving them, so they
+   can be tested against `tlapm` as Manyan's output is tested against
+   TLC.
+2. **Counterexamples to obligations on finite instances.** Find a false
+   step before spending hours proving it. `ref` says precisely when an
+   obligation is false in some model, and its concrete models give the
+   witnesses. Neither TLC nor TLAPS does this well today.
+3. **Obligations as Lean theorems.** Each stated over `Spec.Model`, with
+   the meaning of the module it is in: `INSTANCE`, `DEF`, `USE` and
+   `HIDE` as tlapm takes them. It needs `INSTANCE`'s meaning in the
+   trusted spec, reviewed before it lands.
+4. **Steps proved by tactics.** Lean's (`simp`, `omega`, `grind`,
+   `decide`) and SMT through lean-smt, on the untyped encoding; each
+   result a proof Lean's kernel checks, never a solver's word. A step
+   left unproved says so, as in TLAPS.
+5. **Temporal rules.** TLA1, TLA2, INV1, WF1, SF1 and the lattice rule as
+   theorems of the spec (Lentil's are worth borrowing), so liveness is
+   proved for every model, not checked on one.
+6. **Shipped.** `ref prove M.tla` beside `ref model` and `ref trace`, in
+   each release's `ref` archive, its proofs built by the release.
+
+Oracle: tlapm, on the proofs of tlaplus/Examples and TLAPS's library. A
+proof `ref` accepts and tlapm rejects, or the reverse, is settled against
+the logic, as a difference with TLC is. What a proof rests on is Lean's
+kernel, its three axioms and the trusted spec; nothing else.
+
+`ref` stays its own binary: the core keeps its one C file and no
+dependencies. Provers are not rebuilt (Zenon, LS4, Isabelle); where Lean's
+tactics fall short, a solver's answer is checked, not trusted.
+
 ## Next
 
 1. **An output specification.** Done: version 0.1
@@ -286,35 +335,6 @@ TypeScript code already do through `manyan.h`.
    shows the merge bounding it.
 
 ## Considering
-
-### TLAPS
-
-Manyan already parses and resolves proof syntax as SANY does, and `-fmt`
-and `-lint` handle proofs (`tests/lint/proof_*.tla`). Checking proofs
-means obligations first, then provers.
-
-`lean/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, so `ref` defines
-meaning as TLAPS does (values left open are unknown, connectives apply to
-any value): Manyan and TLAPS agree on what an obligation means. That
-removes the semantic mismatch, not the provers.
-
-Worth doing, in order:
-
-1. **Obligations, conformant with tlapm.** `tlapm -N --toolbox 0 0
-   --printallobs` prints the obligations without proving them, so they
-   can be tested against `tlapm` as Manyan's output is tested against
-   TLC. Moderate work that fits how Manyan is built.
-2. **Counterexamples to obligations on finite instances.** Find a false
-   step before spending hours proving it. `ref` says precisely when an
-   obligation is false in some model, and its concrete models give the
-   witnesses. Neither TLC nor TLAPS does this well today.
-3. **Hand proving off to an existing tool.** Shell out to `tlapm`, or
-   emit SMT for Z3, instead of reimplementing Zenon, LS4 or Isabelle.
-
-Building provers into Manyan breaks the one C file, no dependencies rule,
-and each prover is a project of its own. Obligations could be stated as
-Lean theorems over `Spec.Model` and discharged by tactics, as a research
-backend later, not part of Manyan.
 
 ### GPU model checking
 
