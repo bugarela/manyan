@@ -21,6 +21,7 @@ import Ref.Ints
 import Ref.Validate
 import Ref.Spec.Models
 import Ref.Spec.Fresh
+import Ref.Spec.Apart
 import Ref.Spec.Den
 import Ref.Spec.Sets
 import Ref.Spec.Rep
@@ -142,6 +143,12 @@ namespace Ref
 -- The verdicts' theorems take model values `Fresh`, each itself only and no other value, as TLC has them;
 -- that model has such model values (`Ref/Spec/Fresh.lean`), so the premise is not empty.
 #assert_axioms Spec.fresh_exists
+-- No model tells apart every two values ref does (`""` is `<<>>`), so no theorem takes that: a value it
+-- reads is one every model has, a function's arguments `=` finds apart (`Ref/Spec/Apart.lean`, `Ref/Spec/Equal.lean`).
+#assert_axioms Spec.Model.not_all_wf Spec.Model.wf_of_apart
+-- Each state ref enumerates, and each of a run its search finds, has values every model has
+-- (`Ref/Spec/Complete.lean`).
+#assert_axioms Spec.Model.genStates_ok Spec.Model.run_ok
 -- Pairs, `\cup` and enumerated sets in every model (`Ref/Spec/Sets.lean`).
 #assert_axioms Spec.Model.ext Spec.Model.holds_mem_upair Spec.Model.holds_mem_union Spec.Model.holds_mem_enum Spec.Model.enum_eq_iff
 -- What ref finds equal is equal in every model (`Ref/Spec/Rep.lean`).
@@ -178,8 +185,7 @@ namespace Ref
 #assert_axioms Spec.Model.module_sound Spec.Model.mkWorld_substs Spec.Model.solvable
 -- An invariant `ref model` reports violated, of a module and specification of the fragment, the invariant of it
 -- or `ENABLED` of it (`InvE`), is false at a state a run of the specification reaches, in every model where the
--- constants and the run's states are as ref has them, and, of `ENABLED`, that tells apart the values ref tells
--- apart (`Ref/Spec/Complete.lean`).
+-- constants are as ref has them (`Ref/Spec/Complete.lean`).
 #assert_axioms Spec.Model.ModOk.lookup_def Spec.Model.invariant_den
 #assert_axioms Spec.Model.invariant_violated
 -- An invariant `ref model` reports not violated holds at every state of every behavior of the specification, in

@@ -802,13 +802,21 @@ which `Ref/Spec/Models.lean` builds a model), and `den`, what an expression
 means in such a model (`Ref/Spec/Den.lean`). TLAPS proves less than the
 reference that runs assumes: it cannot prove `1 # "a"`, so a model may
 make them equal, and every claim below is made in every model of the
-axioms where the module's constants and the states are as `ref` has
-them (`Wf`), and the configuration's model values are `Fresh`
+axioms where the module's constants are as `ref` has them (`Wf`), and
+the configuration's model values are `Fresh`
 (`Ref/Spec/Rep.lean`): each is itself only, equal to no other value of
 `ref`'s, as TLC has them. So a model value `=` a number, string, set or
 function is `FALSE`, and one `\in Nat` or `Int` too; TLAPS cannot prove
 it, as it cannot `1 # "a"`, but the premise is not empty: the model of
 sets has such model values (`fresh_exists`, `Ref/Spec/Fresh.lean`).
+The states `ref` finds need no such premise: each value `ref` gives a
+variable is one every model has, no function in it mapping an element
+of the model twice (`genStates_ok`, `run_ok`, `Ref/Spec/Complete.lean`),
+and so is each value a quantifier binds in a property, whose functions'
+arguments `ref proof` finds apart by `=` (`ValsApart`, `wf_of_apart`).
+No model tells apart every two values `ref` does: `""` is `<<>>` in
+every model, which `ref` leaves open (`not_all_wf`, `Ref/Spec/Apart.lean`),
+so a theorem that took that would say nothing.
 
 `model_invariant_violated` (`Ref/Spec/Decide.lean`): where `ref model`
 reports an invariant violated, by its whole search or one cut short, a run of the specification, its initial
@@ -828,11 +836,8 @@ no step changes), and the invariant is of
 it, or `ENABLED` of an action of it, or `~`, `<=>`, `/\`, `\/` and `=>` of such,
 `\A` and `\E` of such over a set, `[A]_v` and `<<A>>_v` of such, or
 names a definition that is
-(`InvE`; of `ENABLED`, in a model that tells apart the values `ref`
-tells apart), and so is each constraint
-and action constraint (where one has `ENABLED`, `model_invariant_holds`, `model_deadlock_free`
-and `model_property_holds` hold in a model that tells apart the values
-`ref` tells apart: `constraints_den`); the configuration gives
+(`InvE`), and so is each constraint and action constraint
+(`constraints_den`); the configuration gives
 constants values, and `C = [N] e` a definition of a module `N`
 (`Config.allConsts`: the value of `$cfg!N!C`, the name flattening gives
 `N`'s `C`), and substitutes definitions `C <- D`, and `C <- [N] D` in a
@@ -871,12 +876,11 @@ of `ref`'s states, each reached.
 model` reports is a state a run reaches from which no model allows the
 next-state action a step, to any state; where it reports none, each
 model allows a step from each state of each behavior, its states those
-`ref` enumerates, where they are as `ref` has them (`Wf`: a function's
-arguments, as `ref` has them, the model tells apart).
+`ref` enumerates.
 
 `enabled_iff`: `ENABLED A`, where `ref` answers it without a universe,
 `A` of the fragment, is TLAPS's: some next state, of any values, `A`
-allows, in every model that tells apart the values `ref` tells apart.
+allows, in every model.
 
 `enabledAt_marked`: `ENABLED A` where an instance `I == INSTANCE N WITH
 x <- e` marks `A`, its twin `T` of the fragment, is *Specifying Systems*'
@@ -898,8 +902,7 @@ or `FALSE`, so is it in the model), or an instance's `ENABLED` of one
 values a quantifier binds in it, as `\A i \in S : WF_v(A(i))` binds `i`
 (`valsOk?`, `semIn`; `FairEach`), no behavior of
 the specification satisfies that formula, its atoms meaning what
-`atomIn` has them mean in the model, in a model that tells apart the values `ref` tells
-apart. `WF_v(A)` and `SF_v(A)` are so read as TLAPS reads them
+`atomIn` has them mean in the model. `WF_v(A)` and `SF_v(A)` are so read as TLAPS reads them
 (`enabled_iff`).
 
 `model_property_violated_model`: where `ref model` reports a property

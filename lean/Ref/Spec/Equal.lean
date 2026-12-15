@@ -256,4 +256,49 @@ theorem mem_sound (hι : M.Fresh ι) (w : World) (n : _root_.Nat) {v : Val} {l :
     obtain ⟨u, hu, hf⟩ := List.any_eq_true.1 this.symm
     exact ⟨u, hu, (feq_sound h wv (wl u hu) hf).symm⟩
 
+theorem nodup_of_pairsApart (hι : M.Fresh ι) {w : World} {n : _root_.Nat} :
+    ∀ {l : List Val}, (∀ a ∈ l, Ground a ∧ M.Wf ι a) → pairsApart (tie Oracle.exec w n) l = true →
+      (l.map (M.ofVal ι)).Nodup
+  | [], _, _ => .nil
+  | a :: l, hl, hp => by
+    simp only [pairsApart, Bool.and_eq_true, List.all_eq_true] at hp
+    refine List.nodup_cons.2 ⟨fun hm => ?_, nodup_of_pairsApart hι (fun b hb => hl b (.tail _ hb)) hp.2⟩
+    obtain ⟨b, hb, e⟩ := List.mem_map.1 hm
+    have hab := hp.1 b hb
+    split at hab
+    · rename_i he
+      have := (eq_sound h hι w n (hl a (.head _)).1 (hl b (.tail _ hb)).1
+        (hl a (.head _)).2 (hl b (.tail _ hb)).2 he).2 e.symm
+      cases this
+    · cases hab
+
+theorem wf_of_apart (hι : M.Fresh ι) : ∀ {v : Val}, Ground v → v.apart = true → M.Wf ι v
+  | .set l, g, ha => by
+    rw [Val.apart] at ha
+    cases g with
+    | set hg =>
+      exact wf_set.2 fun a hm => wf_of_apart hι (hg a hm) (List.all_eq_true.1 ha ⟨a, hm⟩ (by simp))
+  | .fcn g, gr, ha => by
+    rw [Val.apart, Bool.and_eq_true] at ha
+    cases gr with
+    | fcn g1 g2 _ =>
+      have hp : ∀ p ∈ g, M.Wf ι p.1 ∧ M.Wf ι p.2 := fun p hm => by
+        have := List.all_eq_true.1 ha.1 ⟨p, hm⟩ (by simp)
+        simp only [Bool.and_eq_true] at this
+        exact ⟨wf_of_apart hι (g1 p hm) this.1, wf_of_apart hι (g2 p hm) this.2⟩
+      refine wf_fcn.2 ⟨hp, ?_⟩
+      have := nodup_of_pairsApart h hι (l := g.map Prod.fst)
+        (fun a ha' => by
+          obtain ⟨p, hp', rfl⟩ := List.mem_map.1 ha'
+          exact ⟨g1 p hp', (hp p hp').1⟩) ha.2
+      rw [List.map_map] at this
+      exact this
+  | .bool _, _, _ | .int _, _, _ | .str _, _, _ | .model _, _, _ | .lazy _, _, _ => by rw [Wf] <;> simp
+termination_by v => sizeOf v
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ l›; omega)
+    | (have := List.sizeOf_lt_of_mem hm; rcases p with ⟨_, _⟩; simp at *; omega)
+
 end Ref.Spec.Model

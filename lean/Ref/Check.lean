@@ -239,6 +239,9 @@ def State.plain (vars : List String) (s : State) : Bool := s.map (·.1) == vars 
 /-- Each value of `s` is in canonical form (`Ref/Canon.lean`). -/
 def State.canonical (s : State) : Bool := s.all fun p => p.2.canon.code == p.2.code
 
+/-- Each function in each value of `s` has arguments `=` finds apart. -/
+def State.apart (s : State) : Bool := s.all (·.2.apart)
+
 theorem stateKey_inj : ∀ {s s' : State}, s.map (·.1) = s'.map (·.1) →
     (∀ p ∈ s, p.2.ground) → (∀ p ∈ s', p.2.ground) → stateKey s = stateKey s' → s = s'
   | [], [], _, _, _, _ => rfl
@@ -1779,7 +1782,7 @@ def Model.violatedIn (md : Model) (g : Graph) (e : Expr) : M Bool := do
   | none => pure false
   | some (run, j) =>
     let trace := run.map (g.states[·]!)
-    if trace.all (fun s => s.plain md.c.w.vars && s.canonical) && (← md.validate trace (some j) (some e) true)
+    if trace.all (fun s => s.plain md.c.w.vars && s.canonical && s.apart) && (← md.validate trace (some j) (some e) true)
     then pure true
     else unknown "the tableau's counterexample does not check: a bug in ref"
 

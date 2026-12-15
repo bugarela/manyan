@@ -704,10 +704,11 @@ theorem groundCanon?_sound {v : Val} (h : groundCanon? v = true) : Ground v := b
   exact ground_of_canon v (e ▸ canon_canon v) h.1
 
 /-- Whether `ρ` binds only values, whole, to names the fragment may bind
-(`ValsOk`). -/
+(`ValsOk`), each function in them of arguments `=` finds apart
+(`ValsApart`). -/
 def valsOk? (R : List _root_.String) (ρ : Env) : Bool :=
   ρ.all fun p => !decide (p.1 ∈ reserved) && !decide (p.1 ∈ R) && match p.2 with
-    | .val v => groundCanon? v
+    | .val v => groundCanon? v && v.apart
     | _ => false
 
 theorem valsOk?_sound {R : List _root_.String} {ρ : Env} (h : valsOk? R ρ = true) : ValsOk R ρ := by
@@ -719,10 +720,19 @@ theorem valsOk?_sound {R : List _root_.String} {ρ : Env} (h : valsOk? R ρ = tr
   obtain ⟨x, b⟩ := p
   cases b with
   | val v =>
-    have g := groundCanon?_sound h3
+    simp only [Bool.and_eq_true] at h3
+    have g := groundCanon?_sound h3.1
+    have h3 := h3.1
     simp only [groundCanon?, Bool.and_eq_true, beq_iff_eq] at h3
     exact ⟨v, rfl, g, code_inj (ground_canon v h3.1) h3.1 h3.2 ▸ canon_canon v⟩
   | _ => simp at h3
+
+theorem valsOk?_apart {R : List _root_.String} {ρ : Env} (h : valsOk? R ρ = true) : ValsApart ρ := by
+  intro p hp v e
+  have hp' := List.all_eq_true.1 h p hp
+  rw [e] at hp'
+  simp only [Bool.and_eq_true] at hp'
+  exact hp'.2.2
 
 /-- Whether a definition is of the fragment: an operator of it, a set,
 `Nat`'s recursive function, or opaque. -/
@@ -989,8 +999,6 @@ theorem model_invariant_violated {m : Module} {cfg : Config} (h3 : cfg.rows = []
       (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
-      (¬ Core θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs e → ∀ v, Ground v → Canon v → M.Wf ι v) →
       (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init (p 0) ∧
       (∀ i < k, (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
@@ -1024,8 +1032,6 @@ theorem model_invariant_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
       (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ e ∈ md.constraints ++ md.actionConstraints, ¬ Core θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs e → ∀ v, Ground v → Canon v → M.Wf ι v) →
-      (¬ Core θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs e → ∀ v, Ground v → Canon v → M.Wf ι v) →
       ∀ b : _root_.Nat → _root_.String → V,
       modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
@@ -1058,7 +1064,6 @@ theorem model_deadlock_reached {m : Module} {cfg : Config} (h3 : cfg.rows = [])
       M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι → (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
       (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init (p 0) ∧ (∀ i < k, (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step (p i) (p (i + 1))) ∧
       ∀ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) →
         ¬ M.holds (M.sem (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.1 ⟨(M.moment ι (p k) (p k)).cur, m', false⟩) := by
@@ -1086,7 +1091,6 @@ theorem model_deadlock_free {m : Module} {cfg : Config} (h3 : cfg.rows = [])
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ e ∈ md.constraints ++ md.actionConstraints, ¬ Core θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs e → ∀ v, Ground v → Canon v → M.Wf ι v) → (∀ s cs, md.candidates (some s) a = .ok cs → ∀ t ∈ cs, ∀ q ∈ t, M.Wf ι q.2) →
       ∀ b : _root_.Nat → _root_.String → V, modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
       (∀ i, b (i + 1) = b i ∨ modelStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b i) (b (i + 1))) →
       ∀ k, ∃ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) ∧
@@ -1117,8 +1121,7 @@ theorem model_property_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
-        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ e ∈ md.constraints ++ md.actionConstraints, ¬ Core θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs e → ∀ v, Ground v → Canon v → M.Wf ι v) → ∀ b : _root_.Nat → _root_.String → V, modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) → ∀ b : _root_.Nat → _root_.String → V, modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
       (∀ i, modelStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b i) (b (i + 1))) →
       ∃ run : _root_.Nat → State, (∀ k, StateOk M ι m.vars (run k) ∧
           b k = fun x => ((run k).lookup x).map (M.ofVal ι) |>.getD M.default) ∧
@@ -1135,8 +1138,7 @@ and the checkers find the module, what `ref model`
 checks of it, and the atoms of the formula it searched for (the
 fairness and the property's negation, as `toLtl` writes them) of
 `PropAtom`: no behavior of the specification in a model of TLAPS's
-axioms, where the constants are as ref has them, that tells apart the
-values ref tells apart, satisfies that formula, its atoms meaning what
+axioms, where the constants are as ref has them, satisfies that formula, its atoms meaning what
 `atomIn` has them mean in the model. -/
 theorem model_property_holds_model {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
@@ -1154,8 +1156,7 @@ theorem model_property_holds_model {m : Module} {cfg : Config} (h3 : cfg.rows = 
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
-        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ v, Ground v → Canon v → M.Wf ι v) → ∀ b : _root_.Nat → _root_.String → V, modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) → ∀ b : _root_.Nat → _root_.String → V, modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) →
       (∀ i, modelStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b i) (b (i + 1))) →
       ¬ (md.fairness.foldl .and f).Sat (fun a s t pos => M.holds (atomIn M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
   obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
@@ -1164,7 +1165,7 @@ theorem model_property_holds_model {m : Module} {cfg : Config} (h3 : cfg.rows = 
   obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
   obtain ⟨e, f, hxe, hf, hn⟩ := property_holds_model (modOk?_sound hok) hc hwd hv hu hk hak hst hen
     hd''.symm hv''.symm hi hb h hx
-  exact ⟨e, f, hxe, hf, fun ha => hn (ha.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, propAtomOk?_sound h2⟩)⟩
+  exact ⟨e, f, hxe, hf, fun ha => hn (ha.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, valsOk?_apart h1, propAtomOk?_sound h2⟩)⟩
 
 universe u in
 /-- Where `ref model` reports a property violated, of such a
@@ -1172,9 +1173,8 @@ configuration with no constraints, and the checkers find the module,
 what `ref model` checks of it, and the atoms of the formula it searched
 for (the fairness and the property's negation, as `toLtl` writes them)
 of `PropAtom`: it has a lasso of states that, in every model of TLAPS's
-axioms where the constants are as ref has them, that tells apart the
-values ref tells apart, draws a behavior of the specification
-satisfying that formula, its atoms meaning what `atomIn` has them mean
+axioms where the constants are as ref has them, draws a behavior of the
+specification satisfying that formula, its atoms meaning what `atomIn` has them mean
 in the model. -/
 theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
@@ -1195,7 +1195,6 @@ theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
-      (∀ v, Ground v → Canon v → M.Wf ι v) →
       let b := fun i x => (((lasso trace j hj i).lookup x).map (M.ofVal ι)).getD M.default
       modelInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b 0) ∧
       (∀ i, modelStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars md (b i) (b (i + 1))) ∧
@@ -1206,7 +1205,7 @@ theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows
   obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
   obtain ⟨e, f, hxe, hf, trace, j, hj, hn⟩ := property_violated_model (modOk?_sound hok) hc hwd hv hcon hacon hst hen
     hd''.symm hv''.symm hi hb h hx
-  exact ⟨e, f, hxe, hf, trace, j, hj, fun ha => hn (ha.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, propAtomOk?_sound h2⟩)⟩
+  exact ⟨e, f, hxe, hf, trace, j, hj, fun ha => hn (ha.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, valsOk?_apart h1, propAtomOk?_sound h2⟩)⟩
 
 /-- An order of `defs` putting each after those it mentions, where one
 does: a guess `laterOk?` confirms. -/

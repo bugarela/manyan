@@ -70,6 +70,27 @@ value ref has whole. -/
 def ValsOk (R : List _root_.String) (ρ : Env) : Prop :=
   ∀ p ∈ ρ, p.1 ∉ reserved ∧ p.1 ∉ R ∧ ∃ v, p.2 = .val v ∧ Ground v ∧ Canon v
 
+/-- Each value `ρ` binds the model has: no function in it maps an element
+of the model twice. -/
+def ValsWf (M : Model U) (ι : _root_.String → U) (ρ : Env) : Prop :=
+  ∀ p ∈ ρ, ∀ v, p.2 = .val v → M.Wf ι v
+
+/-- Each function in each value `ρ` binds has arguments `=` finds apart:
+so every model has the values (`ValsOk.wf`). -/
+def ValsApart (ρ : Env) : Prop :=
+  ∀ p ∈ ρ, ∀ v, p.2 = .val v → v.apart = true
+
+/-- `ρ` binds only values, whole, to names the fragment may bind, each one
+the model has. -/
+def ValsIn (M : Model U) (ι : _root_.String → U) (R : List _root_.String) (ρ : Env) : Prop :=
+  ValsOk R ρ ∧ ValsWf M ι ρ
+
+theorem ValsOk.wf (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {R : List _root_.String} {ρ : Env}
+    (hρ : ValsOk R ρ) (ha : ValsApart ρ) : ValsWf M ι ρ := fun p hp v e => by
+  obtain ⟨-, -, v', e', g, -⟩ := hρ p hp
+  rw [e] at e'; cases e'
+  exact wf_of_apart h hι g (ha p hp v e)
+
 /-- What `e` means in the module with `ρ`'s values bound, as `sem` means
 it with none. -/
 noncomputable def semIn (M : Model U) (ι : _root_.String → U) (κ : Scope U)
@@ -96,52 +117,53 @@ noncomputable def atomIn (M : Model U) (ι : _root_.String → U) (κ : Scope U)
     | none => semIn M ι κ defs ρ e
   | _ => semIn M ι κ defs ρ e
 
-theorem envRep_vals {ι : _root_.String → U} (hW : ∀ v, Ground v → Canon v → M.Wf ι v) {Δ : Env} {Δ' : Scope U}
+theorem envRep_vals {ι : _root_.String → U} {Δ : Env} {Δ' : Scope U}
     {w : World} {N : _root_.Nat} {O R : List _root_.String} (h0 : EnvRep M ι θ Δ Δ' w N O R [] Δ') :
-    ∀ {ρ : Env}, ValsOk R ρ → EnvRep M ι θ Δ Δ' w N O R ρ (M.constScope ι (vals ρ) ++ Δ')
+    ∀ {ρ : Env}, ValsIn M ι R ρ → EnvRep M ι θ Δ Δ' w N O R ρ (M.constScope ι (vals ρ) ++ Δ')
   | [], _ => h0
-  | (x, b) :: ρ, hv => by
-    obtain ⟨hx, hxR, v, rfl, g, c⟩ := hv _ (.head _)
-    exact .val hx hxR ⟨g, hW v g c, rfl⟩ (envRep_vals hW h0 fun p hp => hv p (.tail _ hp))
+  | (x, b) :: ρ, ⟨hv, hw⟩ => by
+    obtain ⟨hx, hxR, v, rfl, g, -⟩ := hv _ (.head _)
+    exact .val hx hxR ⟨g, hw _ (.head _) v rfl, rfl⟩
+      (envRep_vals h0 ⟨fun p hp => hv p (.tail _ hp), fun p hp => hw p (.tail _ hp)⟩)
 
 /-- What ref gives an expression of the fragment in the module, with
 values bound, at a moment its state stands for, every model gives it. -/
 theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
-    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
-    {ρ : Env} (hρ : ValsOk Rs ρ)
+    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
+    {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
     (ev : (tie Oracle.exec w n).ev σ ρ e = .ok v) :
     Rep M ι v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
   exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs
-    (envRep_vals hW (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) ce ev
+    (envRep_vals (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) ce ev
 
 /-- What ref gives a set expression of the fragment, with values bound,
 at a moment, stands for the set every model gives it. -/
 theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
-    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
-    {ρ : Env} (hρ : ValsOk Rs ρ)
+    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
+    {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (cs : SetE θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
     (ev : (tie Oracle.exec w n).ev σ ρ e = .ok v) :
     SetRep M ι w n v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
   exact ev_set_sound h hι (w := w) rfl mo.hv (N := n) hs
-    (envRep_vals hW (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) cs ev
+    (envRep_vals (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) cs ev
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE, with
 values bound, at a moment, every model does. -/
 theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
-    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
-    {ρ : Env} (hρ : ValsOk Rs ρ)
+    (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
+    {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {b : Bool}
     (ev : ((tie Oracle.exec w n).ev σ ρ e >>= asBool) = .ok b) :
     M.holds (semIn M ι (M.constScope ι Γ) defs ρ e m) ↔ b = true := by
   obtain ⟨v, ev, eb⟩ := bind_ok ev
   cases asBool_ok eb
-  exact holds_of_rep (fragment_rep_in h hι mo hw hsol hwd hwv hs hW hρ ce ev)
+  exact holds_of_rep (fragment_rep_in h hι mo hw hsol hwd hwv hs hρ ce ev)
 
 /-- What ref gives an expression of the fragment in the module, at a
 moment its state stands for, every model gives it. -/

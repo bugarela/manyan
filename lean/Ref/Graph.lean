@@ -861,7 +861,7 @@ theorem boxViolates_true {c : Ctx} {found e} (h : boxViolates c found e = .ok tr
 /-- Where `violatedIn` finds a violation, the counterexample passed
 `validate`: `Model.validate_sound` says what it is. -/
 theorem Model.violatedIn_true {md : Model} {g e} (h : md.violatedIn g e = .ok true) :
-    ∃ trace j, trace.all (fun s => s.plain md.c.w.vars && s.canonical) = true ∧ md.validate trace (some j) (some e) true = .ok true := by
+    ∃ trace j, trace.all (fun s => s.plain md.c.w.vars && s.canonical && s.apart) = true ∧ md.validate trace (some j) (some e) true = .ok true := by
   unfold Model.violatedIn at h
   simp only [bind, Except.bind] at h
   split at h
@@ -874,7 +874,7 @@ theorem Model.violatedIn_true {md : Model} {g e} (h : md.violatedIn g e = .ok tr
   cases hv : md.validate (run.map (g.states[·]!)) (some j) (some e) true with
   | error => simp [hv] at h
   | ok b =>
-    by_cases hp : (run.map (g.states[·]!)).all (fun s => s.plain md.c.w.vars && s.canonical) = true
+    by_cases hp : (run.map (g.states[·]!)).all (fun s => s.plain md.c.w.vars && s.canonical && s.apart) = true
     · cases b
       · simp [hv, hp, unknown, throw, throwThe, MonadExceptOf.throw] at h
       · exact ⟨_, j, hp, hv⟩
@@ -888,7 +888,7 @@ specification violates it: a lasso `validate` accepts
 theorem Model.check_violated {md : Model} {v} (h : md.check = .ok v) {x} (hm : (x, .ok false) ∈ v.properties) :
     ∃ levels init e, md.explore = .ok (levels, init) ∧ (x, e) ∈ md.properties ∧
       (boxViolates md.c (md.found levels init) e = .ok true ∨
-       ∃ trace j, trace.all (fun s => s.plain md.c.w.vars && s.canonical) = true ∧
+       ∃ trace j, trace.all (fun s => s.plain md.c.w.vars && s.canonical && s.apart) = true ∧
          md.validate trace (some j) (some e) true = .ok true) := by
   obtain ⟨levels, init, e, hx, hxe, ⟨ho, _⟩ | ⟨_, hv⟩⟩ := Model.check_prop h hm
   · exact ⟨levels, init, e, hx, hxe, .inl ho⟩

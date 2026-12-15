@@ -1083,4 +1083,23 @@ def tie (O : Oracle) (w : World) : Nat → Ctx
 
 def sem (O : Oracle) (w : World) (n : Nat) (σ : St) (ρ : Env) (e : Expr) : M Val := (tie O w n).ev σ ρ e
 
+
+/-- Each two of `l`, `=` finds apart. -/
+def pairsApart (c : Ctx) : List Val → Bool
+  | [] => true
+  | a :: l => l.all (fun b => match c.eq a b with | .ok false => true | _ => false) && pairsApart c l
+
+/-- Each function in `v` has arguments `=` finds apart, each two: so a
+function maps no element of any model twice (`wf_of_apart`). -/
+def Val.apart : Val → Bool
+  | .set l => l.attach.all fun ⟨a, _⟩ => a.apart
+  | .fcn g => g.attach.all (fun ⟨p, _⟩ => p.1.apart && p.2.apart) &&
+      pairsApart (tie Oracle.exec {} 1) (g.map Prod.fst)
+  | _ => true
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ l›; omega)
+    | (have := List.sizeOf_lt_of_mem ‹p ∈ g›; rcases p with ⟨_, _⟩; simp at *; omega)
+
 end Ref
