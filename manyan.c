@@ -28145,6 +28145,8 @@ static int dist_merge(int first, int end, const Buf *r) {
     return 0;
 }
 
+static void let_go(int next), checkpoint_due(int next);
+
 /* The level [lo, hi): its batches sent to the workers as they have room,
    and merged in order, the search waiting for each: it expands one
    itself only with no worker, as its merge would keep them waiting. */
@@ -28182,6 +28184,8 @@ static int dist_level(int lo, int hi) {
         else status = dist_merge(first, end, &dist_batches[b].result);
         dist_batches[b].peer = -2;
         if (status || exit_requested) return status;
+        if (nworkers <= 1) let_go(end);
+        checkpoint_due(end);   /* the batches after it are expanded again */
     }
     return 0;
 }
@@ -28667,7 +28671,7 @@ typedef struct {
     int nvars, nstates, expanded, nlevels, nstrs, max_depth, live_clean, live_watched;
     int64_t generated, initials, rng_aril;
     uint64_t store_n, vals_n, interned, nislots;
-    int gone_states;
+    int gone_states, plain;   /* plain: its store as encode writes it, as with -coordinator */
     double growth;
     JRandom rng;
 } Checkpoint;
@@ -28699,7 +28703,7 @@ static void checkpoint_write(int next) {
     fflush(stdout);
     size_t high = nworkers > 1 ? atomic_load(&control->encoded) - store.cap : 0, vhigh = nworkers > 1 ? atomic_load(&control->vencoded) - vals.cap : 0;
     Checkpoint h = {"manyan " MANYAN_VERSION, nvars, nstates, next, nlevels, nstrs, max_depth, live_clean, live_watched, generated, initials,
-                    rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, growth, rng};
+                    rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
     FILE *f = checkpoint_open(tmp, 1, checkpoint_gzip);
     int ok = f != NULL;
     if (ok) {
@@ -28787,6 +28791,7 @@ static int recover(void) {
     checkpoint_read(f, &h, sizeof h, path);
     if (strcmp(h.version, "manyan " MANYAN_VERSION)) checkpoint_bad(path, "another version of manyan wrote it");
     if (h.nvars != nvars || h.nstrs < nstrs) checkpoint_bad(path, "it is of another model");
+    if (h.plain != (dist_port != NULL)) checkpoint_bad(path, h.plain ? "it was written with -coordinator" : "it was written without -coordinator");
     for (int i = 0; i < h.nstrs; i++) {
         int len;
         checkpoint_read(f, &len, sizeof len, path);
@@ -29175,7 +29180,7 @@ static int search(void) {
         one_process(!FORKS ? "a build that cannot fork" : dump_file ? "-dump" : keep_going ? "-coverage and -continue" : "-coverage and SYMMETRY or VIEW");
     if (dist_port) {
         const char *why = ntemporal_props ? "temporal properties" : coverage >= 0 ? "-coverage" : dump_file ? "-dump" : dfid_max >= 0 ? "-dfid"
-                        : checkpoint_minutes || recover_from ? "-checkpoint or -recover" : validating ? "-validateTrace"
+                        : validating ? "-validateTrace"
                         : npossibles ? "_POSSIBLE predicates" : layout_store || layout_lowering ? "MANYAN_LAYOUT"
                         : dist_clash ? "two files of one name" : NULL;
         if (why) fprintf(stderr, "manyan: warning: with %s, the coordinator checks the model alone\n", why), dist_port = NULL;

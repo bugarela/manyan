@@ -6,12 +6,16 @@ usage: recover_runner.py MANYAN
 Each case checks MODEL with checkpoints (-checkpoint), is killed after
 one, and goes on from it (-recover), with the options of each
 side: other workers, a compressed checkpoint (-gzip), the states in files
-(-metadir), temporal properties that hold and fail. The model's strings are made as it is checked, so the
+(-metadir), temporal properties that hold and fail, workers that join
+(-coordinator, two joining for each run). The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 """
+import contextlib
+import os
 import re
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,6 +40,7 @@ Fails == <>(x + y + w = 1000)
 CONFIGS = {"invariant": "INIT Init\nNEXT Next\nINVARIANT Inv\n", "deadlock": "INIT Init\nNEXT Next\n",
            "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n"}
 EVERY = ["-checkpoint", "0.000001"]   # each 256 states and level
+COORD = ["-coordinator", "PORT"]
 CASES = [  # the config, the options checkpointing, the checkpoint killed after, the options recovering
     ("invariant", EVERY, 40, []),
     ("invariant", EVERY + ["-workers", "4"], 40, ["-workers", "3"]),
@@ -44,13 +49,38 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("deadlock", EVERY + ["-metadir", "meta"], 40, ["-metadir", "meta", "-workers", "4"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
+    ("invariant", EVERY + COORD, 40, COORD),
+    ("deadlock", EVERY + ["-metadir", "meta"] + COORD, 40, ["-metadir", "meta"] + COORD),
 ]
+
+
+@contextlib.contextmanager
+def joined(command):
+    """command, and if it names -coordinator, a free port for it and two
+    workers that join, until done."""
+    if "-coordinator" not in command:
+        yield command
+        return
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+    command = [port if c == "PORT" else c for c in command]
+    worker = subprocess.Popen([command[0], "-join", f"127.0.0.1:{port}", "-workers", "2"], start_new_session=True,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield command
+    finally:
+        try:
+            os.killpg(worker.pid, signal.SIGKILL)
+        except OSError:   # they have left
+            pass
+        worker.wait()
 
 
 def killed(command, directory, last):
     """The run directory of its checkpoint `last`, after which it was killed."""
     run, n = None, 0
-    with subprocess.Popen(command, cwd=directory, stdout=subprocess.PIPE, text=True) as p:
+    with joined(command) as command, subprocess.Popen(command, cwd=directory, stdout=subprocess.PIPE, text=True) as p:
         for line in p.stdout:
             if line.startswith("Checkpointing of run "):
                 run = line.removeprefix("Checkpointing of run ").strip()
@@ -62,6 +92,7 @@ def killed(command, directory, last):
 
 
 def main():
+    os.environ["MANYAN_DIST_LEVEL"] = "1"   # every level sent to workers that join
     engine = shlex.split(sys.argv[1])
     engine[0] = str(Path(engine[0]).resolve())
     passed = 0
@@ -69,7 +100,9 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
-            check = lambda options: re.sub(r"_TTrace_\d+", "_TTrace_N", subprocess.run(engine + options + ["R"], cwd=tmp, capture_output=True, text=True).stdout)   # each its own trace spec
+            def check(options):   # each its own trace spec
+                with joined(engine + options + ["R"]) as command:
+                    return re.sub(r"_TTrace_\d+", "_TTrace_N", subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout)
             extra = [] if config == "invariant" else ["-deadlock"]
             want = [l for l in check(extra + recovering).splitlines() if not l.startswith("Finished computing initial")]
             run = killed(engine + extra + checkpointing + ["R"], tmp, last)

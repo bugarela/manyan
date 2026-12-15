@@ -394,10 +394,10 @@ workers (`tests/distributed.py`). Left, in order:
 2. **A partitioned fingerprint set.** Each worker owning the
    fingerprints of a range, so neither the coordinator nor each worker
    holds them all, and a worker's successors go to their owners.
-3. **`-checkpoint` and `-recover`, simulation and liveness** with
-   workers that join: a simulation's behaviors drawn on many machines from
-   one seed's arils, and the behavior graph's edges sent back with the
-   states.
+3. **Simulation and liveness** with workers that join: a simulation's
+   behaviors drawn on many machines from one seed's arils, and the
+   behavior graph's edges sent back with the states. (`-checkpoint` and
+   `-recover` work with them since 0.29.0.)
 
 Pulling an RPC or cluster framework into the core breaks the one C file,
 no dependencies rule: the workers use plain POSIX sockets, behind

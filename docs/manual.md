@@ -539,7 +539,9 @@ byte order). A worker that loads the model otherwise, as one whose
 environment `IOEnv` reads differs, leaves with a warning. Workers may
 join or leave at any time; the batches a worker held when it left are
 sent to others. As the check ends, each worker says on standard error
-how many states it expanded.
+how many states it expanded. The coordinator checkpoints (`-checkpoint`)
+after each batch it merges; a checkpoint written with `-coordinator` is
+recovered with `-coordinator`, and one written without it, without.
 
 A level of 256 states or more is sent to the workers in batches of 512,
 each worker holding two. With each batch go the strings and the
@@ -558,8 +560,8 @@ coordinator's own.
 These checks the coordinator takes alone, warning on standard error
 (`manyan: warning: with -dump, the coordinator checks the model alone`):
 `-simulate`, `-symbolic`, temporal properties, `-coverage`, `-dump`,
-`-dfid`, `-checkpoint` and `-recover`, `-validateTrace`, `_POSSIBLE`
-predicates, and two files of one name in different folders. The
+`-dfid`, `-validateTrace`, `_POSSIBLE` predicates, and two files of one
+name in different folders. The
 coordinator keeps every state as a worker sends it, its values not
 interned, which takes more memory than a check without workers that
 join; each worker keeps the fingerprints of every state found.
