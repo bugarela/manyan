@@ -111,6 +111,8 @@ namespace Ref
 #assert_axioms Model.cut_invariant Model.cut_deadlock
 -- A search not cut is the whole one: the verdict read off it is `Model.check`'s.
 #assert_axioms Model.check_of_exploreTo
+-- What `ref model` prints with no universe (`Model.answer`): the whole search's verdict, or errors it reports.
+#assert_axioms Model.answer_whole Model.answer_cut
 -- A property reported to hold has no fair violating run.
 #assert_axioms Model.check_prop Model.check_property Model.check_holds
 -- A property reported violated: a state or step TLC checks as it finds it violates it, or a lasso `validate`

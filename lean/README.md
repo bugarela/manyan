@@ -108,7 +108,10 @@ prints `cut N`, the levels searched, and the errors of those levels, no
 states, depth or properties. An error deeper than `N` may be missing,
 none shallower is. A search that ends within its levels is the whole
 search, and the verdict is read off its levels, not searched again
-(`Model.check_of_exploreTo`).
+(`Model.check_of_exploreTo`). `Model.answer` is that search, `Main.lean`
+only prints it: a verdict it gives is `Model.check`'s
+(`Model.answer_whole`), the errors of a cut search those `ref model`
+reports (`Model.answer_cut`).
 
 `Ref/Behavior.lean` says what these verdicts mean, over behaviors. A
 behavior is an infinite sequence of states, and a behavior of a system

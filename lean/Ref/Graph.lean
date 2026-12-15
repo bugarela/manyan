@@ -692,6 +692,80 @@ theorem Model.reports_deadlock {md : Model} {d} (h : md.ReportsDeadlock d) :
   · obtain ⟨init, n, ρ, hi, hn, k, s, hk, hr, hm⟩ := Model.cut_deadlock hx he
     exact ⟨init, outside, n, ρ, hi, hn, k, s, hk, hr, hm⟩
 
+/-- What `ref model` answers of a model with no universe: the verdict of
+its whole search, or the errors of one cut short that shows an error
+within its levels, and how many levels it has. -/
+inductive Answer where
+  | whole (v : Verdict)
+  | cut (depth : Nat) (invariants : List (String × Nat)) (deadlock : Option Nat)
+
+/-- `ref model`'s search with no universe, whose levels may never end:
+deepened to each fuel of `fs` in turn, until it is whole or its levels
+show an error; past the last, the whole search (`Model.check`). -/
+def Model.answer (md : Model) : List Nat → M Answer
+  | [] => .whole <$> md.check
+  | fuel :: fs => do
+    let (levels, cut, outside) ← md.exploreTo fuel
+    if !cut then return .whole (← outcome (md.verdict levels outside))
+    let (invariants, deadlock) ← md.errors levels outside
+    if ((invariants.map (·.2) ++ deadlock.toList).min?).any (· ≤ levels.length) then
+      return .cut levels.length invariants deadlock
+    md.answer fs
+
+/-- A verdict `Model.answer` gives is the whole search's. -/
+theorem Model.answer_whole {md : Model} (hu : md.univ = none) :
+    ∀ {fs : List Nat}, (∀ f ∈ fs, f ≤ 1000000) → ∀ {v}, md.answer fs = .ok (.whole v) → md.check = .ok v
+  | [], _, v, h => by
+    simp only [Model.answer, Functor.map, Except.map] at h
+    split at h <;> simp_all
+  | fuel :: fs, hf, v, h => by
+    simp only [Model.answer, bind, Except.bind] at h
+    rcases hx : md.exploreTo fuel with _ | ⟨levels, cut, outside⟩
+    · rw [hx] at h; cases h
+    rw [hx] at h
+    cases cut
+    · simp only [Bool.not_false, ↓reduceIte, pure, Except.pure] at h
+      rw [Model.check_of_exploreTo hu (hf fuel (.head _)) hx]
+      split at h
+      · cases h
+      · rename_i r hr; simp only [Except.ok.injEq, Answer.whole.injEq] at h; rw [hr, h]
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      rcases he : md.errors levels outside with _ | ⟨invs, dl⟩
+      · rw [he] at h; cases h
+      rw [he] at h
+      dsimp only at h
+      split at h
+      · cases h
+      · exact Model.answer_whole hu (fun f hm => hf f (.tail _ hm)) h
+
+/-- The errors `Model.answer` gives of a search cut short are those
+`ref model` reports (`Model.reports_invariant`, `Model.reports_deadlock`). -/
+theorem Model.answer_cut {md : Model} :
+    ∀ {fs : List Nat} {n invs dl}, md.answer fs = .ok (.cut n invs dl) →
+      (∀ x d, (x, d) ∈ invs → md.ReportsInvariant x d) ∧ (∀ d, dl = some d → md.ReportsDeadlock d)
+  | [], n, invs, dl, h => by
+    simp only [Model.answer, Functor.map, Except.map] at h
+    split at h <;> simp_all
+  | fuel :: fs, n, invs, dl, h => by
+    simp only [Model.answer, bind, Except.bind] at h
+    rcases hx : md.exploreTo fuel with _ | ⟨levels, cut, outside⟩
+    · rw [hx] at h; cases h
+    rw [hx] at h
+    cases cut
+    · simp only [Bool.not_false, ↓reduceIte, pure, Except.pure] at h
+      split at h <;> cases h
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      rcases he : md.errors levels outside with _ | ⟨invs', dl'⟩
+      · rw [he] at h; cases h
+      rw [he] at h
+      dsimp only at h
+      split at h
+      · simp only [pure, Except.pure, Except.ok.injEq, Answer.cut.injEq] at h
+        obtain ⟨-, rfl, rfl⟩ := h
+        exact ⟨fun x d hm => .inr ⟨fuel, levels, true, outside, invs', dl', hx, he, hm⟩,
+          fun d hd => .inr ⟨fuel, levels, true, outside, invs', hx, hd ▸ he⟩⟩
+      · exact Model.answer_cut h
+
 theorem mapM_mem {α β} {f : α → M β} : ∀ {l : List α} {r}, l.mapM f = .ok r → ∀ y ∈ r, ∃ x ∈ l, f x = .ok y
   | [], r, h, y, hy => by simp [List.mapM_nil, pure, Except.pure] at h; subst h; cases hy
   | a :: l, r, h, y, hy => by

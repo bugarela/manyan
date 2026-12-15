@@ -220,31 +220,21 @@ def model (args : List String) : IO UInt32 := do
         if !(← c.ev .empty [] a >>= asBool) then return "assume FALSE"
       if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then return "assumptions hold"
       let md ← mkModel m cfg univ
-      -- With no universe the levels may never end: deepen the search, and
-      -- where its levels show an error, report the errors of those levels.
-      -- A search not cut is the whole one, its verdict `md.check`'s (`Model.check_of_exploreTo`).
-      let mut whole := none
-      if md.univ.isNone && tText.isNone then
-        for fuel in [16, 256, 4096, 65536] do
-          let (levels, cut, outside) ← md.exploreTo fuel
-          if !cut then
-            whole := some (levels, outside)
-            break
-          let (invariants, deadlock) ← md.errors levels outside
-          if ((invariants.map (·.2) ++ deadlock.toList).min?).any (· ≤ levels.length) then
-            return "\n".intercalate (s!"cut {levels.length}" :: invariants.map (fun (x, d) => s!"invariant {x} {d}") ++
-              (deadlock.map (fun d => [s!"deadlock {d}"])).getD [])
-      let mut text := report (← match whole with
-        | some (levels, outside) => outcome (md.verdict levels outside)
-        | none => md.check)
-      if let some t := tText then
-        let (what, states, loopTo, prop) ← readTrace md m.vars t
-        let ok ← md.validate states loopTo prop !(what.startsWith "safety ")
-        let last ← match states.getLast? with
-          | some s => ends md what s
-          | none => pure false
-        text := text ++ s!"\ntrace {if ok && last then "valid" else "invalid"} {states.length}"
-      pure text
+      -- With no universe the levels may never end: the search deepened,
+      -- its answer the whole search's verdict (`Model.answer_whole`) or the
+      -- errors of levels cut short (`Model.answer_cut`).
+      let some t := tText | match ← if md.univ.isNone then md.answer [16, 256, 4096, 65536] else .whole <$> md.check with
+        | .whole v => return report v
+        | .cut n invariants deadlock =>
+          return "\n".intercalate (s!"cut {n}" :: invariants.map (fun (x, d) => s!"invariant {x} {d}") ++
+            (deadlock.map (fun d => [s!"deadlock {d}"])).getD [])
+      let text := report (← md.check)
+      let (what, states, loopTo, prop) ← readTrace md m.vars t
+      let ok ← md.validate states loopTo prop !(what.startsWith "safety ")
+      let last ← match states.getLast? with
+        | some s => ends md what s
+        | none => pure false
+      pure (text ++ s!"\ntrace {if ok && last then "valid" else "invalid"} {states.length}")
   match out with
   | .ok s => IO.println s
   | .error why => IO.println s!"error: {why}"
