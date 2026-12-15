@@ -3182,4 +3182,32 @@ theorem property_violated_model {Γ : List (_root_.String × Val)}
     exact propAtom_holds mo hc hwd hwv hst hen hd₀ hv₀ hM hι hΓw hsol (ok i) (ok (i + 1))
       ⟨⟨ha.1, ha.1.wf hM hι ha.2.1⟩, ha.2.2⟩ hp
 
+/-- Where `ref trace` finds whether a formula holds of a lasso
+(`holdsOnLasso`: `fair`, `property`), each of its atoms of `PropAtom`, it
+holds of the lasso in every model exactly where ref says it does, its
+atoms meaning what `atomIn` has them mean. The trace's states are as
+`ref` checks them. -/
+theorem trace_sat {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {md : Ref.Model} {w : World} {n : _root_.Nat}
+    (hc : md.c = tie Oracle.exec w n) (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (hwv : w.vars = vars) (hst : w.states = none) {w₀ : World} {k : _root_.Nat}
+    (hen : w.enabled = some (enabledAt (tie Oracle.exec w₀ k))) (hd₀ : w₀.defs = w.defs) (hv₀ : w₀.vars = w.vars)
+    (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
+    (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
+    {trace : List State} (hok : ∀ s ∈ trace, (s.plain vars && s.canonical && s.apart) = true)
+    {j : _root_.Nat} (hj : j < trace.length) {f : Formula}
+    (hf : f.All fun a => ValsOk Rs a.2 ∧ ValsApart a.2 ∧ PropAtom θ (opsOf defs S) Rs vars defs a.2 a.1)
+    {b : Bool} (h : holdsOnLasso md.atom trace j hj f 0 = .ok b) :
+    f.Sat (fun a s t pos => M.holds (atomIn M ι (M.constScope ι Γ) defs a.2 a.1 (M.moment ι s t)) ↔ pos = true)
+      (lasso trace j hj) ↔ b = true := by
+  have := holdsOnLasso_sat hj
+    (I := fun a s t pos => M.holds (atomIn M ι (M.constScope ι Γ) defs a.2 a.1 (M.moment ι s t)) ↔ pos = true)
+    (P := fun a => ValsOk Rs a.2 ∧ ValsApart a.2 ∧ PropAtom θ (opsOf defs S) Rs vars defs a.2 a.1)
+    (fun a ha s hs t ht v hv pos => by
+      rw [propAtom_holds mo hc hwd hwv hst hen hd₀ hv₀ hM hι hΓw hsol (stateOk_of_check hM hι (hok s hs))
+        (stateOk_of_check hM hι (hok t ht)) ⟨⟨ha.1, ha.1.wf hM hι ha.2.1⟩, ha.2.2⟩ hv]
+      cases v <;> cases pos <;> simp)
+    f hf (by omega) h
+  simpa only [Nat.zero_add] using this
+
 end Ref.Spec.Model

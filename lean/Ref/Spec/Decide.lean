@@ -1404,6 +1404,64 @@ theorem model_trace_invariant {m : Module} {cfg : Config} (h3 : cfg.rows = [])
   exact first_violation (modOk?_sound hok) hc hwd hv hst hen hd''.symm hv''.symm hM hι ((modOk?_sound hok).wf hM hι)
     hsol htr (invOk?_sound hinv) h
 
+universe u in
+/-- Where `ref trace` says a trace is a behavior and its last state
+steps back to state `j` (`loop`) or not (`not a lasso`), of such a
+module and configuration, its states as `ref` checks them: in every
+model of TLAPS's axioms where the constants are as ref has them, the
+lasso starts in an initial state, and each of its steps is one the
+specification allows exactly where ref says the step back is. -/
+theorem model_trace_lasso {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {trace : List State} (htr : ∀ s ∈ trace, (s.plain m.vars && s.canonical && s.apart) = true)
+    (h : md.firstWrong trace = .ok none) {j : _root_.Nat} (hj : j < trace.length) {b : Bool}
+    (hl : md.step (trace[trace.length - 1]'(by omega)) trace[j] = .ok b) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).init (lasso trace j hj 0) ∧
+      ((∀ i, (specSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md).step (lasso trace j hj i) (lasso trace j hj (i + 1))) ↔ b = true) := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨-, hi, hb, hk, hak⟩ := specOk?_sound hspec
+  intro V M hM ι hι hsol
+  exact trace_lasso (modOk?_sound hok) hc hwd hv hi hb hM hι ((modOk?_sound hok).wf hM hι) hsol htr h hj hl
+
+universe u in
+/-- Where `ref trace` finds whether a formula holds of a trace's lasso
+(`fair`, `property`), of such a module and configuration, its states as
+`ref` checks them and the formula's atoms of `PropAtom`: in every model
+of TLAPS's axioms where the constants are as ref has them, the formula
+holds of the lasso exactly where ref says it does. -/
+theorem model_trace_sat {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {trace : List State} (htr : ∀ s ∈ trace, (s.plain m.vars && s.canonical && s.apart) = true)
+    {j : _root_.Nat} (hj : j < trace.length) {f : Formula}
+    (hf : f.All fun a => valsOk? Rs a.2 = true ∧ propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true)
+    {b : Bool} (h : holdsOnLasso md.atom trace j hj f 0 = .ok b) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      (f.Sat (fun a s t pos => M.holds (atomIn M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 (M.moment ι s t)) ↔ pos = true)
+        (lasso trace j hj) ↔ b = true) := by
+  obtain ⟨w', n, hc, hv, hu, hwd⟩ := model_world h3 hsub hw hmd hord
+  obtain ⟨w₁, w'', -, hc'', hd'', hv'', -, hst, hen⟩ := mkModel_ctx hmd
+  obtain rfl : w' = w'' := by simpa [tie_w] using congrArg Ctx.w (hc.symm.trans hc'')
+  intro V M hM ι hι hsol
+  exact trace_sat (modOk?_sound hok) hc hwd hv hst hen hd''.symm hv''.symm hM hι ((modOk?_sound hok).wf hM hι) hsol
+    htr hj (hf.imp fun _ ⟨h1, h2⟩ => ⟨valsOk?_sound h1, valsOk?_apart h1, propAtomOk?_sound h2⟩) h
+
 /-- The order, sets and opaque definitions the `model_` theorems above
 take, where the module (flattened, as `ref model` reads it) and the
 configuration are of the fragment. -/
@@ -1621,7 +1679,38 @@ def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (t
         s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment"
       else if open_ (md.firstViolation trace e) then s!"invariant {x} not proved: ref trace leaves it open"
       else s!"invariant {x} {proved}") ++
-    (if loopTo.isSome then ["lasso not proved"] else [])
+    lassoLines
+where
+  /-- Of a lasso, its `loop`, `fair` and `property` lines, as `ref trace`
+  prints them where it finds a behavior (`model_trace_lasso`,
+  `model_trace_sat`). -/
+  lassoLines : List _root_.String := Id.run do
+    let some (order, S, Rs) := fragmentOf? m cfg w md | return []
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let some j := loopTo | return []
+    if !(md.firstWrong trace matches .ok none) then return []
+    if h : j < trace.length then
+      match md.step (trace[trace.length - 1]'(by omega)) trace[j] with
+      | .ok true =>
+        let line (what : _root_.String) (f : Formula) : _root_.String :=
+          match f.atoms.find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
+          | some (e, ρ) => s!"{what} not proved: " ++
+            (if valsOk? Rs ρ then s!"{shortly (atomWhy θ defs O Rs e)} is not of the fragment"
+             else "a value it is evaluated with is not of the fragment")
+          | none => if holdsOnLasso md.atom trace j h f 0 matches .ok _ then s!"{what} {proved}"
+            else s!"{what} not proved: ref trace leaves it open"
+        let fair := md.fairness.foldl .and .tt
+        (s!"loop {proved}" :: (if md.fairness.isEmpty then [] else [line "fair" fair])) ++
+          md.properties.map fun (x, e) => match toLtl md.c [] true e with
+            | .ok f => line s!"property {x}" f
+            | .error _ => s!"property {x} not proved: ref trace leaves it open"
+      | .ok false => [s!"not a lasso {proved}"]
+      | .error _ => ["loop not proved: ref trace leaves it open"]
+    else ["not a lasso proved"]
 
 /-- Whether a theorem above says `ref model` is right of each assumption
 it finds TRUE or FALSE, one line each. -/
@@ -1649,12 +1738,6 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
     let θ := kindsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)
     let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
     let O := opsOf defs S
-    let atoms : Ltl (Expr × Env) → List (Expr × Env) := fun f =>
-      let rec go : Ltl (Expr × Env) → List (Expr × Env)
-        | .atom a _ => [a] | .tt | .ff => []
-        | .and f g | .or f g => go f ++ go g
-        | .always f | .eventually f => go f
-      go f
     let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     md.invariants.map (fun (x, e) =>
@@ -1665,7 +1748,7 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
     md.properties.map fun (x, e) =>
       match toLtl md.c [] false e with
       | .ok f =>
-        match (atoms (md.fairness.foldl .and f)).find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
+        match (md.fairness.foldl .and f).atoms.find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
         | none =>
           if md.constraints.isEmpty && md.actionConstraints.isEmpty then s!"property {x} {proved}"
           else s!"property {x} proved where it holds" ++ (if recur.isEmpty then "" else " and" ++ recur)

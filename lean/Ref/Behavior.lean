@@ -919,6 +919,18 @@ def Ltl.All (P : α → Prop) : Ltl α → Prop
   | .and f g | .or f g => f.All P ∧ g.All P
   | .always f | .eventually f => f.All P
 
+/-- The atoms of a formula. -/
+def Ltl.atoms : Ltl α → List α
+  | .atom a _ => [a]
+  | .tt | .ff => []
+  | .and f g | .or f g => f.atoms ++ g.atoms
+  | .always f | .eventually f => f.atoms
+
+theorem Ltl.all_true : ∀ f : Ltl α, f.All fun _ => True
+  | .atom _ _ | .tt | .ff => trivial
+  | .and f g | .or f g => ⟨Ltl.all_true f, Ltl.all_true g⟩
+  | .always f | .eventually f => Ltl.all_true f
+
 theorem Ltl.All.imp {P Q : α → Prop} (hPQ : ∀ a, P a → Q a) {f : Ltl α} (h : f.All P) : f.All Q := by
   induction f with
   | atom => exact hPQ _ h
@@ -1051,11 +1063,18 @@ def holdsOnLasso (atom : α → σ → σ → M Bool) (tr : List σ) (j : Nat) (
 /-- Atoms as `atom` evaluates them. -/
 def evalAtoms (atom : α → σ → σ → M Bool) (a : α) (s t : σ) (pos : Bool) : Prop := atom a s t = .ok pos
 
+theorem lasso_mem {tr : List σ} {j : Nat} (h : j < tr.length) (i : Nat) : lasso tr j h i ∈ tr := by
+  unfold lasso; exact List.getElem_mem _
+
 /-- Where `holdsOnLasso` answers, it answers whether `f` holds of the
-lasso from `k` on. -/
-theorem holdsOnLasso_iff {atom : α → σ → σ → M Bool} {tr : List σ} {j : Nat} (h : j < tr.length) :
-    ∀ (f : Ltl α) {k b}, k < tr.length → holdsOnLasso atom tr j h f k = .ok b →
-      (f.Sat (evalAtoms atom) (fun m => lasso tr j h (k + m)) ↔ b = true) := by
+lasso from `k` on, its atoms read by any `I` that agrees with `atom`
+where `atom` answers, of the atoms of `f` (`P`) on the states of the
+trace. -/
+theorem holdsOnLasso_sat {atom : α → σ → σ → M Bool} {tr : List σ} {j : Nat} (h : j < tr.length)
+    {I : α → σ → σ → Bool → Prop} {P : α → Prop}
+    (hI : ∀ a, P a → ∀ s ∈ tr, ∀ t ∈ tr, ∀ v, atom a s t = .ok v → ∀ pos, (I a s t pos ↔ v = pos)) :
+    ∀ (f : Ltl α) {k b}, f.All P → k < tr.length → holdsOnLasso atom tr j h f k = .ok b →
+      (f.Sat I (fun m => lasso tr j h (k + m)) ↔ b = true) := by
   -- the lasso from `q` on is the lasso from `lassoAt q` on
   have shift : ∀ q, (fun m => lasso tr j h (q + m)) = (fun m => lasso tr j h (lassoAt tr.length j q + m)) :=
     fun q => funext fun m => by
@@ -1067,37 +1086,39 @@ theorem holdsOnLasso_iff {atom : α → σ → σ → M Bool} {tr : List σ} {j 
   intro f
   induction f with
   | atom a pos =>
-    intro k b _ hb
+    intro k b hP _ hb
     simp only [holdsOnLasso, bind, Except.bind] at hb
     split at hb; · cases hb
     rename_i c hc
     simp only [pure, Except.pure, Except.ok.injEq] at hb; subst hb
-    simp only [Ltl.Sat, evalAtoms, Nat.add_zero, hc, Except.ok.injEq, beq_iff_eq]
-  | tt => intro k b _ hb; simp [holdsOnLasso, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat]
-  | ff => intro k b _ hb; simp [holdsOnLasso, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat]
+    simp only [Ltl.Sat, Nat.add_zero]
+    rw [hI a hP _ (lasso_mem h _) _ (lasso_mem h _) c hc pos]
+    simp
+  | tt => intro k b _ _ hb; simp [holdsOnLasso, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat]
+  | ff => intro k b _ _ hb; simp [holdsOnLasso, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat]
   | and f g ihf ihg =>
-    intro k b hk hb
+    intro k b hP hk hb
     simp only [holdsOnLasso, andM, bind, Except.bind] at hb
     split at hb; · cases hb
     rename_i c hc
     cases c
-    · simp [toBool, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat, ihf hk hc]
-    · simp only [toBool] at hb; simp [Ltl.Sat, ihf hk hc, ihg hk hb]
+    · simp [toBool, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat, ihf hP.1 hk hc]
+    · simp only [toBool] at hb; simp [Ltl.Sat, ihf hP.1 hk hc, ihg hP.2 hk hb]
   | or f g ihf ihg =>
-    intro k b hk hb
+    intro k b hP hk hb
     simp only [holdsOnLasso, orM, bind, Except.bind] at hb
     split at hb; · cases hb
     rename_i c hc
     cases c
-    · simp only [toBool] at hb; simp [Ltl.Sat, ihf hk hc, ihg hk hb]
-    · simp [toBool, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat, ihf hk hc]
+    · simp only [toBool] at hb; simp [Ltl.Sat, ihf hP.1 hk hc, ihg hP.2 hk hb]
+    · simp [toBool, pure, Except.pure] at hb; subst hb; simp [Ltl.Sat, ihf hP.1 hk hc]
   | always f ih =>
-    intro k b hk hb
+    intro k b hP hk hb
     simp only [holdsOnLasso] at hb
     have ha := allM_ok hb
     simp only [Ltl.Sat]
-    have step : ∀ i, f.Sat (evalAtoms atom) (fun m => lasso tr j h (k + (i + m))) =
-        f.Sat (evalAtoms atom) (fun m => lasso tr j h (lassoAt tr.length j (k + i) + m)) := fun i => by
+    have step : ∀ i, f.Sat I (fun m => lasso tr j h (k + (i + m))) =
+        f.Sat I (fun m => lasso tr j h (lassoAt tr.length j (k + i) + m)) := fun i => by
       rw [← shift (k + i)]; simp only [Nat.add_assoc]
     simp only [step]
     cases b
@@ -1105,27 +1126,35 @@ theorem holdsOnLasso_iff {atom : α → σ → σ → M Bool} {tr : List σ} {j 
       obtain ⟨p, hp, e⟩ := ha
       obtain ⟨i, rfl⟩ := (lassoAt_from h hk p).2 hp
       intro hall
-      exact absurd ((ih (lassoAt_lt h _) e).1 (hall i)) (by simp)
+      exact absurd ((ih hP (lassoAt_lt h _) e).1 (hall i)) (by simp)
     · simp only [ite_true, iff_true] at ha ⊢
       intro i
-      exact (ih (lassoAt_lt h _) (ha _ ((lassoAt_from h hk _).1 ⟨i, rfl⟩))).2 rfl
+      exact (ih hP (lassoAt_lt h _) (ha _ ((lassoAt_from h hk _).1 ⟨i, rfl⟩))).2 rfl
   | eventually f ih =>
-    intro k b hk hb
+    intro k b hP hk hb
     simp only [holdsOnLasso] at hb
     have ha := anyM_ok hb
     simp only [Ltl.Sat]
-    have step : ∀ i, f.Sat (evalAtoms atom) (fun m => lasso tr j h (k + (i + m))) =
-        f.Sat (evalAtoms atom) (fun m => lasso tr j h (lassoAt tr.length j (k + i) + m)) := fun i => by
+    have step : ∀ i, f.Sat I (fun m => lasso tr j h (k + (i + m))) =
+        f.Sat I (fun m => lasso tr j h (lassoAt tr.length j (k + i) + m)) := fun i => by
       rw [← shift (k + i)]; simp only [Nat.add_assoc]
     simp only [step]
     cases b
     · simp only [Bool.false_eq_true, ite_false, iff_false, not_exists] at ha ⊢
       intro i hi
-      have := (ih (lassoAt_lt h _) (ha _ ((lassoAt_from h hk _).1 ⟨i, rfl⟩))).1 hi
+      have := (ih hP (lassoAt_lt h _) (ha _ ((lassoAt_from h hk _).1 ⟨i, rfl⟩))).1 hi
       cases this
     · simp only [ite_true, iff_true] at ha ⊢
       obtain ⟨p, hp, e⟩ := ha
       obtain ⟨i, rfl⟩ := (lassoAt_from h hk p).2 hp
-      exact ⟨i, (ih (lassoAt_lt h _) e).2 rfl⟩
+      exact ⟨i, (ih hP (lassoAt_lt h _) e).2 rfl⟩
+
+/-- Where `holdsOnLasso` answers, it answers whether `f` holds of the
+lasso from `k` on, its atoms as `atom` evaluates them. -/
+theorem holdsOnLasso_iff {atom : α → σ → σ → M Bool} {tr : List σ} {j : Nat} (h : j < tr.length)
+    (f : Ltl α) {k b} (hk : k < tr.length) (hb : holdsOnLasso atom tr j h f k = .ok b) :
+    f.Sat (evalAtoms atom) (fun m => lasso tr j h (k + m)) ↔ b = true :=
+  holdsOnLasso_sat h (P := fun _ => True) (fun _ _ _ _ _ _ v hv pos => by simp [evalAtoms, hv])
+    f (Ltl.all_true f) hk hb
 
 end Ref

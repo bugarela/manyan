@@ -257,7 +257,7 @@ def traceReport (md : Model) (trace : List State) (loopTo : Option Nat) : List S
   let some j := loopTo | return out
   if h : ¬ j < trace.length then return out ++ [s!"not a lasso {j + 1}"] else
   have h : j < trace.length := Classical.not_not.1 h
-  match md.step trace.getLast! trace[j] with
+  match md.step (trace[trace.length - 1]'(by omega)) trace[j] with
   | .ok false => return out ++ [s!"not a lasso {j + 1}"]
   | .ok true => out := out ++ [s!"loop {j + 1}"]
   | r => return out ++ [s!"loop {answer (r.map fun _ => "")}"]

@@ -90,7 +90,7 @@ namespace Ref
 -- So does a search cut short, of the levels it has.
 #assert_axioms exploreTo_sound exploreTo_complete exploreTo_least exploreToFast_eq
 -- Traces and lassos, and temporal formulas on them.
-#assert_axioms accepts_behaves lasso_behaves holdsOnLasso_iff wf_iff sf_iff
+#assert_axioms accepts_behaves lasso_behaves holdsOnLasso_iff holdsOnLasso_sat wf_iff sf_iff
 -- A violation `ref model` reports is shown by a fair behavior (`Ref/Check.lean`).
 #assert_axioms Model.validate_sound
 -- The tableau's steps: a behavior satisfying a formula meets one of its ways, step after step (`Ref/Tableau.lean`).
@@ -224,8 +224,10 @@ namespace Ref
 -- model (`Ref/Spec/Decide.lean`).
 #assert_axioms Spec.Model.mkWorld_defs Spec.Model.model_assume_holds
 -- What `ref trace` says of a trace of states as it checks them, of such a module: a behavior, the first state
--- that is not, the first an invariant is false of, so in every model (`Ref/Spec/Decide.lean`).
+-- that is not, the first an invariant is false of, a lasso's loop, fairness and properties, so in every model
+-- (`Ref/Spec/Decide.lean`).
 #assert_axioms Spec.Model.model_trace_behaves Spec.Model.model_trace_wrong Spec.Model.model_trace_invariant
+#assert_axioms Spec.Model.model_trace_lasso Spec.Model.model_trace_sat
 -- What `ref proof` reports proved meets those premises; a verdict of a search cut short is covered too.
 #assert_axioms Spec.Model.fragmentOf?_sound Model.reports_invariant Model.reports_deadlock
 

@@ -946,10 +946,13 @@ they cover (`traceProofReport`): that it is a behavior, or the first
 state that is not, its first state not initial or the step to it one
 no model allows (`model_trace_behaves`, `model_trace_wrong`), and the
 first state each invariant is false of, true at each before it
-(`model_trace_invariant`), where each state is of the module's
-variables, its functions' arguments apart (`stateOk_of_check`), and
-`ref trace` decides the line; not yet a lasso's `loop`, `fair` and
-`property` lines. It reads the trace as `ref trace` does (`traceOf`). It runs the
+(`model_trace_invariant`), and of a lasso, whether its last state steps
+back (`loop`, `not a lasso`: then each of its steps is one the
+specification allows, `model_trace_lasso`) and whether its fairness and
+each property hold of it (`model_trace_sat`, by `holdsOnLasso_sat`), its
+atoms of `PropAtom`; where each state is of the module's variables, its
+functions' arguments apart (`stateOk_of_check`), and `ref trace` decides
+the line. It reads the trace as `ref trace` does (`traceOf`). It runs the
 checkers on the order, sets and opaque definitions it guesses
 (`fragmentOf?`, `fragmentOf?_sound`), on the module as TLC reads it: a
 configuration's override of a built-in, `Nat <- NatOverride` or `Seq <-

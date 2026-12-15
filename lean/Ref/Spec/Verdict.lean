@@ -451,6 +451,50 @@ theorem trace_wrong {trace : List State}
       rw [e1, e2] at hs
       exact absurd (h'.1 hs) (by simp)
 
+
+include hb in
+/-- Where `ref trace` says a trace is a behavior (`firstWrong`) and
+its last state steps back to state `j` (`md.step`, `loop`) or not (`not
+a lasso`): in every model, the lasso it draws starts in an initial state,
+and each of its steps is one the specification allows exactly where ref
+says the step back is. The trace's states are as `ref` checks them. -/
+theorem trace_lasso {trace : List State}
+    (hok : ∀ s ∈ trace, (s.plain vars && s.canonical && s.apart) = true)
+    (h : md.firstWrong trace = .ok none) {j : _root_.Nat} (hj : j < trace.length) {b : Bool}
+    (hl : md.step (trace[trace.length - 1]'(by omega)) trace[j] = .ok b) :
+    (specSys M ι Γ defs md).init (lasso trace j hj 0) ∧
+      ((∀ i, (specSys M ι Γ defs md).step (lasso trace j hj i) (lasso trace j hj (i + 1))) ↔ b = true) := by
+  have ok : ∀ s ∈ trace, StateOk M ι vars s := fun s hs => stateOk_of_check hM hι (hok s hs)
+  obtain ⟨s0, hs0, hinit, hsteps⟩ := trace_behaves mo hc hwd hwv hi hb hM hι hΓw hsol hok h
+  have get : ∀ a c (ha : a < trace.length) (hc : c < trace.length), a = c → trace[a] = trace[c] := by
+    intro a c _ _ e; subst e; rfl
+  have back := step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hl
+  refine ⟨?_, ⟨fun hall => ?_, fun hbt => fun i => ?_⟩⟩
+  · have e0 : lasso trace j hj 0 = trace[0]'(by omega) := get _ _ _ _ (lassoAt_of_lt (by omega))
+    have : trace[0]'(by omega) = s0 := by
+      cases trace with
+      | nil => simp at hj
+      | cons a l => simpa using hs0
+    rw [e0, this]; exact hinit
+  · have e1 : lasso trace j hj (trace.length - 1) = trace[trace.length - 1]'(by omega) :=
+      get _ _ _ _ (lassoAt_of_lt (by omega))
+    have e2 : lasso trace j hj (trace.length - 1 + 1) = trace[j] := get _ _ _ _ (by
+      unfold lassoAt
+      rw [show trace.length - 1 + 1 = trace.length by omega]
+      simp [show ¬ trace.length < j by omega])
+    have := hall (trace.length - 1)
+    rw [e1, e2] at this
+    exact back.1 this
+  · have hl' := lassoAt_lt hj i
+    rcases lassoAt_succ hj i with e | ⟨e1, e2⟩
+    · have hp : lassoAt trace.length j i + 1 < trace.length := by have := lassoAt_lt hj (i + 1); omega
+      have := hsteps _ hp
+      have e' : lasso trace j hj (i + 1) = trace[lassoAt trace.length j i + 1] := get _ _ _ _ e
+      rw [e']; exact this
+    · have a1 : lasso trace j hj i = trace[trace.length - 1]'(by omega) := get _ _ _ _ e1
+      have a2 : lasso trace j hj (i + 1) = trace[j] := get _ _ _ _ e2
+      rw [a1, a2]; exact back.2 hbt
+
 end
 
 end Ref.Spec.Model

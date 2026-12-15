@@ -6,10 +6,13 @@ behavior proved
 invariant Inv proved
 Lasso lasso.itf.json
 behavior proved
-lasso not proved
+loop proved
+property Never proved
 Fair fair_cycle.itf.json
 behavior proved
-lasso not proved
+loop proved
+fair proved
+property P proved
 DieHard diehard.tlc
 behavior proved
 invariant NotSolved proved
@@ -21,28 +24,34 @@ behavior proved
 invariant NotAllDone proved
 Fair fair_bad_init.itf.json
 behavior proved
-lasso not proved
 Fair fair_bad_loop.itf.json
 behavior proved
-lasso not proved
+not a lasso proved
 Fair fair_loop_range.itf.json
 behavior proved
-lasso not proved
+not a lasso proved
 Rich rich_diff_stale.tlc
 behavior proved
 invariant NotAllDone proved
 Stutter stutter.tlc
 behavior proved
-lasso not proved
+loop proved
+property P proved
 Weak weak.tlc
 behavior proved
-lasso not proved
+loop proved
+fair proved
+property P proved
 Strong weak.tlc
 behavior proved
-lasso not proved
+loop proved
+fair proved
+property P proved
 Guarded guarded_cycle.itf.json
 behavior proved
-lasso not proved
+loop proved
+fair proved
+property P proved
 Partial partial.itf.json
 behavior not proved: ref trace leaves it open
 invariant Inv proved
