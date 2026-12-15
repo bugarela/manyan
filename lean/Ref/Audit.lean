@@ -23,6 +23,8 @@ import Ref.Spec.Models
 import Ref.Spec.Fresh
 import Ref.Spec.Apart
 import Ref.Spec.Den
+import Ref.Spec.Flatten
+import Ref.Spec.Order
 import Ref.Spec.Sets
 import Ref.Spec.Rep
 import Ref.Spec.Peano
@@ -237,5 +239,11 @@ namespace Ref
 #assert_axioms Spec.Model.model_value Spec.Model.model_same
 -- What `ref proof` reports proved meets those premises; a verdict of a search cut short is covered too.
 #assert_axioms Spec.Model.fragmentOf?_sound Model.reports_invariant Model.reports_deadlock
+-- What a module means as written (`modSem`, `Ref/Spec/Instance.lean`): `sem` of its definitions where it has
+-- neither EXTENDS nor INSTANCE; of one that extends but has no INSTANCE nor LOCAL, `sem` of ref's flattening of it.
+#assert_axioms Spec.Model.modSem_plain Spec.Model.flatten_extends
+-- Definitions taken in any order where each mentions only those before it mean the same; renaming names to
+-- names that mean the same keeps what an expression means.
+#assert_axioms Spec.Model.sem_reorder Spec.Model.den_rename
 
 end Ref

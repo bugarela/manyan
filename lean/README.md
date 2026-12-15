@@ -1018,11 +1018,21 @@ What the proofs rest on but do not cover, each checked another way:
   distinct as values can be one in every model: `x = ""` and
   `x = <<>>`, as `"" = <<>>` there. `tests/ref_model_spec.py` compares
   them with TLC's.
-- Reading modules: finding each module's file (`uses`, `Main.lean`),
-  and flattening `EXTENDS`, `INSTANCE` and `LOCAL` into one module
-  (`flattenParts`, `stdScope`, `reachable`, `Ref/Check.lean`), are
-  `partial`. The theorems are of the module flattened. `tests/ref` and
-  the specs of `tests/spec` check it, and mutants of it are caught.
+- Reading modules: finding each module's file (`uses`, `Main.lean`) is
+  `partial`. The theorems are of the module flattened into one
+  (`flattenParts`, `Ref/Check.lean`). What a module means as written,
+  its `EXTENDS` and `INSTANCE`s too, is `modSem`
+  (`Ref/Spec/Instance.lean`: an instance substitutes meanings, so primes
+  and `ENABLED` in it are as Specifying Systems §17.8 has them).
+  Flattening is proved to keep that meaning for a module that, with
+  each it extends, has no `INSTANCE` and no `LOCAL` definition
+  (`flatten_extends`, `Ref/Spec/Flatten.lean`), and the order the
+  checker takes definitions in to keep it (`sem_reorder`,
+  `Ref/Spec/Order.lean`); renaming, the step an instance takes, keeps
+  an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). That
+  flattening `INSTANCE` and `LOCAL` keeps it is not yet proved:
+  `tests/ref` and the specs of `tests/spec` check it, and mutants of it
+  are caught.
 - Reading the configuration and traces, TLC's text and ITF
   (`Ref/Trace.lean`), is `partial`. `ref trace`'s theorems are of the
   states it read. `tests/ref/cases` checks it.
