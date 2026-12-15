@@ -31,7 +31,7 @@ tlc2.tool.FingerprintException
 	at tlc2.value.impl.SetEnumValue.equals(SetEnumValue.java:154)
 	at tlc2.value.impl.TupleValue.equals(TupleValue.java:107)
 	at tlc2.tool.TLCStateMut.equals(TLCStateMut.java:94)
-	at tlc2.tool.impl.Tool.getState(Tool.java:3853)
+	at tlc2.tool.impl.Tool.getState(Tool.java:3855)
 	at tlc2.tool.TLCTrace.printTrace(TLCTrace.java:364)
 	at tlc2.tool.ConcurrentTLCTrace.printTrace(ConcurrentTLCTrace.java:210)
 	at tlc2.tool.ModelChecker.printTraceAndStop(ModelChecker.java:692)

@@ -29302,7 +29302,7 @@ static int search(void) {
                                      "\tat tlc2.tool.FingerprintException.getNewHead(FingerprintException.java:49)\n");
                         compare_stack(&b, succ[bad]);
                         buf_puts(&b, "\tat tlc2.tool.TLCStateMut.equals(TLCStateMut.java:94)\n"
-                                     "\tat tlc2.tool.impl.Tool.getState(Tool.java:3853)\n"
+                                     "\tat tlc2.tool.impl.Tool.getState(Tool.java:3855)\n"
                                      "\tat tlc2.tool.TLCTrace.printTrace(TLCTrace.java:364)\n"
                                      "\tat tlc2.tool.ConcurrentTLCTrace.printTrace(ConcurrentTLCTrace.java:210)\n"
                                      "\tat tlc2.tool.ModelChecker.printTraceAndStop(ModelChecker.java:692)\n"
