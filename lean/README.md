@@ -802,18 +802,18 @@ which `Ref/Spec/Models.lean` builds a model), and `den`, what an expression
 means in such a model (`Ref/Spec/Den.lean`). TLAPS proves less than the
 reference that runs assumes: it cannot prove `1 # "a"`, so a model may
 make them equal, and every claim below is made in every model of the
-axioms where the module's constants are as `ref` has them (`Wf`), and
-the configuration's model values are `Fresh`
-(`Ref/Spec/Rep.lean`): each is itself only, equal to no other value of
+axioms where the module's constants are as `ref` has them and the
+configuration's model values are `Fresh` (`Ref/Spec/Rep.lean`): each is
+itself only, equal to no other value of
 `ref`'s, as TLC has them. So a model value `=` a number, string, set or
 function is `FALSE`, and one `\in Nat` or `Int` too; TLAPS cannot prove
 it, as it cannot `1 # "a"`, but the premise is not empty: the model of
 sets has such model values (`fresh_exists`, `Ref/Spec/Fresh.lean`).
-The states `ref` finds need no such premise: each value `ref` gives a
-variable is one every model has, no function in it mapping an element
-of the model twice (`genStates_ok`, `run_ok`, `Ref/Spec/Complete.lean`),
-and so is each value a quantifier binds in a property, whose functions'
-arguments `ref proof` finds apart by `=` (`ValsApart`, `wf_of_apart`).
+Every model has each value these read (`Wf`: no function in it maps
+an element of the model twice): each the constants take, and each a
+quantifier binds in a property, whose functions' arguments `ref proof`
+finds apart by `=` (`ModOk.wf`, `ValsApart`, `wf_of_apart`), and each
+`ref` gives a variable (`genStates_ok`, `run_ok`, `Ref/Spec/Complete.lean`).
 No model tells apart every two values `ref` does: `""` is `<<>>` in
 every model, which `ref` leaves open (`not_all_wf`, `Ref/Spec/Apart.lean`),
 so a theorem that took that would say nothing.

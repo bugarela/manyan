@@ -85,6 +85,12 @@ the model has. -/
 def ValsIn (M : Model U) (ι : _root_.String → U) (R : List _root_.String) (ρ : Env) : Prop :=
   ValsOk R ρ ∧ ValsWf M ι ρ
 
+/-- Every model has the constants' values. -/
+theorem ModOk.wf {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
+    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) (h : M.Axioms) {ι : _root_.String → U}
+    (hι : M.Fresh ι) : ∀ p ∈ Γ, M.Wf ι p.2 := fun p hp =>
+  wf_of_apart h hι (mo.hΓ p hp).2.2 (mo.hΓa p hp)
+
 theorem ValsOk.wf (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {R : List _root_.String} {ρ : Env}
     (hρ : ValsOk R ρ) (ha : ValsApart ρ) : ValsWf M ι ρ := fun p hp v e => by
   obtain ⟨-, -, v', e', g, -⟩ := hρ p hp

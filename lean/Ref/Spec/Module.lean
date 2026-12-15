@@ -480,6 +480,8 @@ structure ModOk (θ : Kinds) (Γ : List (_root_.String × Val)) (defs : List (_r
     (vars S Rs : List _root_.String) : Prop where
   hv : ∀ x ∈ ["BOOLEAN", "Nat", "Int", "STRING"], x ∉ vars
   hΓ : ∀ p ∈ Γ, p.1 ∉ reserved ∧ p.1 ∉ defs.map (·.1) ∧ Ground p.2
+  /-- Each constant's functions have arguments `=` finds apart: every model has it (`ModOk.wf`). -/
+  hΓa : ∀ p ∈ Γ, p.2.apart = true
   hn : (defs.map (·.1)).Nodup
   hr : ∀ q ∈ defs, q.1 ∉ reserved ∧ ∀ p ∈ q.2.1, p ∉ reserved ∧ p ∉ Rs
   hRs : ∀ x ∈ Rs, x ∈ defs.map (·.1)

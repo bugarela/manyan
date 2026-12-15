@@ -145,7 +145,7 @@ namespace Ref
 #assert_axioms Spec.fresh_exists
 -- No model tells apart every two values ref does (`""` is `<<>>`), so no theorem takes that: a value it
 -- reads is one every model has, a function's arguments `=` finds apart (`Ref/Spec/Apart.lean`, `Ref/Spec/Equal.lean`).
-#assert_axioms Spec.Model.not_all_wf Spec.Model.wf_of_apart
+#assert_axioms Spec.Model.not_all_wf Spec.Model.wf_of_apart Spec.Model.ModOk.wf
 -- Each state ref enumerates, and each of a run its search finds, has values every model has
 -- (`Ref/Spec/Complete.lean`).
 #assert_axioms Spec.Model.genStates_ok Spec.Model.run_ok
