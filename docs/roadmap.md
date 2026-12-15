@@ -301,14 +301,28 @@ tactics fall short, a solver's answer is checked, not trusted.
 3. **Values past memory.** `vals` in a file of `-metadir`'s run
    directory (goal 2), when a model's distinct values outgrow memory.
 
-4. **The reference semantics.** In `lean/`: functions kept unevaluated
-   that a recursive function returns, `e = e'` for `e'` written
-   otherwise, and membership in sets of sets, which change `sem` itself
-   ([lean/README.md](../lean/README.md)). Each is research, not a step:
-   `\A x \in SUBSET Nat : P` has a value, so `ref`'s `unknown` stands;
-   a congruence rule for `=` breaks `Sound`'s proof or loses
-   `GenComplete`'s answers; functions kept unevaluated need a new
-   induction.
+4. **The reference semantics, every answer a theorem.** Each answer
+   of `ref` (`ref model`, `ref trace`, `ref validate`, a value) proved
+   TLA⁺'s meaning in every model of TLAPS's axioms, or saying it is not.
+   What is left is listed in [lean/README.md](../lean/README.md)
+   ("Checked, not proved"). In order of risk to a verdict:
+   1. Flattening `EXTENDS`, `INSTANCE` and `LOCAL` proved, against
+      `INSTANCE`'s meaning (Specifying Systems §17.8) added to the
+      trusted spec, reviewed before it lands.
+   2. The parser: a proved printer and parser that read back each
+      other, or modules read from SANY's syntax tree.
+   3. Reading traces (TLC's text, ITF) and the configuration.
+   4. `ref trace`'s lasso lines (`loop`, `fair`, `property`); `ref
+      validate`, `ref next` and values on standard input against `den`.
+   5. `undefined` as a theorem: two models that give the value apart.
+   6. The fragment: functions over a domain left unevaluated, operators
+      given operators, `\cdot`, `SYMMETRY`, lassos through states
+      outside a `CONSTRAINT`, `ENABLED` with a universe, TLC's and the
+      community modules' operators.
+   Not a gap: recursive operators hold where they have solutions, as
+   TLA⁺ leaves one without open; an `unknown` (several `CHOOSE`
+   witnesses, `\A x \in SUBSET Nat : P`) stands. Slow is not wrong:
+   CoffeeCan100's constant set built per state is a cost.
 
 5. **The search on every core.** The workers expand a level's states,
    but the one process merges every successor they find, in order, so

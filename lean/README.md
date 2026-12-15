@@ -982,6 +982,36 @@ What the proofs rest on but do not cover, each checked another way:
   `Model.steps_iff`), but outside the fragment `Model.check_holds_spec`
   takes the run to be one the search found. `tests/ref_model_spec.py`
   compares the distinct states and the depth with TLC's.
+- Reading modules: finding each module's file (`uses`, `Main.lean`),
+  and flattening `EXTENDS`, `INSTANCE` and `LOCAL` into one module
+  (`flattenParts`, `stdScope`, `reachable`, `Ref/Check.lean`), are
+  `partial`. The theorems are of the module flattened. `tests/ref` and
+  the specs of `tests/spec` check it, and mutants of it are caught.
+- Reading the configuration and traces, TLC's text and ITF
+  (`Ref/Trace.lean`), is `partial`. `ref trace`'s theorems are of the
+  states it read. `tests/ref/cases` checks it.
+- Printing: what `ref` prints of a value (`Val.show`, `Val.itf`) is not
+  proved to be that value. It is read back (`ref print`, `make
+  fuzz-ref`).
+- `ref validate`, `ref next` and an expression's value read on standard
+  input are proved of `ref`'s own semantics (`Model.followed_iff`,
+  `sem_agree`), not against TLAPS's `den`.
+- `undefined` and `unknown` are not theorems: no proof says that models
+  of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
+  could not have decided an `unknown`.
+- Recursive operators: where a module has them, its theorems hold
+  where each has a solution (`Solvable`). TLAPS has no recursive
+  operators, and TLA⁺ leaves one with no solution open.
+- Outside the fragment, `ref proof` says `not proved`: functions over
+  a domain left unevaluated (`[i \in Nat |-> i]`, a definition's set as
+  a domain), operators given operators that take arguments, `\cdot`,
+  `SYMMETRY`, a counterexample lasso through a state outside a
+  `CONSTRAINT`, `ENABLED` with a universe, an instance's `ENABLED` in
+  an invariant, TLC's and the community modules' operators
+  (`RandomElement`, `ToString`), and assumptions outside `Core`.
+- Lean itself: its kernel checks the proofs, and its compiler makes
+  the binary that runs. The theorems are of the definitions, not of the
+  machine code.
 
 ## What it decides
 
