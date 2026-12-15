@@ -91,12 +91,31 @@ def killed(command, directory, last):
     return run if n == last else None
 
 
+def forks(engine):
+    """Whether the engine takes workers on other machines: a build that
+    cannot fork (native Windows) refuses -coordinator."""
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+        s.close()
+        (Path(tmp) / "F.tla").write_text("---- MODULE F ----\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\n====\n")
+        (Path(tmp) / "F.cfg").write_text("INIT Init\nNEXT Next\n")
+        try:   # one that can fork waits for workers; one that cannot refuses at once
+            subprocess.run(engine + ["-coordinator", port, "F"], cwd=tmp, capture_output=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            return True
+        return False
+
+
 def main():
     os.environ["MANYAN_DIST_LEVEL"] = "1"   # every level sent to workers that join
     engine = shlex.split(sys.argv[1])
     engine[0] = str(Path(engine[0]).resolve())
+    cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1]]
+    if len(cases) < len(CASES):
+        print(f"recover: {len(CASES) - len(cases)} cases with -coordinator left out: this build cannot fork")
     passed = 0
-    for config, checkpointing, last, recovering in CASES:
+    for config, checkpointing, last, recovering in cases:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
@@ -111,8 +130,8 @@ def main():
             passed += bool(same)
             if not same:
                 print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]}" if run else f"no checkpoint {last}"))
-    print(f"recover {passed:>21}/{len(CASES)}")
-    sys.exit(passed != len(CASES))
+    print(f"recover {passed:>21}/{len(cases)}")
+    sys.exit(passed != len(cases))
 
 
 main()
