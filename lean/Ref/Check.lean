@@ -47,28 +47,39 @@ any, and below the depths a model asks them at, where they have the same
 value (`sem_mono`). -/
 def constDepth : Nat := fuel / 2
 
-/-- The sets of records `e` builds where no name is bound: not under a
-binder, `LET` or `LAMBDA`. -/
-partial def recordSets (e : Expr) : List Expr :=
-  match e with
-  | .recordSet _ => [e]
-  | .op _ args => args.flatMap recordSets
-  | .record fs => fs.flatMap fun p => recordSets p.2
-  | .except f ups => recordSets f ++ ups.flatMap fun (ks, e) => ks.flatMap recordSets ++ recordSets e
-  | .case arms other => arms.flatMap (fun (g, e) => recordSets g ++ recordSets e) ++ (other.map recordSets).getD []
+/-- The sets of records and products `e` builds where no name is bound:
+not under a binder, `LET` or `LAMBDA`. -/
+partial def setsBuilt (e : Expr) : List Expr :=
+  if e.kept then [e] else match e with
+  | .op _ args => args.flatMap setsBuilt
+  | .record fs => fs.flatMap fun p => setsBuilt p.2
+  | .except f ups => setsBuilt f ++ ups.flatMap fun (ks, e) => ks.flatMap setsBuilt ++ setsBuilt e
+  | .case arms other => arms.flatMap (fun (g, e) => setsBuilt g ++ setsBuilt e) ++ (other.map setsBuilt).getD []
   | _ => []
 
-/-- The sets of records of constant level the world's definitions build
-where no name is bound, each with its value in `c`: not in a definition
-of constant level, whose value is kept whole (`constVal`). -/
+/-- A value but a set of fewer than eight elements: of those, `v \in S`
+reads an expression's parts faster than it compares `v` with each. -/
+def large : Option Val → Option Val
+  | some (.set l) => if 8 ≤ l.length then some (.set l) else none
+  | o => o
+
+theorem large_some {o v} (h : large o = some v) : o = some v := by
+  unfold large at h; split at h
+  · split at h <;> simp_all
+  · exact h
+
+/-- The sets of records and products of constant level the world's
+definitions build where no name is bound, each with its value in `c`:
+not in a definition of constant level, whose value is kept whole
+(`constVal`); not those enumerated of fewer than eight elements (`large`). -/
 def keptSets (c : Ctx) : List (Expr × Val) :=
-  let parts (e : Expr) := if c.constE 100 [] e then [] else recordSets e
+  let parts (e : Expr) := if c.constE 100 [] e then [] else setsBuilt e
   (c.w.defs.flatMap fun | (_, .expr e []) | (_, .op [] e []) => parts e | _ => []).filterMap fun e =>
-    if c.constE 100 [] e then ((c.ev .empty [] e).toOption).map (e, ·) else none
+    if c.constE 100 [] e then (large (c.ev .empty [] e).toOption).map (e, ·) else none
 
 /-- `tie .exec w n`, the definitions of constant level evaluated once at
-depth `b`, as TLC evaluates them, and the sets of records of constant
-level they build (`keptSets`), each value the same at every depth above (`sem_mono`)
+depth `b`, as TLC evaluates them, and the sets of records and products
+of constant level they build (`keptSets`), each value the same at every depth above (`sem_mono`)
 and in every state (`tie_constE`). -/
 def constsTie (w : World) (b n : Nat) : Ctx :=
   let base := tieUp .exec w (table w.defs) (namesOf w) [] 0 (tie0 .exec w, none) b
@@ -125,7 +136,7 @@ theorem constsTie_eq (w : World) {b n : Nat} (hle : b ≤ n) : constsTie w b n =
     · next hl =>
       obtain ⟨v', ho, he⟩ := Option.map_eq_some_iff.1 he
       cases he
-      exact hv (m + 1) (Nat.le_succ_of_le hm) σ hl ho
+      exact hv (m + 1) (Nat.le_succ_of_le hm) σ hl (large_some ho)
     · cases he
   have := tieUp_eq hn hc (n - b) (b := b)
   rw [Nat.add_sub_cancel' hle] at this

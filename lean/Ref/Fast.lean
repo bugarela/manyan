@@ -2384,14 +2384,18 @@ def tie0 (O : Oracle) (w : World) : Ctx :=
 def cached (cs : List (Expr × Val)) (ρ : Env) (e : Expr) : Option Val :=
   if ρ.isEmpty then (cs.find? (·.1.same e)).map (·.2) else none
 
-/-- `f`, the values `cs` keeps for sets of records read first. (`v \in
+/-- A set a model's context may keep: of records, or a product. (`v \in
 [S -> T]` and `v \in SUBSET S` need no set: `funIn`, `subsetIn`.) -/
+def Expr.kept : Expr → Bool
+  | .recordSet _ | .op "\\X" _ => true
+  | _ => false
+
+/-- `f`, the values `cs` keeps for sets `Expr.kept` read first. -/
 def readKept (cs : List (Expr × Val)) (f : St → Env → Expr → M Val) (σ : St) (ρ : Env) (e : Expr) : M Val :=
-  match e with
-  | .recordSet _ => match cached cs ρ e with
+  if e.kept then match cached cs ρ e with
     | some v => pure v
     | none => f σ ρ e
-  | _ => f σ ρ e
+  else f σ ρ e
 
 /-- An evaluation as a value: a function returning one is called once,
 not on each evaluation as a function of three more arguments is. -/
@@ -2414,7 +2418,7 @@ theorem cached_ev {cs : List (Expr × Val)} {f : St → Env → Expr → M Val}
   show readKept cs f σ ρ e = f σ ρ e
   unfold readKept
   split
-  case h_2 => rfl
+  case isFalse => rfl
   unfold cached
   split
   · next v hv =>
