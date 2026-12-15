@@ -985,7 +985,7 @@ theorem model_invariant_violated {m : Module} {cfg : Config} (h3 : cfg.rows = []
     {x d} (h : md.ReportsInvariant x d) (hinv : ∀ e, (x, e) ∈ md.invariants → invOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) e = true) :
     ∃ e, (x, e) ∈ md.invariants ∧ ∃ (k : _root_.Nat) (p : _root_.Nat → State), ∀ (V : Type u) (M : Model V),
-      M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+      M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1020,7 +1020,7 @@ theorem model_invariant_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
     {r} (h : md.check = .ok r) {x e} (hxe : (x, e) ∈ md.invariants)
     (hinv : invOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) e = true) (hx : ∀ d, (x, d) ∉ r.invariants) :
-    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1055,7 +1055,7 @@ theorem model_deadlock_reached {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
     {d} (h : md.ReportsDeadlock d) :
     ∃ a, md.next = some a ∧ ∃ (k : _root_.Nat) (p : _root_.Nat → State), ∀ (V : Type u) (M : Model V),
-      M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) → (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
+      M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι → (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
@@ -1082,7 +1082,7 @@ theorem model_deadlock_free {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
     (hdl : md.deadlock = true) {r} (h : md.check = .ok r) (hd : r.deadlock = none) {a} (hna : md.next = some a) :
-    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1114,7 +1114,7 @@ theorem model_property_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
     {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties) :
     ∃ e, (x, e) ∈ md.properties ∧
-      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1151,7 +1151,7 @@ theorem model_property_holds_model {m : Module} {cfg : Config} (h3 : cfg.rows = 
       ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
           propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars
             (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true) →
-      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1191,7 +1191,7 @@ theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows
       ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
           propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars
             (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true) →
-      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length), M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
@@ -1306,7 +1306,7 @@ theorem model_assume_holds {m : Module} {cfg : Config} (h3 : cfg.rows = [])
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     {a : Expr} (ha : core? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs a = true)
     {n : _root_.Nat} {b : Bool} (ev : ((tie Oracle.exec w n).ev .empty [] a >>= asBool) = .ok b) :
-    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length, M.Wf ι q.2) →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
         (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →

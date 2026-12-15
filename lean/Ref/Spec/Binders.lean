@@ -24,7 +24,7 @@ def fcnStep (c : Ctx) : List (Val × Val) → Val × Val → Ref.M (List (Val ×
 
 theorem mkFcn_eq (c : Ctx) (g : List (Val × Val)) : c.mkFcn g = .fcn <$> g.foldlM (fcnStep c) [] := rfl
 
-variable (h : M.Axioms) {w : World} {n : _root_.Nat} (hι : ∀ x y, ι x = ι y → x = y)
+variable (h : M.Axioms) {w : World} {n : _root_.Nat} (hι : M.Fresh ι)
 include h hι
 
 theorem fcn_fold {c : Ctx} (hc : c = tie Oracle.exec w n) : ∀ (g out out' : List (Val × Val)),

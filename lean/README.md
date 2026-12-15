@@ -800,7 +800,12 @@ means in such a model (`Ref/Spec/Den.lean`). TLAPS proves less than the
 reference that runs assumes: it cannot prove `1 # "a"`, so a model may
 make them equal, and every claim below is made in every model of the
 axioms where the module's constants and the states are as `ref` has
-them (`Wf`).
+them (`Wf`), and the configuration's model values are `Fresh`
+(`Ref/Spec/Rep.lean`): each is itself only, equal to no other value of
+`ref`'s, as TLC has them. So a model value `=` a number, string, set or
+function is `FALSE`, and one `\in Nat` or `Int` too; TLAPS cannot prove
+it, as it cannot `1 # "a"`, but the premise is not empty: the model of
+sets has such model values (`fresh_exists`, `Ref/Spec/Fresh.lean`).
 
 `model_invariant_violated` (`Ref/Spec/Decide.lean`): where `ref model`
 reports an invariant violated, by its whole search or one cut short, a run of the specification, its initial
@@ -966,7 +971,8 @@ What the proofs rest on but do not cover, each checked another way:
 - `undefined`: TLA⁺ does not say what the value is, so any value is
   right. This covers `<<>>[1]`, `Tail(<<>>)`, `CHOOSE x \in {} : TRUE`,
   `0 ^ 0`, `1 \div 0`, a set or function TLA⁺ leaves unspecified, and
-  `1 = "a"`. TLA⁺ does not say that values of different kinds differ: a
+  `1 = "a"`, though not a model value `= "a"`, which is `FALSE`, as TLC
+  has it (`Fresh`). TLA⁺ does not say that values of different kinds differ: a
   string might be a set, so the reference that runs leaves it open,
   though the definition takes them apart, one answer TLA⁺ allows. So
   `"a" \in Nat` and `1 \in SUBSET {1}` are undefined too. A string is

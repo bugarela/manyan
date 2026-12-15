@@ -106,7 +106,7 @@ theorem envRep_vals {ι : _root_.String → U} (hW : ∀ v, Ground v → Canon v
 
 /-- What ref gives an expression of the fragment in the module, with
 values bound, at a moment its state stands for, every model gives it. -/
-theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
     {ρ : Env} (hρ : ValsOk Rs ρ)
@@ -119,7 +119,7 @@ theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y
 
 /-- What ref gives a set expression of the fragment, with values bound,
 at a moment, stands for the set every model gives it. -/
-theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
     {ρ : Env} (hρ : ValsOk Rs ρ)
@@ -132,7 +132,7 @@ theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE, with
 values bound, at a moment, every model does. -/
-theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m) (hW : ∀ v, Ground v → Canon v → M.Wf ι v)
     {ρ : Env} (hρ : ValsOk Rs ρ)
@@ -145,7 +145,7 @@ theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x
 
 /-- What ref gives an expression of the fragment in the module, at a
 moment its state stands for, every model gives it. -/
-theorem fragment_rep (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem fragment_rep (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
@@ -156,7 +156,7 @@ theorem fragment_rep (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, �
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE at a
 moment, every model does. -/
-theorem fragment_holds (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem fragment_holds (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {b : Bool}
@@ -211,7 +211,7 @@ theorem run_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
     {is} (his : md.initStates = .ok is) {k : _root_.Nat} {p : _root_.Nat → State} (h0 : p 0 ∈ is)
     (hs : ∀ i < k, ∃ ss, md.steps (p i) = .ok ss ∧ p (i + 1) ∈ ss) :
-    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, (∀ a b, ι a = ι b → a = b) →
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (∀ q ∈ Γ, M.Wf ι q.2) → M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs → (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
       (∀ i ≤ k, StateOk M ι vars (p i)) ∧ (specSys M ι Γ defs md).init (p 0) ∧
       ∀ i < k, (specSys M ι Γ defs md).step (p i) (p (i + 1)) := by

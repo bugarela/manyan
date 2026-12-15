@@ -577,7 +577,7 @@ omit h in
   | 0 | _ + 1 => rfl
 
 section
-variable {w : World} {n : _root_.Nat} (hι : ∀ x y, ι x = ι y → x = y)
+variable {w : World} {n : _root_.Nat} (hι : M.Fresh ι)
 include hι
 
 theorem eq_rep {a b : Val} {A B : U} {r : Bool} (ra : Rep M ι a A) (rb : Rep M ι b B)
@@ -834,7 +834,7 @@ theorem asBool_rep {a : Val} : ∀ b, asBool a = .ok b → M.ofVal ι a = if b t
   fun b e => by rw [asBool_ok e, ofVal_bool]
 
 section
-variable {w : World} {n : _root_.Nat} (hι : ∀ x y, ι x = ι y → x = y)
+variable {w : World} {n : _root_.Nat} (hι : M.Fresh ι)
 include h hι
 
 variable {c : Ctx} (hc : c = tie Oracle.exec w n)

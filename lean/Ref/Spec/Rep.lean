@@ -41,7 +41,14 @@ decreasing_by
     | (have := List.sizeOf_lt_of_mem h; omega)
     | (have := List.sizeOf_lt_of_mem h; rcases p with ⟨_, _⟩; simp at *; omega)
 
+/-- Model values as TLC has them: each is itself only, no other value of
+ref's, a model value or not. -/
+def Fresh : Prop := ∀ m v, M.Wf ι v → ι m = M.ofVal ι v → v = .model m
+
 variable {M ι}
+
+theorem Fresh.inj (hι : M.Fresh ι) {a b : _root_.String} (e : ι a = ι b) : a = b := by
+  have := hι a (.model b) (by rw [Wf] <;> first | trivial | nofun) (by rw [ofVal]; exact e); cases this; rfl
 
 @[simp] theorem ofVal_set (l : List Val) : M.ofVal ι (.set l) = M.enum (l.map (M.ofVal ι)) := by
   rw [ofVal]

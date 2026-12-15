@@ -549,7 +549,7 @@ action ref finds TRUE holds in every model, one it finds FALSE in none.
 The module is of the fragment (`ModOk`), its constants' values standing
 for their elements, and each of its operators has one that satisfies its
 definition (`Solvable`: so has each that does not apply itself). -/
-theorem module_sound (h : M.Axioms) {ι : _root_.String → U} (hι : ∀ x y, ι x = ι y → x = y)
+theorem module_sound (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
     {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2)
     (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)

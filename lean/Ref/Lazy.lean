@@ -289,8 +289,8 @@ theorem equal_lazy {c : Ctx} {s} (C : Val) (h : (Val.lazy s).isSet) (hs : s.infi
   unfold Ctx.equal
   rw [isFcn_of_isSet h]
   cases C
-  case lazy t => cases s <;> cases t <;> simp_all [Val.isSet, Ctx.strDiffers, Ctx.kinds, Val.isFcn, Lazy.infinite]
-  all_goals cases s <;> simp_all [Val.isSet, Ctx.strDiffers, Ctx.kinds, Val.isFcn, Lazy.infinite]
+  case lazy t => cases s <;> cases t <;> simp_all [Val.isSet, Ctx.strDiffers, Ctx.modelApart, Ctx.kinds, Val.isFcn, Lazy.infinite]
+  all_goals cases s <;> simp_all [Val.isSet, Ctx.strDiffers, Ctx.modelApart, Ctx.kinds, Val.isFcn, Lazy.infinite]
 
 theorem equal_lazy_right {c : Ctx} {s} (C : Val) (h : (Val.lazy s).isSet) (hs : s.infinite = false) :
     c.equal C (.lazy s) = if C.isSet then c.O.same (c.mem · C) (c.mem · (.lazy s))
@@ -298,8 +298,8 @@ theorem equal_lazy_right {c : Ctx} {s} (C : Val) (h : (Val.lazy s).isSet) (hs : 
   unfold Ctx.equal
   rw [isFcn_of_isSet h]
   cases C
-  case lazy t => cases s <;> cases t <;> simp_all [Val.isSet, Val.isFcn, Ctx.strDiffers, Ctx.kinds, Lazy.infinite]
-  all_goals cases s <;> simp_all [Val.isSet, Val.isFcn, Ctx.strDiffers, Ctx.kinds, Lazy.infinite]
+  case lazy t => cases s <;> cases t <;> simp_all [Val.isSet, Val.isFcn, Ctx.strDiffers, Ctx.modelApart, Ctx.kinds, Lazy.infinite]
+  all_goals cases s <;> simp_all [Val.isSet, Val.isFcn, Ctx.strDiffers, Ctx.modelApart, Ctx.kinds, Lazy.infinite]
 
 /-- `v \in S`, whether `S` is kept unevaluated or not. -/
 theorem mem_agree {c : Ctx} {A B} (hm : SameMembers c A B) (v) : Agree (c.mem v A) (c.mem v B) :=
@@ -798,6 +798,7 @@ theorem mem_emptyAt (O n v) : (tie O {} (n + 3)).mem v
   rw [h]
   cases v
   case int => simp [tie_mem, Ctx.member, bind, Except.bind, pure, Except.pure, asBool]; split <;> simp <;> omega
+  case model => rfl
   all_goals simp only [tie_mem, Ctx.member, tie_O]; rcases O.apart _ with _ | ⟨_ | _⟩ <;> rfl
 
 /-! ## Sets of sets: membership no depth decides -/
@@ -900,7 +901,7 @@ theorem equal_twin {v} (hv : Probe v) :
     Agree ((tie (.classical χ) w (n + 2)).equal v (.set y)) ((tie (.classical χ) w (n + 2)).equal v (.lazy s)) := by
   rcases hv with hv | ⟨x, rfl, hx⟩ | ⟨u, rfl, hu, hj⟩ | ⟨x, rfl, a, ha, has⟩
   · have hf := isFcn_of_isSet hs
-    cases v <;> simp [Val.atom] at hv <;> simp [Ctx.equal, Ctx.kinds, Ctx.strDiffers, Val.isFcn, Val.isSet] <;>
+    cases v <;> simp [Val.atom] at hv <;> simp [Ctx.equal, Ctx.kinds, Ctx.strDiffers, Ctx.modelApart, Val.isFcn, Val.isSet] <;>
       first | exact Agree.refl | (split <;> first | exact Agree.refl | (exfalso; cases s <;> simp_all [Val.isFcn]))
   · rw [equal_lazy_right _ hs hi, tie_O]
     simp only [Val.isSet, ite_true]

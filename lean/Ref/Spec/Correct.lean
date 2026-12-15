@@ -1879,7 +1879,7 @@ end
 end
 
 section
-variable {w : World} (hι : ∀ x y, ι x = ι y → x = y) (hw : w.defs = Δ) (hv : ∀ x ∈ ["BOOLEAN", "Nat", "Int", "STRING"], x ∉ w.vars)
+variable {w : World} (hι : M.Fresh ι) (hw : w.defs = Δ) (hv : ∀ x ∈ ["BOOLEAN", "Nat", "Int", "STRING"], x ∉ w.vars)
 include hι hw hv
 
 
@@ -2137,7 +2137,7 @@ theorem recfcn_rep {l : List Val} (hl : ∀ u ∈ l, Ground u ∧ M.Wf ι u) (hc
   rw [hS, ← hc] at this
   exact this
 
-omit hι hw hv in
+omit hw hv in
 /-- `f[x \in Nat] == IF x = 0 THEN a ELSE b`, `f` applied in `a` nowhere
 and in `b` only at `x - 1`: where ref applies the function it keeps
 unevaluated, it gives what the function `CHOOSE` picks gives, as that
@@ -2213,7 +2213,7 @@ theorem natRec_rep {a' b' : Expr} (hb : b = natIf x a' b') (hxf : x ≠ f) (pa :
     | 0, ek => simp [tie, unknown, throw, throwThe, MonadExceptOf.throw] at ek
     | j + 1, ek =>
       obtain ⟨em, -⟩ := app_lazy_ok ek
-      have hA : M.holds (M.mem A M.Nat) := by rw [ra.2.2]; exact (memRep_nat h (K := j) j (Nat.le_refl _) a true ra.1 ra.2.1 em).1 rfl
+      have hA : M.holds (M.mem A M.Nat) := by rw [ra.2.2]; exact (memRep_nat h hι (K := j) j (Nat.le_refl _) a true ra.1 ra.2.1 em).1 rfl
       rw [fix, Fcn_apply h hA]; exact rb
   exact hF k va A r ca ra ev (recfcn_app h ihLow hs hr hN hx hxR hf cb F hF k hk va A r ca ra ev)
 
@@ -3085,7 +3085,7 @@ theorem eval_rep {n N : _root_.Nat}
       subst hvf
       show Rep M ι v (M.fapply _ _)
       rw [den, h2]
-      exact natRec_rep h ihLow hs r0 (Nat.le_of_lt hN) hn.hx hn.hxR hn.hf hn.core rfl hn.hxf hn.pa hn.pb
+      exact natRec_rep h hι ihLow hs r0 (Nat.le_of_lt hN) hn.hx hn.hxR hn.hf hn.core rfl hn.hxf hn.pa hn.pb
         (Nat.le_refl _) (ev_canon ea) ra e4
     · obtain ⟨ps, hps, h1⟩ := hJ hfO
       cases ps with
@@ -3344,14 +3344,14 @@ theorem eval_set_rep {n N : _root_.Nat}
     simp only [Ctx.eval, hl, tie_w, show w.vars.contains "Nat" = false by simpa using hv "Nat" (by simp),
       Bool.false_eq_true, ↓reduceIte, Ctx.constant] at ev
     cases ev
-    rw [den, l2]; exact setRep_lazy rfl (memRep_nat h) fun _ => infinite_Nat h
+    rw [den, l2]; exact setRep_lazy rfl (memRep_nat h hι) fun _ => infinite_Nat h
   | int =>
     obtain ⟨l1, l2⟩ := hr.lookup_op (show "Int" ∈ reserved by simp [reserved]) (by decide) (by decide)
     have hl : (tie Oracle.exec w n).lookup ρ "Int" = none := by rw [lookup_eq, hw, l1]
     simp only [Ctx.eval, hl, tie_w, show w.vars.contains "Int" = false by simpa using hv "Int" (by simp),
       Bool.false_eq_true, ↓reduceIte, Ctx.constant] at ev
     cases ev
-    rw [den, l2]; exact setRep_lazy rfl (memRep_int h) fun _ => infinite_Int h
+    rw [den, l2]; exact setRep_lazy rfl (memRep_int h hι) fun _ => infinite_Int h
   | string =>
     obtain ⟨l1, l2⟩ := hr.lookup_op (show "STRING" ∈ reserved by simp [reserved]) (by decide) (by decide)
     have hl : (tie Oracle.exec w n).lookup ρ "STRING" = none := by rw [lookup_eq, hw, l1]

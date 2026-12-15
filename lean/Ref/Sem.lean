@@ -940,9 +940,10 @@ def eval (σ : St) (ρ : Env) : Expr → M Val
 def member (v : Val) : Val → M Bool
   | .set l => anyOf (l.map (c.eq v))
   | .lazy s => match s with
-    -- A value of another kind may be one, as TLA⁺ leaves open: `apart`.
-    | .nat => match v with | .int n => pure (n ≥ 0) | _ => c.O.apart "\\in Nat of a value that is not a number"
-    | .int => match v with | .int _ => pure true | _ => c.O.apart "\\in Int of a value that is not a number"
+    -- A value of another kind may be one, as TLA⁺ leaves open: `apart`;
+    -- a model value is not (`modelApart`).
+    | .nat => match v with | .int n => pure (n ≥ 0) | .model _ => pure false | _ => c.O.apart "\\in Nat of a value that is not a number"
+    | .int => match v with | .int _ => pure true | .model _ => pure false | _ => c.O.apart "\\in Int of a value that is not a number"
     | .string => match v with
       -- TLAPS has a character a pair of nibbles: of a byte
       | .str t => if t.toList.all (·.toNat < 256) then pure true
@@ -991,11 +992,18 @@ def strDiffers : Val → Val → Bool
     g.length != s.length || g.any fun (k, _) => match k with | .int i => i < 1 || s.length < i | _ => false
   | _, _ => false
 
+/-- A model value and a value of another kind, enumerated: as TLC has
+them, a model value is no other value (`Spec.Model.Fresh`). -/
+def modelApart : Val → Val → Bool
+  | .model _, .lazy _ | .lazy _, .model _ | .model _, .model _ => false
+  | .model _, _ | _, .model _ => true
+  | _, _ => false
+
 /-- `a = b` for values of different kinds, as a string and a set, which
 TLA⁺ leaves open: `apart`. A string is a function to TLAPS, so equal to
 one whose values are its characters, each the pair of its nibbles. -/
 def kinds (a b : Val) : M Bool :=
-  if strDiffers a b then pure false else
+  if strDiffers a b || modelApart a b then pure false else
   let r := c.O.apart "= between values of different kinds"
   if a.isStr && b.isFcn || b.isStr && a.isFcn then
     soft "a string and a function, which TLAPS has equal if its values are the characters" r

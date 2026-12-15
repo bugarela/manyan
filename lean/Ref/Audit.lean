@@ -20,6 +20,7 @@ import Ref.Enabled
 import Ref.Ints
 import Ref.Validate
 import Ref.Spec.Models
+import Ref.Spec.Fresh
 import Ref.Spec.Den
 import Ref.Spec.Sets
 import Ref.Spec.Rep
@@ -138,6 +139,9 @@ namespace Ref
 #assert_axioms Spec.Model.holds_eq Spec.Model.holds_not Spec.Model.holds_conj Spec.Model.holds_Ex Spec.Model.holds_All Spec.Model.emptysetEmpty
 -- It has a model, of sets built in Lean (`Ref/Spec/ZF.lean`, `Ref/Spec/Models.lean`): its axioms are consistent.
 #assert_axioms Spec.consistent
+-- The verdicts' theorems take model values `Fresh`, each itself only and no other value, as TLC has them;
+-- that model has such model values (`Ref/Spec/Fresh.lean`), so the premise is not empty.
+#assert_axioms Spec.fresh_exists
 -- Pairs, `\cup` and enumerated sets in every model (`Ref/Spec/Sets.lean`).
 #assert_axioms Spec.Model.ext Spec.Model.holds_mem_upair Spec.Model.holds_mem_union Spec.Model.holds_mem_enum Spec.Model.enum_eq_iff
 -- What ref finds equal is equal in every model (`Ref/Spec/Rep.lean`).

@@ -22,7 +22,7 @@ structure ApartSound (M : Model U) (ι : _root_.String → U) (c : Ctx) : Prop w
     c.mem v (.set l) = .ok false → ∀ u ∈ l, M.ofVal ι v ≠ M.ofVal ι u
 
 theorem kinds_strDiffers {c : Ctx} (hO : ∀ why r, c.O.apart why ≠ .ok r) {a b r} (e : c.kinds a b = .ok r) :
-    Ctx.strDiffers a b = true := by
+    (Ctx.strDiffers a b || Ctx.modelApart a b) = true := by
   unfold Ctx.kinds at e; split at e
   · assumption
   · dsimp only at e
@@ -92,6 +92,17 @@ theorem strDiffers_ne {a b : Val} (wa : M.Wf ι a) (wb : M.Wf ι b) (hd : Ctx.st
   · exact fun e => str_fcn_ne h wa (by unfold Ctx.strDiffers; exact hd) e.symm
   · cases hd
 
+omit h in
+/-- A model value and a value of another kind, enumerated, are apart where model values are fresh. -/
+theorem modelApart_ne (hι : M.Fresh ι) {a b : Val} (wa : M.Wf ι a) (wb : M.Wf ι b) (hd : Ctx.modelApart a b = true) :
+    M.ofVal ι a ≠ M.ofVal ι b := by
+  have hm : ∀ m, M.ofVal ι (.model m) = ι m := fun m => by rw [ofVal]
+  intro e
+  rcases a with _|_|_|m|_|_|_ <;> rcases b with _|_|_|m'|_|_|_ <;> simp [Ctx.modelApart] at hd <;>
+    first
+      | exact nomatch hι m _ wb ((hm m).symm.trans e)
+      | exact nomatch hι m' _ wa ((hm m').symm.trans e.symm)
+
 section
 variable {c : Ctx} (hc : EqSound c) (ha : ApartSound M ι c) (hO : ∀ why r, c.O.apart why ≠ .ok r)
 include hc ha
@@ -122,18 +133,18 @@ theorem apart_nodup {l : List Val} (gl : ∀ a ∈ l, Ground a) (wl : ∀ a ∈ 
 include hO in
 /-- What ref's `=` answers FALSE of is apart in the model. -/
 theorem equal_false {a b} (ga : Ground a) (gb : Ground b) (wa : M.Wf ι a) (wb : M.Wf ι b)
-    (hι : ∀ x y, ι x = ι y → x = y) (e : c.equal a b = .ok false) : M.ofVal ι a ≠ M.ofVal ι b := by
+    (hι : M.Fresh ι) (e : c.equal a b = .ok false) : M.ofVal ι a ≠ M.ofVal ι b := by
   cases ga <;> cases gb
   -- values of different kinds
   all_goals try (unfold Ctx.equal at e; simp [Val.isFcn, Val.isSet] at e
-                 exact strDiffers_ne h wa wb (kinds_strDiffers hO e); done)
+                 exact (Bool.or_eq_true_iff.1 (kinds_strDiffers hO e)).elim (strDiffers_ne h wa wb) (modelApart_ne hι wa wb); done)
   -- atoms
   all_goals try (unfold Ctx.equal at e; simp [pure, Except.pure] at e
                  simp only [ofVal]
                  first
                    | (intro e'; exact e (ofInt_inj h e'))
                    | (intro e'; exact e (str_inj h e'))
-                   | (intro e'; exact e (hι _ _ e'))
+                   | (intro e'; exact e (hι.inj e'))
                    | (cases ‹Bool› <;> cases ‹Bool› <;> simp_all [true_ne_false, (true_ne_false (M := M)).symm])
                  done)
   · -- sets
@@ -211,7 +222,7 @@ omit h in
 theorem exec_apart (why : _root_.String) (r : Bool) : Oracle.exec.apart why ≠ .ok r := by
   simp [Oracle.exec, undef, throw, throwThe, MonadExceptOf.throw]
 
-theorem apartSound_tie (hι : ∀ x y, ι x = ι y → x = y) (w : World) : ∀ n, ApartSound M ι (tie Oracle.exec w n)
+theorem apartSound_tie (hι : M.Fresh ι) (w : World) : ∀ n, ApartSound M ι (tie Oracle.exec w n)
   | 0 => ⟨fun _ _ _ _ _ _ e => by simp [tie] at e, fun _ _ _ _ _ _ e => by simp [tie] at e⟩
   | n + 1 =>
     have hc := eqSound_tie Oracle.exec w apart_exec n
@@ -222,7 +233,7 @@ theorem apartSound_tie (hι : ∀ x y, ι x = ι y → x = y) (w : World) : ∀ 
      fun v l gv gl wv wl e => member_false ha gv gl wv wl e⟩
 
 /-- Where ref's `=` answers of values with nothing kept unevaluated, every model agrees. -/
-theorem eq_sound (hι : ∀ x y, ι x = ι y → x = y) (w : World) (n : _root_.Nat) {a b : Val} {r : Bool}
+theorem eq_sound (hι : M.Fresh ι) (w : World) (n : _root_.Nat) {a b : Val} {r : Bool}
     (ga : Ground a) (gb : Ground b) (wa : M.Wf ι a) (wb : M.Wf ι b)
     (e : (tie Oracle.exec w n).eq a b = .ok r) : (r = true ↔ M.ofVal ι a = M.ofVal ι b) := by
   cases r
@@ -232,7 +243,7 @@ theorem eq_sound (hι : ∀ x y, ι x = ι y → x = y) (w : World) (n : _root_.
     exact feq_sound h wa wb ((eqSound_tie Oracle.exec w apart_exec n).eq a b true ga gb e).symm
 
 /-- Where ref's `\in` an enumerated set answers, every model agrees. -/
-theorem mem_sound (hι : ∀ x y, ι x = ι y → x = y) (w : World) (n : _root_.Nat) {v : Val} {l : List Val} {r : Bool}
+theorem mem_sound (hι : M.Fresh ι) (w : World) (n : _root_.Nat) {v : Val} {l : List Val} {r : Bool}
     (gv : Ground v) (gl : ∀ u ∈ l, Ground u) (wv : M.Wf ι v) (wl : ∀ u ∈ l, M.Wf ι u)
     (e : (tie Oracle.exec w n).mem v (.set l) = .ok r) :
     (r = true ↔ M.holds (M.mem (M.ofVal ι v) (M.ofVal ι (.set l)))) := by

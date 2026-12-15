@@ -633,7 +633,7 @@ theorem equal_lift_left {A B : Val} (h : Twin0 χ w m A B) {v} (hv : Probe' v) :
   | same => exact Agree.refl
   | set hy hs hi hm =>
     rcases hv with (hv | ⟨x, rfl, hx⟩ | ⟨u, rfl, hu, hj⟩ | ⟨x, rfl, a, ha, has⟩) | ⟨h, rfl, -⟩
-    · cases v <;> simp [Val.atom] at hv <;> simp [Ctx.equal, Ctx.kinds, Ctx.strDiffers, Val.isFcn, Val.isSet] <;>
+    · cases v <;> simp [Val.atom] at hv <;> simp [Ctx.equal, Ctx.kinds, Ctx.strDiffers, Ctx.modelApart, Val.isFcn, Val.isSet] <;>
         first | exact Agree.refl | (split <;> first | exact Agree.refl | (exfalso; rename_i s _; cases s <;> simp_all [Val.isFcn]))
     · exact equal_atomSets (n := m + 3) (atomSet_set (n := m + 1) hy) (atomSet_lazy hy hs hi hm)
         (atomSet_set hx) (atomSet_set hx)

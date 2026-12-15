@@ -352,3 +352,6 @@ assumption 1 not proved: L!Twice(1) is not of the fragment
 RecFcnNext
 invariant Small proved
 deadlock proved
+ModelApart
+invariant TypeOK proved
+deadlock proved
