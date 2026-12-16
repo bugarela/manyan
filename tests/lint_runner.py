@@ -1,15 +1,14 @@
 """Run the lint tests (tests/lint) on Manyan, with SANY as the oracle.
 
-usage: lint_runner.py MANYAN [--oracle SANY] [--bless] [--only SUBSTRING] [--strict] [--complete]
+usage: lint_runner.py MANYAN [--oracle SANY] [--bless] [--only SUBSTRING] [--strict]
 
 A test is NAME.tla, a module, with the modules it uses in NAME.files.
 NAME.out is the outcome `tla2sany.SANY -error-codes` gives: normalized warnings
 and lint messages (if any), followed by `OK` or `PARSE ERROR` or `SEMANTIC ERROR`
 and the semantic errors, each its location and message. Manyan's `-lint` must
 give the same outcome (exit 0 on OK, 150 on error), the same warnings and
-record-field lint messages, and SANY's errors, or the first of them: Manyan
-stops at some errors SANY goes on past (--complete asks for them all). Where
-SANY gives none (it fails within), only that there is one.
+record-field lint messages, and all of SANY's errors. Where SANY gives none
+(it fails within), only that there is one.
 
 With --oracle, SANY must give NAME.out too; --bless writes NAME.out from it.
 """
@@ -43,13 +42,6 @@ def errors(output):
     return "".join(line + "\n" for line in found)
 
 
-LOCATION = re.compile(r"^(line \d+, col \d+ to line \d+, col \d+ of module |Unknown location|In module )")
-
-
-def first_errors(actual, expected):
-    """Whether actual has the first of expected's errors, one or more, whole."""
-    a, e = actual.splitlines(), expected.splitlines()
-    return len(a) > 1 and a == e[:len(a)] and (len(a) == len(e) or bool(LOCATION.match(e[len(a)])))
 
 
 def outcome(output, code, oracle):
@@ -94,7 +86,6 @@ def main():
     parser.add_argument("--bless", action="store_true")
     parser.add_argument("--only", default="")
     parser.add_argument("--strict", action="store_true")
-    parser.add_argument("--complete", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--memory", type=int)
     args = parser.parse_args()
@@ -122,7 +113,7 @@ def main():
         expected = expected_path.read_text()
         if expected == "SEMANTIC ERROR\n":   # SANY failed within: only that there is one
             actual = actual.split("\n", 1)[0] + "\n"
-        if actual != expected and (args.complete or not first_errors(actual, expected)):
+        if actual != expected:
             notes.append("outcome differs: " + actual.replace("\n", " "))
         return path, not notes, notes, output
 
