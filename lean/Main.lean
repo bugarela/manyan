@@ -370,18 +370,21 @@ def proof (args : List String) : IO UInt32 := do
   | .error why => IO.println s!"error: {why}"
   | .ok cfg => IO.println <| answer do
     let m₀ := m
+    let cfg₀ := cfg
     let (m, cfg) ← checked mods m cfg
+    -- the overrides `checked` wrote in place, `Nat <- NatOverride`
+    let O := cfg₀.substs.filter (!cfg.substs.contains ·)
     let w ← mkWorld m cfg
     "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
-      pure (Spec.Model.assumeReport m cfg w (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)))) else do
+      pure (Spec.Model.assumeReport m cfg w (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O)) else do
     let md ← mkModel m cfg none
     match tText with
-    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1))))
+    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O))
     | some t =>
       if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)
-        (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)))) else
+        (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O)) else
       let (trace, loopTo) ← traceOf md m cfg t
-      pure (Spec.Model.traceProofReport m cfg w md trace loopTo (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1))))
+      pure (Spec.Model.traceProofReport m cfg w md trace loopTo (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O))
   pure 0
 
 

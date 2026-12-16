@@ -401,6 +401,9 @@ InstAlike
 invariant Inv proved as written
 invariant Zero proved as written
 deadlock proved as written
+NatOver
+invariant TypeOK proved as written
+deadlock proved as written
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst

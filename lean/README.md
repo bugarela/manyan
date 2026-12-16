@@ -1071,8 +1071,12 @@ What the proofs rest on but do not cover, each checked another way:
   is read as the constant `N` of `D`'s value where ref finds that
   value, of the fragment, the same in a state and a primed one
   (`substConsts?`, `worldVal?_sound`, `scopeOf_substConsts`,
-  `Ref/Spec/Consts.lean`; `tests/ref/SubstVal`); an operator `F <- G`
-  is not yet (`SubstOpen`). `ref proof` runs it, with or without a trace, on
+  `Ref/Spec/Consts.lean`; `tests/ref/SubstVal`), and so is an override
+  of an operator of the language, `Nat <- NatOverride`, which ref reads
+  as `NatOverride` written in `Nat`'s place: the module as written
+  with the constant `Nat` of that value (`overConsts?`,
+  `scopeOf_overConsts`, `Ref/Spec/Override.lean`; `tests/ref/NatOver`).
+  An operator `F <- G` is not yet (`SubstOpen`, `Seq <- LimitedSeq`). `ref proof` runs it, with or without a trace, on
   each assumption, invariant and next-state action and each expression
   of the model, and of each atom of a property and its
   fairness (`flatOk?_in`, with the values a quantifier binds above):

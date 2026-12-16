@@ -123,6 +123,7 @@ InstEnSub
 InstTwice
 ExtTwice
 InstAlike
+NatOver
 RedefInst
 DeclInst
 RedefStd
