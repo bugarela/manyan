@@ -26,6 +26,7 @@ import Ref.Spec.Den
 import Ref.Spec.Flatten
 import Ref.Spec.Order
 import Ref.Spec.InstanceFlat
+import Ref.Spec.Instances
 import Ref.Spec.Sets
 import Ref.Spec.Rep
 import Ref.Spec.Peano
@@ -247,5 +248,6 @@ namespace Ref
 -- names that mean the same keeps what an expression means.
 #assert_axioms Spec.Model.sem_reorder Spec.Model.den_rename
 #assert_axioms Spec.Model.flatten_instance Spec.Model.instance_step
+#assert_axioms Spec.Model.flatten_instances
 
 end Ref

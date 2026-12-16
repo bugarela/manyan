@@ -1030,15 +1030,17 @@ What the proofs rest on but do not cover, each checked another way:
   checker takes definitions in to keep it (`sem_reorder`,
   `Ref/Spec/Order.lean`); renaming, the step an instance takes, keeps
   an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). So
-  is flattening a module with one instance, `I == INSTANCE N WITH c <- e`
-  or `INSTANCE N WITH c <- e`, that extends only standard modules
-  (`flatten_instance`, `Ref/Spec/InstanceFlat.lean`), where `N` too
-  extends only standard
-  modules and has no instance, no `ENABLED` and no recursive
-  definition, its constants are of arity 0 and each `e` is not an
-  operator. Flattening other instances (with parameters, several, of
-  modules that extend or instantiate, operator constants, `ENABLED`)
-  and `LOCAL` is not yet proved to keep it:
+  is flattening a module that extends only standard modules, with
+  instances among its definitions, `I == INSTANCE N WITH c <- e` or
+  `INSTANCE N WITH c <- e` (`flatten_instances`,
+  `Ref/Spec/Instances.lean`; one instance, `flatten_instance`,
+  `Ref/Spec/InstanceFlat.lean`), where each `N`, with each module it
+  extends, has no instance and no `LOCAL` definition, `N` has no
+  `ENABLED` and no recursive definition, its constants are of arity 0
+  and each `e` is not an operator. Flattening other instances (with
+  parameters, of modules that instantiate, operator constants,
+  `ENABLED`), a module that extends a module of its own, and `LOCAL`
+  is not yet proved to keep it:
   `tests/ref` and the specs of `tests/spec` check it, and mutants of it
   are caught.
 - Reading the configuration and traces, TLC's text and ITF
