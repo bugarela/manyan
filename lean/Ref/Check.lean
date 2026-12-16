@@ -601,6 +601,21 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
       for x in e.uses do
         if !its.contains x && !ps.contains x && own.contains x then
           unknown s!"INSTANCE {i.module} in {m.name}, where {i.module}'s {x} is a standard module's and {m.name} has its own"
+    -- a definition this module has before an instance without a name that
+    -- gives it again: its own uses mean the instance's, which flattening
+    -- cannot keep apart, unless the two are written alike of the same names
+    let earlier := (m.defs.take i.after).map (·.1)
+    let kept (y : String) := (n.vars ++ n.consts).contains y &&
+      match (i.substs.lookup y).getD (.name y) with | .name z => z == y | _ => false
+    let added := instanceDefs i n
+    for (d, ps, e) in added.filter (earlier.contains ·.1) do
+      let used := added.any fun q => !earlier.contains q.1 && q.2.2.uses.contains d
+      let same := match m.defs.find? (·.1 == d) with
+        | some (_, ps', e') => ps == ps' && e.same e' &&
+            e.uses.all fun y => ps.contains y || kept y || !its.contains y && !own.contains y
+        | none => false
+      if used && !same then
+        unknown s!"INSTANCE {i.module} in {m.name}, which has {d} already: {i.module}'s definitions use its own {d}"
   pure { out with defs := out.defs ++ mine, arities := given ++ out.arities }
 
 /-- `m` with each parameter named as one of its definitions, as

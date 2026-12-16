@@ -92,7 +92,10 @@ gives it, or declares one such an instance gives (`RedefStd`,
 `RedefInst`, `DeclInst`), or binds (a parameter, a quantifier's, a
 `LET`'s) a name in scope where it does (`BindVar`, `PropShadow`). An instance without a name that gives a name
 the module has already gives nothing: SANY warns, and keeps the earlier
-(`InstEarlier`); `modSem` does not yet, and takes the instance's. `I!D` is `D` with the
+(`InstEarlier`); `modSem` does not yet, and takes the instance's. Where the
+instance's own definitions use the one it gives again, they mean its
+own (TLC), which flattening cannot keep apart: `unknown` unless the two
+are written alike (`InstOwn`). `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 `I(k) == INSTANCE N WITH v <- e` with `p` for `k`. A standard
 module's operator `N` uses is `unknown` where the instancing module

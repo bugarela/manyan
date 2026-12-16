@@ -1,0 +1,1 @@
+unknown: INSTANCE InstOwnN in InstOwn, which has Foo already: InstOwnN's definitions use its own Foo

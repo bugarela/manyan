@@ -370,6 +370,8 @@ InstEarlier
 invariant I2 proved
 invariant I7 proved
 deadlock proved
+InstOwn
+unknown: INSTANCE InstOwnN in InstOwn, which has Foo already: InstOwnN's definitions use its own Foo
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst
