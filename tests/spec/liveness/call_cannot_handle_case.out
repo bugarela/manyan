@@ -1,0 +1,2 @@
+Error: TLC cannot handle the temporal formula line 10, col 21 to line 10, col 22 of module call_cannot_handle_case
+exit 255

@@ -32079,6 +32079,24 @@ static Value *stateless_value(Expr *e, Ctx c) {
 }
 
 /* The formula e (negated when neg) in negation normal form. */
+/* A call's body, d's, as TLC expands it (Liveness.astToLiveAppl): any error
+   within, its own or a formula it cannot handle there, is the call's, a
+   temporal formula it cannot handle; the outermost call's. A RECURSIVE
+   operator's goes on as it is. */
+static TF *to_tf_call(Expr *call, Def *d, Expr *body, Ctx at, int neg) {
+    if (d->recursive) return to_tf(body, at, neg);
+    EvalState es = eval_save();
+    sigjmp_buf here;
+    handler = &here;
+    if (sigsetjmp(here, 0)) {
+        eval_restore(es);
+        cannot_handle(call, NULL);
+    }
+    TF *t = to_tf(body, at, neg);
+    eval_restore(es);
+    return t;
+}
+
 static TF *to_tf(Expr *e, Ctx c, int neg) {
     if (e->kind == X_LET) return to_tf(e->args[0], let_env(e, c), neg);
     int level = level_in(e, c);
@@ -32096,7 +32114,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
         Def *d = e->def->replacement ? e->def->replacement : e->def;
         if (d->kind != D_OP || d->native) break;
         deeper();
-        TF *t = to_tf(d->body, call_ctx(d, d->local == 2 ? env_find(c.env, d)->ctx_env : NULL, c.inst, e->args, c), neg);
+        TF *t = to_tf_call(e, d, d->body, call_ctx(d, d->local == 2 ? env_find(c.env, d)->ctx_env : NULL, c.inst, e->args, c), neg);
         eval_depth--;
         return t;
     }
@@ -32105,7 +32123,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
         Def *d = param_op(e, c, &at);
         if (!d) break;
         deeper();
-        TF *t = to_tf(d->body, at, neg);
+        TF *t = to_tf_call(e, d, d->body, at, neg);
         eval_depth--;
         return t;
     }
