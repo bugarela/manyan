@@ -425,10 +425,13 @@ workers (`tests/distributed.py`). Left, in order:
 2. **A partitioned fingerprint set.** Each worker owning the
    fingerprints of a range, so neither the coordinator nor each worker
    holds them all, and a worker's successors go to their owners.
-3. **Simulation and liveness** with workers that join: a simulation's
-   behaviors drawn on many machines from one seed's arils, and the
-   behavior graph's edges sent back with the states. (`-checkpoint` and
-   `-recover` work with them since 0.29.0.)
+3. **Liveness** with workers that join: the behavior graph's edges sent
+   back with the states. (`-checkpoint` and `-recover` work with them
+   since 0.29.0.) Not simulation, by decision (December 2026): one
+   process draws each behavior from where the last one's draws ended, a
+   point known only as it ends, so behaviors drawn on many machines are
+   not one process's, as "What stays" requires; TLC's workers each draw
+   from a stream of their own.
 
 Pulling an RPC or cluster framework into the core breaks the one C file,
 no dependencies rule: the workers use plain POSIX sockets, behind
