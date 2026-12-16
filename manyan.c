@@ -12067,7 +12067,9 @@ static Value *bound_value(Bound *b, Ctx c) {
 static Value *bound_set(Bound *b, Ctx c) { return enumerate(bound_value(b, c)); }
 
 /* As TLC, the sets are enumerated first, and the first variable varies
-   fastest. */
+   fastest; but where one is empty there is no binding, and the sets after
+   it are not evaluated: a \in {}, b \in S binds nothing whatever S is,
+   where TLC reports an error S has. */
 static int for_bindings(Bound *bs, int nb, Ctx c, BindFn fn, void *data) {
     if (nb == 1 && bs[0].n == 1 && !bs[0].tuple) {
         /* x \in S, the common case; an interval, as TLC, one by one, once

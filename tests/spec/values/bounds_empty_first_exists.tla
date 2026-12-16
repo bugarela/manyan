@@ -1,0 +1,11 @@
+---- MODULE bounds_empty_first_exists ----
+\* semantics: TLC evaluates each bound's set before it binds any, and reports the second set's error
+\* \E a \in {}, b \in S : P is FALSE whatever S is, as its definition by \A or \E of a \in {}
+\* says: the first set is empty, so no binding needs S.
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0 /\ \E a \in {}, b \in [i \in {1} |-> {2}][3] : TRUE
+Next == x' = x
+====
+INIT Init
+NEXT Next

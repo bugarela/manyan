@@ -773,6 +773,10 @@ Not supported, by decision, each for the reason given:
   TLC's reinforcement learning simulation, which a Java property turns
   on and which learns by TLC's fingerprints. `_POSSIBLE` is not read
   with `-symbolic`.
+- an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
+  is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
+  is, as their definitions say, where TLC evaluates `S` first and reports
+  its error. Manyan stops at the empty set, as `ref` decides.
 - TLC's check of a temporal property under `SYMMETRY` or a `VIEW`: from
   a state its graph keeps one step to each state kept, the first its
   table holds, so where a violation takes another step to it, TLC misses
