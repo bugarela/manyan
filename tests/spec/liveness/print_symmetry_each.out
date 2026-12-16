@@ -1,0 +1,14 @@
+Warning: Declaring symmetry during liveness checking is dangerous. It might cause TLC to miss violations of the stated liveness properties. Please check liveness without symmetry defined.
+(Use the -nowarning option to disable this warning.)
+(a :> 0 @@ b :> 0)
+Finished computing initial states: 1 distinct state generated.
+(a :> 1 @@ b :> 0)
+(a :> 0 @@ b :> 1)
+(a :> 0 @@ b :> 0)
+(a :> 1 @@ b :> 1)
+(a :> 1 @@ b :> 0)
+(a :> 1 @@ b :> 1)
+Model checking completed. No error has been found.
+4 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 0

@@ -17931,6 +17931,14 @@ static Value *view_of(Value **st, int64_t level) {
     return v;
 }
 
+/* A state's values as a key: equal states have equal keys, as their
+   fingerprints have without symmetry or a view. */
+static uint64_t state_key(Value **st) {
+    uint64_t h = fp_polys[fp_poly];
+    for (int i = 0; i < nvars; i++) h = fp_value(h, st[i]);
+    return h;
+}
+
 /* TLC's fingerprint of a state at level: its view's, else its variables'
    in turn, of the least of its permutations under symmetry. */
 static uint64_t tlc_state_fp(Value **st, int64_t level) {
@@ -32719,16 +32727,17 @@ static int real_emit(void) {
     return 0;
 }
 
-/* The successors of s by the n actions from a generated again, into
-   real_found, in the arena's region the caller opens. */
-static void generate_again(int s, int a, int n) {
+/* The successors of the state of values cur by the n actions from a
+   generated again, into real_found, in the arena's region the caller
+   opens. */
+static void generate_again(Value **cur, int a, int n) {
     Value **saved_cur = cur_state, **saved_next = next_state, **saved_target = gen_target;
     int (*saved_emit)(void) = gen_emit;
     Value **st = NEWN(Value *, nvars);
     real_found = (List){0};   /* its storage is the arena's */
     gen_emit = real_emit;
     gen_target = st;
-    cur_state = state_values(s);
+    cur_state = cur;
     for (int k = a; k < a + n; k++) {
         memset(st, 0, sizeof(Value *) * (size_t)nvars);
         next_state = st;
@@ -32745,7 +32754,7 @@ static Successors *real_successors(int s) {
     arena = &scratch_arena;   /* the successors are dropped once their atoms are known */
     Region *region = region_open();
     reprinting = 1;
-    generate_again(s, 0, nactions);
+    generate_again(state_values(s), 0, nactions);
     reprinting = quiet;
     int n = real_found.n;
     uint64_t *fp = xcalloc((size_t)n + 1, sizeof(uint64_t));
@@ -32781,6 +32790,16 @@ static void tnodes_check_all(void) {
             tnode_admits(t, s);
 }
 
+/* Whether s's real step k, s stuttering if k is -1, satisfies tableau
+   node n's actions. */
+static int real_step_admits(int n, int s, Successors *r, int k) {
+    for (int i = 0; i < tnodes[n].nlits; i++) {
+        TF *t = tnodes[n].lits[i];
+        if (t->action && !(k < 0 ? atom_holds_on(t, s, state_values(s)) : (r->holds[(size_t)k * (size_t)natoms + (size_t)t->index] == 2) != t->neg)) return 0;
+    }
+    return 1;
+}
+
 /* Whether the step from s to `to`, the state graph's step e of s if e
    is not negative, can satisfy tableau node n's actions: under symmetry
    or a view, some step of s to a state with to's fingerprint, or s
@@ -32794,15 +32813,8 @@ static int tnode_step(int n, int s, int e, int to) {
         return 1;
     }
     Successors *r = real_successors(s);
-    for (int k = -1; k < r->n; k++) {
-        if (k < 0 ? to != s : r->fp[k] != state_fp(to)) continue;
-        int ok = 1;
-        for (int i = 0; i < tnodes[n].nlits && ok; i++) {
-            TF *t = tnodes[n].lits[i];
-            ok = !t->action || (k < 0 ? atom_holds_on(t, s, state_values(s)) : (r->holds[(size_t)k * (size_t)natoms + (size_t)t->index] == 2) != t->neg);
-        }
-        if (ok) return 1;
-    }
+    for (int k = -1; k < r->n; k++)
+        if ((k < 0 ? to == s : r->fp[k] == state_fp(to)) && real_step_admits(n, s, r, k)) return 1;
     return 0;
 }
 
@@ -32984,20 +32996,20 @@ static void tlc_fps_fill(void) {
 static int *order_slot, order_cap, *order_used, *order_pend, order_ncap;   /* slot: all -1 between calls; used: the slots taken */
 static int *live_orders, nlive_orders;   /* with workers, the order of each expanded state's steps, its own from live_order_at[s] */
 static size_t *live_order_at;
-/* The steps e of state s, edge n its stuttering one if stutter is set, in
-   the order TLC's table of them holds the successors: by its fingerprint's
-   slot, probing linearly, after the successors, the state itself. A node
-   TLC adds once its state is expanded takes the stuttering step first,
-   then the others as the actions make them; its simulator's take them so
-   with the stuttering step first unless an action makes it. */
-static void tlc_order(int s, const int *edges, int n, int stutter, int *order) {
-    int len = succ_table_size(s), count = 0;
+/* TLC's table of a state's successors (SetOfStates), of length len, put
+   the n successors of fingerprints fps[edges[2 * e]], but those of a
+   state already in it (dup), then the state itself, of fingerprint self,
+   if stutter is set: the puts in the order of their slots, probing
+   linearly, a full table grown first, the state itself n. The length it
+   grew to. */
+static int tlc_table(int len, const uint64_t *fps, const int *edges, int n, uint64_t self, int stutter, const char *dup, int *order) {
+    int count = 0;
     if (n + 1 > order_ncap) {
         order_ncap = n + 1;
         order_used = xrealloc(order_used, sizeof(int) * (size_t)order_ncap);
         order_pend = xrealloc(order_pend, sizeof(int) * (size_t)order_ncap);
     }
-    for (int e = 0; e <= n; e++) {   /* the last put the state itself, already in if a step is to it */
+    for (int e = 0; e <= n; e++) {
         int npend = 0;
         if (count >= len / 2) {   /* TLC's grow: the old slots in order, put again */
             qsort(order_used, (size_t)count, sizeof(int), cmp_int);
@@ -33005,14 +33017,14 @@ static void tlc_order(int s, const int *edges, int n, int stutter, int *order) {
             len = 2 * len + 1;
             count = 0;
         }
-        if (e < n || stutter) order_pend[npend++] = e;
+        if (e < n ? !dup || !dup[e] : stutter) order_pend[npend++] = e;
         if (len > order_cap) {
             order_slot = xrealloc(order_slot, sizeof(int) * (size_t)len);
             for (int i = order_cap; i < len; i++) order_slot[i] = -1;
             order_cap = len;
         }
         for (int i = 0; i < npend; i++) {
-            int x = order_pend[i], at = (int)((uint32_t)tlc_fps[x < n ? edges[2 * x] : s] & 0x7fffffff) % len;
+            int x = order_pend[i], at = (int)((uint32_t)(x < n ? fps[edges[2 * x]] : self) & 0x7fffffff) % len;
             while (order_slot[at] >= 0) at = (at + 1) % len;
             order_slot[at] = x;
             order_used[count++] = at;
@@ -33020,6 +33032,17 @@ static void tlc_order(int s, const int *edges, int n, int stutter, int *order) {
     }
     qsort(order_used, (size_t)count, sizeof(int), cmp_int);
     for (int i = 0; i < count; i++) order[i] = order_slot[order_used[i]], order_slot[order_used[i]] = -1;
+    return len;
+}
+
+/* The steps e of state s, edge n its stuttering one if stutter is set, in
+   the order TLC's table of them holds the successors: after the
+   successors, it puts the state itself, already in if a step is to it. A
+   node TLC adds once its state is expanded takes the stuttering step
+   first, then the others as the actions make them; its simulator's take
+   them so with the stuttering step first unless an action makes it. */
+static void tlc_order(int s, const int *edges, int n, int stutter, int *order) {
+    tlc_table(succ_table_size(s), tlc_fps, edges, n, tlc_fps[s], stutter, NULL, order);
 }
 
 static void succ_order(int p, const int *edges, int n, int stutter, int *order) {
@@ -33165,14 +33188,16 @@ static int nfair_rest;
 
 static int fair_enabled(Fair *f, int s) { return holds_in(f->enabled, f->c, state_values(s), next_state); }
 
-/* Whether a step of s to `to` is one of f's action: under symmetry or a
-   view, as tnode_step, some step of s to a state with to's fingerprint. */
-static int fair_step(Fair *f, int s, int to) {
+/* Whether a step of s to `to`, from tableau node n, is one of f's
+   action: under symmetry or a view, some step of s to a state with to's
+   fingerprint that is, and satisfies n's actions as tnode_step does, the
+   same step both (another would make a cycle no behavior takes). */
+static int fair_step(Fair *f, int s, int to, int n) {
     if (to == STUTTER) return 0;
     if (!nsymmetry && !view_expr) return holds_in(f->step, f->c, state_values(s), state_values(to));
     Successors *r = real_successors(s);
     for (int k = 0; k < r->n; k++)
-        if (r->fp[k] == state_fp(to) && r->fair[(size_t)k * (size_t)nfairs + (size_t)(f - fairs)]) return 1;
+        if (r->fp[k] == state_fp(to) && r->fair[(size_t)k * (size_t)nfairs + (size_t)(f - fairs)] && real_step_admits(n, s, r, k)) return 1;
     return 0;
 }
 
@@ -33366,7 +33391,7 @@ static TF *live_negated;   /* the negated property being checked */
    step of its action, or for weak fairness one where it is disabled. */
 static int fair_edge(int f, int p, int k) {
     int to = pnode_act(&pnodes[p], k) == STUTTER ? STUTTER : pnodes[pnodes[p].succ[k]].state;
-    return fair_step(&fairs[f], pnodes[p].state, to) || (!fairs[f].strong && !fair_enabled(&fairs[f], pnodes[p].state));
+    return fair_step(&fairs[f], pnodes[p].state, to, pnodes[p].tnode) || (!fairs[f].strong && !fair_enabled(&fairs[f], pnodes[p].state));
 }
 
 static int accept_component(int *nodes, int n) {
@@ -33394,7 +33419,7 @@ static int accept_component(int *nodes, int n) {
         for (int i = 0; i < n && !step; i++)
             for (int k = 0; k < pnodes[nodes[i]].nsucc && !step; k++)
                 if (in_set(nodes, n, pnodes[nodes[i]].succ[k]))
-                    step = fair_step(fr, pnodes[nodes[i]].state, pnode_act(&pnodes[nodes[i]], k) == STUTTER ? STUTTER : pnodes[pnodes[nodes[i]].succ[k]].state);
+                    step = fair_step(fr, pnodes[nodes[i]].state, pnode_act(&pnodes[nodes[i]], k) == STUTTER ? STUTTER : pnodes[pnodes[nodes[i]].succ[k]].state, pnodes[nodes[i]].tnode);
         if (step) continue;
         for (int i = 0; i < n; i++) {
             if (fair_enabled(fr, pnodes[nodes[i]].state)) enabled_any = 1;
@@ -34494,33 +34519,34 @@ static int tlc_meets(int g, int s, int t) {
 }
 
 /* TLC meeting state s, expanded already (up to s0), with tableau node t
-   anew: it evaluates s's conditions, and the literals of each node after
+   anew, as the state of values v, s itself or under symmetry or a view a
+   state with its fingerprint: it evaluates v's conditions, and the literals of each node after
    t on s and on each successor it generates again, action by action, as
    it meets them, the actions printing again. A node after t with nothing
    left to do met on s is a finite counterexample, where an error model
    has no conditions: TLC returns there. */
-static void tlc_again(int g, int s, int t, int s0) {
+static void tlc_again(int g, int s, Value **v, int t, int s0) {
     LiveGroup *x = &print_groups[g];
     Ints next = x->next[t];
-    for (int i = 0; i < x->st.n; i++) eval_live(x->st.v[i], state_values(s), NULL);
-    for (int i = 0; i < x->act.n && next.n; i++) eval_live(x->act.v[i], state_values(s), state_values(s));
+    for (int i = 0; i < x->st.n; i++) eval_live(x->st.v[i], v, NULL);
+    for (int i = 0; i < x->act.n && next.n; i++) eval_live(x->act.v[i], v, v);
     for (int k = 0; k < next.n; k++) {
         int u = next.v[k];
-        if (!lits_hold(x->tab[u], state_values(s))) continue;
+        if (!lits_hold(x->tab[u], v)) continue;
         if (x->accepts[u] && x->empty && !tlc_cut) { tlc_cut = 1; return; }
-        if (tlc_meets(g, s, u)) tlc_again(g, s, u, s0);
+        if (tlc_meets(g, s, u)) tlc_again(g, s, v, u, s0);
     }
     for (int a = 0; a < nactions; a++) {
         Region *region = region_open();
-        generate_again(s, a, 1);
+        generate_again(v, a, 1);
         List found = real_found;
         for (int j = 0; j < found.n; j++) {
             Value **st = (Value **)found.v[j];
-            if (check_list(constraints, nconstraints, st) >= 0 || check_actions(action_constraints, naction_constraints, state_values(s), st) >= 0) continue;
-            for (int i = 0; i < x->act.n; i++) eval_live(x->act.v[i], state_values(s), st);
+            if (check_list(constraints, nconstraints, st) >= 0 || check_actions(action_constraints, naction_constraints, v, st) >= 0) continue;
+            for (int i = 0; i < x->act.n; i++) eval_live(x->act.v[i], v, st);
             int to = fp_find(fingerprint(st, state_depth(s) + 1));
             for (int k = 0; k < next.n; k++)
-                if (lits_hold(x->tab[next.v[k]], st) && to >= 0 && tlc_meets(g, to, next.v[k]) && to <= s0) tlc_again(g, to, next.v[k], s0);
+                if (lits_hold(x->tab[next.v[k]], st) && to >= 0 && tlc_meets(g, to, next.v[k]) && to <= s0) tlc_again(g, to, st, next.v[k], s0);
         }
         region_close(region);
     }
@@ -34528,29 +34554,29 @@ static void tlc_again(int g, int s, int t, int s0) {
 
 /* What TLC evaluates as it adds state s0, just expanded, to group g's
    graph, its m successors succ in the order its table holds them, s0
-   among them: its formulas on each step, and on s0; each tableau node's
+   among them, of values v (-1 a state not kept): its formulas on each step, and on s0; each tableau node's
    literals on each successor; then, for each node it has met s0 with,
    each successor with each node after it, consistent, met anew, and taken
    again if expanded. */
 static unsigned char *consistent;
 static size_t consistent_cap;
 
-static void tlc_add(int g, int s0, const int *succ, int m) {
+static void tlc_add(int g, int s0, const int *succ, Value ***v, int m) {
     LiveGroup *x = &print_groups[g];
     for (int k = 0; k < m; k++)
-        for (int i = 0; i < x->act.n; i++) eval_live(x->act.v[i], state_values(s0), state_values(succ[k]));
+        for (int i = 0; i < x->act.n; i++) eval_live(x->act.v[i], state_values(s0), v[k]);
     for (int i = 0; i < x->st.n; i++) eval_live(x->st.v[i], state_values(s0), NULL);
     if (!x->ntab) return;
     size_t need = (size_t)x->ntab * (size_t)m;
     if (need > consistent_cap) consistent = xrealloc(consistent, consistent_cap = need);
     for (int u = 0; u < x->ntab; u++)
-        for (int k = 0; k < m; k++) consistent[(size_t)u * (size_t)m + (size_t)k] = (unsigned char)lits_hold(x->tab[u], state_values(succ[k]));
+        for (int k = 0; k < m; k++) consistent[(size_t)u * (size_t)m + (size_t)k] = (unsigned char)lits_hold(x->tab[u], v[k]);
     for (int i = 0, n = tlc_nodes(g, s0)->n; i < n; i++) {   /* the nodes it has, not those it meets now */
         Ints next = x->next[tlc_nodes(g, s0)->v[i]];
         for (int k = 0; k < m; k++)
             for (int j = 0; j < next.n; j++)
-                if (consistent[(size_t)next.v[j] * (size_t)m + (size_t)k] && tlc_meets(g, succ[k], next.v[j]) && succ[k] <= s0)
-                    tlc_again(g, succ[k], next.v[j], s0);
+                if (consistent[(size_t)next.v[j] * (size_t)m + (size_t)k] && succ[k] >= 0 && tlc_meets(g, succ[k], next.v[j]) && succ[k] <= s0)
+                    tlc_again(g, succ[k], v[k], next.v[j], s0);
     }
 }
 
@@ -34558,6 +34584,47 @@ static void tlc_add(int g, int s0, const int *succ, int m) {
    initial states to each first with the initial nodes they have; on a
    finite counterexample it stops, as the search does. */
 static int *tlc_succ, tlc_succ_cap;   /* a state's successors, in the order TLC's table holds them */
+static Value ***tlc_vals;               /* and their values */
+
+/* Under symmetry or a view, TLC's table holds the successors s's actions
+   make, but those the model leaves out and one of two equal, then s: as
+   they are, not the states kept with their fingerprints (-1 if none). Its
+   multiplier grows as a state's successors grow the table. Into tlc_succ
+   and tlc_vals, generated again quietly; their number. */
+static int print_mult = 1;
+static int tlc_real_succ(int s) {
+    int quiet = reprinting;
+    reprinting = 1;
+    generate_again(state_values(s), 0, nactions);
+    reprinting = quiet;
+    List found = real_found;
+    int n = found.n + 1, c = 0, self = 0;
+    if (n > tlc_succ_cap) tlc_succ = xrealloc(tlc_succ, sizeof(int) * (size_t)(tlc_succ_cap = n));
+    tlc_vals = xrealloc(tlc_vals, sizeof(Value **) * (size_t)tlc_succ_cap);
+    Value ***v = NEWN(Value **, n);
+    int *at = NEWN(int, n), *pairs = NEWN(int, 2 * n), *order = NEWN(int, n);
+    uint64_t *fps = NEWN(uint64_t, n), *same = NEWN(uint64_t, n), key = state_key(state_values(s));
+    char *dup = NEWN(char, n);
+    for (int k = 0; k < found.n; k++) {
+        Value **st = (Value **)found.v[k];
+        if (check_list(constraints, nconstraints, st) >= 0 || check_actions(action_constraints, naction_constraints, state_values(s), st) >= 0) continue;
+        uint64_t h = state_key(st);
+        v[c] = st, same[c] = h, dup[c] = 0, pairs[2 * c] = c;
+        for (int i = 0; i < c && !dup[c]; i++) dup[c] = same[i] == h;
+        self |= h == key;
+        fps[c] = tlc_state_fp(st, state_depth(s) + 1);
+        at[c++] = fp_find(fingerprint(st, state_depth(s) + 1));
+    }
+    v[c] = state_values(s), at[c] = s;
+    int len = 16 * print_mult;
+    if (tlc_table(len, fps, pairs, c, tlc_fps[s], !self, dup, order) > len) print_mult++;
+    int m = 0;
+    for (int k = 0; k < c; k++) m += !dup[k];
+    m += !self;
+    for (int k = 0; k < m; k++) tlc_succ[k] = at[order[k]], tlc_vals[k] = v[order[k]];
+    return m;
+}
+
 static __attribute__((noinline)) void live_print_state(int s) {
     if (tlc_cut) return;
     EvalState saved = eval_save();
@@ -34573,15 +34640,23 @@ static __attribute__((noinline)) void live_print_state(int s) {
                         if (lits_hold(print_groups[g].tab[print_groups[g].init[u]], state_values(i))) tlc_meets(g, i, print_groups[g].init[u]);
         }
         atoms_quiet = 0;
-        Edges *r = &state_edges[s];
-        int m = r->nedges + 1, self = 0;   /* the steps, the last stuttering */
-        if (m > tlc_succ_cap) tlc_succ = xrealloc(tlc_succ, sizeof(int) * (size_t)(tlc_succ_cap = m));
-        for (int e = 0; e < m; e++) tlc_succ[e] = e;
-        for (int e = 0; e < r->nedges; e++) self |= r->edges[2 * e] == s;
         if (ntlc_fps < nstates) tlc_fps_fill();
-        tlc_order(s, r->edges, r->nedges, !self, tlc_succ);
-        for (int k = 0; k < m - self; k++) tlc_succ[k] = tlc_succ[k] < r->nedges ? r->edges[2 * tlc_succ[k]] : s;
-        for (int g = 0; g < nprint_groups && !tlc_cut; g++) tlc_add(g, s, tlc_succ, m - self);
+        Region *region = region_open();
+        int m;
+        if (nsymmetry || view_expr) m = tlc_real_succ(s);
+        else {
+            Edges *r = &state_edges[s];
+            int self = 0;
+            m = r->nedges + 1;   /* the steps, the last stuttering */
+            if (m > tlc_succ_cap) tlc_succ = xrealloc(tlc_succ, sizeof(int) * (size_t)(tlc_succ_cap = m));
+            tlc_vals = xrealloc(tlc_vals, sizeof(Value **) * (size_t)tlc_succ_cap);
+            for (int e = 0; e < r->nedges; e++) self |= r->edges[2 * e] == s;
+            tlc_order(s, r->edges, r->nedges, !self, tlc_succ);
+            m -= self;
+            for (int k = 0; k < m; k++) tlc_succ[k] = tlc_succ[k] < r->nedges ? r->edges[2 * tlc_succ[k]] : s, tlc_vals[k] = state_values(tlc_succ[k]);
+        }
+        for (int g = 0; g < nprint_groups && !tlc_cut; g++) tlc_add(g, s, tlc_succ, tlc_vals, m);
+        region_close(region);
         if (tlc_cut) exit_requested = 1;
     }
     else error_reset();   /* the search, or the check after, meets it */

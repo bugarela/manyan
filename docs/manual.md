@@ -850,11 +850,6 @@ application".
 
 Known gaps, not decisions, each to be closed:
 
-- Under symmetry, TLC evaluates a temporal property's conditions on
-  each successor a state's actions make, and generates again from the
-  successor itself, where Manyan takes the states it keeps, one of each
-  symmetry class: what they print shows fewer times, with those states'
-  values.
 - In a simulation, a temporal property's conditions print where Manyan
   evaluates them on the behavior's product, not each time TLC's
   simulator does.
