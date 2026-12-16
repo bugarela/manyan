@@ -117,4 +117,5 @@ InstEarlier
 RedefInst
 DeclInst
 RedefStd
+BindVar
 FwdSelf

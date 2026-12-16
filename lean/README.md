@@ -87,7 +87,8 @@ instance before it writes it, or one in itself that `RECURSIVE` does not
 declare, or that defines or declares a name twice, again after what it
 extends gives it, or (a definition) after an instance without a name
 gives it, or declares one such an instance gives (`RedefStd`,
-`RedefInst`, `DeclInst`). An instance without a name that gives a name
+`RedefInst`, `DeclInst`), or binds (a parameter, a quantifier's, a
+`LET`'s) a name in scope where it does (`BindVar`, `PropShadow`). An instance without a name that gives a name
 the module has already gives nothing: SANY warns, and keeps the earlier
 (`InstEarlier`); `modSem` does not yet, and takes the instance's. `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of

@@ -935,6 +935,8 @@ structure Module where
   arities : List (String × Nat) := []   -- of the constants declared Op(_, _)
   /-- The names of its `LOCAL` definitions. -/
   locals : List String := []
+  /-- Of each constant and variable, how many definitions are before it. -/
+  declAt : List (String × Nat) := []
   /-- Its definitions as read (`lower`), whose parts `D!p` names (`select`). -/
   surface : List (String × List String × Expr) := []
 
@@ -986,6 +988,7 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         -- it, and those inside it, have what this module has before it
         let within (n : Module) : Module :=
           { n with extends_ := m.extends_ ++ n.extends_, consts := m.consts ++ n.consts, vars := m.vars ++ n.vars,
+                   declAt := m.declAt ++ n.declAt.map fun (x, k) => (x, m.defs.length + k),
                    defs := m.defs ++ n.defs, surface := m.surface ++ n.surface,
                    instances := m.instances ++ n.instances.map fun i => { i with after := m.defs.length + i.after } }
         let n := within n
@@ -996,8 +999,12 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
     | .id "CONSTANT" | .id "CONSTANTS" =>
       let _ ← next
       let ds ← decls
-      m := { m with consts := m.consts ++ ds.map (·.1), arities := m.arities ++ ds.filter (·.2 > 0) }
-    | .id "VARIABLE" | .id "VARIABLES" => let _ ← next; m := { m with vars := m.vars ++ (← names) }
+      m := { m with consts := m.consts ++ ds.map (·.1), arities := m.arities ++ ds.filter (·.2 > 0),
+                    declAt := m.declAt ++ ds.map (·.1, m.defs.length) }
+    | .id "VARIABLE" | .id "VARIABLES" =>
+      let _ ← next
+      let xs ← names
+      m := { m with vars := m.vars ++ xs, declAt := m.declAt ++ xs.map (·, m.defs.length) }
     | .id "ASSUME" | .id "ASSUMPTION" | .id "AXIOM" =>
       let _ ← next
       if (← peek 1) == .sym "==" then   -- ASSUME A == e defines A, as THEOREM does

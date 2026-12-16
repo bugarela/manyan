@@ -343,8 +343,7 @@ property Always proved
 property Stuck proved
 property Never proved
 PropShadow
-deadlock proved
-property Shadow proved
+undefined: CanStep, which Shadow binds where PropShadow has it already
 LocalInst
 assumption 1 proved
 assumption 2 proved
@@ -377,5 +376,7 @@ DeclInst
 undefined: G, which DeclInst declares and has from INSTANCE InstEarlierN
 RedefStd
 undefined: Len, which RedefStd has from Sequences and defines or declares again
+BindVar
+undefined: x, which F binds where BindVar has it already
 FwdSelf
 error: F used before it is defined

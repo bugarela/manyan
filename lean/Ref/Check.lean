@@ -374,6 +374,22 @@ def exportsOf (mods : List Module) (seen : List String) (x : String) (decls : Bo
     n.extends_.flatMap (exportsOf mods (x :: seen) · decls fuel) ++
     (n.instances.filter fun i => i.name.isEmpty && !i.isLocal).flatMap (exportsOf mods (x :: seen) ·.module false fuel)
 
+/-- A name an expression binds that is already in scope `sc`, as SANY
+has it an error, if any: of those it writes (not `$a`, `@e`). -/
+partial def Expr.rebinds (sc : List String) : Expr → Option String
+  | .op _ args => args.findSome? (·.rebinds sc)
+  | .bind _ x s b => s.rebinds sc <|> (if hit x then some x else b.rebinds (x :: sc))
+  | .lambda ps b => ps.find? hit <|> dup ps <|> b.rebinds (ps ++ sc)
+  | .letIn x ps d b => (if hit x then some x else none) <|> ps.find? hit <|> dup ps <|>
+      d.rebinds (ps ++ sc) <|> b.rebinds (x :: sc)
+  | .record fs | .recordSet fs => fs.findSome? (·.2.rebinds sc)
+  | .except f us => f.rebinds sc <|> us.findSome? fun (p, e) => p.findSome? (·.rebinds sc) <|> e.rebinds sc
+  | .case arms o => arms.findSome? (fun (p, e) => p.rebinds sc <|> e.rebinds sc) <|> o.bind (·.rebinds sc)
+  | _ => none
+where
+  hit (x : String) : Bool := written x && !x.startsWith "@" && sc.contains x
+  dup (ps : List String) : Option String := ps.find? fun x => written x && ps.count x > 1
+
 /-- `m`'s definitions use no built-in operator of a standard module it
 does not extend: TLA⁺ gives such an operator no meaning there. And, as
 SANY has it, `m` defines each name once, declares none it defines, has
@@ -401,6 +417,19 @@ def checkScope (mods : List Module) (m : Module) : M Unit := do
       let later := (m.defs.drop i.after).map (·.1) ++
         (m.instances.filter fun j => !j.name.isEmpty && j.after ≥ i.after && j.name != i.name).map (·.name)
       if later.contains x then undef s!"{x}, which {m.name} has from INSTANCE {i.module} and defines again"
+  -- what a definition binds is not a name in scope where it is
+  let std := ((stdScope mods m).getD []).flatMap stdNames
+  let top := ext.map (·.1) ++ std
+  let mut k := 0
+  for (d, ps, e) in m.defs do
+    if written d then
+      -- a constant or variable is in scope after it is declared
+      let decls := (m.consts ++ m.vars).filter fun x => (m.declAt.lookup x).all (· ≤ k)
+      let sc := top ++ decls ++ (m.defs.take k).map (·.1) ++ m.instances.flatMap fun i =>
+        if i.after > k then [] else if i.name.isEmpty then (inst i).map (·.1) else [i.name]
+      if let some x := (Expr.lambda ps e).rebinds sc then
+        undef s!"{x}, which {d} binds where {m.name} has it already"
+    k := k + 1
   let some scope := stdScope mods m | pure ()
   let own := m.consts ++ m.vars ++ m.defs.map (·.1)
   for (ps, e) in m.defs.map (·.2) ++ m.assumes.map ([], ·) do
