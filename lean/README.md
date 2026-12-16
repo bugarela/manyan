@@ -1029,8 +1029,14 @@ What the proofs rest on but do not cover, each checked another way:
   (`flatten_extends`, `Ref/Spec/Flatten.lean`), and the order the
   checker takes definitions in to keep it (`sem_reorder`,
   `Ref/Spec/Order.lean`); renaming, the step an instance takes, keeps
-  an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). That
-  flattening `INSTANCE` and `LOCAL` keeps it is not yet proved:
+  an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). So
+  is flattening a module with one instance `I == INSTANCE N WITH c <- e`
+  and no `EXTENDS` (`flatten_instance`, `Ref/Spec/InstanceFlat.lean`),
+  where `N` has neither `EXTENDS` nor `INSTANCE`, nor `ENABLED`, nor a
+  recursive definition, its constants are of arity 0 and each `e` is
+  not an operator. Flattening other instances (with parameters,
+  unnamed, several, of modules that extend or instantiate, operator
+  constants, `ENABLED`) and `LOCAL` is not yet proved to keep it:
   `tests/ref` and the specs of `tests/spec` check it, and mutants of it
   are caught.
 - Reading the configuration and traces, TLC's text and ITF
