@@ -120,6 +120,8 @@ SubstVal
 SubstOpen
 InstEn
 InstEnSub
+InstTwice
+ExtTwice
 RedefInst
 DeclInst
 RedefStd

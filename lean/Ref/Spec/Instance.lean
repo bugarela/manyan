@@ -55,7 +55,7 @@ noncomputable def defined (mods : List Module) : _root_.Nat → Module → Scope
   | 0, _, _ => []
   | n + 1, m, σ =>
     let ext : Scope U := m.extends_.foldl (fun ρ x => match mods.find? (·.name == x) with
-      | some e => ((defined mods n e σ).filter (·.1)).map (·.2) ++ ρ
+      | some e => ρ ++ ((defined mods n e σ).filter (·.1)).map (·.2)
       | none => ρ) []
     (units m).foldl (fun out u =>
       let ρ := out.map (·.2) ++ ext ++ σ
@@ -69,7 +69,8 @@ noncomputable def defined (mods : List Module) : _root_.Nat → Module → Scope
             (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
           let pre := if i.name.isEmpty then "" else i.name ++ "!"
           let names := (((defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
-          names.reverse.map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>
+          let seen := out.map (·.2.1) ++ ext.map (·.1)
+          (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>
             (((defined mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default))) ++ out)
       [] ++ ext.map ((true, ·))
 

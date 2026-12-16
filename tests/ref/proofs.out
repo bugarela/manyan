@@ -389,6 +389,14 @@ property Done proved as written
 InstEnSub
 invariant Inv proved
 property Done proved
+InstTwice
+invariant I2 proved
+invariant I7 proved
+deadlock proved
+ExtTwice
+invariant I2 proved
+invariant I7 proved
+deadlock proved
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst

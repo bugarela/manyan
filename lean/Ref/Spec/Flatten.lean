@@ -210,10 +210,11 @@ theorem meaningOf_congr {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_
   simp only [hb, den_agree d h]
 
 variable (M) in
-/-- What the modules `m` extends export, the latest first. -/
+/-- What the modules `m` extends export, the first first: of a name two
+give, the first's (SANY warns, and keeps it). -/
 noncomputable def extOf (mods : List Module) (n : _root_.Nat) (m : Module) (σ : Scope U) : Scope U :=
   m.extends_.foldl (fun ρ x => match mods.find? (·.name == x) with
-    | some e => ((M.defined mods n e σ).filter (·.1)).map (·.2) ++ ρ
+    | some e => ρ ++ ((M.defined mods n e σ).filter (·.1)).map (·.2)
     | none => ρ) []
 
 theorem defined_succ_plain {mods : List Module} {n : _root_.Nat} {m : Module} (hi : m.instances = [])
@@ -260,6 +261,27 @@ theorem foldl_prepend {α γ : Type _} {stp : List (_root_.String × γ) → α 
       · exact .inl (.inl h)
       · exact .inr h
 
+omit M in
+theorem foldl_append {α γ : Type _} {stp : List (_root_.String × γ) → α → List (_root_.String × γ)}
+    (G : α → List (_root_.String × γ)) (h : ∀ ρ x, stp ρ x = ρ ++ G x) (y : _root_.String) :
+    ∀ (xs : List α) (acc : List (_root_.String × γ)),
+      y ∈ (xs.foldl stp acc).map (·.1) ↔ y ∈ acc.map (·.1) ∨ ∃ x ∈ xs, y ∈ (G x).map (·.1)
+  | [], acc => by simp
+  | x :: xs, acc => by
+    rw [List.foldl_cons, foldl_append G h y xs, h]
+    simp only [List.map_append, List.mem_append, List.mem_cons, exists_eq_or_imp, or_assoc]
+
+omit M in
+theorem foldl_append_lookup {α γ : Type _} {stp : List (_root_.String × γ) → α → List (_root_.String × γ)}
+    (G : α → List (_root_.String × γ)) (h : ∀ ρ x, stp ρ x = ρ ++ G x) (y : _root_.String) :
+    ∀ (xs : List α) (acc : List (_root_.String × γ)), (∀ x ∈ xs, y ∉ (G x).map (·.1)) →
+      (xs.foldl stp acc).lookup y = acc.lookup y
+  | [], _, _ => rfl
+  | x :: xs, acc, hy => by
+    rw [List.foldl_cons, foldl_append_lookup G h y xs _ fun x hx => hy x (.tail _ hx), h, List.lookup_append,
+      lookup_of_not_mem (hy x (.head _))]
+    cases acc.lookup y <;> rfl
+
 /-- In a plain module, every name the draft defines it exports, and it
 defines the names its flattening does. -/
 theorem defined_plain {mods : List Module} {σ : Scope U} : ∀ {n m}, Plain mods n m →
@@ -288,7 +310,7 @@ theorem defined_plain {mods : List Module} {σ : Scope U} : ∀ {n m}, Plain mod
     rw [show (M.defined mods (n + 1) m σ).map (·.2.1) = ((M.defined mods (n + 1) m σ).map (·.2)).map (·.1) by
       rw [List.map_map]; rfl, names']
     unfold extOf
-    rw [List.mem_append, foldl_prepend (fun x => match mods.find? (·.name == x) with
+    rw [List.mem_append, foldl_append (fun x => match mods.find? (·.name == x) with
       | some e => ((M.defined mods n e σ).filter (·.1)).map (·.2)
       | none => []) (fun ρ x => by split <;> simp_all) y]
     simp only [List.mem_append, List.mem_reverse, List.map_nil, List.not_mem_nil, false_or, flatPlain,
@@ -380,18 +402,20 @@ theorem flat_lookup {mods : List Module} {σ : Scope U} {N : List _root_.String}
         exact dp.2 y
       · simp
     have hstp : ∀ (ρ : Scope U) x, (match mods.find? (·.name == x) with
-        | some e => ((M.defined mods n e σ).filter (·.1)).map (·.2) ++ ρ
-        | none => ρ) = G x ++ ρ := fun ρ x => by simp only [G]; split <;> simp
+        | some e => ρ ++ ((M.defined mods n e σ).filter (·.1)).map (·.2)
+        | none => ρ) = ρ ++ G x := fun ρ x => by simp only [G]; split <;> simp
     have A : ∀ xs : List _root_.String, (∀ x ∈ xs, x ∈ m.extends_) → ((xs.flatMap f).map (·.1)).Nodup →
-        (∀ y ∈ (xs.flatMap f).map (·.1), y ∈ N) → ∀ (acc ρ : Scope U), (∀ y, y ∉ N → ρ.lookup y = σ.lookup y) →
+        (∀ y ∈ (xs.flatMap f).map (·.1), y ∈ N) → ∀ (acc ρ : Scope U),
+        (∀ y ∈ (xs.flatMap f).map (·.1), y ∉ acc.map (·.1)) → (∀ y, y ∉ N → ρ.lookup y = σ.lookup y) →
         (∀ y ∈ (xs.flatMap f).map (·.1), ρ.lookup y = σ.lookup y) →
         ∀ y ∈ (xs.flatMap f).map (·.1), (M.scopeOf ρ (xs.flatMap f)).lookup y =
-          (xs.foldl (fun ρ x => G x ++ ρ) acc).lookup y := by
+          (xs.foldl (fun ρ x => ρ ++ G x) acc).lookup y := by
       intro xs
       induction xs with
-      | nil => intro _ _ _ _ _ _ _ y hy; simp at hy
+      | nil => intro _ _ _ _ _ _ _ _ y hy; simp at hy
       | cons x xs ih =>
-        intro hxs hnd' hN' acc ρ c1 c2 y hy
+        intro hxs hnd' hN' acc ρ hacc c1 c2 y hy
+        rw [List.flatMap_cons, List.map_append] at hacc
         rw [List.flatMap_cons, List.map_append] at hnd' hN' c2 hy
         rw [List.flatMap_cons, scopeOf_append, List.foldl_cons]
         have hdis := (List.nodup_append.1 hnd').2.2
@@ -402,11 +426,11 @@ theorem flat_lookup {mods : List Module} {σ : Scope U} {N : List _root_.String}
         rcases List.mem_append.1 hy with hy | hy
         · -- `y` is one of `x`'s
           have hny : y ∉ (xs.flatMap f).map (·.1) := fun h => hdis y hy y h rfl
-          rw [scopeOf_lookup hny, foldl_prepend_lookup G (fun _ _ => rfl) y xs _ fun x' hx' h =>
+          rw [scopeOf_lookup hny, foldl_append_lookup G (fun _ _ => rfl) y xs _ fun x' hx' h =>
             hny (by
               rw [List.map_flatMap]
               exact List.mem_flatMap.2 ⟨x', hx', (hG x' (hxs x' (.tail _ hx')) y).1 h⟩),
-            lookup_app_mem ((hG x (hxs x (.head _)) y).2 hy)]
+            lookup_app_not (hacc y (List.mem_append_left _ hy))]
           simp only [f, G] at hy ⊢
           split
           · next e hfe =>
@@ -420,13 +444,16 @@ theorem flat_lookup {mods : List Module} {σ : Scope U} {N : List _root_.String}
               (fun y h => c2 y (List.mem_append_left _ h)) y hy
           · next hnone =>
             rw [hnone] at hy; simp at hy
-        · exact ih (fun x' hx' => hxs x' (.tail _ hx')) (List.nodup_append.1 hnd').2.1
-            (fun y h => hN' y (List.mem_append_right _ h)) _ _ c1' c2' y hy
-    have hext : M.extOf mods n m σ = m.extends_.foldl (fun ρ x => G x ++ ρ) [] := by
+        · refine ih (fun x' hx' => hxs x' (.tail _ hx')) (List.nodup_append.1 hnd').2.1
+            (fun y h => hN' y (List.mem_append_right _ h)) _ _ (fun z hz => ?_) c1' c2' y hy
+          rw [List.map_append, List.mem_append, not_or]
+          exact ⟨hacc z (List.mem_append_right _ hz),
+            fun h => hdis z ((hG x (hxs x (.head _)) z).1 h) z hz rfl⟩
+    have hext : M.extOf mods n m σ = m.extends_.foldl (fun ρ x => ρ ++ G x) [] := by
       unfold extOf; congr 1; funext ρ x; exact hstp ρ x
     have hextN : ∀ y, y ∈ (M.extOf mods n m σ).map (·.1) ↔ y ∈ (m.extends_.flatMap f).map (·.1) := by
       intro y
-      rw [hext, foldl_prepend G (fun _ _ => rfl) y, List.map_flatMap, List.mem_flatMap]
+      rw [hext, foldl_append G (fun _ _ => rfl) y, List.map_flatMap, List.mem_flatMap]
       simp only [List.map_nil, List.not_mem_nil, false_or]
       exact ⟨fun ⟨x, hx, h⟩ => ⟨x, hx, (hG x hx y).1 h⟩, fun ⟨x, hx, h⟩ => ⟨x, hx, (hG x hx y).2 h⟩⟩
     rw [hF] at hnd hN h2 hy
@@ -436,7 +463,8 @@ theorem flat_lookup {mods : List Module} {σ : Scope U} {N : List _root_.String}
       intro y hy'
       by_cases hE : y ∈ (m.extends_.flatMap f).map (·.1)
       · rw [A m.extends_ (fun _ h => h) (List.nodup_append.1 (by simpa using hnd)).1
-          (fun y h => hN y (by simpa using Or.inl h)) [] ρ0 h1 (fun y h => h2 y (by simpa using Or.inl h)) y hE,
+          (fun y h => hN y (by simpa using Or.inl h)) [] ρ0 (fun _ _ => by simp) h1
+          (fun y h => h2 y (by simpa using Or.inl h)) y hE,
           lookup_app_mem ((hextN y).2 hE), hext]
       · rw [scopeOf_lookup hE, lookup_app_not fun h => hE ((hextN y).1 h)]
         rcases hy' with hy' | hy'

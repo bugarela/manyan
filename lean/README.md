@@ -90,9 +90,10 @@ declare, or that defines or declares a name twice, again after what it
 extends gives it, or (a definition) after an instance without a name
 gives it, or declares one such an instance gives (`RedefStd`,
 `RedefInst`, `DeclInst`), or binds (a parameter, a quantifier's, a
-`LET`'s) a name in scope where it does (`BindVar`, `PropShadow`). An instance without a name that gives a name
-the module has already gives nothing: SANY warns, and keeps the earlier
-(`InstEarlier`); `modSem` does not yet, and takes the instance's. Where the
+`LET`'s) a name in scope where it does (`BindVar`, `PropShadow`). An instance without a name, or a second module
+extended, that gives a name the module has already gives nothing: SANY
+warns, and keeps the earlier, and so does `modSem` (`InstEarlier`,
+`InstTwice`, `ExtTwice`). Where the
 instance's own definitions use the one it gives again, they mean its
 own (TLC), which flattening cannot keep apart: `unknown` unless the two
 are written alike (`InstOwn`). `I!D` is `D` with the
