@@ -60,8 +60,7 @@ until the output specification, then against that.
   changed.
 - Give TLC's counterexample to a temporal property. Of 1200 random graphs
   `tests/fuzz.py live` makes on seeds 7, 11, 13 and 17, each checked with
-  the same random `-fp`, all but one print what TLC prints, that one by
-  a blank line before an error ([known gap](manual.md#limitations)).
+  the same random `-fp`, all print what TLC prints (TLC 1.8.0 at 5e4bb0c).
   Manyan orders a state's successors as TLC's table of them does, by
   TLC's fingerprints, checks
   the properties as TLC does, by its possible error models, and builds

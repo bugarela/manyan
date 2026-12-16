@@ -867,9 +867,6 @@ Known gaps, not decisions, each to be closed:
 - With `-continue`, after the exception TLC reports past a temporal
   property's finite counterexample, it prints again what the last
   state's actions print, after the behavior up to it; Manyan does not.
-- With `-noGenerateSpecTE`, an error in one of Naturals' operators TLC
-  computes in Java names its class `Integers`, as without; TLC names
-  `Naturals` until it reports a first error, and reads Integers then.
 - Where TLC fails with a Java exception or hangs, Manyan reports what
   the model does instead. A simulation's counterexample is the lasso TLC's
   search finds; TLC prints the behavior's first states instead, as many
@@ -888,12 +885,6 @@ Known gaps, not decisions, each to be closed:
   first number, and, without fairness, its warning that the stuttering
   may come of that, where Manyan prints `Back to state N`. Both are
   behaviors that violate the property.
-- For an error in a temporal property's condition, TLC prints the
-  positions of the expressions it was evaluating, which Manyan leaves
-  out, printing a blank line in their place. TLC leaves them out too
-  when another `~>` is conjoined before the one that fails, as in
-  `(s = 3 ~> []TRUE) /\ (Head(<<>>) = s ~> FALSE)`, and then prints no
-  blank line; Manyan still does.
 - TLC keeps a set it makes unsorted until it must sort it, and tests
   membership in it by comparing each element in turn for equality.
   Manyan sorts a set whose elements compare as it makes it, and keeps it
