@@ -347,6 +347,7 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
           · next e hfind => exact absurd hfind (hnone e)
           · simp) hs0
   obtain ⟨s1, hs1, h⟩ := ok_bind h
+  obtain ⟨_, -, h⟩ := ok_bind h
   cases h
   have hd := forIn_defs' (D := instDefsOf mods k) (fun i _ s r hr => by
     cases hf : mods.find? (·.name == i.module) with

@@ -86,7 +86,10 @@ error, as SANY has it, and so is a module that uses a definition or
 instance before it writes it, or one in itself that `RECURSIVE` does not
 declare. `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
-`I(k) == INSTANCE N WITH v <- e` with `p` for `k`. But an `ENABLED`,
+`I(k) == INSTANCE N WITH v <- e` with `p` for `k`. A standard
+module's operator `N` uses is `unknown` where the instancing module
+defines or declares one of that name, which `I!D` would take for it
+(`InstStd`). But an `ENABLED`,
 `WF_v` or `SF_v` of `N` takes `N`'s variables as its own, as
 Specifying Systems (§17.8) has `I!(ENABLED A)`: in `A`, through the
 definitions it uses, `v` is `e` and `v'` a next value apart from those of

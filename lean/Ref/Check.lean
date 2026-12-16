@@ -503,6 +503,17 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
           .lambda qs (.op z (caps ++ qs.map Expr.name))
       | args => .op x (args.getD [])
   let mine := mine.map fun (d, ps, e) => (d, ps, e.rename capture)
+  -- a name an instance's module uses but neither defines nor declares is
+  -- a standard module's, which this module's own of that name would take
+  let own := (out.defs ++ mine).map (·.1) ++ out.consts ++ out.vars
+  for i in m.instances do
+    let some n := find i.module | continue
+    let n := hideLocals (← flattenParts mods n over fuel)
+    let its := n.defs.map (·.1) ++ n.consts ++ n.vars
+    for (_, ps, e) in n.defs do
+      for x in e.uses do
+        if !its.contains x && !ps.contains x && own.contains x then
+          unknown s!"INSTANCE {i.module} in {m.name}, where {i.module}'s {x} is a standard module's and {m.name} has its own"
   pure { out with defs := out.defs ++ mine, arities := given ++ out.arities }
 
 /-- `m` with each parameter named as one of its definitions, as
