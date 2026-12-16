@@ -427,8 +427,78 @@ theorem avoids?_sound {bad : List _root_.String} {e : Expr} (h : avoids? bad e =
   simpa using this
 
 omit M in
+/-- Whether `D` defines the name of `q` as `q` is written, of names that
+mean the same at its definition as beneath `D` and `A` above it: none of
+`A`'s nor any from there on in `D`. -/
+def alike? (A : List (_root_.String × List _root_.String × Expr)) (q : _root_.String × List _root_.String × Expr) :
+    List (_root_.String × List _root_.String × Expr) → Bool
+  | [] => false
+  | q' :: D => if q'.1 == q.1 then q'.2.1 == q.2.1 && q'.2.2.same q.2.2 &&
+      (allNames q.2.2).all (fun z => !mentions? z q.2.2 || !(A.map (·.1)).contains z && !(q'.1 :: D.map (·.1)).contains z)
+    else alike? A q D
+
+theorem alike?_sound {A : List (_root_.String × List _root_.String × Expr)} {q : _root_.String × List _root_.String × Expr} :
+    ∀ {D : List (_root_.String × List _root_.String × Expr)} {ρ : Scope U}, (D.map (·.1)).Nodup → alike? A q D = true →
+      (M.scopeOf ρ D).lookup q.1 = some (M.meaningOf (M.scopeOf (M.scopeOf ρ D) A) q.1 q.2.1 q.2.2)
+  | [], _, _, h => by cases h
+  | (x, ps, d) :: D, ρ, hnd, h => by
+    have hnd' := List.nodup_cons.1 hnd
+    simp only [alike?] at h
+    split at h
+    · next hx =>
+      have hx : x = q.1 := by simpa using hx
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+      obtain ⟨⟨hps, hd⟩, hz⟩ := h
+      cases Expr.eq_of_same _ hd
+      subst hx hps
+      rw [scopeOf_cons, scopeOf_lookup hnd'.1]
+      simp only [List.lookup, beq_self_eq_true, Option.some.injEq]
+      refine meaningOf_congr fun z hm => ?_
+      have := hz z (mentions_allNames hm)
+      rw [mentions?_complete hm] at this
+      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at this
+      have h1 : z ∉ A.map (·.1) := by simpa using this.1
+      have h2 : ¬ z = q.1 ∧ z ∉ D.map (·.1) := by simpa using this.2
+      rw [scopeOf_lookup h1, scopeOf_lookup h2.2]
+      simp only [List.lookup, beq_false_of_ne h2.1]
+    · next hx =>
+      have hx : x ≠ q.1 := by simpa using hx
+      rw [scopeOf_cons, alike?_sound hnd'.2 h, ← scopeOf_cons]
+
+omit M in
+/-- Whether each definition of `L` (after `A`) named in `E` that one of
+`ID` not named there mentions is `alike?` where `D` defines it. -/
+def dropOk? (D : List (_root_.String × List _root_.String × Expr)) (E : List _root_.String)
+    (ID : List (_root_.String × List _root_.String × Expr)) :
+    List (_root_.String × List _root_.String × Expr) → List (_root_.String × List _root_.String × Expr) → Bool
+  | _, [] => true
+  | A, q :: L => (!E.contains q.1 || !(ID.any fun q' => !E.contains q'.1 && mentions? q.1 q'.2.2) || alike? A q D) &&
+      dropOk? D E ID (A ++ [q]) L
+
+omit M in
+theorem dropOk?_at {D : List (_root_.String × List _root_.String × Expr)} {E : List _root_.String}
+    {ID : List (_root_.String × List _root_.String × Expr)} :
+    ∀ {A0 L : List (_root_.String × List _root_.String × Expr)}, dropOk? D E ID A0 L = true →
+      ∀ A q B, L = A ++ q :: B → q.1 ∈ E → (∃ q' ∈ ID, q'.1 ∉ E ∧ Mentions q.1 q'.2.2) → alike? (A0 ++ A) q D = true
+  | _, [], _, A, _, _, e, _, _ => by cases A <;> cases e
+  | A0, p :: L, h, A, q, B, e, hE, ⟨q', hq', hq'E, hm⟩ => by
+    simp only [dropOk?, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+    cases A with
+    | nil =>
+      cases e
+      rcases h.1 with (h1 | h1) | h1
+      · simp [hE] at h1
+      · rw [List.any_eq_false] at h1
+        exact absurd (by simp [hq'E, mentions?_complete hm]) (h1 q' hq')
+      · simpa using h1
+    | cons a A =>
+      cases e
+      have := dropOk?_at h.2 A q B rfl hE ⟨q', hq', hq'E, hm⟩
+      simpa using this
+
+omit M in
 /-- Whether a unit is as `UnitOk` takes it, `D` before it. -/
-def unitOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String)
+def unitOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String) (m : Module)
     (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) :
     (_root_.String × List _root_.String × Expr) ⊕ Instance → Bool
   | .inl q => avoids? bad q.2.2
@@ -436,13 +506,14 @@ def unitOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String)
     | none => true
     | some N => match flattenParts mods N [] k with
       | .ok fN => instOk? mods k i N (hideLocals fN) D Γ && (substNames i (hideLocals fN)).all bad.contains &&
-          (declared mods k N).all fun c => avoids? bad (instEs i c)
+          ((declared mods k N).all fun c => avoids? bad (instEs i c)) &&
+          dropOk? D (earlier m i) (instanceDefs i (hideLocals fN)) [] (instanceDefs i (hideLocals fN))
       | .error _ => false
 
 theorem unitOk?_sound {mods : List Module} {k : _root_.Nat} {bad : List _root_.String}
     {D : List (_root_.String × List _root_.String × Expr)} {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
-    (hnd : (D.map (·.1)).Nodup) {u} (h : unitOk? mods k bad D (Γ.map (·.1)) u = true) :
-    M.UnitOk mods k (fun z => bad.contains z = true) (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) u := by
+    {m : Module} (hnd : (D.map (·.1)).Nodup) {u} (h : unitOk? mods k bad m D (Γ.map (·.1)) u = true) :
+    M.UnitOk mods k (fun z => bad.contains z = true) m (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) u := by
   match u with
   | .inl q => exact avoids?_sound h
   | .inr i =>
@@ -455,20 +526,21 @@ theorem unitOk?_sound {mods : List Module} {k : _root_.Nat} {bad : List _root_.S
       | error _ => simp only [hfN] at h; cases h
       | ok fN =>
         simp only [hfN, Bool.and_eq_true, List.all_eq_true] at h
-        obtain ⟨⟨h1, h2⟩, h3⟩ := h
-        exact .inr ⟨N, fN, hf, hfN, instOk?_sound hnd h1, h2, fun c hc => avoids?_sound (h3 c hc)⟩
+        obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+        exact .inr ⟨N, fN, hf, hfN, instOk?_sound hnd h1, h2, fun c hc => avoids?_sound (h3 c hc),
+          fun A q B e hE hu => alike?_sound hnd (dropOk?_at h4 A q B e hE hu)⟩
 
 omit M in
 /-- Whether each unit is `unitOk?`, the definitions before it in scope. -/
-def unitsOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String) (Γ : List _root_.String) :
+def unitsOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String) (m : Module) (Γ : List _root_.String) :
     List (_root_.String × List _root_.String × Expr) → List ((_root_.String × List _root_.String × Expr) ⊕ Instance) → Bool
   | _, [] => true
-  | D, u :: us => unitOk? mods k bad D Γ u && unitsOk? mods k bad Γ (D ++ unitDefs mods k u) us
+  | D, u :: us => unitOk? mods k bad m D Γ u && unitsOk? mods k bad m Γ (D ++ unitDefs mods k m u) us
 
 omit M in
-theorem unitsOk?_at {mods : List Module} {k : _root_.Nat} {bad Γ : List _root_.String} :
-    ∀ {us D}, unitsOk? mods k bad Γ D us = true → ∀ pre u post, us = pre ++ u :: post →
-      unitOk? mods k bad (D ++ pre.flatMap (unitDefs mods k)) Γ u = true
+theorem unitsOk?_at {mods : List Module} {k : _root_.Nat} {bad Γ : List _root_.String} {m : Module} :
+    ∀ {us D}, unitsOk? mods k bad m Γ D us = true → ∀ pre u post, us = pre ++ u :: post →
+      unitOk? mods k bad m (D ++ pre.flatMap (unitDefs mods k m)) Γ u = true
   | [], _, _, pre, _, _, e => by cases pre <;> cases e
   | v :: us, D, h, pre, u, post, e => by
     simp only [unitsOk?, Bool.and_eq_true] at h
@@ -501,12 +573,12 @@ def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_ro
     (Γ : List _root_.String) (e : Expr) : Bool :=
   let bad := m.instances.flatMap (instSubsts mods k)
   let E := extFlat mods k m
-  let W := E ++ (units m).flatMap (unitDefs mods k)
+  let W := E ++ (units m).flatMap (unitDefs mods k m)
   m.extends_.all (fun x => match mods.find? (·.name == x) with
     | some n => plain? mods k n && scoped? mods (E.map (·.1)) k n
     | none => true) &&
   m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) && m.instances.all (·.after ≤ m.defs.length) &&
-  unitsOk? mods k bad Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
+  unitsOk? mods k bad m Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
   D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterOk? W && laterOk? D && avoids? bad e
 
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, with
@@ -515,7 +587,7 @@ the bindings `P` above, is its meaning in the definitions `ref` flattens
 theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _root_.String → U}
     {Γ : List (_root_.String × Val)} {e : Expr} (hfl : flattenParts mods m [] (k + 1) = .ok fm)
     {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true)
-    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)))
+    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
     (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) (P : Scope U) :
     M.den (P ++ ((M.defined mods (k + 1) m (M.constScope ι Γ ++ M.preludeScope)).map (·.2) ++ M.constScope ι Γ ++
       M.preludeScope)) e = M.den (P ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) e := by
@@ -543,7 +615,7 @@ is its meaning in the definitions `ref` flattens `m` to, in the order `D`. -/
 theorem flatOk?_sound {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _root_.String → U}
     {Γ : List (_root_.String × Val)} {e : Expr} (hfl : flattenParts mods m [] (k + 1) = .ok fm)
     {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true)
-    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)))
+    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
     (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) :
     M.modSem mods (k + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e :=
   flatOk?_in hfl h hsw hsf []

@@ -56,7 +56,7 @@ theorem actionConstraint_mem {md : Ref.Model} {e} (h : e ∈ md.actionConstraint
 /-- The definitions of `m` as written, in order: what it extends, then
 its own and its instances'. -/
 def writtenDefs (mods : List Module) (m : Module) : List (_root_.String × List _root_.String × Expr) :=
-  extFlat mods mods.length m ++ (units m).flatMap (unitDefs mods mods.length)
+  extFlat mods mods.length m ++ (units m).flatMap (unitDefs mods mods.length m)
 
 /-- Where `flatOk?` holds of `e` in the definitions `D'` and constants
 `Γ ++ vs` that `substConsts?` makes of `D` and `Γ`, with `val` right of

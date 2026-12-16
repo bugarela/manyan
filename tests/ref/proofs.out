@@ -367,9 +367,9 @@ error: K used before it is defined
 InstStd
 unknown: INSTANCE InstStdN in InstStd, where InstStdN's Len is a standard module's and InstStd has its own
 InstEarlier
-invariant I2 proved
-invariant I7 proved
-deadlock proved
+invariant I2 proved as written
+invariant I7 proved as written
+deadlock proved as written
 InstOwn
 unknown: INSTANCE InstOwnN in InstOwn, which has Foo already: InstOwnN's definitions use its own Foo
 InstVar
@@ -397,6 +397,10 @@ ExtTwice
 invariant I2 proved
 invariant I7 proved
 deadlock proved
+InstAlike
+invariant Inv proved as written
+invariant Zero proved as written
+deadlock proved as written
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst

@@ -1058,7 +1058,12 @@ What the proofs rest on but do not cover, each checked another way:
   and each `e` is not an operator, and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name
   nothing binds means its free reading, `den_agreeF`,
-  `Ref/Spec/Free.lean`); in any order of the flattened definitions
+  `Ref/Spec/Free.lean`), and a name the module defines before an
+  instance without a name that gives it again, which flattening keeps
+  in the instance's place, is used by none of the instance's own
+  definitions or is written alike there, of names that mean the same
+  at both (`scopeOf_drop`, `alike?_sound`; `tests/ref/InstEarlier`,
+  `InstAlike`); in any order of the flattened definitions
   that defines each before it is used. `flatOk?`
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude

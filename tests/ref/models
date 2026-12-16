@@ -122,6 +122,7 @@ InstEn
 InstEnSub
 InstTwice
 ExtTwice
+InstAlike
 RedefInst
 DeclInst
 RedefStd
