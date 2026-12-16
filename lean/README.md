@@ -1033,8 +1033,7 @@ What the proofs rest on but do not cover, each checked another way:
   is flattening a module that extends only standard modules, with
   instances among its definitions, `I == INSTANCE N WITH c <- e` or
   `INSTANCE N WITH c <- e` (`flatten_instances`,
-  `Ref/Spec/Instances.lean`; one instance, `flatten_instance`,
-  `Ref/Spec/InstanceFlat.lean`), where each `N`, with each module it
+  `Ref/Spec/Instances.lean`), where each `N`, with each module it
   extends, has no instance and no `LOCAL` definition, `N` has no
   `ENABLED` and no recursive definition, its constants are of arity 0
   and each `e` is not an operator. Flattening other instances (with
