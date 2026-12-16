@@ -124,9 +124,9 @@ theorem Untouched.of_extR {r : _root_.String → Option _root_.String} {x x' : _
 
 theorem rename_extR {r : _root_.String → Option _root_.String} {x x' : _root_.String} {d : Expr} {B : List _root_.String}
     (hd : ¬ Mentions x d) : d.rename (renamer (extR r x x')) B = d.rename (renamer r) B :=
-  rename_congr d B fun z _ hz _ => by
+  rename_congr d B fun z _ hz a => congrFun (renameAct_of_eq (by
     have hzx : z ≠ x := fun e => hd (e ▸ hz)
-    simp [renamer, extR, hzx]
+    simp [renamer, extR, hzx])) a
 
 /-- A definition renamed, `x` to `x'` and the names it uses by `r`, means
 in a scope `r` renames what it means unrenamed. -/
@@ -134,7 +134,7 @@ theorem meaningOf_rename {r : _root_.String → Option _root_.String} {F T : Sco
     {x x' : _root_.String} {ps : List _root_.String} {d : Expr} (hx : r x = none) (hx' : ∀ y, r y ≠ some x')
     (hc : Untouched (extR r x x') ["@", "$self", "$any", "SelectSeq"])
     (hU : Untouched (extR r x x') d.binders) (hp : Untouched (extR r x x') ps)
-    (hI : ∀ z, Mentions z d → ∀ y, extR r x x' y ≠ some z) (hrec : ps = [] → ¬ Mentions x d)
+    (hI : ∀ z, Mentions z d → extR r x x' z = none → ∀ y, extR r x x' y ≠ some z) (hrec : ps = [] → ¬ Mentions x d)
     (hs : ps ≠ [] → ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) :
     M.meaningOf F x' ps (d.rename (renamer (extR r x x')) ps) = M.meaningOf T x ps d := by
   by_cases hp0 : ps = []
@@ -144,9 +144,10 @@ theorem meaningOf_rename {r : _root_.String → Option _root_.String} {F T : Sco
     simp only [List.isEmpty_nil, ite_true]
     rw [rename_extR hm]
     congr 1
-    refine den_rename (hc.of_extR hx) d h (fun _ h => by cases h) (hU.of_extR hx) fun z hz y hy => ?_
+    refine den_rename (hc.of_extR hx) d h (fun _ h => by cases h) (hU.of_extR hx) fun z hz hzn y hy => ?_
     have hyx : y ≠ x := fun e => by subst e; rw [hx] at hy; cases hy
-    exact hI z hz y (by simp [extR, hyx, hy])
+    have hzx : z ≠ x := fun e => hm (e ▸ hz)
+    exact hI z hz (by simp [extR, hzx, hzn]) y (by simp [extR, hyx, hy])
   · have key : ∀ G : List (Arg U) → Exp U, ∀ as,
         M.den (M.bindParams ps as ++ (x', .op G) :: F) (d.rename (renamer (extR r x x')) ps) =
         M.den (M.bindParams ps as ++ (x, .op G) :: T) d := fun G as =>
@@ -223,7 +224,7 @@ theorem scopeOf_rename (g : _root_.String → _root_.String) :
       (∀ q ∈ l, ∀ q' ∈ l, g q.1 = g q'.1 → q.1 = q'.1) → Later l → M.Solvable T l →
       Untouched (extAll g r l) ["@", "$self", "$any", "SelectSeq"] →
       (∀ q ∈ l, Untouched (extAll g r l) q.2.2.binders ∧ Untouched (extAll g r l) q.2.1 ∧
-        ∀ z, Mentions z q.2.2 → ∀ y, extAll g r l y ≠ some z) →
+        ∀ z, Mentions z q.2.2 → extAll g r l z = none → ∀ y, extAll g r l y ≠ some z) →
       Ren (extAll g r l) (M.scopeOf F (l.map fun q => (g q.1, q.2.1, q.2.2.rename (renamer (extAll g r l)) q.2.1)))
         (M.scopeOf T l)
   | [], _, _, _, h, _, _, _, _, _, _, _, _ => h
@@ -241,11 +242,11 @@ theorem scopeOf_rename (g : _root_.String → _root_.String) :
     obtain ⟨hU, hp, hI⟩ := hQ _ (.head _)
     have hl0 := hl [] (x, ps, d) l rfl
     have hren : d.rename (renamer (extAll g (extR r x (g x)) l)) ps = d.rename (renamer (extR r x (g x))) ps :=
-      rename_congr d ps fun z _ hz _ => by
+      rename_congr d ps fun z _ hz a => congrFun (renameAct_of_eq (by
         have hzl : z ∉ l.map (·.1) := fun hm => hl0.1 z hm hz
-        simp only [renamer, extAll_not hzl]
+        simp only [renamer, extAll_not hzl])) a
     have hmean := meaningOf_rename (M := M) h hx hx' (hc.sub hsub) (hU.sub hsub) (hp.sub hsub)
-      (fun z hz y hy => hI z hz y (hsub y z hy)) hl0.2
+      (fun z hz hzn y hy => hI z hz (by rw [extAll_not fun hm => hl0.1 z hm hz]; exact hzn) y (hsub y z hy)) hl0.2
       (fun hp0 => by simpa [scopeOf] using hs [] x ps d l rfl hp0)
     simp only [List.map_cons]
     rw [scopeOf_cons, scopeOf_cons, hren, hmean]
@@ -383,7 +384,7 @@ theorem instance_step {ρ : Scope U} {decl : List _root_.String} {imgc g : _root
     (hc : Untouched (extAll g (declR decl imgc) defs) ["@", "$self", "$any", "SelectSeq"])
     (hq : ∀ q ∈ defs, Untouched (extAll g (declR decl imgc) defs) q.2.2.binders ∧
       Untouched (extAll g (declR decl imgc) defs) q.2.1 ∧
-      ∀ z, Mentions z q.2.2 → ∀ y, extAll g (declR decl imgc) defs y ≠ some z) :
+      ∀ z, Mentions z q.2.2 → extAll g (declR decl imgc) defs z = none → ∀ y, extAll g (declR decl imgc) defs y ≠ some z) :
     ∀ x ∈ defs.map (·.1), (M.scopeOf ρ ((decl.map fun c => (imgc c, [], es c)) ++
         defs.map fun q => (g q.1, q.2.1, q.2.2.rename (renamer (extAll g (declR decl imgc) defs)) q.2.1))).lookup (g x) =
       (M.scopeOf ((decl.map fun c => (c, M.argMeaning ρ (es c))) ++ M.preludeScope) defs).lookup x := by
@@ -604,7 +605,7 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
         ρ.lookup y = M.preludeScope.lookup y)) ∨ y ∈ pre.map (·.1))
     (hc : Untouched (instR i n') ["@", "$self", "$any", "SelectSeq"])
     (hq : ∀ q ∈ n'.defs, Untouched (instR i n') q.2.2.binders ∧ Untouched (instR i n') q.2.1 ∧
-      ∀ z, Mentions z q.2.2 → ∀ y, instR i n' y ≠ some z)
+      ∀ z, Mentions z q.2.2 → instR i n' z = none → ∀ y, instR i n' y ≠ some z)
     (y : _root_.String) (hy : y ∉ (n'.vars ++ n'.consts).map (i.name ++ "!" ++ "$" ++ ·)) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
   rw [instanceDefs_simple hp hn har hlam hen]
@@ -676,7 +677,7 @@ theorem modSem_one {mods : List Module} {n : _root_.Nat} {m N n' : Module} {i : 
       y ∈ pre.map (·.1))
     (hc : Untouched (instR i n') ["@", "$self", "$any", "SelectSeq"])
     (hq : ∀ q ∈ n'.defs, Untouched (instR i n') q.2.2.binders ∧ Untouched (instR i n') q.2.1 ∧
-      ∀ z, Mentions z q.2.2 → ∀ y, instR i n' y ≠ some z)
+      ∀ z, Mentions z q.2.2 → instR i n' z = none → ∀ y, instR i n' y ≠ some z)
     (hfree : ∀ q ∈ m.defs.drop i.after, ∀ y, Mentions y q.2.2 → y ∉ (n'.vars ++ n'.consts).map (i.name ++ "!" ++ "$" ++ ·))
     (e : Expr) (he : ∀ y, Mentions y e → y ∉ (n'.vars ++ n'.consts).map (i.name ++ "!" ++ "$" ++ ·)) :
     M.modSem mods (n + 1) m κ e = M.sem κ (m.defs.take i.after ++ instanceDefs i n' ++ m.defs.drop i.after) e := by
@@ -780,7 +781,7 @@ theorem flatten_instance {mods : List Module} {k : _root_.Nat} {m fm N : Module}
       y ∈ pre.map (·.1))
     (hc : Untouched (instR i N) ["@", "$self", "$any", "SelectSeq"])
     (hq : ∀ q ∈ N.defs, Untouched (instR i N) q.2.2.binders ∧ Untouched (instR i N) q.2.1 ∧
-      ∀ z, Mentions z q.2.2 → ∀ y, instR i N y ≠ some z)
+      ∀ z, Mentions z q.2.2 → instR i N z = none → ∀ y, instR i N y ≠ some z)
     (hfree : ∀ q ∈ m.defs.drop i.after, ∀ y, Mentions y q.2.2 → y ∉ (N.vars ++ N.consts).map (i.name ++ "!" ++ "$" ++ ·))
     (hnd : (fm.defs.map (·.1)).Nodup)
     (hlw : Later (m.defs.take i.after ++ instanceDefs i N ++ m.defs.drop i.after)) (hlf : Later fm.defs)

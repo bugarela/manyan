@@ -93,9 +93,9 @@ theorem rename_op {r : _root_.String → Option _root_.String} {B : List _root_.
   · cases h : r o <;> simp [hx, renamer, h]
 
 theorem Ren.lookup {r : _root_.String → Option _root_.String} {ρ ρ' : Scope U} (h : Ren r ρ ρ') {x : _root_.String}
-    (hi : ∀ y, r y ≠ some x) : ρ.lookup ((r x).getD x) = ρ'.lookup x := by
+    (hi : r x = none → ∀ y, r y ≠ some x) : ρ.lookup ((r x).getD x) = ρ'.lookup x := by
   cases hr : r x with
-  | none => exact h.1 x hr hi
+  | none => exact h.1 x hr (hi hr)
   | some x' => exact (h.2 x x' hr).1
 
 theorem denArgs_map {ρ ρ' : Scope U} (g : Expr → Expr) : ∀ args : List Expr,
@@ -155,7 +155,7 @@ each image defined and meaning what the name it renames does: `e`
 renamed means what `e` does. -/
 theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched r ["@", "$self", "$any", "SelectSeq"]) :
     ∀ (e : Expr) {ρ ρ' : Scope U} {B : List _root_.String}, Ren r ρ ρ' → (∀ x ∈ B, r x = none) →
-      Untouched r e.binders → (∀ x, Mentions x e → ∀ y, r y ≠ some x) →
+      Untouched r e.binders → (∀ x, Mentions x e → r x = none → ∀ y, r y ≠ some x) →
       M.den ρ (e.rename (renamer r) B) = M.den ρ' e
   | .bool _, _, _, _, _, _, _, _ | .int _, _, _, _, _, _, _, _ | .str _, _, _, _, _, _, _, _ => by rw [Expr.rename] <;> first | rfl | simp
   | .lambda .., _, _, _, _, _, _, _ => by rw [Expr.rename, den, den]
@@ -218,10 +218,10 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
       · exact hy
       · exact hB x hx
     have hUb : Untouched r body.binders := hU.mono fun z hz => by simp [hz]
-    have hIb : ∀ x, Mentions x body → ∀ z, r z ≠ some x := fun x hx z hz => by
+    have hIb : ∀ x, Mentions x body → r x = none → ∀ z, r z ≠ some x := fun x hx hn z hz => by
       by_cases hxy : x = y
       · exact hy' z x hz hxy
-      · exact hI x (.bindBody hxy hx) z hz
+      · exact hI x (.bindBody hxy hx) hn z hz
     have hBd : ∀ u : U, M.den ((y, .exp fun _ => u) :: ρ) (body.rename (renamer r) (y :: B)) =
         M.den ((y, .exp fun _ => u) :: ρ') body := fun u =>
       den_rename hc body (h.cons y _ hy hy') hB' hUb hIb
@@ -317,11 +317,11 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
     have hUd : Untouched r d.binders := hU.mono fun z hz => by simp [hz]
     have hUb : Untouched r body.binders := hU.mono fun z hz => by simp [hz]
     have hUp : Untouched r ps := hU.mono fun z hz => by simp [hz]
-    have hId : ∀ z, Mentions z d → ∀ w, r w ≠ some z := fun z hz => hI z (.letDef hz)
-    have hIb : ∀ z, Mentions z body → ∀ w, r w ≠ some z := fun z hz w hw => by
+    have hId : ∀ z, Mentions z d → r z = none → ∀ w, r w ≠ some z := fun z hz => hI z (.letDef hz)
+    have hIb : ∀ z, Mentions z body → r z = none → ∀ w, r w ≠ some z := fun z hz hn w hw => by
       by_cases hzx : z = x
       · exact hx' w z hw hzx
-      · exact hI z (.letBody hzx hz) w hw
+      · exact hI z (.letBody hzx hz) hn w hw
     have hdA : ∀ as, M.den (M.bindParams ps as ++ ρ) (d.rename (renamer r) (ps ++ B)) =
         M.den (M.bindParams ps as ++ ρ') d := fun as =>
       den_rename hc d (h.push _ (hUp.mono fun y hy => keys_zip hy)) hBp hUd hId
@@ -369,10 +369,22 @@ end Ref.Spec.Model
 
 namespace Ref
 
-/-- Renamings alike on what `e` uses, alone and applied, rename it alike. -/
+/-- What renaming `f` writes for `x`, alone (`none`) or applied: `x` as
+it is where `f` leaves it. -/
+def renameAct (f : String → Option (Option (List Expr) → Expr)) (x : String) : Option (List Expr) → Expr :=
+  fun a => match f x, a with
+    | some h, a => h a
+    | none, none => .name x
+    | none, some args => .op x args
+
+theorem renameAct_of_eq {f g : String → Option (Option (List Expr) → Expr)} {x : String} (h : f x = g x) :
+    renameAct f x = renameAct g x := by
+  funext a; simp only [renameAct, h]
+
+/-- Renamings that write alike what `e` uses, alone and applied, rename it alike. -/
 theorem rename_congr {f g : String → Option (Option (List Expr) → Expr)} :
     ∀ (e : Expr) (B : List String),
-      (∀ x, x ∉ B → Spec.Model.Mentions x e → ∀ a, (f x).map (· a) = (g x).map (· a)) →
+      (∀ x, x ∉ B → Spec.Model.Mentions x e → ∀ a, renameAct f x a = renameAct g x a) →
       e.rename f B = e.rename g B
   | .bool _, _, _ | .int _, _, _ | .str _, _, _ => by rw [Expr.rename, Expr.rename] <;> simp
   | .name x, B, h => by
@@ -380,6 +392,7 @@ theorem rename_congr {f g : String → Option (Option (List Expr) → Expr)} :
     by_cases hb : x ∈ B
     · simp [hb]
     · have := h x hb .name none
+      simp only [renameAct] at this
       simp only [hb, List.contains_iff_mem, decide_false, Bool.false_eq_true, if_false]
       cases hf : f x <;> cases hg : g x <;> simp_all
   | .op o args, B, h => by
@@ -391,6 +404,7 @@ theorem rename_congr {f g : String → Option (Option (List Expr) → Expr)} :
     by_cases hb : o ∈ B
     · simp [hb]
     · have := h o hb .op (some (args.map (·.rename g B)))
+      simp only [renameAct] at this
       simp only [hb, List.contains_iff_mem, decide_false, Bool.false_eq_true, if_false]
       cases hf : f o <;> cases hg : g o <;> simp_all
   | .bind b y s body, B, h => by
