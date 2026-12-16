@@ -334,7 +334,8 @@ def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
   i.params.isEmpty && plain? mods n N && scoped? mods ((flatPlain mods n N).map (·.1)) n N &&
   decl.all (fun v => (n'.arities.lookup v).getD 0 == 0) &&
   decl.all (fun v => match instEs i v with | .lambda _ _ => false | _ => true) &&
-  n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) && decide decl.Nodup && decide dn.Nodup &&
+  (n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) || n'.vars.all (instKept i ·)) && decide decl.Nodup &&
+  decide dn.Nodup &&
   decl.all (fun c => !dn.contains c) && decl.all (fun c => dn.all fun x => instInner i n' c != instPre i ++ x) &&
   decl.all (fun c => !instKept i c || (!(substNames i n').contains c &&
     (isExp? D Γ c || unbound? D Γ c && keptFree? i n' c))) &&
@@ -353,7 +354,8 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
   simp only [instOk?, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq, List.isEmpty_iff,
     Bool.not_eq_true', bne_iff_ne, ne_eq, and_assoc] at h
   obtain ⟨hp, hpl, hsc, har, hlam, hen, hdn, hdfn, hdis, hap, hkp, hsub, hval, hrec, hlat, hfree, hspec, hbind⟩ := h
-  refine ⟨hp, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_, hen, hdn, hdfn,
+  refine ⟨hp, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_,
+    by simpa [Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff] using hen, hdn, hdfn,
     fun c hc hm => ?_, hap, fun c hc hk => ?_, fun c hc hk hnone => ?_, fun c hc z hz hm => ?_, fun c hc => ?_, fun q hq hm => ?_,
     laterOk?_sound hlat, fun pre q post e y hy => ?_, untouched?_sound hspec, fun q hq => ?_⟩
   · have := hlam v hv; rw [e] at this; cases this

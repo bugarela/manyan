@@ -70,40 +70,49 @@ theorem isEmpty_bang (s : String) : (s ++ "!").isEmpty = false := by
 theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
     (ha : ∀ v ∈ n.vars ++ n.consts, (n.arities.lookup v).getD 0 = 0)
     (hl : ∀ v ∈ n.vars ++ n.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
-    (he : ∀ q ∈ n.defs, q.2.2.enabledActs = []) :
+    (he : (∀ q ∈ n.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n.vars, instKept i v) :
     instanceDefs i n = ((n.vars ++ n.consts).filter (!instKept i ·)).map (fun v => (instInner i n v, [], instEs i v)) ++
       n.defs.map fun q => (instPre i ++ q.1, q.2.1, q.2.2.rename (renamer (instR i n)) q.2.1) := by
-  have hall : (n.defs.all fun x => x.2.2.enabledActs.isEmpty) = true := by
-    simp only [List.all_eq_true]; intro q hq; simp [he q hq]
   unfold instanceDefs
-  simp only [hp, hall, List.length_nil, List.range_zero, List.map_nil, List.nil_append, Bool.false_eq_true,
-    ite_false, ite_true, List.isEmpty_nil, markEnabled_nil, List.append_nil, List.contains_nil,
-    Bool.false_or, Bool.or_false]
-  congr 1
-  · refine filterMap_ite fun v hv _ => ?_
-    have h0 := ha v hv
-    have hl0 := hl v hv
-    unfold instEs at hl0
-    rw [h0]
-    split
-    · next qs body heq => exact absurd heq (hl0 qs body)
-    · next heq => cases heq
-    · rfl
-  · refine List.map_congr_left fun q _ => ?_
-    refine congrArg (fun f => (instPre i ++ q.1, q.2.1, Expr.rename f q.2.1 q.2.2)) (funext fun x => ?_)
-    unfold renamer instR
-    by_cases hown : (n.vars ++ n.consts ++ n.defs.map (·.1)).contains x = true
-    · simp only [hown, Bool.not_true, Bool.false_eq_true, ite_false, ite_true, Option.map_some]
-      congr 1; funext a; cases a
+  simp only [hp, List.length_nil, List.range_zero, List.map_nil, List.nil_append]
+  -- the names `ENABLED` takes as its own: none, with no `ENABLED` or each variable kept
+  rw [show ∀ (P : Prop) [Decidable P] (b : List _root_.String), (¬ P → b = []) → (if P then [] else b) = [] from
+    fun P _ b h => ite_eq_left_iff.2 h]
+  · simp only [List.isEmpty_nil, ite_true, markEnabled_nil, List.append_nil, List.contains_nil, Bool.false_eq_true,
+      ite_false]
+    congr 1
+    · refine filterMap_ite fun v hv _ => ?_
+      have h0 := ha v hv
+      have hl0 := hl v hv
+      unfold instEs at hl0
+      rw [h0]
+      split
+      · next qs body heq => exact absurd heq (hl0 qs body)
+      · next heq => cases heq
       · rfl
-      · have hc : (!(n.vars ++ n.consts).contains x || (List.lookup x n.arities).getD 0 == 0) = true := by
-          by_cases hd : (n.vars ++ n.consts).contains x = true
-          · rw [ha x (by simpa using hd)]; simp
-          · simp only [Bool.not_eq_true] at hd; simp only [hd, Bool.not_false, Bool.true_or]
-        simp only [hc, ite_true]
-        rfl
-    · simp only [Bool.not_eq_true] at hown
-      simp only [hown, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Option.map_none]
+    · refine List.map_congr_left fun q _ => ?_
+      refine congrArg (fun f => (instPre i ++ q.1, q.2.1, Expr.rename f q.2.1 q.2.2)) (funext fun x => ?_)
+      unfold renamer instR
+      by_cases hown : (n.vars ++ n.consts ++ n.defs.map (·.1)).contains x = true
+      · simp only [hown, Bool.not_true, Bool.false_eq_true, ite_false, ite_true, Option.map_some]
+        congr 1; funext a; cases a
+        · rfl
+        · have hc : (!(n.vars ++ n.consts).contains x || (List.lookup x n.arities).getD 0 == 0) = true := by
+            by_cases hd : (n.vars ++ n.consts).contains x = true
+            · rw [ha x (by simpa using hd)]; simp
+            · simp only [Bool.not_eq_true] at hd; simp only [hd, Bool.not_false, Bool.true_or]
+          simp only [hc, ite_true]
+          rfl
+      · simp only [Bool.not_eq_true] at hown
+        simp only [hown, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Option.map_none]
+
+  · intro hP
+    rcases he with he | he
+    · exact absurd (by simp only [List.all_eq_true]; intro q hq; simp [he q hq]) hP
+    · refine List.filterMap_eq_nil_iff.2 fun v hv => ?_
+      have := he v hv
+      simp only [instKept, instPre, instEs] at this
+      exact if_pos this
 
 end Ref
 
@@ -582,7 +591,7 @@ theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : 
     (hp : i.params = []) (hN : Plain mods n N) (hdefs : n'.defs = flatPlain mods n N)
     (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
     (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
-    (hen : ∀ q ∈ n'.defs, q.2.2.enabledActs = [])
+    (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
     (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
     (hx : ¬ ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
@@ -608,7 +617,7 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     (hdefs : n'.defs = flatPlain mods n N) (hdecl : ∀ c, c ∈ declared mods n N ↔ c ∈ n'.vars ++ n'.consts)
     (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
     (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
-    (hen : ∀ q ∈ n'.defs, q.2.2.enabledActs = [])
+    (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
     (hdn : (n'.vars ++ n'.consts).Nodup) (hnd : (n'.defs.map (·.1)).Nodup)
     (hdisj : ∀ c ∈ n'.vars ++ n'.consts, c ∉ n'.defs.map (·.1))
     (hcg : ∀ c ∈ n'.vars ++ n'.consts, ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x)

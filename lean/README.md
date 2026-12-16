@@ -1052,7 +1052,8 @@ What the proofs rest on but do not cover, each checked another way:
   (`flatten_instances`,
   `Ref/Spec/Instances.lean`), where each `N`, with each module it
   extends, has no instance and no `LOCAL` definition, `N` has no
-  `ENABLED` and no recursive definition, its constants are of arity 0
+  `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
+  of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, its constants are of arity 0
   and each `e` is not an operator, and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name
   nothing binds means its free reading, `den_agreeF`,
@@ -1075,7 +1076,7 @@ What the proofs rest on but do not cover, each checked another way:
   `Ref/Spec/Written.lean`); elsewhere its theorems are of the
   flattened module. Flattening other instances (with
   parameters, of modules that instantiate, operator constants,
-  `ENABLED`), a module that extends one with instances, and `LOCAL`
+  `ENABLED` where a variable is substituted), a module that extends one with instances, and `LOCAL`
   is not yet proved to keep it:
   `tests/ref` and the specs of `tests/spec` check it, and mutants of it
   are caught.

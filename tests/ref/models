@@ -118,6 +118,8 @@ InstOwn
 InstVar
 SubstVal
 SubstOpen
+InstEn
+InstEnSub
 RedefInst
 DeclInst
 RedefStd

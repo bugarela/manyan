@@ -166,7 +166,7 @@ structure InstOk (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Mo
   scope : Scoped mods ((flatPlain mods n N).map (·.1)) n N
   arity : ∀ v ∈ (n'.vars ++ n'.consts), (n'.arities.lookup v).getD 0 = 0
   noLambda : ∀ v ∈ (n'.vars ++ n'.consts), ∀ qs b, instEs i v ≠ .lambda qs b
-  noEnabled : ∀ q ∈ n'.defs, q.2.2.enabledActs = []
+  noEnabled : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v
   declNodup : (n'.vars ++ n'.consts).Nodup
   defsNodup : (n'.defs.map (·.1)).Nodup
   disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
