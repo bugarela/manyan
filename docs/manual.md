@@ -773,6 +773,12 @@ Not supported, by decision, each for the reason given:
   TLC's reinforcement learning simulation, which a Java property turns
   on and which learns by TLC's fingerprints. `_POSSIBLE` is not read
   with `-symbolic`.
+- TLC's check of a temporal property under `SYMMETRY` or a `VIEW`: from
+  a state its graph keeps one step to each state kept, the first its
+  table holds, so where a violation takes another step to it, TLC misses
+  the violation, as its warning says it may. Manyan keeps each step, and
+  a cycle it reports meets the property's negation and the fairness on
+  the same steps.
 - TLC picks its fingerprints' polynomial at random on each run, so a
   temporal property's counterexample, the order in which what its
   conditions print shows, `TLCFP`, and the draws of
@@ -800,7 +806,10 @@ check them either. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` draw as TLC in a simulation, and in the assumptions
 and constants when model checking. A temporal property's counterexample
 whose cycle comes back into the state it starts in goes back to it;
-TLC prints it stuttering there, a behavior fairness may rule out.
+TLC prints it stuttering there, a behavior fairness may rule out. Under
+`SYMMETRY` or a `VIEW` a step to a state with the same fingerprint is
+printed so too, by the step the cycle takes: one that meets the
+property's negation and, in the cycle, the fairness.
 In `[f EXCEPT ![d] = e]`, `@'` is `(f[d])'`, which TLC takes as `@` in
 the current state
 ([tlaplus#1521](https://github.com/tlaplus/tlaplus/issues/1521)).

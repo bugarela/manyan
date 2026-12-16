@@ -18329,6 +18329,7 @@ static int cur_action;
    state found is the first with the fingerprint, which under a view or
    symmetry may be another than the one stored. */
 static Value **replay_target;
+static uint64_t replay_key;   /* under symmetry or a view, the successor to find, by state_key; 0 for the first with its fingerprint */
 static uint64_t replay_fp;
 static int replay_found;
 static Value **replay_match;   /* the state found */
@@ -18359,7 +18360,7 @@ static int replay_emit(void) {
     int complete = 1;
     for (int i = 0; i < nvars && complete; i++) complete = gen_target[i] != NULL;
     if (!replay_found) {
-        replay_found = complete && replay_target && fingerprint(gen_target, cur_level + 1) == replay_fp;
+        replay_found = complete && replay_target && fingerprint(gen_target, cur_level + 1) == replay_fp && (!replay_key || state_key(gen_target) == replay_key);
         if (replay_found) {   /* normalized, as a state TLC keeps */
             replay_match = memcpy(NEWN(Value *, nvars), gen_target, sizeof(Value *) * (size_t)nvars);
             for (int i = 0; i < nvars; i++) materialize(replay_match[i]);
@@ -33489,6 +33490,10 @@ static int product_path(int *from, int nfrom, int to, int *allowed, int nallowed
     return found;
 }
 
+static int *lasso_nodes;   /* the product's node at each state of the lasso, where it is the graph's */
+static int lasso_entry;    /* the state its cycle starts at */
+static Value **lasso_back;  /* the step back's successor, where it is the one the cycle takes */
+
 /* Whether t holds from position pos of the lasso of the n states ls,
    whose last is followed by the one at cyc. */
 static int holds_on_lasso(TF *t, Value ***ls, int n, int cyc, int pos) {
@@ -33498,7 +33503,7 @@ static int holds_on_lasso(TF *t, Value ***ls, int n, int cyc, int pos) {
     case TF_AND: return holds_on_lasso(t->a, ls, n, cyc, pos) && holds_on_lasso(t->b, ls, n, cyc, pos);
     case TF_OR: return holds_on_lasso(t->a, ls, n, cyc, pos) || holds_on_lasso(t->b, ls, n, cyc, pos);
     case TF_ATOM:
-        return holds_in(t->atom, t->c, ls[pos], t->action ? ls[pos + 1 < n ? pos + 1 : cyc] : NULL) != t->neg;
+        return holds_in(t->atom, t->c, ls[pos], t->action ? pos + 1 < n ? ls[pos + 1] : lasso_back ? lasso_back : ls[cyc] : NULL) != t->neg;
     default: {   /* from pos on, which in the cycle is all of it */
         int always = t->op == TF_ALWAYS;
         for (int i = pos < cyc ? pos : cyc; i < n; i++)
@@ -33513,12 +33518,50 @@ static int holds_on_lasso(TF *t, Value ***ls, int n, int cyc, int pos) {
    again, and each holds the sets it was made with. Under a view or
    symmetry it is the step's successor, which may be another than the state
    kept with its fingerprint. A simulation prints the behavior it kept. */
+/* Under symmetry or a view, the step a lasso takes from the values
+   `from`, of product node p, to a state with state s's fingerprint: the
+   first that meets p's tableau node's actions and, in the cycle (fair),
+   as many of the fairness conditions as one does, a step there meeting
+   both; one that keeps `from` as it is before another. NULL for TLC's
+   first with the fingerprint. */
+static Value **lasso_step(Value **from, int p, int s, int64_t level, int fair) {
+    if (!(nsymmetry || view_expr) || p < 0) return NULL;
+    int quiet = reprinting, t = pnodes[p].tnode, best = -1, same = 0;
+    uint64_t key = state_key(from), fp = fingerprint(state_values(s), level + 1);
+    Value **chosen = NULL;
+    reprinting = 1;
+    generate_again(from, 0, nactions);
+    List found = real_found;
+    for (int k = 0; k < found.n; k++) {
+        Value **st = (Value **)found.v[k];
+        if (fingerprint(st, level + 1) != fp) continue;
+        int ok = 1, met = 0;
+        for (int i = 0; i < tnodes[t].nlits && ok; i++) {
+            TF *a = tnodes[t].lits[i];
+            ok = !a->action || (a->op == TF_ATOM && holds_in(a->atom, a->c, from, st) != a->neg);
+        }
+        for (int f = 0; f < nfairs && ok && fair; f++) met += holds_in(fairs[f].step, fairs[f].c, from, st);
+        int kept = state_key(st) == key;
+        if (ok && (met > best || (met == best && kept && !same))) best = met, chosen = st, same = kept;
+    }
+    reprinting = quiet;
+    return chosen;
+}
+
+/* TLC's replay of the step from `from`, of product node p, to s, to the
+   successor the lasso takes. */
+static void lasso_replay(Value **from, int p, int s, int64_t level, int fair) {
+    Value **st = lasso_nodes && from ? lasso_step(from, p, s, level, fair) : NULL;
+    replay_key = st ? state_key(st) : 0;
+    replay(from, state_values(s), level);
+    replay_key = 0;
+}
+
 static Value ***lasso_values(int *ls, int n) {
     Value ***v = NEWN(Value **, n);
     for (int i = 0; i < n; i++) {
-        v[i] = simulating ? sim_made[ls[i]] : state_values(ls[i]);
-        if (simulating) continue;
-        replay(i ? v[i - 1] : NULL, v[i], i);
+        if (simulating) { v[i] = sim_made[ls[i]]; continue; }
+        lasso_replay(i ? v[i - 1] : NULL, i && lasso_nodes ? lasso_nodes[i - 1] : -1, ls[i], i, i > lasso_entry);
         v[i] = replay_match;
     }
     return v;
@@ -33682,16 +33725,27 @@ static void live_back(int from, int entry, List *cyc, List *acts) {
    before the first, and the node before the last one of its state: as
    TLC, a state is printed once where the lasso only moves between its
    tableau nodes. */
-static void drop_repeats(List *nodes, List *acts, int n, int prev) {
+/* Whether the step from node p to node q, by the action act, keeps p's
+   state as it is: under symmetry or a view a step to a state with its
+   fingerprint may be to another, as the lasso takes it, in its cycle if
+   fair. */
+static int keeps_state(int p, int q, int act, int fair) {
+    if (pnodes[p].state != pnodes[q].state) return 0;
+    if (!(nsymmetry || view_expr) || act == STUTTER || simulating) return 1;
+    Value **from = state_values(pnodes[p].state), **st = lasso_step(from, p, pnodes[q].state, state_depth(pnodes[p].state), fair);
+    return !st || state_key(st) == state_key(from);
+}
+
+static void drop_repeats(List *nodes, List *acts, int n, int prev, int fair) {
     int k = 0;
     for (int i = 0; i < nodes->n; i++) {
-        int s = pnodes[nodes->v[i]->u.i].state;
-        if (i < n && s == prev) continue;
-        prev = s;
+        int p = (int)nodes->v[i]->u.i;
+        if (i < n && prev >= 0 && keeps_state(prev, p, (int)acts->v[i]->u.i, fair)) continue;
+        prev = p;
         nodes->v[k] = nodes->v[i];
         acts->v[k++] = acts->v[i];
     }
-    if (n < nodes->n && k > 1 && pnodes[nodes->v[k - 1]->u.i].state == pnodes[nodes->v[k - 2]->u.i].state)
+    if (n < nodes->n && k > 1 && keeps_state((int)nodes->v[k - 2]->u.i, (int)nodes->v[k - 1]->u.i, (int)acts->v[k - 1]->u.i, fair))
         nodes->v[k - 2] = nodes->v[k - 1], k--;   /* the last kept, with the step into its state */
     nodes->n = acts->n = k;
 }
@@ -33706,6 +33760,7 @@ static void warn_stuttering(void);
 static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
     int stutter = entry < 0;
     Value ***v = lasso_values(ls, n);
+    lasso_back = !stutter && lasso_nodes ? lasso_step(v[n - 1], lasso_nodes[n - 1], ls[entry], n, 1) : NULL;
     print_violated(v, n, cyc);
     message(2264, M_ERROR, "The following behavior constitutes a counter-example:\n\n");
     for (int i = 0; i < n; i++) {
@@ -33720,7 +33775,10 @@ static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
         found_behavior(v, la, n, n, back);
         return;
     }
+    replay_key = lasso_back ? state_key(lasso_back) : 0;
     replay(v[n - 1], v[entry], n);
+    replay_key = 0;
+    lasso_back = NULL;
     te_end(entry + 1);
     print_back_to(entry + 1, back);
     found_behavior(v, la, n, entry + 1, back);
@@ -33734,19 +33792,23 @@ static void print_counterexample(int *inits, int ninits) {
     int cur = live_walk(entry, &cyc, &cacts);
     int stutter_only = cyc.n == 0;
     if (cur != entry) live_back(cur, entry, &cyc, &cacts);
-    drop_repeats(&path, &acts, path.n, -1);
+    drop_repeats(&path, &acts, path.n, -1, 0);
     if (!stutter_only) {
-        drop_repeats(&cyc, &cacts, cyc.n - 1, pnodes[entry].state);
-        stutter_only = cyc.n == 1;
+        drop_repeats(&cyc, &cacts, cyc.n - 1, entry, 1);
+        stutter_only = cyc.n == 1 && keeps_state(entry, entry, (int)cacts.v[0]->u.i, 1);
     }
     int n = path.n + (stutter_only ? 0 : cyc.n - 1);
     int *ls = NEWN(int, n + 1), *la = NEWN(int, n + 1);
+    lasso_nodes = NEWN(int, n + 1);
+    lasso_entry = stutter_only ? n : path.n - 1;
     for (int i = 0; i < n; i++) {
-        ls[i] = pnodes[(i < path.n ? path.v[i] : cyc.v[i - path.n])->u.i].state;
+        lasso_nodes[i] = (int)(i < path.n ? path.v[i] : cyc.v[i - path.n])->u.i;
+        ls[i] = pnodes[lasso_nodes[i]].state;
         la[i] = i ? (int)(i < path.n ? acts.v[i] : cacts.v[i - path.n])->u.i : -1;
     }
     if (stutter_only) print_lasso(ls, la, n, -1, sim_n ? -2 : la[n - 1], n - 1);   /* by the step into it, as TLC's search; none, as its simulator */
     else print_lasso(ls, la, n, path.n - 1, (int)cacts.v[cyc.n - 1]->u.i, path.n - 1);
+    lasso_nodes = NULL;
 }
 
 static int tf_has(TF *f, int temporal);
@@ -43624,7 +43686,7 @@ static void reset_check(void) {
     Z(sim_init_arena); Z(cfg); Z(ncfg); Z(cfg_text); Z(cfg_len); Z(cfg_str); Z(cfg_scanning); Z(cfg_num);
     Z(spec_def); Z(spec_call); Z(integers_read); Z(sym_assumes); Z(nsym_assumes); Z(eventualities); Z(neventualities); Z(atoms); Z(natoms);
     Z(tf_ht); Z(tf_ht_size); Z(tf_count); Z(tf_no_intern);
-    Z(tnodes); Z(ntnodes); Z(captnodes); Z(tnode_ht); Z(tnode_ht_size); Z(tnode_quotient); Z(known); Z(nknown); Z(fair_parts); Z(nfair_parts); Z(eval_groups); Z(neval_groups); Z(print_groups); Z(nprint_groups); Z(atoms_quiet); Z(tlc_met); Z(tlc_room); Z(tlc_cut); Z(consistent); Z(consistent_cap); Z(tlc_succ); Z(tlc_succ_cap); Z(evals_missed); Z(known_states); Z(known_steps); Z(step_atoms); Z(atom_vals);
+    Z(tnodes); Z(ntnodes); Z(captnodes); Z(tnode_ht); Z(tnode_ht_size); Z(tnode_quotient); Z(known); Z(nknown); Z(fair_parts); Z(nfair_parts); Z(eval_groups); Z(neval_groups); Z(print_groups); Z(nprint_groups); Z(atoms_quiet); Z(tlc_met); Z(tlc_room); Z(tlc_cut); Z(consistent); Z(consistent_cap); Z(tlc_succ); Z(tlc_succ_cap); Z(tlc_vals); Z(lasso_nodes); Z(lasso_entry); Z(lasso_back); Z(replay_key); Z(evals_missed); Z(known_states); Z(known_steps); Z(step_atoms); Z(atom_vals);
     Z(decoded); Z(capdecoded); Z(ndecoded); Z(decoded_arena); Z(live_step); Z(fairs);
     Z(nfairs); Z(real_succ); Z(nreal_succ); Z(real_found); Z(product_acts); Z(pnodes); Z(npnodes);
     Z(cappnodes); Z(pnodes_mapped); Z(psearch); Z(product_file); Z(product_used); Z(product_size); Z(product_backed); Z(natom_files); Z(pnodes_of_own); Z(pnodes_of); Z(product_arena); Z(sccs_file); Z(live_cap); Z(nlive_cap); Z(live_cap_backed); Z(tlc_fps); Z(tlc_fps_backed); Z(step_atoms_backed);
@@ -43683,6 +43745,7 @@ static void reset_check(void) {
     live_step = -1;
     growth = 1;
     live_mult = 1;
+    print_mult = 1;
     sim_hit = -1;
     sym_length = 10;
     sym_max_error = 1;
