@@ -76,7 +76,9 @@ It prints the distinct reachable states, the depth, the least depth of
 each violated invariant and of a deadlock, and whether each temporal
 property holds. A property is decided as a formula of linear-time
 temporal logic over the state graph: its negation's tableau and the
-graph have a product with a fair cycle, or not. With `TRACE`, a
+graph have a product with a fair cycle, or not. An action as a property,
+which TLC refuses, holds of a behavior whose first step it holds of, as
+in TLA⁺ (a first step may stutter). With `TRACE`, a
 behavior Manyan prints, it also says whether that is a behavior of the
 specification that shows the error. Modules beside `M.tla` that it
 extends or instantiates are read too, and then, as TLC finds
