@@ -36,42 +36,6 @@ theorem scopeOf_const {ρ ρ' : Scope U} {A B : List (_root_.String × List _roo
   · subst hz; simp only [beq_self_eq_true]; rw [scopeOf_lookup hnA, hN]
   · simp only [beq_false_of_ne hz]; exact hpre z hz
 
-/-- So with the definitions before and after: an operator's recursion,
-solvable with `N == d`, is solvable without it. -/
-theorem solvable_const {ρ ρ' : Scope U} {A B : List (_root_.String × List _root_.String × Expr)} {N : _root_.String}
-    {d : Expr} {μ : Meaning U} (hA : ∀ q ∈ A, ¬ Mentions N q.2.2) (hnA : N ∉ A.map (·.1))
-    (hρ : ∀ y, y ≠ N → ρ'.lookup y = ρ.lookup y) (hN : ρ'.lookup N = some μ)
-    (hμ : M.meaningOf (M.scopeOf ρ A) N [] d = μ) (hs : M.Solvable ρ (A ++ (N, [], d) :: B)) :
-    M.Solvable ρ' (A ++ B) := by
-  intro pre x ps e post hsplit hps
-  have hfix : ∀ {σ σ' : Scope U}, (∀ y, Mentions y e → σ.lookup y = σ'.lookup y) →
-      (∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: σ) e) →
-      ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: σ') e :=
-    fun hσ ⟨G, hG⟩ => ⟨G, fun as => (hG as).trans (den_agree e fun y hy => by
-      rw [List.lookup_append, List.lookup_append]
-      congr 1
-      simp only [List.lookup]
-      split
-      · rfl
-      · exact hσ y hy)⟩
-  have hafter : ∀ a', pre = A ++ a' → B = a' ++ (x, ps, e) :: post →
-      ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: M.scopeOf ρ' pre) e :=
-    fun a' hpre hB => by
-      subst hpre hB
-      refine hfix (fun y _ => scopeOf_const hA hnA hρ hN hμ y) (hs (A ++ (N, [], d) :: a') x ps e post (by simp) hps)
-  rcases List.append_eq_append_iff.1 hsplit with ⟨a', hpre, hB⟩ | ⟨c', hA', hpost⟩
-  · exact hafter a' hpre hB
-  · cases c' with
-    | nil => exact hafter [] (by simpa using hA'.symm) (by simpa using hpost.symm)
-    | cons q c'' =>
-      cases hpost
-      subst hA'
-      refine hfix (fun y hy => ?_) (hs pre x ps e (c'' ++ (N, [], d) :: B) (by simp) hps)
-      have hyN : y ≠ N := fun h => hA (x, ps, e) (by simp) (h ▸ hy)
-      exact (scopeOf_agree_later (· ≠ N) pre (fun z hz => (hρ z hz).symm)
-        (fun pre' q post' e' z hz => .inl fun hzN => hA q (by rw [e']; simp) (hzN ▸ hz)) y (.inl hyN))
-
-omit M in
 /-- Each of `Ns` that `D` defines as a constant, of which `val` finds a
 value: its value, and `D` without it. -/
 def substConsts? (val : Expr → Option Val) (Γ : List _root_.String) : List _root_.String →
@@ -105,13 +69,12 @@ theorem scopeOf_substConsts {ι : _root_.String → U} {val : Expr → Option Va
       (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y) →
     substConsts? val (Γ.map (·.1)) Ns D = some (vs, D') →
     (∀ y, (M.scopeOf (M.constScope ι Γ₀ ++ M.preludeScope) D₀).lookup y =
-      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup y) ∧
-    (M.Solvable (M.constScope ι Γ ++ M.preludeScope) D → M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D')
+      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup y)
   | [], Γ, D, vs, D', hinv, h => by
     simp only [substConsts?, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [List.append_nil]
-    exact ⟨hinv, fun h => h⟩
+    exact hinv
   | N :: Ns, Γ, D, vs, D', hinv, h => by
     unfold substConsts? at h
     split at h
@@ -166,11 +129,9 @@ theorem scopeOf_substConsts {ι : _root_.String → U} {val : Expr → Option Va
             rw [hinv y, scopeOf_append, scopeOf_cons, scopeOf_lookup hyB]
             simp only [List.lookup, beq_false_of_ne hyx]
           have hstep := scopeOf_const (B := B) hA hnA hρ hN hμ
-          obtain ⟨ih1, ih2⟩ := scopeOf_substConsts hval Ns (Γ ++ [(x, v)]) (A ++ B)
+          have ih1 := scopeOf_substConsts hval Ns (Γ ++ [(x, v)]) (A ++ B)
             (fun y => (hinv y).trans (hstep y)) hr
-          refine ⟨fun y => (ih1 y).trans (by rw [List.append_assoc]; rfl), fun hs => ?_⟩
-          have := ih2 (solvable_const hA hnA hρ hN hμ hs)
-          rwa [List.append_assoc] at this
+          exact fun y => (ih1 y).trans (by rw [List.append_assoc]; rfl)
         · cases h
       · cases h
     · cases h
@@ -180,7 +141,7 @@ world is the module's. -/
 theorem worldVal?_sound (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {θ : Kinds}
     {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2)
-    (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World}
+{w : World}
     (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x) (hwv : w.vars = vars) {n : _root_.Nat}
     {d : Expr} {v : Val} (h : worldVal? θ (opsOf defs S) Rs w n d = some v) (m : Moment U) :
     M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) d m = M.ofVal ι v := by
@@ -194,7 +155,7 @@ theorem worldVal?_sound (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fres
         cases h
         have rep : ∀ (σ : St) (m : Moment U) (v : Val), StRep M ι σ m → (tie Oracle.exec w n).ev σ [] d = .ok v →
             Rep M ι v (M.sem (M.constScope ι Γ) defs d m) := fun σ m v hs ev =>
-          fragment_rep hM hι mo hw hsol hwd hwv hs (core?_sound hc) ev
+          fragment_rep hM hι mo hw hwd hwv hs (core?_sound hc) ev
         have hs0 : ∀ m : Moment U, m.primed = false → StRep M ι .empty m := fun m hm => by
           unfold St.empty StRep
           exact ⟨fun h => absurd (hm.symm.trans h) Bool.false_ne_true, fun _ _ h => (by simp at h),

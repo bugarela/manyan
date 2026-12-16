@@ -57,7 +57,8 @@ def var : (fuel : Nat) → Env → Expr → Option String
     | some (.expr d ρ') | some (.op [] d ρ') => var n ρ' d
     | _ => none
   | n + 1, ρ, .op f args => match g.c.lookup ρ f with
-    | some (.op ps d ρ') => if ps.length == args.length then var n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none
+    | some (.op ps d ρ') =>   -- not a recursive operator's (`Sem.constLevel`)
+      if ps.length == args.length && !mentions? f d then var n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none
     | _ => none
   | _ + 1, _, _ => none
 
@@ -87,7 +88,8 @@ def leaves : (fuel : Nat) → Env → Expr → Option (List String)
   | n + 1, ρ, .op "<<>>" vs =>
     if (g.c.lookup ρ "<<>>").isNone then List.flatten <$> vs.mapM (leaves n ρ) else none
   | n + 1, ρ, .op f args => match g.c.lookup ρ f with   -- I!vars(p)
-    | some (.op ps d ρ') => if ps.length == args.length then leaves n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none
+    | some (.op ps d ρ') =>
+      if ps.length == args.length && !mentions? f d then leaves n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none
     | _ => none
   | _ + 1, _, _ => none
 
@@ -114,7 +116,7 @@ def states : (fuel : Nat) → State → Env → Expr → M (List State)
   -- a definition first, as `sem` (`Ctx.op`): a module may name one as a built-in
   | .op f args => match g.c.lookup ρ f with
     | some (.op ps body ρ') =>
-      if ps.length == args.length then go t (ps.zip (args.map (g.c.arg ρ)) ++ ρ') body else guard ()
+      if ps.length == args.length && !mentions? f body then go t (ps.zip (args.map (g.c.arg ρ)) ++ ρ') body else guard ()
     | some _ => guard ()
     | none => match f, args with
       | "/\\", [a, b] => do (← go t ρ a).flatMapM (go · ρ b)

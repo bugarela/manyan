@@ -27,8 +27,8 @@ property Moves proved as written
 FcnProduct
 invariant Inv proved as written
 RecOp
-invariant Inv proved as written where its recursive operators have solutions
-deadlock proved as written where its recursive operators have solutions
+invariant Inv proved as written
+deadlock proved as written
 Weak
 deadlock proved as written
 property P proved as written
@@ -145,11 +145,11 @@ assumption 3 proved
 assumption 4 proved
 assumption 5 proved
 Locals
-assumption 1 proved where its recursive operators have solutions
-assumption 2 proved where its recursive operators have solutions
-assumption 3 proved where its recursive operators have solutions
-assumption 4 proved where its recursive operators have solutions
-assumption 5 proved where its recursive operators have solutions
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 proved
+assumption 5 proved
 Unnamed
 assumption 1 proved as written
 assumption 2 proved as written
@@ -184,8 +184,8 @@ not proved: Parity, which mentions ev$LetRecursive$2 defined after it is not of 
 CfgNames
 not proved: an operator the configuration defines by rows is not of the fragment
 Deep
-assumption 1 proved as written where its recursive operators have solutions
-assumption 2 proved as written where its recursive operators have solutions
+assumption 1 proved as written
+assumption 2 proved as written
 SubstConst
 not proved: the substitution D <- K is not of the fragment
 Unbounded

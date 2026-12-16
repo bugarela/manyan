@@ -39,6 +39,17 @@ theorem fixedAt_succ : ∀ {n : _root_.Nat} {as : α} {v : β},
     have hG₀ : ∀ bs w, fixedAt T (n + 1) bs = some w → G₀ bs = w := fun bs w hw => by simp [G₀, hw]
     rw [← Classical.choose_spec hex G₀ hG₀, fixedAt_spec h G₀ (low G₀ hG₀)]
 
+/-- What every operator with the values of `n` expansions gives at `a`,
+`n + 1` fix. -/
+theorem fixedAt_of {n : _root_.Nat} {as : α} {v : β}
+    (h : ∀ G : α → β, (∀ bs w, fixedAt T n bs = some w → G bs = w) → T G as = v) : fixedAt T (n + 1) as = some v := by
+  have hex : ∃ v', ∀ G : α → β, (∀ bs w, fixedAt T n bs = some w → G bs = w) → T G as = v' := ⟨v, h⟩
+  have e : fixedAt T (n + 1) as = some (Classical.choose hex) := by rw [fixedAt]; exact dif_pos hex
+  rw [e]
+  let G₀ : α → β := fun bs => (fixedAt T n bs).getD v
+  have hG₀ : ∀ bs w, fixedAt T n bs = some w → G₀ bs = w := fun bs w hw => by simp [G₀, hw]
+  rw [← Classical.choose_spec hex G₀ hG₀, h G₀ hG₀]
+
 theorem fixedAt_le {m n : _root_.Nat} (hmn : m ≤ n) {as : α} {v : β}
     (h : fixedAt T m as = some v) : fixedAt T n as = some v := by
   induction hmn with

@@ -124,8 +124,8 @@ noncomputable def atomIn (M : Model U) (ι : _root_.String → U) (κ : Scope U)
   | _ => semIn M ι κ defs ρ e
 
 theorem envRep_vals {ι : _root_.String → U} {Δ : Env} {Δ' : Scope U}
-    {w : World} {N : _root_.Nat} {O R : List _root_.String} (h0 : EnvRep M ι θ Δ Δ' w N O R [] Δ') :
-    ∀ {ρ : Env}, ValsIn M ι R ρ → EnvRep M ι θ Δ Δ' w N O R ρ (M.constScope ι (vals ρ) ++ Δ')
+    {w : World} {N : _root_.Nat} {O R : List _root_.String} (h0 : EnvRep M ι θ Δ w N O R [] Δ') :
+    ∀ {ρ : Env}, ValsIn M ι R ρ → EnvRep M ι θ Δ w N O R ρ (M.constScope ι (vals ρ) ++ Δ')
   | [], _ => h0
   | (x, b) :: ρ, ⟨hv, hw⟩ => by
     obtain ⟨hx, hxR, v, rfl, g, -⟩ := hv _ (.head _)
@@ -135,7 +135,7 @@ theorem envRep_vals {ι : _root_.String → U} {Δ : Env} {Δ' : Scope U}
 /-- What ref gives an expression of the fragment in the module, with
 values bound, at a moment its state stands for, every model gives it. -/
 theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
-    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2){w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
@@ -143,12 +143,12 @@ theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh
     Rep M ι v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
   exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs
-    (envRep_vals (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) ce ev
+    (envRep_vals (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) ce ev
 
 /-- What ref gives a set expression of the fragment, with values bound,
 at a moment, stands for the set every model gives it. -/
 theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
-    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2){w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (cs : SetE θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
@@ -156,12 +156,12 @@ theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.F
     SetRep M ι w n v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
   exact ev_set_sound h hι (w := w) rfl mo.hv (N := n) hs
-    (envRep_vals (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) cs ev
+    (envRep_vals (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) cs ev
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE, with
 values bound, at a moment, every model does. -/
 theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
-    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2){w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {ρ : Env} (hρ : ValsIn M ι Rs ρ)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {b : Bool}
@@ -169,30 +169,30 @@ theorem fragment_holds_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fre
     M.holds (semIn M ι (M.constScope ι Γ) defs ρ e m) ↔ b = true := by
   obtain ⟨v, ev, eb⟩ := bind_ok ev
   cases asBool_ok eb
-  exact holds_of_rep (fragment_rep_in h hι mo hw hsol hwd hwv hs hρ ce ev)
+  exact holds_of_rep (fragment_rep_in h hι mo hw hwd hwv hs hρ ce ev)
 
 /-- What ref gives an expression of the fragment in the module, at a
 moment its state stands for, every model gives it. -/
 theorem fragment_rep (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
-    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2){w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
     (ev : (tie Oracle.exec w n).ev σ [] e = .ok v) :
     Rep M ι v (M.sem (M.constScope ι Γ) defs e m) := by
   subst hwv
-  exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs (.nil ((mo.defsRep hw hsol).congr fun x => (hwd x).symm)) (Nat.le_refl _) ce ev
+  exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) (Nat.le_refl _) ce ev
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE at a
 moment, every model does. -/
 theorem fragment_holds (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι)
-    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs) {w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
+    (mo : ModOk θ Γ defs vars S Rs) (hw : ∀ p ∈ Γ, M.Wf ι p.2){w : World} (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x)
     (hwv : w.vars = vars) {σ : St} {m : Moment U} (hs : StRep M ι σ m)
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {b : Bool}
     (ev : ((tie Oracle.exec w n).ev σ [] e >>= asBool) = .ok b) :
     M.holds (M.sem (M.constScope ι Γ) defs e m) ↔ b = true := by
   obtain ⟨v, ev, eb⟩ := bind_ok ev
   cases asBool_ok eb
-  exact holds_of_rep (fragment_rep h hι mo hw hsol hwd hwv hs ce ev)
+  exact holds_of_rep (fragment_rep h hι mo hw hwd hwv hs ce ev)
 
 end
 
@@ -240,7 +240,7 @@ theorem run_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     {is} (his : md.initStates = .ok is) {k : _root_.Nat} {p : _root_.Nat → State} (h0 : p 0 ∈ is)
     (hs : ∀ i < k, ∃ ss, md.steps (p i) = .ok ss ∧ p (i + 1) ∈ ss) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
-      (∀ q ∈ Γ, M.Wf ι q.2) → M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs → (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
+      (∀ q ∈ Γ, M.Wf ι q.2) → (∀ i ≤ k, ∀ q ∈ p i, M.Wf ι q.2) →
       (∀ i ≤ k, StateOk M ι vars (p i)) ∧ (specSys M ι Γ defs md).init (p 0) ∧
       ∀ i < k, (specSys M ι Γ defs md).step (p i) (p (i + 1)) := by
   subst hwv
@@ -256,7 +256,7 @@ theorem run_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String
       obtain ⟨ss, hss, hm⟩ := hs i (by omega)
       obtain ⟨a, b, c, -⟩ := (Model.steps_iff mono_exec apart_exec hc hu (ih (by omega)).2.1 hss _).1 hm
       exact ⟨a, b, c⟩
-  intro V M hM ι hι hΓw hsol hpw
+  intro V M hM ι hι hΓw hpw
   have ok : ∀ i ≤ k, StateOk M ι w.vars (p i) := fun i hik q hq =>
     ⟨ordered_mem (good i hik).1 hq, ground_of_canon _ ((good i hik).2.2 q hq) ((good i hik).2.1 q hq), hpw i hik q hq⟩
   refine ⟨ok, fun e' pos hat => ?_, fun i hik e' hbe => ?_⟩
@@ -268,12 +268,12 @@ theorem run_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     cases hf₀
     have hbp : b = pos := by simpa [pure, Except.pure] using hpos
     subst hbp
-    exact fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_init (ok 0 (Nat.zero_le _)) rfl) ce eb
+    exact fragment_holds hM hι mo hΓw hwd rfl (stRep_init (ok 0 (Nat.zero_le _)) rfl) ce eb
   · obtain ⟨ss, hss, hm⟩ := hs i hik
     obtain ⟨-, -, -, hst⟩ := (Model.steps_iff mono_exec apart_exec hc hu (good i (by omega)).2.1 hss _).1 hm
     have h1 := allM_true hst _ hbe
     simp only [Ref.holds, hc] at h1
-    exact (fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_step (ok i (by omega)) (ok (i + 1) (by omega)))
+    exact (fragment_holds hM hι mo hΓw hwd rfl (stRep_step (ok i (by omega)) (ok (i + 1) (by omega)))
       (hb _ hbe).2 h1).2 rfl
 
 
@@ -321,8 +321,8 @@ variable {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List 
   (hi : ∀ f ∈ md.init, ∃ e pos, f = .atom (e, []) pos ∧ Core θ (opsOf defs S) Rs e)
   (hb : ∀ a ∈ md.box, a.2 = [] ∧ Core θ (opsOf defs S) Rs a.1)
   {V : Type _} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
-  (hΓw : ∀ q ∈ Γ, M.Wf ι q.2) (hsol : M.Solvable (M.constScope ι Γ ++ M.preludeScope) defs)
-include mo hc hwd hwv hi hM hι hΓw hsol
+  (hΓw : ∀ q ∈ Γ, M.Wf ι q.2)
+include mo hc hwd hwv hi hM hι hΓw
 
 /-- Where ref finds each conjunct of the initial predicate as it is of
 `s` (`holdsInit`), `s` is initial in every model, and where it finds one
@@ -336,7 +336,7 @@ theorem init_iff {s : State} (hs : StateOk M ι vars s) {b : Bool}
     obtain ⟨e, pos, rfl, ce⟩ := hi f hf
     simp only [Ltl.holdsInit, hc] at h1
     obtain ⟨b'', eb, hpos⟩ := bind_ok h1
-    have hd := fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_init hs rfl) ce eb
+    have hd := fragment_holds hM hι mo hΓw hwd rfl (stRep_init hs rfl) ce eb
     simp only [pure, Except.pure, Except.ok.injEq] at hpos
     subst hpos
     refine ⟨e, pos, rfl, ?_⟩
@@ -366,7 +366,7 @@ theorem step_iff {s t : State} (hs : StateOk M ι vars s) (ht : StateOk M ι var
     obtain ⟨h2, ca⟩ := hb a ha
     rw [h2] at h1
     simp only [Ref.holds, hc] at h1
-    exact fragment_holds hM hι mo hΓw hsol hwd rfl (stRep_step hs ht) ca h1
+    exact fragment_holds hM hι mo hΓw hwd rfl (stRep_step hs ht) ca h1
   unfold Model.step at h
   have := allM_ok h
   cases b
@@ -398,10 +398,10 @@ theorem trace_behaves {trace : List State}
   refine ⟨s0, rfl, ?_, fun i hl => ?_⟩
   · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hn 1 (Nat.le_refl _) (by simp))).1 rfl
     cases a <;> simp at hab
-    exact (init_iff mo hc hwd hwv hi hM hι hΓw hsol (ok s0 (.head _)) ha).2 rfl
+    exact (init_iff mo hc hwd hwv hi hM hι hΓw (ok s0 (.head _)) ha).2 rfl
   · obtain ⟨a, ha, hab⟩ := (firstWrong_bad (hn (i + 2) (by omega) (by simp at hl ⊢; omega))).2 i hl rfl
     cases a <;> simp at hab
-    exact (step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) ha).2 rfl
+    exact (step_iff mo hc hwd hwv hi hb hM hι hΓw (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) ha).2 rfl
 
 include hb in
 /-- Where `ref trace` says state `k` of a trace is the first that is
@@ -426,9 +426,9 @@ theorem trace_wrong {trace : List State}
   obtain ⟨h1, hkn, hk, hbefore⟩ := firstAt_some h
   have hstep : ∀ i (hl : i + 1 < (s0 :: rest).length) b, md.step (s0 :: rest)[i] (s0 :: rest)[i + 1] = .ok b →
       ((specSys M ι Γ defs md).step (s0 :: rest)[i] (s0 :: rest)[i + 1] ↔ b = true) := fun i hl b hsb =>
-    step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hsb
+    step_iff mo hc hwd hwv hi hb hM hι hΓw (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hsb
   have hinit : ∀ b, md.init.allM (·.holdsInit md.c s0) = .ok b → ((specSys M ι Γ defs md).init s0 ↔ b = true) :=
-    fun b hb => init_iff mo hc hwd hwv hi hM hι hΓw hsol (ok s0 (.head _)) hb
+    fun b hb => init_iff mo hc hwd hwv hi hM hι hΓw (ok s0 (.head _)) hb
   refine ⟨s0, rest, rfl, fun hk1 => ?_, fun hk2 => ?_⟩
   · subst hk1
     obtain ⟨a, ha, hab⟩ := (firstWrong_bad hk).1 rfl
@@ -465,10 +465,10 @@ theorem trace_lasso {trace : List State}
     (specSys M ι Γ defs md).init (lasso trace j hj 0) ∧
       ((∀ i, (specSys M ι Γ defs md).step (lasso trace j hj i) (lasso trace j hj (i + 1))) ↔ b = true) := by
   have ok : ∀ s ∈ trace, StateOk M ι vars s := fun s hs => stateOk_of_check hM hι (hok s hs)
-  obtain ⟨s0, hs0, hinit, hsteps⟩ := trace_behaves mo hc hwd hwv hi hb hM hι hΓw hsol hok h
+  obtain ⟨s0, hs0, hinit, hsteps⟩ := trace_behaves mo hc hwd hwv hi hb hM hι hΓw hok h
   have get : ∀ a c (ha : a < trace.length) (hc : c < trace.length), a = c → trace[a] = trace[c] := by
     intro a c _ _ e; subst e; rfl
-  have back := step_iff mo hc hwd hwv hi hb hM hι hΓw hsol (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hl
+  have back := step_iff mo hc hwd hwv hi hb hM hι hΓw (ok _ (List.getElem_mem _)) (ok _ (List.getElem_mem _)) hl
   refine ⟨?_, ⟨fun hall => ?_, fun hbt => fun i => ?_⟩⟩
   · have e0 : lasso trace j hj 0 = trace[0]'(by omega) := get _ _ _ _ (lassoAt_of_lt (by omega))
     have : trace[0]'(by omega) = s0 := by

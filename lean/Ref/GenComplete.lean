@@ -682,7 +682,7 @@ theorem var_sem (n s) : ∀ fuel ρ e x, (Gen.mk (tie O w n) s).var fuel ρ e = 
             dsimp only at h hr
             split at h
             · rename_i hlen
-              simp only [show (ps.length != args.length) = false by simpa using hlen] at hr
+              simp only [show (ps.length != args.length) = false by simp at hlen; simpa using hlen.1] at hr
               rw [tie_arg O w k n] at hr
               obtain ⟨t, u, h1, h2, h3⟩ := var_sem n s fuel _ d x h k σ r hp hr
               exact ⟨t, u, h1, h2, fun hc => by rw [h3 hc, canon_idem _ hc]⟩
@@ -965,7 +965,7 @@ theorem leaves_same (n s) : ∀ fuel ρ v xs, (Gen.mk (tie O w n) s).leaves fuel
               dsimp only at ha' hb'
               split at h
               · rename_i hlen
-                simp only [show (ps.length != vs.length) = false by simpa using hlen] at ha' hb'
+                simp only [show (ps.length != vs.length) = false by simp at hlen; simpa using hlen.1] at ha' hb'
                 rw [tie_arg O w k n] at ha' hb'
                 obtain ⟨g1, g2, hsame⟩ := leaves_same n s fuel _ d xs h k σ1 σ2 a' b' ha' hb' hg1 hg2
                 refine ⟨ground_canon _ g1, ground_canon _ g2, fun e => hsame ?_⟩
@@ -1237,7 +1237,7 @@ theorem states_complete (hO : ORel Refines.rel O O) (hA : O.Apart) (n : Nat) (s 
           unfold Ctx.eval Ctx.op at hk
           dsimp only at hl hk
           rw [tie_lookup O w k n, hl] at hk
-          simp only [show (ps.length != args.length) = false by simpa using hlen] at hk
+          simp only [show (ps.length != args.length) = false by simp at hlen; simpa using hlen.1] at hk
           rw [tie_arg O w k n] at hk
           exact states_complete hO hA n s hgs fuel t _ body ts ho h t' ho' hg' hc' hs ⟨k, hk⟩
         next => exact guard h

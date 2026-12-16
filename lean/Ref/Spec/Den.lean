@@ -335,12 +335,6 @@ before it: an expression if it has no parameters, else an operator. -/
 noncomputable def scopeOf (ρ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) : Scope U :=
   defs.foldl (fun ρ (x, ps, d) => (x, if ps.isEmpty then .exp (M.den ρ d) else .op (M.opOf ρ x ps d)) :: ρ) ρ
 
-/-- Each operator `defs` defines above `κ` has one that satisfies its
-definition: of a definition that does not apply itself, so it is. -/
-def Solvable (κ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) : Prop :=
-  ∀ pre x ps d post, defs = pre ++ (x, ps, d) :: post → ps ≠ [] →
-    ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: M.scopeOf κ pre) d
-
 /-- The prelude's operators, none recursive. -/
 noncomputable def preludeScope : Scope U :=
   prelude.foldl (fun ρ (x, ps, d) =>

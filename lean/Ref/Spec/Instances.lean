@@ -720,8 +720,7 @@ theorem flatten_agree {mods : List Module} {k : _root_.Nat} {m fm : Module} {κ 
     (D : List (_root_.String × List _root_.String × Expr)) (hD : ∀ q, q ∈ D ↔ q ∈ fm.defs)
     (hnd : (D.map (·.1)).Nodup)
     (hlw : Later (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m))) (hlf : Later D)
-    (hsw : M.Solvable (κ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
-    (hsf : M.Solvable (κ ++ M.preludeScope) D) :
+:
     ∀ y, ¬ bad y → ((M.defined mods (k + 1) m (κ ++ M.preludeScope)).map (·.2) ++ (κ ++ M.preludeScope)).lookup y =
       (M.scopeOf (κ ++ M.preludeScope) D).lookup y := by
   have hp : ∀ q, q ∈ extFlat mods k m ++ (units m).flatMap (unitDefs mods k m) ↔ q ∈ D := by
@@ -740,7 +739,7 @@ theorem flatten_agree {mods : List Module} {k : _root_.Nat} {m fm : Module} {κ 
       · exact ⟨.inr i, (mem_units ha _).2 (.inr ⟨i, hi, rfl⟩), hq⟩
       · exact ⟨.inl q, (mem_units ha _).2 (.inl ⟨q, hq, rfl⟩), by simp [unitDefs]⟩
   intro y hy
-  rw [defined_units, ← scopeOf_reorder hnw hnd hp hlw hlf hsw hsf y, scopeOf_append]
+  rw [defined_units, ← scopeOf_reorder hnw hnd hp hlw hlf y, scopeOf_append]
   have hne := (List.nodup_append.1 (List.map_append ▸ hnw)).1
   refine units_agree (B := κ ++ M.preludeScope) (units m) (M.extOf mods k m (κ ++ M.preludeScope)) _
     ((extFlat mods k m).map (·.1)) (fun z _ => (ext_lookup hpe hse hne z).symm)
@@ -771,12 +770,10 @@ theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} 
     (D : List (_root_.String × List _root_.String × Expr)) (hD : ∀ q, q ∈ D ↔ q ∈ fm.defs)
     (hnd : (D.map (·.1)).Nodup)
     (hlw : Later (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m))) (hlf : Later D)
-    (hsw : M.Solvable (κ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
-    (hsf : M.Solvable (κ ++ M.preludeScope) D)
     (e : Expr) (he : ∀ y, Mentions y e → ¬ bad y) :
     M.modSem mods (k + 1) m κ e = M.sem κ D e := by
   unfold modSem sem
   rw [List.append_assoc]
-  exact den_agree e fun y hy => flatten_agree bad hfl hpe hse hmc ha hu hnw D hD hnd hlw hlf hsw hsf y (he y hy)
+  exact den_agree e fun y hy => flatten_agree bad hfl hpe hse hmc ha hu hnw D hD hnd hlw hlf y (he y hy)
 
 end Ref.Spec.Model

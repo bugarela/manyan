@@ -453,6 +453,35 @@ def Expr.byPred (x : String) : Expr → Bool
     y == x && k == 0 && !(a.uses.contains f) && b.predOnly f x
   | _ => false
 
+/-- Whether `e` mentions the name `x`, other than where it binds it
+(`Ref.Spec.Mentions`). -/
+def mentions? (x : _root_.String) : Expr → Bool
+  | .bool _ | .int _ | .str _ => false
+  | .lambda ps e => decide (x ∈ ps) || mentions? x e
+  | .name y => y == x
+  | .op o args => o == x || args.attach.any fun ⟨a, _⟩ => mentions? x a
+  | .bind b y s body => mentions? x s || (x != y && mentions? x body) || (b == .select && x == "SelectSeq")
+  | .letIn y ps d body => decide (x ∈ ps) || mentions? x d || (x != y && mentions? x body)
+  | .record fs => fs.attach.any fun ⟨fe, _⟩ => mentions? x fe.2
+  | .recordSet fs => fs.attach.any fun ⟨fe, _⟩ => mentions? x fe.2
+  | .except f us => mentions? x f ||
+      us.attach.any fun ⟨q, _⟩ => (q.1.attach.any fun ⟨k, _⟩ => mentions? x k) || mentions? x q.2
+  | .case arms other => (arms.attach.any fun ⟨a, _⟩ => mentions? x a.1 || mentions? x a.2) ||
+      match other with
+      | some o => mentions? x o
+      | none => false
+termination_by e => sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ args›; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ fs›; cases fe; simp at *; omega)
+    | (have h1 := List.sizeOf_lt_of_mem ‹_ ∈ us›; have h2 := List.sizeOf_lt_of_mem ‹_ ∈ q.1›; cases q;
+       simp at *; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ us›; cases q; simp at *; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ arms›; cases a; simp at *; omega)
+
 namespace Ctx
 variable (c : Ctx)
 
@@ -839,7 +868,10 @@ def constLevel : Nat → Env → Expr → Bool
     | some (.expr d ρ') | some (.op [] d ρ') => constLevel n ρ' d
     | some (.op ..) => false
   | n + 1, ρ, .op o args => match c.lookup ρ o with
-    | some (.op ps d ρ') => ps.length == args.length && constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ') d
+    -- not a recursive operator's, which TLA⁺ fixes only where expanding
+    -- it ends (`Ref.Spec.Model.opOf`)
+    | some (.op ps d ρ') => ps.length == args.length && !mentions? o d &&
+        constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ') d
     | some _ => false
     | none => (o == "IF" || strictOps.contains o) && args.all (constLevel n ρ)
   | _ + 1, _, _ => false

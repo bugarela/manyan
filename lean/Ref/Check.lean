@@ -1323,7 +1323,7 @@ def varT : (fuel : Nat) → Env → Expr → Option String
       | some (.expr d ρ') | some (.op [] d ρ') => varT n ρ' d
       | _ => none
     | .op f args => match Ctx.lookupT tb ρ f with
-      | some (.op ps d ρ') => if ps.length == args.length then varT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
+      | some (.op ps d ρ') => if ps.length == args.length && !mentions? f d then varT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
       | _ => none
     | _ => none
 
@@ -1352,7 +1352,7 @@ def leavesT : (fuel : Nat) → Env → Expr → Option (List String)
     | .op "<<>>" vs =>
       if (Ctx.lookupT tb ρ "<<>>").isNone then List.flatten <$> vs.mapM (leavesT n ρ) else none
     | .op f args => match Ctx.lookupT tb ρ f with
-      | some (.op ps d ρ') => if ps.length == args.length then leavesT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
+      | some (.op ps d ρ') => if ps.length == args.length && !mentions? f d then leavesT n (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') d else none
       | _ => none
     | _ => none
 
@@ -1369,7 +1369,7 @@ def statesT : (fuel : Nat) → State → Env → Expr → M (List State)
   match e with
   | .op f args => match Ctx.lookupT tb ρ f with
     | some (.op ps body ρ') =>
-      if ps.length == args.length then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
+      if ps.length == args.length && !mentions? f body then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
     | some _ => guard ()
     | none => match f, args with
       | "/\\", [a, b] => do (← go t ρ a).flatMapM (go · ρ b)
@@ -1471,7 +1471,7 @@ def statesP : (fuel : Nat) → State → Env → Expr → M (List (State × Hint
   match e with
   | .op f args => match Ctx.lookupT tb ρ f with
     | some (.op ps body ρ') =>
-      if ps.length == args.length then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
+      if ps.length == args.length && !mentions? f body then go t (ps.zip (args.map (Ctx.argT tb ρ)) ++ ρ') body else guard ()
     | some _ => guard ()
     | none => match f, args with
       | "/\\", [a, b] => do (← go t ρ a).flatMapM fun p => tag (.both p.2) <$> go p.1 ρ b

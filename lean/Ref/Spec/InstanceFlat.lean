@@ -168,8 +168,7 @@ theorem meaningOf_rename {r : _root_.String → Option _root_.String} {F T : Sco
     {x x' : _root_.String} {ps : List _root_.String} {d : Expr} (hx : r x = none) (hx' : ∀ y, r y ≠ some x')
     (hc : Untouched (extR r x x') ["@", "$self", "$any", "SelectSeq"])
     (hU : Untouched (extR r x x') d.binders) (hp : Untouched (extR r x x') ps)
-    (hI : ∀ z, Mentions z d → extR r x x' z = none → ∀ y, extR r x x' y ≠ some z) (hrec : ps = [] → ¬ Mentions x d)
-    (hs : ps ≠ [] → ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) :
+    (hI : ∀ z, Mentions z d → extR r x x' z = none → ∀ y, extR r x x' y ≠ some z) (hrec : ps = [] → ¬ Mentions x d) :
     M.meaningOf F x' ps (d.rename (renamer (extR r x x')) ps) = M.meaningOf T x ps d := by
   by_cases hp0 : ps = []
   · subst hp0
@@ -190,14 +189,11 @@ theorem meaningOf_rename {r : _root_.String → Option _root_.String} {F T : Sco
           M.den (M.bindParams ps as ++ (x', .op G) :: F) (d.rename (renamer (extR r x x')) ps)) =
         (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
       funext G; simp only [key]
-    have h2 := hs hp0
-    have h1 : ∃ G : List (Arg U) → Exp U, ∀ as, G as =
-        M.den (M.bindParams ps as ++ (x', .op G) :: F) (d.rename (renamer (extR r x x')) ps) := by
-      rw [show (∃ G, _) = _ from congrArg Exists hP]; exact h2
+    have hb : M.bodyOf F x' ps (d.rename (renamer (extR r x x')) ps) = M.bodyOf T x ps d :=
+      funext fun G => funext fun a => by unfold bodyOf; rw [key]
     unfold meaningOf opOf
-    simp only [List.isEmpty_iff, hp0, ite_false, dif_pos h1, dif_pos h2]
-    congr 1
-    simp only [hP]
+    rw [hP, hb]
+    simp only [List.isEmpty_iff, hp0, ite_false]
 
 /-- `r`, and each of `defs` renamed by `g`. -/
 def extAll (g : _root_.String → _root_.String) :
@@ -255,14 +251,14 @@ name means what it does unrenamed. -/
 theorem scopeOf_rename (g : _root_.String → _root_.String) :
     ∀ (l : List (_root_.String × List _root_.String × Expr)) (r : _root_.String → Option _root_.String) (F T : Scope U),
       Ren r F T → (l.map (·.1)).Nodup → (∀ q ∈ l, r q.1 = none) → (∀ q ∈ l, ∀ y, r y ≠ some (g q.1)) →
-      (∀ q ∈ l, ∀ q' ∈ l, g q.1 = g q'.1 → q.1 = q'.1) → Later l → M.Solvable T l →
+      (∀ q ∈ l, ∀ q' ∈ l, g q.1 = g q'.1 → q.1 = q'.1) → Later l →
       Untouched (extAll g r l) ["@", "$self", "$any", "SelectSeq"] →
       (∀ q ∈ l, Untouched (extAll g r l) q.2.2.binders ∧ Untouched (extAll g r l) q.2.1 ∧
         ∀ z, Mentions z q.2.2 → extAll g r l z = none → ∀ y, extAll g r l y ≠ some z) →
       Ren (extAll g r l) (M.scopeOf F (l.map fun q => (g q.1, q.2.1, q.2.2.rename (renamer (extAll g r l)) q.2.1)))
         (M.scopeOf T l)
-  | [], _, _, _, h, _, _, _, _, _, _, _, _ => h
-  | (x, ps, d) :: l, r, F, T, h, hn, hr, hg, hinj, hl, hs, hc, hQ => by
+  | [], _, _, _, h, _, _, _, _, _, _, _ => h
+  | (x, ps, d) :: l, r, F, T, h, hn, hr, hg, hinj, hl, hc, hQ => by
     have hn' := List.nodup_cons.1 hn
     have hx : r x = none := hr _ (.head _)
     have hx' : ∀ y, r y ≠ some (g x) := hg _ (.head _)
@@ -281,14 +277,11 @@ theorem scopeOf_rename (g : _root_.String → _root_.String) :
         simp only [renamer, extAll_not hzl])) a
     have hmean := meaningOf_rename (M := M) h hx hx' (hc.sub hsub) (hU.sub hsub) (hp.sub hsub)
       (fun z hz hzn y hy => hI z hz (by rw [extAll_not fun hm => hl0.1 z hm hz]; exact hzn) y (hsub y z hy)) hl0.2
-      (fun hp0 => by simpa [scopeOf] using hs [] x ps d l rfl hp0)
     simp only [List.map_cons]
     rw [scopeOf_cons, scopeOf_cons, hren, hmean]
     refine scopeOf_rename g l (extR r x (g x)) _ _ (h.consRen _ hx hx') hn'.2 (fun q hq => ?_) (fun q hq y hy => ?_)
       (fun q hq q' hq' e => hinj q (.tail _ hq) q' (.tail _ hq') e) (fun pre q post e => hl ((x, ps, d) :: pre) q post (by rw [e]; rfl))
-      (fun pre z qs e post he hq0 => by
-        have := hs ((x, ps, d) :: pre) z qs e post (by rw [he]; rfl) hq0
-        simpa [scopeOf_cons] using this) hc (fun q hq => hQ q (.tail _ hq))
+      hc (fun q hq => hQ q (.tail _ hq))
     · have hqx : q.1 ≠ x := fun e => hn'.1 (e ▸ List.mem_map.2 ⟨q, hq, rfl⟩)
       simp [extR, hqx, hr q (.tail _ hq)]
     · by_cases hyx : y = x
@@ -298,20 +291,6 @@ theorem scopeOf_rename (g : _root_.String → _root_.String) :
         exact hqx (hinj q (.tail _ hq) _ (.head _) hy.symm)
       · simp only [extR, hyx, ite_false] at hy
         exact hg q (.tail _ hq) y hy
-
-/-- A definition that does not apply itself has an operator satisfying it. -/
-theorem solvable_of_not {T : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr} (hx : ¬ Mentions x d) :
-    ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d := by
-  refine ⟨fun as => M.den (M.bindParams ps as ++ T) d, fun as => den_agree d fun y hy => ?_⟩
-  have hyx : y ≠ x := fun e => hx (e ▸ hy)
-  rw [List.lookup_append, List.lookup_append]
-  congr 1
-  simp [List.lookup, beq_false_of_ne hyx]
-
-theorem solvable_all {T : Scope U} : ∀ {l : List (_root_.String × List _root_.String × Expr)},
-    (∀ q ∈ l, ¬ Mentions q.1 q.2.2) → M.Solvable T l := by
-  intro l h pre x ps d post e _
-  exact solvable_of_not (h (x, ps, d) (by rw [e]; simp))
 
 /-- Definitions made over scopes that agree on what `S` holds, each
 mentioning only names `S` holds and those of definitions before it, agree
@@ -458,7 +437,7 @@ theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp : _root_.St
       simp only [declR, hyd, ite_true, Option.some.injEq] at hy
       exact hcg y hyd q.1 (List.mem_map.2 ⟨q, hq, rfl⟩) hy)
     (fun q hq q' hq' e => hg _ (List.mem_map.2 ⟨q, hq, rfl⟩) _ (List.mem_map.2 ⟨q', hq', rfl⟩) e)
-    hl (solvable_all hrec) hc hq
+    hl hc hq
   rw [scopeOf_append, (hren.2 x (g x) (extAll_at hnd hx)).1]
   refine (scopeOf_agree_later (fun y => y ∈ decl ∨ (y ∉ decl.map imgc ∧ ρ.lookup y = M.preludeScope.lookup y))
     defs (fun y hy => ?_) hm x (.inr hx)).symm

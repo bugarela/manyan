@@ -189,9 +189,8 @@ namespace Ref
 #assert_axioms Spec.Model.den_agree
 -- What ref gives an expression of the fragment in a module whose definitions mention only those
 -- before them, and an operator itself, every model gives it, as `sem` means it in the module
--- (`Ref/Spec/Module.lean`), where each operator has one that satisfies its definition (`Solvable`;
--- so has each that does not apply itself: `solvable`).
-#assert_axioms Spec.Model.module_sound Spec.Model.mkWorld_substs Spec.Model.solvable
+-- (`Ref/Spec/Module.lean`).
+#assert_axioms Spec.Model.module_sound Spec.Model.mkWorld_substs
 -- An invariant `ref model` reports violated, of a module and specification of the fragment, the invariant of it
 -- or `ENABLED` of it (`InvE`), is false at a state a run of the specification reaches, in every model where the
 -- constants are as ref has them (`Ref/Spec/Complete.lean`).

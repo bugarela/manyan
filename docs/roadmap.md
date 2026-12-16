@@ -315,8 +315,7 @@ tactics fall short, a solver's answer is checked, not trusted.
       given operators, `\cdot`, `SYMMETRY`, lassos through states
       outside a `CONSTRAINT`, `ENABLED` with a universe, TLC's and the
       community modules' operators.
-   Not a gap: recursive operators hold where they have solutions, as
-   TLA⁺ leaves one without open; an `unknown` (several `CHOOSE`
+   Not a gap: an `unknown` (several `CHOOSE`
    witnesses, `\A x \in SUBSET Nat : P`) stands. Slow is not wrong:
    CoffeeCan100's constant set built per state is a cost.
 

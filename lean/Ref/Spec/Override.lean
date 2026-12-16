@@ -98,40 +98,25 @@ theorem overDef?_parts {x y : _root_.String} {q : _root_.String × List _root_.S
   exact ⟨by simpa using a, by simpa using b, by simpa using c⟩
 
 /-- Two definitions that mean alike under each binding of their
-parameters and their name mean alike, and a solution of one is the
-other's. -/
+parameters and their name mean alike. -/
 theorem meaningOf_ext {F T : Scope U} {x : _root_.String} {ps : List _root_.String} {d' d : Expr}
     (k1 : ∀ (G : List (Arg U) → Exp U) as,
       M.den (M.bindParams ps as ++ (x, .op G) :: F) d' = M.den (M.bindParams ps as ++ (x, .op G) :: T) d)
     (k2 : ∀ as, M.den (M.bindParams ps as ++ F) d' = M.den (M.bindParams ps as ++ T) d)
     (k0 : ps = [] → M.den F d' = M.den T d) :
-    M.meaningOf F x ps d' = M.meaningOf T x ps d ∧
-      ((∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: F) d') →
-        ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
-  have hP : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: F) d') =
-      (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
-    funext G; simp only [k1]
-  refine ⟨?_, fun ⟨G, hG⟩ => ⟨G, fun as => (hG as).trans (k1 G as)⟩⟩
+    M.meaningOf F x ps d' = M.meaningOf T x ps d := by
   by_cases hp : ps = []
   · subst hp
     unfold meaningOf
     simp only [List.isEmpty_nil, ite_true, k0 rfl]
-  · unfold meaningOf opOf
+  · have hP : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: F) d') =
+        (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
+      funext G; simp only [k1]
+    have hT : M.bodyOf F x ps d' = M.bodyOf T x ps d := funext fun G => funext fun a => by
+      unfold bodyOf; rw [k1]
+    unfold meaningOf opOf
+    rw [hP, hT]
     simp only [List.isEmpty_iff, hp, ite_false]
-    congr 1
-    have hc : ∀ {P Q : (List (Arg U) → Exp U) → Prop} (_ : P = Q) (hp : ∃ a, P a) (hq : ∃ a, Q a),
-        Classical.choose hp = Classical.choose hq := by
-      intro P Q h; subst h; intros; rfl
-    by_cases hF : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: F) d'
-    · have hT : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d :=
-        let ⟨G, hG⟩ := hF; ⟨G, fun as => (hG as).trans (k1 G as)⟩
-      rw [dif_pos hF, dif_pos hT]
-      exact hc hP hF hT
-    · have hT : ¬ ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d :=
-        fun ⟨G, hG⟩ => hF ⟨G, fun as => (hG as).trans (k1 G as).symm⟩
-      have hT' : M.bodyOf F x ps d' = M.bodyOf T x ps d := funext fun G => funext fun a => by
-        unfold bodyOf; rw [k1]
-      rw [dif_neg hF, dif_neg hT, hT']
 
 /-- The parts of `q`, renamed `x` to `y` where `ref` read it, mean in `F`
 what they mean in `T`, where those agree but at `x`, and, where `q`
@@ -219,10 +204,7 @@ theorem overInv_step {x y : _root_.String} {F0 T0 : Scope U} {μ : Meaning U}
     (hTx : T0.lookup x = some μ)
     (hμ : ∀ pre ps d post, D₀ = pre ++ (y, ps, d) :: post →
       M.meaningOf (M.scopeOf F0 (pre.map (renDef x y))) y ps (renDef x y (y, ps, d)).2.2 = μ)
-    (h : OverInv M x y F0 T0 pre) : OverInv M x y F0 T0 (pre ++ [q]) ∧
-      (q.2.1 ≠ [] → (∃ G : List (Arg U) → Exp U, ∀ as, G as =
-          M.den (M.bindParams q.2.1 as ++ (q.1, .op G) :: M.scopeOf F0 (pre.map (renDef x y))) (renDef x y q).2.2) →
-        ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams q.2.1 as ++ (q.1, .op G) :: M.scopeOf T0 pre) q.2.2) := by
+    (h : OverInv M x y F0 T0 pre) : OverInv M x y F0 T0 (pre ++ [q]) := by
   have hqD : q ∈ D₀ := by rw [e]; simp
   have hqx : q.1 ≠ x := fun h' => hxD (List.mem_map.2 ⟨q, hqD, h'⟩)
   obtain ⟨hqpre, -, -⟩ := names_split e hnd
@@ -231,8 +213,8 @@ theorem overInv_step {x y : _root_.String} {F0 T0 : Scope U} {μ : Meaning U}
     have hyp := beforeY?_sound hbef pre q rest e hm
     exact ⟨fun h' => hqpre (h' ▸ hyp), h.2 hyp⟩
   obtain ⟨k1, k2, k0⟩ := over_keys (hall q hqD) hqx h.1 h2
-  obtain ⟨hmq, hsol⟩ := meaningOf_ext k1 k2 k0
-  refine ⟨⟨fun z hz => ?_, fun hy => ?_⟩, fun _ => hsol⟩
+  have hmq := meaningOf_ext k1 k2 k0
+  refine ⟨fun z hz => ?_, fun hy => ?_⟩
   · rw [List.map_append, List.map_singleton, scopeOf_append, scopeOf_append, scopeOf_single, scopeOf_single]
     simp only [List.lookup]
     split
@@ -282,7 +264,7 @@ theorem overInv_all {x y : _root_.String} {F0 T0 : Scope U} {μ : Meaning U}
     | nil => simpa using h
     | cons q' a =>
       cases e'
-      have := (overInv_step e hall hxD hnd hbef hxy hTx hμ h).1
+      have := overInv_step e hall hxD hnd hbef hxy hTx hμ h
       have ih := overInv_all hall hxD hnd hbef hxy hTx hμ h0 (a ++ b) (pre ++ [q]) (by rw [e]; simp) this a b rfl
       simpa using ih
 
@@ -330,13 +312,12 @@ theorem scopeOf_overConsts {ι : _root_.String → U} {val : Expr → Option Val
       (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup z) →
     overConsts? val (Γ.map (·.1)) X O D = some (vs, D') →
     (∀ z, z ∉ X → z ∉ O.map (·.1) → (M.scopeOf (M.constScope ι Γ₀ ++ M.preludeScope) D₀).lookup z =
-      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup z) ∧
-    (M.Solvable (M.constScope ι Γ ++ M.preludeScope) D → M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D')
+      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup z)
   | [], Γ, X, D, vs, D', hinv, h => by
     simp only [overConsts?, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     rw [List.append_nil]
-    exact ⟨fun z hz _ => hinv z hz, fun h => h⟩
+    exact fun z hz _ => hinv z hz
   | (x, y) :: O, Γ, X, D, vs, D', hinv, h => by
     unfold overConsts? at h
     split at h
@@ -413,21 +394,15 @@ theorem scopeOf_overConsts {ι : _root_.String → U} {val : Expr → Option Val
           rw [hD] at hfull
           have hΓ' : (Γ ++ [(x, v)]).map (·.1) = Γ.map (·.1) ++ [x] := by simp
           rw [← hΓ'] at hr
-          obtain ⟨ih1, ih2⟩ := scopeOf_overConsts hval O (Γ ++ [(x, v)]) (X ++ [x]) (unren x w D)
+          have ih1 := scopeOf_overConsts hval O (Γ ++ [(x, v)]) (X ++ [x]) (unren x w D)
             (fun z hz => by
               have hzX : z ∉ X := fun h' => hz (List.mem_append_left _ h')
               have hzx : z ≠ x := fun h' => hz (List.mem_append_right _ (by simp [h']))
               rw [hinv z hzX, hfull z hzx]) hr
-          refine ⟨fun z hzX hzO => ?_, fun hs => ?_⟩
-          · have hzx : z ≠ x := fun h' => hzO (by simp [h'])
-            rw [ih1 z (by simpa [hzx] using hzX) (fun h' => hzO (by simp at h' ⊢; exact .inr h')), List.append_assoc]
-            rfl
-          · have := ih2 fun pre x' ps e post e' hps => by
-              have hI := hpre pre ((x', ps, e) :: post) e'
-              obtain ⟨-, hsol⟩ := overInv_step (M := M) e' hall' hxD' hnd' hbef hxy' hTx hμ hI
-              refine hsol hps (hs (pre.map (renDef x w)) x' ps (renDef x w (x', ps, e)).2.2 (post.map (renDef x w))
-                (by rw [← hD, e']; simp [renDef]) hps)
-            rwa [List.append_assoc] at this
+          intro z hzX hzO
+          have hzx : z ≠ x := fun h' => hzO (by simp [h'])
+          rw [ih1 z (by simpa [hzx] using hzX) (fun h' => hzO (by simp at h' ⊢; exact .inr h')), List.append_assoc]
+          rfl
         · cases h
       · cases h
     · cases h
@@ -450,8 +425,7 @@ theorem scopeOf_writtenConsts {ι : _root_.String → U} {val : Expr → Option 
     {Ns : List _root_.String} {O : List (_root_.String × _root_.String)} {vs D'}
     (h : writtenConsts? val (Γ.map (·.1)) Ns O D = some (vs, D')) :
     (∀ z, z ∉ O.map (·.1) → (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup z =
-      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup z) ∧
-    (M.Solvable (M.constScope ι Γ ++ M.preludeScope) D → M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D') := by
+      (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup z) := by
   unfold writtenConsts? at h
   split at h
   · next vs1 D1 hsc =>
@@ -460,9 +434,9 @@ theorem scopeOf_writtenConsts {ι : _root_.String → U} {val : Expr → Option 
     obtain ⟨rfl, rfl⟩ := he
     have hs := scopeOf_substConsts hval Ns Γ D (fun _ => rfl) hsc
     rw [show Γ.map (·.1) ++ vs1.map (·.1) = (Γ ++ vs1).map (·.1) by simp] at hr
-    have ho := scopeOf_overConsts hval O (Γ ++ vs1) [] D1 (fun z _ => hs.1 z) hr
+    have ho := scopeOf_overConsts hval O (Γ ++ vs1) [] D1 (fun z _ => hs z) hr
     rw [List.append_assoc] at ho
-    exact ⟨fun z hz => ho.1 z (by simp) hz, fun hsol => ho.2 (hs.2 hsol)⟩
+    exact fun z hz => ho z (by simp) hz
   · cases h
 
 omit M in

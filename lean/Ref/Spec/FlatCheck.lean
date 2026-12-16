@@ -587,8 +587,7 @@ the bindings `P` above, is its meaning in the definitions `ref` flattens
 theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _root_.String → U}
     {Γ : List (_root_.String × Val)} {e : Expr} (hfl : flattenParts mods m [] (k + 1) = .ok fm)
     {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true)
-    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
-    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) (P : Scope U) :
+    (P : Scope U) :
     M.den (P ++ ((M.defined mods (k + 1) m (M.constScope ι Γ ++ M.preludeScope)).map (·.2) ++ M.constScope ι Γ ++
       M.preludeScope)) e = M.den (P ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) e := by
   simp only [flatOk?, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true',
@@ -599,10 +598,10 @@ theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _
   have hse : ∀ x ∈ m.extends_, ∀ n, mods.find? (·.name == x) = some n →
       Scoped mods ((extFlat mods k m).map (·.1)) k n := fun x hx n hf => by
     have := hext x hx; simp only [hf, Bool.and_eq_true] at this; exact scoped?_sound this.2
-  have hag := flatten_agree (fun z => (m.instances.flatMap (instSubsts mods k)).contains z = true) hfl hpe hse hmc
+  have hag := flatten_agree (M := M) (κ := M.constScope ι Γ) (fun z => (m.instances.flatMap (instSubsts mods k)).contains z = true) hfl hpe hse hmc
     (fun i hi => by simpa using ha i hi) (fun pre u post eu => ?_) hnw D
     (fun q => ⟨fun h => hasDef?_sound (hD1 q h), fun h => hasDef?_sound (hD2 q h)⟩) hnd (laterOk?_sound hlw)
-    (laterOk?_sound hlf) hsw hsf
+    (laterOk?_sound hlf)
   · rw [List.append_assoc (List.map _ _)]
     exact den_agree e (Agree.append (fun y hy => hag y (avoids?_sound he y hy)) P)
   refine unitOk?_sound ?_ (unitsOk?_at hu pre u post eu)
@@ -614,11 +613,9 @@ theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _
 is its meaning in the definitions `ref` flattens `m` to, in the order `D`. -/
 theorem flatOk?_sound {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _root_.String → U}
     {Γ : List (_root_.String × Val)} {e : Expr} (hfl : flattenParts mods m [] (k + 1) = .ok fm)
-    {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true)
-    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k m)))
-    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) :
+    {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true) :
     M.modSem mods (k + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e :=
-  flatOk?_in hfl h hsw hsf []
+  flatOk?_in hfl h []
 
 end Ref.Spec.Model
 

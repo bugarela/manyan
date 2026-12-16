@@ -900,13 +900,14 @@ definition a finite number of times computes a value, that value (`fixedAt`, `op
 Version 2: A Preliminary Guide*, §2), which every operator that
 satisfies the definition has too, and the definition holds there
 (`opOf_fixed`, `solution_fixed`, `Ref/Spec/Recursive.lean`); elsewhere
-it is unspecified. The theorems still assume the definition holds at
-every argument (`Solvable`, which a
-module none of whose operators applies itself is, whatever its bodies:
-`solvable`, as an expression means what the names it mentions do,
-`den_agree`), and
-`ref proof` says so (`proved where its recursive operators have
-solutions`). An operator may take operators: a `LAMBDA` or the name
+it is unspecified. So each call ref evaluates is one that finite
+expansion fixes, and the theorems need no more of it: of each operator
+that agrees with what fewer expansions fix, the body has the value ref
+found, so one more expansion fixes it (`staged_call`, through scopes
+`DefsRep` gives to each depth, `Built`). A recursive operator is no
+set's, no operator's argument (`Kinds.recs`), and ref neither takes one
+for a constant (`constLevel`) nor enumerates states through it
+(`Gen.var`, `Gen.leaves`, `Gen.states`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 
@@ -1104,18 +1105,6 @@ What the proofs rest on but do not cover, each checked another way:
 - `undefined` and `unknown` are not theorems: no proof says that models
   of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
   could not have decided an `unknown`.
-- Recursive operators: where a module has them, its theorems hold
-  where each has a solution (`Solvable`). TLA⁺ fixes a recursive
-  operator only where finite expansion computes its value (`opOf`,
-  `opOf_fixed`), and each call `ref` evaluates is one, but the proof
-  that `ref`'s evaluator is right (`Ref/Spec/Correct.lean`) uses the
-  definition at every argument. Dropping `Solvable` needs that proof
-  to show each call it unfolds is fixed: of each operator the
-  definition may be given in place of the recursive one, with the
-  values fewer expansions fix, the body has the value `ref` found.
-  That is not yet done: `EnvRep` keeps one scope `Δ'` throughout, a
-  call's arguments are closures of the caller's, and `Rep` relates a
-  value kept unevaluated to more than one meaning.
 - Outside the fragment, `ref proof` says `not proved`: functions over
   a domain left unevaluated (`[i \in Nat |-> i]`, a definition's set as
   a domain), operators given operators that take arguments, `\cdot`,
@@ -1175,7 +1164,8 @@ What the proofs rest on but do not cover, each checked another way:
   unknown: `1 \in (3 \cup {1})` is TRUE. So are states TLA⁺ leaves open: from
   `x = 0`, `x' = 1 \/ x' = <<>>[1]` goes to 1 and to a state TLA⁺ leaves
   open, and `x # 1` fails at the first whatever the second is. A trace
-  state the reference cannot read is unknown too. So is a recursive
+  state the reference cannot read is unknown too, and a state set only
+  through a recursive operator (`RECURSIVE F(_)`, `Init == F(0)`). So is a recursive
   function over an enumerated set some of whose values the reference
   cannot compute: `f[x \in S] == e` is `CHOOSE f : f = [x \in S |-> e]`,
   with values only where some function satisfies it, and the reference

@@ -17,10 +17,8 @@ variable {U : Type _} {M : Model U}
 def Later (defs : List (_root_.String × List _root_.String × Expr)) : Prop :=
   ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
 
-/-- A definition, an operator one solvable, means alike in scopes that
-agree on what else it mentions. -/
+/-- A definition means alike in scopes that agree on what else it mentions. -/
 theorem meaningOf_congr_but {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr}
-    (hs : ps ≠ [] → ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d)
     (h : ∀ y, Mentions y d → y ≠ x → ρ.lookup y = ρ'.lookup y) (hx : ps = [] → ¬ Mentions x d) :
     M.meaningOf ρ x ps d = M.meaningOf ρ' x ps d := by
   by_cases hp : ps = []
@@ -28,25 +26,22 @@ theorem meaningOf_congr_but {ρ ρ' : Scope U} {x : _root_.String} {ps : List _r
     unfold meaningOf
     simp only [List.isEmpty_nil, if_true]
     rw [den_agree d fun y hy => h y hy fun e => hx rfl (e ▸ hy)]
-  · have key : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
+  · have hc : ∀ (l : Scope U) (G : Meaning U), M.den (l ++ (x, G) :: ρ) d = M.den (l ++ (x, G) :: ρ') d :=
+      fun l G => den_agree d fun y hy => by
+        rw [List.lookup_append, List.lookup_append]
+        congr 1
+        simp only [List.lookup]
+        split
+        · rfl
+        · next hne => exact h y hy (by simpa using hne)
+    have hb : M.bodyOf ρ x ps d = M.bodyOf ρ' x ps d := by
+      funext G a; unfold bodyOf; rw [hc]
+    have key : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
         (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d) := by
-      funext G
-      have : ∀ as, M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d :=
-        fun as => den_agree d fun y hy => by
-          rw [List.lookup_append, List.lookup_append]
-          congr 1
-          simp only [List.lookup]
-          split
-          · rfl
-          · next hne => exact h y hy (by simpa using hne)
-      simp only [this]
-    have h1 := hs hp
-    have h2 : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d := by
-      rw [← show (∃ G, _) = _ from congrArg Exists key]; exact h1
+      funext G; simp only [hc]
     unfold meaningOf opOf
-    simp only [List.isEmpty_iff, hp, if_false, dif_pos h1, dif_pos h2]
-    congr 1
-    simp only [key]
+    rw [key, hb]
+    simp only [List.isEmpty_iff, hp, if_false]
 
 omit M in
 theorem names_split {defs pre post : List (_root_.String × List _root_.String × Expr)} {q}
@@ -67,7 +62,7 @@ theorem scopeOf_at {ρ0 : Scope U} {defs pre post : List (_root_.String × List 
 /-- In the scope of definitions each mentioning only those before it, a
 definition's name means what it does in the scope of all of them. -/
 theorem scopeOf_fixed {ρ0 : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
-    (hn : (defs.map (·.1)).Nodup) (hl : Later defs) (hs : M.Solvable ρ0 defs) :
+    (hn : (defs.map (·.1)).Nodup) (hl : Later defs) :
     ∀ pre x ps d post, defs = pre ++ (x, ps, d) :: post →
       (M.scopeOf ρ0 defs).lookup x = some (M.meaningOf (M.scopeOf ρ0 defs) x ps d) := by
   intro pre x ps d post hd
@@ -76,16 +71,16 @@ theorem scopeOf_fixed {ρ0 : Scope U} {defs : List (_root_.String × List _root_
   rw [hd, scopeOf_append, scopeOf_cons, scopeOf_lookup hxpost]
   simp only [List.lookup, beq_self_eq_true]
   congr 1
-  refine meaningOf_congr_but (fun hp => hs pre x ps d post hd hp) (fun y hy hyx => ?_) hl'.2
+  refine meaningOf_congr_but (fun y hy hyx => ?_) hl'.2
   have hyp : y ∉ post.map (·.1) := hl'.1 y |> fun h hm => h hm hy
   rw [scopeOf_lookup hyp]
   simp only [List.lookup, beq_false_of_ne hyx]
 
 /-- Two orders of the same definitions, each mentioning only those before
-it and its operators solvable: in each, each name means the same. -/
+it: in each, each name means the same. -/
 theorem scopeOf_reorder {ρ0 : Scope U} {defs defs' : List (_root_.String × List _root_.String × Expr)}
     (hn : (defs.map (·.1)).Nodup) (hn' : (defs'.map (·.1)).Nodup) (hp : ∀ q, q ∈ defs ↔ q ∈ defs')
-    (hl : Later defs) (hl' : Later defs') (hs : M.Solvable ρ0 defs) (hs' : M.Solvable ρ0 defs') :
+    (hl : Later defs) (hl' : Later defs') :
     ∀ y, (M.scopeOf ρ0 defs).lookup y = (M.scopeOf ρ0 defs').lookup y := by
   have hnames : ∀ y, y ∈ defs.map (·.1) ↔ y ∈ defs'.map (·.1) := fun y => by
     simp only [List.mem_map]
@@ -130,10 +125,10 @@ theorem scopeOf_reorder {ρ0 : Scope U} {defs defs' : List (_root_.String × Lis
           have hm' : (y, ps, d) ∈ defs' := (hp _).1 (by rw [hd]; simp)
           obtain ⟨pre', post', hd'⟩ := List.append_of_mem hm'
           obtain ⟨-, hypost, -⟩ := names_split hd hn
-          rw [scopeOf_at hd hypost, scopeOf_fixed hn' hl' hs' _ y ps d _ hd']
+          rw [scopeOf_at hd hypost, scopeOf_fixed hn' hl' _ y ps d _ hd']
           congr 1
           have hl0 := hl _ _ _ hd
-          refine meaningOf_congr_but (fun h => hs _ y ps d _ hd h) (fun z hz hzy => ?_) hl0.2
+          refine meaningOf_congr_but (fun z hz hzy => ?_) hl0.2
           have hzpost : z ∉ (defs.drop (k + 1)).map (·.1) := fun h => hl0.1 z h hz
           have hzl : z ∉ ((y, ps, d) :: defs.drop (k + 1)).map (·.1) := by
             simp only [List.map_cons, List.mem_cons, not_or]
@@ -158,8 +153,7 @@ theorem scopeOf_reorder {ρ0 : Scope U} {defs defs' : List (_root_.String × Lis
 /-- So, of every expression, `sem` of either order. -/
 theorem sem_reorder {κ : Scope U} {defs defs' : List (_root_.String × List _root_.String × Expr)}
     (hn : (defs.map (·.1)).Nodup) (hn' : (defs'.map (·.1)).Nodup) (hp : ∀ q, q ∈ defs ↔ q ∈ defs')
-    (hl : Later defs) (hl' : Later defs') (hs : M.Solvable (κ ++ M.preludeScope) defs)
-    (hs' : M.Solvable (κ ++ M.preludeScope) defs') (e : Expr) : M.sem κ defs e = M.sem κ defs' e :=
-  den_agree e fun y _ => scopeOf_reorder hn hn' hp hl hl' hs hs' y
+    (hl : Later defs) (hl' : Later defs') (e : Expr) : M.sem κ defs e = M.sem κ defs' e :=
+  den_agree e fun y _ => scopeOf_reorder hn hn' hp hl hl' y
 
 end Ref.Spec.Model
