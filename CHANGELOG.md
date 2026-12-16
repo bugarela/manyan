@@ -1,3 +1,38 @@
+2026-12-16 0.29.2:
+
+- An invariant, action or fold with a `LAMBDA` that reads the state is
+  evaluated in each state: 0.26.0 to 0.29.1 could keep its first value
+  and report no error where TLC finds a violation (`SelectSeq(s, LAMBDA
+  b : b # x)` beside a conjunct reading the state).
+- Liveness under `SYMMETRY` or a `VIEW` prints the states TLC prints, and
+  a fairness condition is met only by a step its cycle actually takes.
+- A labeled part of a `PROPERTY` is checked whole, as TLC splits no
+  property under a label: `lbl :: (LET A == x IN FALSE)` is violated by
+  the initial state, not "trivially false".
+- An error while expanding an operator called in a temporal property is
+  TLC's "cannot handle the temporal formula", at the outermost call.
+- `\A a \in {}, b \in S : P` is `TRUE`, `\E` `FALSE` and
+  `{e : a \in {}, b \in S}` empty whatever `S` is, as their definitions
+  say; TLC evaluates `S` first and reports its error. Decided, with
+  `ref` (docs/manual.md).
+- As TLC 5e4bb0c's test models: `IsFiniteSet` of sets made of `Seq({})`,
+  sorting values TLC cannot compare, `AssertError`'s message, `TLCFP`'s
+  name, and `[<<a, b>> \in S |-> e]` on a tuple of another length.
+- The lint suite requires every error SANY gives (14681 tests); GCC
+  builds without warnings at -O2.
+- `ref`: a module SANY rejects (a name defined, declared or bound twice,
+  a name used before it is defined) is an error, where `ref` gave
+  verdicts; it answers unknown where flattening an instance would read a
+  name in the wrong scope. A `RECURSIVE` operator means what TLA+ 2
+  defines: the values finite expansion fixes.
+- `ref proof`: invariants, properties, deadlock, assumptions and trace
+  verdicts are proved of the module as written, `INSTANCE`, substitutions
+  and overrides included, not only of its flattening.
+- The oracle is TLC 1.8.0 at 7c00e6c, the v1.8.0 release's jar rebuilt
+  again; `TLCGet("revision")` is 7c00e6c's. Nothing Manyan prints changes.
+- `MANYAN_LAYOUT=lower` (opt-in) lowers a `\A` whose body generates;
+  docs/layout.md records what tiger-tla's speed suggests for it.
+
 2026-12-16 0.29.1:
 
 - `-metadir`: the table that finds the values states share stays in a
