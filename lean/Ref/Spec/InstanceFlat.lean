@@ -458,6 +458,11 @@ theorem units_one {m : Module} {i : Instance} (hi : m.instances = [i]) (ha : i.a
   rw [units_one_aux hi ha, if_neg (by omega), List.take_of_length_le (l := m.defs) (i := m.defs.length + 1) (by omega)]
 
 omit M in
+theorem foldl_same {α β} {f : α → β → α} : ∀ {l : List β} {a : α}, (∀ a, ∀ x ∈ l, f a x = a) → l.foldl f a = a
+  | [], _, _ => rfl
+  | x :: l, a, h => by rw [List.foldl_cons, h a x (.head _), foldl_same fun a y hy => h a y (.tail _ hy)]
+
+omit M in
 theorem fold_one {α β γ δ : Type _} {F : List (α × β) → (γ ⊕ δ) → List (α × β)} {G : List β → γ → List β}
     (σ : List β) (hF : ∀ out q, (F out (.inl q)).map (·.2) ++ σ = G (out.map (·.2) ++ σ) q) (i : δ)
     (E : List β → List β) (hE : ∀ out, (F out (.inr i)).map Prod.snd = E (out.map Prod.snd ++ σ) ++ out.map Prod.snd)
@@ -480,20 +485,21 @@ noncomputable def instEntries (mods : List Module) (n : _root_.Nat) (i : Instanc
   names.reverse.map (fun x => (pre ++ x, M.withParams i.params ρ fun ρ' =>
     (((M.defined mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default)))
 
-/-- A module with one instance and no `EXTENDS`: its definitions before
+/-- A module with one instance: its definitions before
 the instance, what the instance adds, then those after. -/
 theorem defined_one {mods : List Module} {n : _root_.Nat} {m N : Module} {i : Instance} {σ : Scope U}
-    (he : m.extends_ = []) (hi : m.instances = [i]) (ha : i.after ≤ m.defs.length)
-    (hfind : mods.find? (·.name == i.module) = some N) :
+    (hi : m.instances = [i]) (ha : i.after ≤ m.defs.length) (hfind : mods.find? (·.name == i.module) = some N) :
     (M.defined mods (n + 1) m σ).map (·.2) ++ σ =
-      M.scopeOf (M.instEntries mods n i N (M.scopeOf σ (m.defs.take i.after)) ++ M.scopeOf σ (m.defs.take i.after))
-        (m.defs.drop i.after) := by
-  simp only [defined, he, List.foldl_nil, List.map_nil, List.append_nil]
-  rw [units_one hi ha]
-  unfold scopeOf
-  refine fold_one σ ?_ i _ (fun out => ?_) _ _
-  · intro out q; obtain ⟨x, ps, d⟩ := q; rfl
-  · simp only [hfind, List.map_append, List.map_map]
+      M.scopeOf (M.instEntries mods n i N (M.scopeOf (M.extOf mods n m σ ++ σ) (m.defs.take i.after)) ++
+        M.scopeOf (M.extOf mods n m σ ++ σ) (m.defs.take i.after)) (m.defs.drop i.after) := by
+  rw [defined, units_one hi ha, List.map_append, List.map_map, List.append_assoc]
+  unfold scopeOf extOf
+  have e : ∀ l : Scope U, List.map ((fun x : Bool × _root_.String × Meaning U => x.2) ∘ (true, ·)) l = l := fun l => by
+    simp [Function.comp_def]
+  rw [e]
+  refine fold_one _ ?_ i _ (fun out => ?_) _ _
+  · intro out q; obtain ⟨x, ps, d⟩ := q; simp only [List.map_cons, List.append_assoc, List.cons_append]
+  · simp only [hfind, List.map_append, List.map_map, List.append_assoc]
     rfl
 
 omit M in
@@ -642,11 +648,12 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     · obtain ⟨c, hc, e⟩ := List.mem_map.1 h; exact List.mem_map.2 ⟨c, hc, e⟩
     · obtain ⟨q, hq, e⟩ := List.mem_map.1 h; exact ⟨q.1, List.mem_map.2 ⟨q, hq, rfl⟩, e.symm⟩
 
-/-- A module with no `EXTENDS` and one instance, named and without
+/-- A module that extends only standard modules and has one instance,
+named and without
 parameters, of a plain module: its meaning is `sem`'s of its definitions
 and the instance's flattened, as written. -/
 theorem modSem_one {mods : List Module} {n : _root_.Nat} {m N n' : Module} {i : Instance} {κ : Scope U}
-    (hme : m.extends_ = []) (hmi : m.instances = [i]) (hia : i.after ≤ m.defs.length)
+    (hme : ∀ x ∈ m.extends_, mods.find? (·.name == x) = none) (hmi : m.instances = [i]) (hia : i.after ≤ m.defs.length)
     (hfind : mods.find? (·.name == i.module) = some N)
     (hp : i.params = []) (hn : i.name.isEmpty = false) (hN : Plain mods n N)
     (hs : Scoped mods ((flatPlain mods n N).map (·.1)) n N)
@@ -674,41 +681,55 @@ theorem modSem_one {mods : List Module} {n : _root_.Nat} {m N n' : Module} {i : 
     (e : Expr) (he : ∀ y, Mentions y e → y ∉ (n'.vars ++ n'.consts).map (i.name ++ "!" ++ "$" ++ ·)) :
     M.modSem mods (n + 1) m κ e = M.sem κ (m.defs.take i.after ++ instanceDefs i n' ++ m.defs.drop i.after) e := by
   unfold modSem sem
-  rw [List.append_assoc, defined_one hme hmi hia hfind, scopeOf_append, scopeOf_append]
+  have hext : M.extOf mods n m (κ ++ M.preludeScope) = [] := foldl_same fun ρ x hx => by simp [hme x hx]
+  rw [List.append_assoc, defined_one hmi hia hfind, hext, List.nil_append, scopeOf_append, scopeOf_append]
   refine den_agree e fun y hy => scopeOf_agree_later (fun y => y ∉ (n'.vars ++ n'.consts).map (i.name ++ "!" ++ "$" ++ ·))
     _ (fun y hy => inst_base hp hn hN hs hdefs hdecl har hlam hen hdn hnd hdisj hcg hes harg hrec hl hm hc hq y hy)
     (fun pre q post h y hy => .inl (hfree q (by rw [h]; simp) y hy)) y (.inl (he y hy))
 
 omit M in
-/-- A module with neither `EXTENDS` nor `INSTANCE`, flattened: its
-constants, variables and arities as they are. -/
-theorem flatten_leaf {mods : List Module} {k : _root_.Nat} {N fN : Module} (he : N.extends_ = [])
+theorem forIn_same {ε σ} {xs : List _root_.String} {body : _root_.String → σ → Except ε (ForInStep σ)}
+    (hb : ∀ x ∈ xs, ∀ s, body x s = .ok (.yield s)) : ∀ {s out}, forIn xs s body = .ok out → out = s := by
+  induction xs with
+  | nil => intro s out h; cases h; rfl
+  | cons x xs ih =>
+    intro s out h
+    rw [List.forIn_cons, hb x (.head _) s] at h
+    exact ih (fun y hy => hb y (.tail _ hy)) h
+
+omit M in
+/-- A module that extends only standard modules and has no instance,
+flattened: its constants, variables and arities as they are. -/
+theorem flatten_leaf {mods : List Module} {k : _root_.Nat} {N fN : Module}
+    (he : ∀ x ∈ N.extends_, mods.find? (·.name == x) = none)
     (hi : N.instances = []) (h : flattenParts mods N [] (k + 1) = .ok fN) :
     fN.consts = N.consts ∧ fN.vars = N.vars ∧ fN.arities = N.arities := by
   unfold flattenParts at h
-  simp only [List.forIn_nil, pure, Except.pure, hi, he] at h
+  simp only [List.forIn_nil, pure, Except.pure, hi] at h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨out, hf, h⟩ := ok_bind h
   obtain ⟨out', ho, h⟩ := ok_bind h
   cases ho
   cases h
-  cases hf
+  rw [forIn_same (fun x hx s => by simp [he x hx]) hf]
   simp
 
 omit M in
-/-- A module with no `EXTENDS` and one instance, flattened: the
+/-- A module that extends only standard modules and has one instance,
+flattened: the
 instance's definitions, then its own. -/
-theorem flatten_one {mods : List Module} {k : _root_.Nat} {m fm N : Module} {i : Instance} (he : m.extends_ = [])
+theorem flatten_one {mods : List Module} {k : _root_.Nat} {m fm N : Module} {i : Instance}
+    (he : ∀ x ∈ m.extends_, mods.find? (·.name == x) = none)
     (hi : m.instances = [i]) (hfind : mods.find? (·.name == i.module) = some N)
     (hc : ∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) (h : flattenParts mods m [] (k + 1) = .ok fm) :
     ∃ fN, flattenParts mods N [] k = .ok fN ∧ fm.defs = instanceDefs i (hideLocals fN) ++ m.defs := by
   unfold flattenParts at h
-  simp only [List.forIn_nil, pure, Except.pure, hi, he, List.forIn_cons, hfind] at h
+  simp only [List.forIn_nil, pure, Except.pure, hi, List.forIn_cons, hfind] at h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨s0, hs0, h⟩ := ok_bind h
-  cases hs0
+  cases forIn_same (fun x hx s => by simp [he x hx]) hs0
   simp only [Option.isNone_some, Bool.false_and, Bool.false_eq_true, ite_false] at h
   obtain ⟨s1, hs1, h⟩ := ok_bind h
   obtain ⟨st, hst, hs1⟩ := ok_bind hs1
@@ -729,16 +750,17 @@ theorem flatten_one {mods : List Module} {k : _root_.Nat} {m fm N : Module} {i :
     have : y ≠ "$capture" := fun h => hc _ hq (h ▸ hy)
     simp [this]
 
-/-- A module with no `EXTENDS` and one instance `I == INSTANCE N WITH
-c <- e`, of a module `N` with neither `EXTENDS` nor `INSTANCE`, its
-constants of arity 0 and substituted by expressions, not operators, and
-without `ENABLED`: its meaning, `modSem`'s, is `sem`'s of the
-definitions `ref` flattens it to. -/
+/-- A module that extends only standard modules and has one instance
+`I == INSTANCE N WITH c <- e`, of a module `N` that extends only
+standard modules and has no instance, no `ENABLED` and no recursive
+definition, its constants of arity 0 and each `e` not an operator: its
+meaning, `modSem`'s, is `sem`'s of the definitions `ref` flattens it to. -/
 theorem flatten_instance {mods : List Module} {k : _root_.Nat} {m fm N : Module} {i : Instance} {κ : Scope U}
     (hfl : flattenParts mods m [] (k + 2) = .ok fm)
-    (hme : m.extends_ = []) (hmi : m.instances = [i]) (hia : i.after ≤ m.defs.length)
+    (hme : ∀ x ∈ m.extends_, mods.find? (·.name == x) = none) (hmi : m.instances = [i]) (hia : i.after ≤ m.defs.length)
     (hmc : ∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses)
-    (hfind : mods.find? (·.name == i.module) = some N) (hN : Plain mods (k + 1) N) (hNe : N.extends_ = [])
+    (hfind : mods.find? (·.name == i.module) = some N) (hN : Plain mods (k + 1) N)
+    (hNe : ∀ x ∈ N.extends_, mods.find? (·.name == x) = none)
     (hp : i.params = []) (hn : i.name.isEmpty = false)
     (har : ∀ v ∈ N.vars ++ N.consts, (N.arities.lookup v).getD 0 = 0)
     (hlam : ∀ v ∈ N.vars ++ N.consts, ∀ qs b, (i.substs.lookup v).getD (.name v) ≠ .lambda qs b)
@@ -770,7 +792,8 @@ theorem flatten_instance {mods : List Module} {k : _root_.Nat} {m fm N : Module}
   obtain ⟨hcs, hvs, has⟩ := flatten_leaf hNe hN.1 hfN
   obtain ⟨hfd, hfl'⟩ := flatten_plain hN hfN
   obtain ⟨hnd', -⟩ := hideLocals_plain hfl'
-  have hflat : flatPlain mods (k + 1) N = N.defs := by simp [flatPlain, hNe]
+  have hflat : flatPlain mods (k + 1) N = N.defs := by
+    rw [flatPlain, List.flatMap_eq_nil_iff.2 fun x hx => by simp [hNe x hx], List.nil_append]
   -- the flattened `N` is `N`, as far as an instance of it goes
   have hv : (hideLocals fN).vars ++ (hideLocals fN).consts = N.vars ++ N.consts := by
     show fN.vars ++ fN.consts = _; rw [hcs, hvs]
@@ -790,10 +813,11 @@ theorem flatten_instance {mods : List Module} {k : _root_.Nat} {m fm N : Module}
     exact List.Pairwise.of_map _ (fun a b h e => h (by rw [e])) h3
   have hw := modSem_one (M := M) (n' := hideLocals fN) (κ := κ) hme hmi hia hfind hp hn hN
     (by
-      refine ⟨fun q hq y _ hy => ?_, fun x hx => by simp [hNe] at hx⟩
+      refine ⟨fun q hq y _ hy => ?_, fun x hx e he => by rw [hNe x hx] at he; cases he⟩
       rw [hflat] at hy ⊢; exact hy)
     (by rw [hd, hflat])
-    (fun c => by rw [hv]; simp [declared, hNe, or_comm])
+    (fun c => by
+      rw [hv, declared, List.flatMap_eq_nil_iff.2 fun x hx => by simp [hNe x hx]]; simp [or_comm])
     (hv ▸ ha ▸ har) (hv ▸ hlam) (hd ▸ hen) (hv ▸ hdn) (by rw [hd]; exact hNn) (hv ▸ hd ▸ hdisj) (hv ▸ hd ▸ hcg)
     (hv ▸ hes) (hv ▸ harg) (hd ▸ hrec) (hd ▸ hl) (hv ▸ hd ▸ hm) (hR ▸ hc) (hR ▸ hd ▸ hq) (hv ▸ hfree) e (hv ▸ he)
   rw [hw, hI, hfm]
