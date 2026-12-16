@@ -1,4 +1,9 @@
 Finished computing initial states: 1 distinct state generated.
+Warning: The variable c was changed while it is specified as UNCHANGED at
+line 9, col 58 to line 9, col 58 of module unchanged_many
+(Use the -nowarning option to disable this warning.)
+Warning: The variable c was changed while it is specified as UNCHANGED at
+line 9, col 58 to line 9, col 58 of module unchanged_many
 Model checking completed. No error has been found.
 42 states generated, 12 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 6.

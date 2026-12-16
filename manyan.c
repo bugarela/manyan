@@ -12361,25 +12361,40 @@ static void warning(int code, const char *text) {
     fflush(stdout);
 }
 
-static char **except_seen;
-static int nexcept_seen;
-/* TLC's warning that an EXCEPT names a key outside the domain, each
-   message once: the first, with the -nowarning line, is another, but
-   with -tool, which leaves the line out. */
-static void warn_except(Expr *e) {
-    if (!warns(2144)) return;
+static char **warnings_seen;
+static int nwarnings_seen;
+/* TLC's warning of code where it names an expression, text and where
+   the expression is: each message once, as TLC keeps the messages it
+   printed; the first, with the -nowarning line, is another, but with
+   -tool, which leaves the line out. */
+static void warn_at(int code, const char *text, Expr *e) {
+    if (!warns(code)) return;
     if (silent_errors) raise_error();   /* a try: the evaluation it falls back on warns */
     if (in_worker) worker_cannot();   /* the search prints in order */
     Buf b = {0};
     buf_puts(&b, warned || tool ? "+" : "-");
-    buf_puts(&b, "The EXCEPT was applied to non-existing fields of the value at\n");
+    buf_puts(&b, text);
     loc_text(&b, e);
-    for (int i = 0; i < nexcept_seen; i++)
-        if (!strcmp(except_seen[i], b.s)) { xfree(b.s); return; }
-    except_seen = xrealloc(except_seen, sizeof(char *) * (size_t)(nexcept_seen + 1));
-    except_seen[nexcept_seen++] = b.s;
-    if (as_error(2144)) fail("%s", b.s + 1);   /* raised as it evaluates */
-    warning(2144, b.s + 1);
+    for (int i = 0; i < nwarnings_seen; i++)
+        if (!strcmp(warnings_seen[i], b.s)) { xfree(b.s); return; }
+    warnings_seen = xrealloc(warnings_seen, sizeof(char *) * (size_t)(nwarnings_seen + 1));
+    warnings_seen[nwarnings_seen++] = b.s;
+    if (as_error(code)) fail("%s", b.s + 1);   /* raised as it evaluates */
+    warning(code, b.s + 1);
+}
+
+/* TLC's warning that an EXCEPT names a key outside the domain. */
+static void warn_except(Expr *e) {
+    warn_at(2144, "The EXCEPT was applied to non-existing fields of the value at\n", e);
+}
+
+/* TLC's warning that UNCHANGED names variable e, which the action has
+   given another value. */
+static void warn_unchanged(Expr *e) {
+    Buf b = {0};
+    buf_printf(&b, "The variable %s was changed while it is specified as UNCHANGED at\n", S(e->def->name));
+    warn_at(2143, b.s, e);
+    xfree(b.s);
 }
 
 static Def at_def;   /* lexical binding key for @ in EXCEPT */
@@ -15888,6 +15903,10 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k) {
         if (var >= 0 && !gen_target[var]) {
             Value *v = eval(e, c);
             return gen_assign(var, v, k);
+        }
+        if (var >= 0 && !veq(gen_target[var], eval(e, c))) {   /* as TLC's processUnchangedImplVar */
+            warn_unchanged(e);
+            return 0;
         }
     }
     if (gen_emit != enabled_emit) return unchanged_now(e, c) ? gen_cont(k) : 0;
@@ -21213,7 +21232,10 @@ static int gn_kept_all(GNode *g, Value **s, GCont *k) {
     for (int i = 0; i < g->n; i++) {
         int v = g->slot[i];
         if (!succ[v]) succ[v] = cur_state[v], set[m++] = v;
-        else if (!fast_eq(cur_state[v], succ[v])) goto out;
+        else if (!fast_eq(cur_state[v], succ[v])) {
+            if (warns(2143)) fg_bail();   /* the interpreter warns */
+            goto out;
+        }
     }
     fg_assigned += m;
     r = fg_cont(s, k);
@@ -22298,8 +22320,8 @@ static void jit_gen(JitOut *o, GNode *g) {
             buf_printf(b, "int set[%d], m = 0, r = 0;\n", c->n);
             for (int j = 0; j < c->n; j++) {
                 int v = c->slot[j];
-                buf_printf(b, "if (!SUCC[%d]) SUCC[%d] = (*A->cur)[%d], set[m++] = %d;\nelse if (!A->eq((*A->cur)[%d], SUCC[%d])) goto out;\n",
-                           v, v, v, v, v, v);
+                buf_printf(b, "if (!SUCC[%d]) SUCC[%d] = (*A->cur)[%d], set[m++] = %d;\nelse if (!A->eq((*A->cur)[%d], SUCC[%d])) %s;\n",
+                           v, v, v, v, v, v, warns(2143) ? "A->bail()" : "goto out");   /* the interpreter warns */
             }
             buf_printf(b, "*A->assigned += m;\nr = %s;\n*A->assigned -= m;\nout:\nwhile (m) SUCC[set[--m]] = 0;\nreturn r;\n", next);
         } else if (i == n - 1 || c->gen == gn_member) jit_gen_other(o, c, next, "k");
@@ -43751,7 +43773,7 @@ static void reset_check(void) {
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(at_value); Z(keep_lazy); Z(cur_level);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(enabled_mark); Z(nowarning); Z(as_errors); Z(suppressed);
-    Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(except_seen); Z(nexcept_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
+    Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
     Z(eval_tracking); Z(effects); Z(format_msg); Z(user_file); Z(reprinting); Z(expansion_printed); Z(w_printed); Z(settling);
     Z(starting); Z(registers); Z(nregisters); Z(as_worker); Z(undos); Z(nundos); Z(level_counts); Z(progress_ms); Z(progress_generated); Z(progress_expanded); Z(progress_distinct); Z(progress_noted); Z(given_back); Z(tallies_at); Z(checking_posts); Z(sim_traces); Z(sim_seed); Z(sim_aril); Z(sim_reporting); Z(props); Z(nprops);
