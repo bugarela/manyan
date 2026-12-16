@@ -1,68 +1,68 @@
 Values values.itf.json
-behavior proved
-invariant Inv proved
+behavior proved as written
+invariant Inv proved as written
 Values values_wrong_step.itf.json
-behavior proved
-invariant Inv proved
+behavior proved as written
+invariant Inv proved as written
 Lasso lasso.itf.json
-behavior proved
-loop proved
-property Never proved
+behavior proved as written
+loop proved as written
+property Never proved as written
 Fair fair_cycle.itf.json
-behavior proved
-loop proved
-fair proved
-property P proved
+behavior proved as written
+loop proved as written
+fair proved as written
+property P proved as written
 DieHard diehard.tlc
-behavior proved
-invariant NotSolved proved
+behavior proved as written
+invariant NotSolved proved as written
 Rich rich.tlc
-behavior proved
-invariant NotAllDone proved
+behavior proved as written
+invariant NotAllDone proved as written
 Rich rich_wrong_value.tlc
-behavior proved
-invariant NotAllDone proved
+behavior proved as written
+invariant NotAllDone proved as written
 Fair fair_bad_init.itf.json
-behavior proved
+behavior proved as written
 Fair fair_bad_loop.itf.json
-behavior proved
-not a lasso proved
+behavior proved as written
+not a lasso proved as written
 Fair fair_loop_range.itf.json
-behavior proved
+behavior proved as written
 not a lasso proved
 Rich rich_diff_stale.tlc
-behavior proved
-invariant NotAllDone proved
+behavior proved as written
+invariant NotAllDone proved as written
 Stutter stutter.tlc
-behavior proved
-loop proved
-property P proved
+behavior proved as written
+loop proved as written
+property P proved as written
 Weak weak.tlc
-behavior proved
-loop proved
-fair proved
-property P proved
+behavior proved as written
+loop proved as written
+fair proved as written
+property P proved as written
 Strong weak.tlc
-behavior proved
-loop proved
-fair proved
-property P proved
+behavior proved as written
+loop proved as written
+fair proved as written
+property P proved as written
 Guarded guarded_cycle.itf.json
-behavior proved
-loop proved
-fair proved
-property P proved
+behavior proved as written
+loop proved as written
+fair proved as written
+property P proved as written
 Partial partial.itf.json
 behavior not proved: ref trace leaves it open
-invariant Inv proved
+invariant Inv proved as written
 UndefInit partial.itf.json
 behavior not proved: ref trace leaves it open
 DieHard diehard_diff.tlc
-behavior proved
-invariant NotSolved proved
+behavior proved as written
+invariant NotSolved proved as written
 Alias alias.tlc
-behavior proved
-invariant Inv proved
+behavior proved as written
+invariant Inv proved as written
 AliasHidden alias.tlc
 unknown: a trace TLC prints under ALIAS Hidden, which does not give each variable as it is
 OpenStep open_step.itf.json

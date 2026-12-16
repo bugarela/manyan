@@ -255,5 +255,9 @@ namespace Ref
 #assert_axioms Spec.Model.written_deadlock_reached Spec.Model.written_deadlock_free
 #assert_axioms Spec.Model.written_property_holds Spec.Model.written_property_holds_model
 #assert_axioms Spec.Model.written_property_violated_model Spec.Model.written_assume_holds
+#assert_axioms Spec.Model.written_trace_behaves Spec.Model.written_trace_wrong Spec.Model.written_trace_invariant
+#assert_axioms Spec.Model.written_trace_lasso Spec.Model.written_trace_sat
+#assert_axioms Spec.Model.written_validate_follows Spec.Model.written_validate_none
+#assert_axioms Spec.Model.written_next_follows Spec.Model.written_next_all
 
 end Ref

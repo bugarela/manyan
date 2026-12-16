@@ -378,9 +378,10 @@ def proof (args : List String) : IO UInt32 := do
     match tText with
     | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀))
     | some t =>
-      if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)) else
+      if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)
+        (Spec.Model.asWritten mods m₀)) else
       let (trace, loopTo) ← traceOf md m cfg t
-      pure (Spec.Model.traceProofReport m cfg w md trace loopTo)
+      pure (Spec.Model.traceProofReport m cfg w md trace loopTo (Spec.Model.asWritten mods m₀))
   pure 0
 
 

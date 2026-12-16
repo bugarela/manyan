@@ -1057,8 +1057,9 @@ What the proofs rest on but do not cover, each checked another way:
   definitions that defines each before it is used. `flatOk?`
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude
-  (`flatOk?_sound`). `ref proof` runs it on each assumption, invariant
-  and next-state action and each expression of the model, and of each atom of a property and its
+  (`flatOk?_sound`). `ref proof` runs it, with or without a trace, on
+  each assumption, invariant and next-state action and each expression
+  of the model, and of each atom of a property and its
   fairness (`flatOk?_in`, with the values a quantifier binds above):
   where it holds, the line says `proved as written`, and its theorem
   is of the module as written (`written_invariant_holds`,

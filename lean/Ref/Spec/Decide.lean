@@ -1892,92 +1892,6 @@ def recurs (m : Module) (cfg : Config) : _root_.String :=
   if (substDefs cfg.allSubsts m.defs ++ m.defs).any (fun q => mentions? q.1 q.2.2) then
     " its recursive operators have solutions" else ""
 
-/-- Of each line `ref trace` prints of `trace` (with no universe),
-whether a theorem above says it is right in every model of TLAPS's
-axioms: whether it is a behavior (`model_trace_behaves`,
-`model_trace_wrong`) and the first state each invariant is false of
-(`model_trace_invariant`), one line each, where ref decides it; a
-lasso's are not yet. -/
-def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List State)
-    (loopTo : Option _root_.Nat) : List _root_.String :=
-  match fragmentOf? m cfg w md with
-  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
-  | some (order, S, Rs) =>
-    if !trace.all (fun s => s.plain m.vars && s.canonical && s.apart) then
-      ["not proved: a state of the trace that is not of the module's variables, or a value of it whose functions' arguments = leaves open"]
-    else
-    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
-    let θ := kindsOf defs
-    let O := opsOf defs S
-    let recur := recurs m cfg
-    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
-    let open_ (r : M (Option _root_.Nat)) := r matches .error _
-    (if open_ (md.firstWrong trace) then "behavior not proved: ref trace leaves it open"
-     else s!"behavior {proved}") :: md.invariants.map (fun (x, e) =>
-      if !invOk? θ O Rs defs e then
-        s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment"
-      else if open_ (md.firstViolation trace e) then s!"invariant {x} not proved: ref trace leaves it open"
-      else s!"invariant {x} {proved}") ++
-    lassoLines
-where
-  /-- Of a lasso, its `loop`, `fair` and `property` lines, as `ref trace`
-  prints them where it finds a behavior (`model_trace_lasso`,
-  `model_trace_sat`). -/
-  lassoLines : List _root_.String := Id.run do
-    let some (order, S, Rs) := fragmentOf? m cfg w md | return []
-    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
-    let θ := kindsOf defs
-    let O := opsOf defs S
-    let recur := recurs m cfg
-    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
-    let some j := loopTo | return []
-    if !(md.firstWrong trace matches .ok none) then return []
-    if h : j < trace.length then
-      match md.step (trace[trace.length - 1]'(by omega)) trace[j] with
-      | .ok true =>
-        let line (what : _root_.String) (f : Formula) : _root_.String :=
-          match f.atoms.find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
-          | some (e, ρ) => s!"{what} not proved: " ++
-            (if valsOk? Rs ρ then s!"{shortly (atomWhy θ defs O Rs e)} is not of the fragment"
-             else "a value it is evaluated with is not of the fragment")
-          | none => if holdsOnLasso md.atom trace j h f 0 matches .ok _ then s!"{what} {proved}"
-            else s!"{what} not proved: ref trace leaves it open"
-        let fair := md.fairness.foldl .and .tt
-        (s!"loop {proved}" :: (if md.fairness.isEmpty then [] else [line "fair" fair])) ++
-          md.properties.map fun (x, e) => match toLtl md.c [] true e with
-            | .ok f => line s!"property {x}" f
-            | .error _ => s!"property {x} not proved: ref trace leaves it open"
-      | .ok false => [s!"not a lasso {proved}"]
-      | .error _ => ["loop not proved: ref trace leaves it open"]
-    else ["not a lasso proved"]
-
-/-- Of what `ref validate` or `ref next` (`cmd`) prints of `trace`,
-whether a theorem above says it is right in every model of TLAPS's
-axioms: that some behavior has the trace's first states, as many as
-`ref validate` finds (`model_validate_follows`), and none one more
-(`model_validate_none`); that each state `ref next` gives comes next in
-some behavior with the trace's states (`model_next_follows`), and none
-other (`model_next_all`). -/
-def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
-    (trace : List Event) : List _root_.String :=
-  match fragmentOf? m cfg w md with
-  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
-  | some (order, S, Rs) =>
-    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
-    let recur := recurs m cfg
-    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
-    if !eventsOk? m.vars trace then
-      ["not proved: a value of the trace whose functions' arguments = leaves open"]
-    else if !actOk? (kindsOf defs) (opsOf defs S) Rs md then
-      ["not proved: the next-state action is not of the fragment"]
-    else if cmd == "next" then match md.reachedNext trace with
-      | .ok _ => [s!"next {proved}"]
-      | .error _ => ["not proved: ref next leaves it open"]
-    else match md.followed trace with
-      | .ok k =>
-        if k == trace.length then [s!"behavior {proved}"] else [s!"not a behavior {k + 1} {proved}"]
-      | .error _ => ["not proved: ref validate leaves it open"]
-
 /-- The expressions `modelInit` and `modelStep` read of `md`. -/
 def modelExprs (md : Ref.Model) : List Expr :=
   md.init.filterMap (fun | .atom (e, _) _ => some e | _ => none) ++ md.box.map (·.1) ++ md.constraints ++
@@ -1991,6 +1905,104 @@ def atomExprs (e : Expr) : List Expr :=
     | some (xs, t) => t :: xs.map fun p => .name p.2
     | none => []
   | _ => []
+
+/-- Of each line `ref trace` prints of `trace` (with no universe),
+whether a theorem above says it is right in every model of TLAPS's
+axioms: whether it is a behavior (`model_trace_behaves`,
+`model_trace_wrong`) and the first state each invariant is false of
+(`model_trace_invariant`), one line each, where ref decides it; a
+lasso's are not yet. -/
+def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List State)
+    (loopTo : Option _root_.Nat)
+    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
+      fun _ _ _ => false) : List _root_.String :=
+  match fragmentOf? m cfg w md with
+  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
+  | some (order, S, Rs) =>
+    if !trace.all (fun s => s.plain m.vars && s.canonical && s.apart) then
+      ["not proved: a state of the trace that is not of the module's variables, or a value of it whose functions' arguments = leaves open"]
+    else
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
+    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let open_ (r : M (Option _root_.Nat)) := r matches .error _
+    (if open_ (md.firstWrong trace) then "behavior not proved: ref trace leaves it open"
+     else s!"behavior {provedOf (modelExprs md)}") :: md.invariants.map (fun (x, e) =>
+      if !invOk? θ O Rs defs e then
+        s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment"
+      else if open_ (md.firstViolation trace e) then s!"invariant {x} not proved: ref trace leaves it open"
+      else s!"invariant {x} {provedOf [e]}") ++
+    lassoLines
+where
+  /-- Of a lasso, its `loop`, `fair` and `property` lines, as `ref trace`
+  prints them where it finds a behavior (`model_trace_lasso`,
+  `model_trace_sat`). -/
+  lassoLines : List _root_.String := Id.run do
+    let some (order, S, Rs) := fragmentOf? m cfg w md | return []
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let θ := kindsOf defs
+    let O := opsOf defs S
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
+    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let some j := loopTo | return []
+    if !(md.firstWrong trace matches .ok none) then return []
+    if h : j < trace.length then
+      match md.step (trace[trace.length - 1]'(by omega)) trace[j] with
+      | .ok true =>
+        let line (what : _root_.String) (f : Formula) : _root_.String :=
+          match f.atoms.find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
+          | some (e, ρ) => s!"{what} not proved: " ++
+            (if valsOk? Rs ρ then s!"{shortly (atomWhy θ defs O Rs e)} is not of the fragment"
+             else "a value it is evaluated with is not of the fragment")
+          | none => if holdsOnLasso md.atom trace j h f 0 matches .ok _ then
+              s!"{what} {provedOf (f.atoms.flatMap (atomExprs ·.1))}"
+            else s!"{what} not proved: ref trace leaves it open"
+        let fair := md.fairness.foldl .and .tt
+        (s!"loop {provedOf (modelExprs md)}" :: (if md.fairness.isEmpty then [] else [line "fair" fair])) ++
+          md.properties.map fun (x, e) => match toLtl md.c [] true e with
+            | .ok f => line s!"property {x}" f
+            | .error _ => s!"property {x} not proved: ref trace leaves it open"
+      | .ok false => [s!"not a lasso {provedOf (modelExprs md)}"]
+      | .error _ => ["loop not proved: ref trace leaves it open"]
+    else ["not a lasso proved"]
+
+/-- Of what `ref validate` or `ref next` (`cmd`) prints of `trace`,
+whether a theorem above says it is right in every model of TLAPS's
+axioms: that some behavior has the trace's first states, as many as
+`ref validate` finds (`model_validate_follows`), and none one more
+(`model_validate_none`); that each state `ref next` gives comes next in
+some behavior with the trace's states (`model_next_follows`), and none
+other (`model_next_all`). -/
+def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
+    (trace : List Event)
+    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
+      fun _ _ _ => false) : List _root_.String :=
+  match fragmentOf? m cfg w md with
+  | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
+  | some (order, S, Rs) =>
+    let defs := reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order
+    let recur := recurs m cfg
+    let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
+    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let proved := provedOf (md.next.toList.map (·.1) ++ modelExprs md)
+    if !eventsOk? m.vars trace then
+      ["not proved: a value of the trace whose functions' arguments = leaves open"]
+    else if !actOk? (kindsOf defs) (opsOf defs S) Rs md then
+      ["not proved: the next-state action is not of the fragment"]
+    else if cmd == "next" then match md.reachedNext trace with
+      | .ok _ => [s!"next {proved}"]
+      | .error _ => ["not proved: ref next leaves it open"]
+    else match md.followed trace with
+      | .ok k =>
+        if k == trace.length then [s!"behavior {proved}"] else [s!"not a behavior {k + 1} {proved}"]
+      | .error _ => ["not proved: ref validate leaves it open"]
 
 /-- Whether a theorem above says `ref model` is right of each assumption
 it finds TRUE or FALSE, one line each. -/

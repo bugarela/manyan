@@ -1,9 +1,9 @@
 ValidateOpen validate_same.itf.json
-behavior proved
-next proved
+behavior proved as written
+next proved as written
 ValidateOpen validate_other.itf.json
-not a behavior 1 proved
-next proved
+not a behavior 1 proved as written
+next proved as written
 ValidateOpen validate_empty_tuple.itf.json
 not proved: ref validate leaves it open
 not proved: ref next leaves it open
@@ -11,8 +11,8 @@ ValidateOpen validate_empty_set.itf.json
 not proved: ref validate leaves it open
 not proved: ref next leaves it open
 ValidateCount validate_count.itf.json
-behavior proved
-next proved
+behavior proved as written
+next proved as written
 ValidateCount validate_count_wrong.itf.json
-not a behavior 3 proved
-next proved
+not a behavior 3 proved as written
+next proved as written
