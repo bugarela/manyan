@@ -9894,8 +9894,7 @@ static void resolve_expr(Expr *e, Scope *sc) {
         at = label_span(e);
         /* as SANY, an illegal label's expression is left unresolved */
         const char *bad = !in_def_body ? "Label not in definition or proof step."
-                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE."
-                        : except_fcn ? "Labels inside EXCEPT clauses are not yet implemented." : NULL;
+                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE." : NULL;
         if (bad) {
             semantic_note(at, "%s", bad);
             unresolved(e);
@@ -11721,6 +11720,11 @@ static int level_in(Expr *e, Ctx c) {
         if (d->kind == D_OP && !d->native && d->body && !d->recursive && !d->replacement && (d->local != 2 || b)) {
             int a = level_in(d->body, call_ctx(d, b ? b->ctx_env : NULL, c.inst, e->args, c));
             if (a > l) l = a;
+        } else if (d->kind == D_OP && d->recursive) {   /* past TLC: bounded by every argument, unexpanded */
+            for (int i = 0; i < e->n; i++) {
+                int a = is_oparg(e->args[i]) ? applied_level(e->args[i], c, NULL, 0, c) : level_in(e->args[i], c);
+                if (a > l) l = a;
+            }
         }
     }
     if (l >= 3 || !c.env) return l;
@@ -30976,16 +30980,23 @@ static void check_theorem(Def *d, Expr *call, int name, int named) {
 
 static Value *stateless_value(Expr *e, Ctx c);
 
-/* Whether property_parts decides an IF whose guard is a constant, and
-   expands a recursive call, and how many IFs it decided, negative if the
-   recursion does not end: TLC does neither, and its tableau cannot take
-   [][A]_v under them (tlaplus#1389). */
+/* Whether property_parts decides an IF whose guard is a constant, expands
+   a recursive call, sees through a label and splits [](A /\ B), and how
+   many of them it did, negative if the recursion does not end: TLC does
+   none, and its tableau cannot take [][A]_v under them (tlaplus#1389). */
 static int deciding, decided;
 
 static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int *n) {
     Buf b = {0};
     int deep = eval_depth >= 5000 || stack_low();
     if (deep) decided = INT_MIN;
+    if (e->label && deciding && !deep) {   /* past TLC: the part itself */
+        Expr *u = NEW(Expr);
+        *u = *e;
+        u->label = NULL;
+        e = u;
+        decided++;
+    }
     switch (deep || e->label ? -1 : e->kind) {   /* TLC's split sees through no label */
     case X_BOOL:   /* as TLC, a part it finds TRUE is dropped, FALSE an error */
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
@@ -31070,6 +31081,18 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         }
         xfree(b.s);
         return;
+    case K_ALWAYS: {   /* past TLC: [](A /\ B) is []A /\ []B */
+        Expr *body = unfold(e->args[0]);
+        if (!deciding || call || body->kind != K_AND || body->label) break;
+        decided++;
+        for (int i = 0; i < body->n; i++) {
+            loc_text(&b, body->args[i]);
+            property_parts(synth(K_ALWAYS, e, 1, body->args[i], NULL), call, c, intern(b.s), out, n);
+            b.n = 0;
+        }
+        xfree(b.s);
+        return;
+    }
     case X_FORALL: {
         if (call || !bounds_constant(e)) break;
         List each = {0};

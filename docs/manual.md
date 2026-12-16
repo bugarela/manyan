@@ -825,7 +825,10 @@ named with an instance's prefix, `A!B!l(x) :: e`
 [#885](https://github.com/tlaplus/tlaplus/issues/885)); Manyan rejects both.
 SANY rejects `[<< ... >> ...]` and `{<< ... >> ...}` whose tuple holds
 `<<A>>_v` when `\in` follows a later `>>`, its lookahead for a bound
-tuple not counting `>>_` as a closer; Manyan accepts them.
+tuple not counting `>>_` as a closer; Manyan accepts them. SANY rejects
+a label inside an `EXCEPT` ("Labels inside EXCEPT clauses are not yet
+implemented"); Manyan takes it, as TLA⁺ does
+([#131](https://github.com/soasme/manyan/issues/131)).
 Under a temporal operator, TLC evaluates each constant part of a formula
 as it builds its tableau, a conjunct after `FALSE` or an `IF` branch no
 state takes among them, and fails if one does: `<>(FALSE /\ Head(<<>>)
@@ -844,10 +847,16 @@ undefined, TLC's own for `ENABLED (x <= 1 /\ y' # y)`.
 A property TLC rejects because its tableau cannot take an action ("Temporal
 formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
 ("TLC cannot handle the temporal formula") is checked when deciding its
-`IF`s and `CASE`s whose guards are constants, and expanding its
-`RECURSIVE` calls, leaves parts it can check: `IF FALSE THEN []TRUE ELSE
-[][x']_v` is the action property `[][x']_v`, as is `R(FALSE)` with
-`R(d) == IF d THEN [][x']_v ELSE R(~d)` ([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389)).
+`IF`s and `CASE`s whose guards are constants, expanding its `RECURSIVE`
+calls, seeing through its labels and splitting `[](A /\ B)` into `[]A /\
+[]B` leaves parts it can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is
+the action property `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN
+[][x']_v ELSE R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is
+the two fairness properties
+([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
+[#131](https://github.com/soasme/manyan/issues/131)). A `RECURSIVE` call
+in a temporal formula has its arguments' level, an operator argument its
+body's, where TLC takes it to be constant and fails on its variables.
 A `CASE` is decided only where one guard is true, or none and it has an
 `OTHER`: of two true guards TLA+ chooses an arm no one knows. Where TLC
 checks a property, Manyan splits it as TLC does.
