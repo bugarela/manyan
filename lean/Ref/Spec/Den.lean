@@ -291,17 +291,39 @@ def prelude : List (_root_.String × List _root_.String × Expr) := [
 namespace Model
 variable {U : Type u} (M : Model U)
 
-/-- The operator `x(ps) == d` defines above the scope `ρ`: one that
-satisfies the definition, where `d` may apply `x` itself, as `RECURSIVE`
-lets it (TLA⁺ 2; TLAPS has no recursive operators). Among several, any
-one; where none does, the one `d` gives with `x` as `ρ` has it. A `d`
-that does not apply `x` has one, that one. -/
+/-- The values a recursive definition fixes by expanding it `n` times,
+`T G` its body's meaning with the operator read as `G`: at `as`, the
+value `T G` has there for every `G` with the values of `n - 1`
+expansions. -/
+noncomputable def fixedAt (T : (List (Arg U) → Exp U) → List (Arg U) → Exp U) :
+    _root_.Nat → List (Arg U) → Option (Exp U)
+  | 0 => fun _ => none
+  | n + 1 => fun as => open Classical in
+    if h : ∃ v, ∀ G : List (Arg U) → Exp U, (∀ bs w, fixedAt T n bs = some w → G bs = w) → T G as = v
+    then some (Classical.choose h) else none
+
+/-- The operator with the values expansions fix (`fixedAt`), elsewhere
+`default`. -/
+noncomputable def fixedOp (T : (List (Arg U) → Exp U) → List (Arg U) → Exp U) : List (Arg U) → Exp U :=
+  fun as => open Classical in
+    if h : ∃ n v, fixedAt T n as = some v then Classical.choose (Classical.choose_spec h) else fun _ => M.default
+
+/-- The operator `x(ps) == d` defines above the scope `ρ`, where `d` may
+apply `x` itself, as `RECURSIVE` lets it (TLA⁺ 2; TLAPS has no recursive
+operators). At each argument where expanding the definition a finite
+number of times computes a value (`fixedAt`), that value: "the expected
+meaning when you expect them to be meaningful—namely, when the value can
+be computed by expanding the definition a finite number of times"
+(Lamport, TLA⁺ Version 2: A Preliminary Guide, §2). Elsewhere it is
+unspecified: an operator that satisfies the definition there too, where
+one does (`opOf_fixed`: it has those values), else `default`. A `d` that
+does not apply `x` has one, the one `d` gives. -/
 noncomputable def opOf (ρ : Scope U) (x : _root_.String) (ps : List _root_.String) (d : Expr) :
     List (Arg U) → Exp U :=
   open Classical in
   if h : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d then
     Classical.choose h
-  else fun as => M.den (M.bindParams ps as ++ ρ) d
+  else M.fixedOp fun G as => M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d
 
 /-- Definitions `x(ps) == d` above scope `ρ`, each in the scope of those
 before it: an expression if it has no parameters, else an operator. -/

@@ -894,9 +894,14 @@ beside `P == ...` takes `P#`, `Module.paramsApart`: a bound name means
 the same by any name); a configuration's constant may override a definition; and a
 definition the fragment does not read, as a specification's temporal
 formula or an operator nothing applies, is opaque. An operator may apply itself (`RECURSIVE`): TLAPS
-has no recursive operators, and `Ref/Spec/Den.lean` reads one as its
-definition says, an operator that satisfies the definition (`opOf`);
-the theorems hold in each model where each has one (`Solvable`, which a
+has no recursive operators, and `Ref/Spec/Den.lean` reads one as
+TLA⁺ 2 defines it: where expanding the definition a finite number of
+times computes a value, that value (`fixedAt`, `opOf`; Lamport, *TLA⁺
+Version 2: A Preliminary Guide*, §2), which every operator that
+satisfies the definition has too, and the definition holds there
+(`opOf_fixed`, `solution_fixed`, `Ref/Spec/Recursive.lean`); elsewhere
+it is unspecified. The theorems still assume the definition holds at
+every argument (`Solvable`, which a
 module none of whose operators applies itself is, whatever its bodies:
 `solvable`, as an expression means what the names it mentions do,
 `den_agree`), and
@@ -1100,8 +1105,17 @@ What the proofs rest on but do not cover, each checked another way:
   of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
   could not have decided an `unknown`.
 - Recursive operators: where a module has them, its theorems hold
-  where each has a solution (`Solvable`). TLAPS has no recursive
-  operators, and TLA⁺ leaves one with no solution open.
+  where each has a solution (`Solvable`). TLA⁺ fixes a recursive
+  operator only where finite expansion computes its value (`opOf`,
+  `opOf_fixed`), and each call `ref` evaluates is one, but the proof
+  that `ref`'s evaluator is right (`Ref/Spec/Correct.lean`) uses the
+  definition at every argument. Dropping `Solvable` needs that proof
+  to show each call it unfolds is fixed: of each operator the
+  definition may be given in place of the recursive one, with the
+  values fewer expansions fix, the body has the value `ref` found.
+  That is not yet done: `EnvRep` keeps one scope `Δ'` throughout, a
+  call's arguments are closures of the caller's, and `Rep` relates a
+  value kept unevaluated to more than one meaning.
 - Outside the fragment, `ref proof` says `not proved`: functions over
   a domain left unevaluated (`[i \in Nat |-> i]`, a definition's set as
   a domain), operators given operators that take arguments, `\cdot`,

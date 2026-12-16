@@ -42,6 +42,7 @@ import Ref.Spec.Complete
 import Ref.Spec.Decide
 import Ref.Modules
 import Ref.Temporal
+import Ref.Spec.Recursive
 
 /-!
 # What is proved, and on what
@@ -254,6 +255,7 @@ namespace Ref
 #assert_axioms Spec.Model.den_agreeF Spec.Model.scopeOf_relF
 #assert_axioms Spec.Model.worldVal?_sound Spec.Model.scopeOf_substConsts
 #assert_axioms Spec.Model.scopeOf_overConsts Spec.Model.scopeOf_writtenConsts
+#assert_axioms Spec.Model.opOf_fixed Spec.Model.solution_fixed
 #assert_axioms Spec.Model.written_invariant_holds Spec.Model.written_invariant_violated
 #assert_axioms Spec.Model.written_deadlock_reached Spec.Model.written_deadlock_free
 #assert_axioms Spec.Model.written_property_holds Spec.Model.written_property_holds_model

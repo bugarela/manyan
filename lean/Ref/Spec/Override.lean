@@ -129,8 +129,9 @@ theorem meaningOf_ext {F T : Scope U} {x : _root_.String} {ps : List _root_.Stri
       exact hc hP hF hT
     · have hT : ¬ ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d :=
         fun ⟨G, hG⟩ => hF ⟨G, fun as => (hG as).trans (k1 G as).symm⟩
-      rw [dif_neg hF, dif_neg hT]
-      funext as; exact k2 as
+      have hT' : (fun (G : List (Arg U) → Exp U) as => M.den (M.bindParams ps as ++ (x, .op G) :: F) d') =
+          fun G as => M.den (M.bindParams ps as ++ (x, .op G) :: T) d := funext fun G => funext (k1 G)
+      rw [dif_neg hF, dif_neg hT, hT']
 
 /-- The parts of `q`, renamed `x` to `y` where `ref` read it, mean in `F`
 what they mean in `T`, where those agree but at `x`, and, where `q`

@@ -216,8 +216,10 @@ theorem scopeOf_relF {S : _root_.String → Prop} (hS : ¬ S "SelectSeq") :
         have hc : ∀ {P Q : (List (Arg U) → Exp U) → Prop} (e : P = Q) (h1 : ∃ G, P G) (h2 : ∃ G, Q G),
             Classical.choose h1 = Classical.choose h2 := by
           intro P Q e h1 h2; subst e; rfl
-        have hfb : (fun as => M.den (M.bindParams ps as ++ ρ) d) = fun as => M.den (M.bindParams ps as ++ ρ') d :=
-          funext fun _ => hden _
+        have hfb : (fun (G : List (Arg U) → Exp U) as => M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
+            fun G as => M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d := funext fun G => funext fun as => by
+          have := hden (M.bindParams ps as ++ [(x, .op G)])
+          simp only [List.append_assoc, List.singleton_append] at this; exact this
         congr 1
         by_cases h1 : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d
         · have h2 : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d :=

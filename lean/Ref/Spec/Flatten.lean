@@ -206,8 +206,10 @@ theorem meaningOf_congr {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_
   have key : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
       (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d) :=
     funext fun G => by simp only [hc]
-  rw [key]
-  simp only [hb, den_agree d h]
+  have kT : (fun (G : List (Arg U) → Exp U) as => M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
+      fun G as => M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d := funext fun G => funext fun _ => hc _ G
+  rw [key, kT]
+  simp only [den_agree d h]
 
 variable (M) in
 /-- What the modules `m` extends export, the first first: of a name two
