@@ -252,7 +252,7 @@ namespace Ref
 #assert_axioms Spec.Model.flatten_instances Spec.Model.instance_step
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.instOk?_sound
 #assert_axioms Spec.Model.den_agreeF Spec.Model.scopeOf_relF
-#assert_axioms Spec.Model.constVal?_sound Spec.Model.scopeOf_substConsts
+#assert_axioms Spec.Model.worldVal?_sound Spec.Model.scopeOf_substConsts
 #assert_axioms Spec.Model.written_invariant_holds Spec.Model.written_invariant_violated
 #assert_axioms Spec.Model.written_deadlock_reached Spec.Model.written_deadlock_free
 #assert_axioms Spec.Model.written_property_holds Spec.Model.written_property_holds_model

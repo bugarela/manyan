@@ -1906,6 +1906,17 @@ def atomExprs (e : Expr) : List Expr :=
     | none => []
   | _ => []
 
+/-- The value ref finds of `d`, of the fragment, in the world `w`, the
+same in a state and in a state primed. -/
+def worldVal? (θ : Kinds) (O Rs : List _root_.String) (w : World) (n : _root_.Nat) (d : Expr) : Option Val :=
+  if core? θ O Rs d then
+    match (tie Oracle.exec w n).ev .empty [] d, (tie Oracle.exec w n).ev (.mk [] none true) [] d with
+    | .ok a, .ok b => match (tie Oracle.exec w n).eq a b with
+      | .ok true => some a
+      | _ => none
+    | _, _ => none
+  else none
+
 /-- Of each line `ref trace` prints of `trace` (with no universe),
 whether a theorem above says it is right in every model of TLAPS's
 axioms: whether it is a behavior (`model_trace_behaves`,
@@ -1914,8 +1925,8 @@ axioms: whether it is a behavior (`model_trace_behaves`,
 lasso's are not yet. -/
 def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (trace : List State)
     (loopTo : Option _root_.Nat)
-    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
-      fun _ _ _ => false) : List _root_.String :=
+    (written : (Expr → Option Val) → List (_root_.String × List _root_.String × Expr) → List _root_.String →
+      List Expr → Bool := fun _ _ _ _ => false) : List _root_.String :=
   match fragmentOf? m cfg w md with
   | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
   | some (order, S, Rs) =>
@@ -1928,7 +1939,7 @@ def traceProofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) (t
     let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
-    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let provedOf (es : List Expr) := "proved" ++ (if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ es then " as written" else "") ++ proved.drop 6
     let open_ (r : M (Option _root_.Nat)) := r matches .error _
     (if open_ (md.firstWrong trace) then "behavior not proved: ref trace leaves it open"
      else s!"behavior {provedOf (modelExprs md)}") :: md.invariants.map (fun (x, e) =>
@@ -1949,7 +1960,7 @@ where
     let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
-    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let provedOf (es : List Expr) := "proved" ++ (if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ es then " as written" else "") ++ proved.drop 6
     let some j := loopTo | return []
     if !(md.firstWrong trace matches .ok none) then return []
     if h : j < trace.length then
@@ -1981,8 +1992,8 @@ some behavior with the trace's states (`model_next_follows`), and none
 other (`model_next_all`). -/
 def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
     (trace : List Event)
-    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
-      fun _ _ _ => false) : List _root_.String :=
+    (written : (Expr → Option Val) → List (_root_.String × List _root_.String × Expr) → List _root_.String →
+      List Expr → Bool := fun _ _ _ _ => false) : List _root_.String :=
   match fragmentOf? m cfg w md with
   | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
   | some (order, S, Rs) =>
@@ -1990,7 +2001,7 @@ def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : Wo
     let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
     let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
-    let provedOf (es : List Expr) := "proved" ++ (if written defs Γ es then " as written" else "") ++ proved.drop 6
+    let provedOf (es : List Expr) := "proved" ++ (if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ es then " as written" else "") ++ proved.drop 6
     let proved := provedOf (md.next.toList.map (·.1) ++ modelExprs md)
     if !eventsOk? m.vars trace then
       ["not proved: a value of the trace whose functions' arguments = leaves open"]
@@ -2007,8 +2018,8 @@ def onTraceProofReport (cmd : _root_.String) (m : Module) (cfg : Config) (w : Wo
 /-- Whether a theorem above says `ref model` is right of each assumption
 it finds TRUE or FALSE, one line each. -/
 def assumeReport (m : Module) (cfg : Config) (w : World)
-    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
-      fun _ _ _ => false) : List _root_.String :=
+    (written : (Expr → Option Val) → List (_root_.String × List _root_.String × Expr) → List _root_.String →
+      List Expr → Bool := fun _ _ _ _ => false) : List _root_.String :=
   match moduleOf? m cfg w with
   | none => [s!"not proved: {fragmentWhy m cfg w none} is not of the fragment"]
   | some (order, S, Rs) =>
@@ -2018,7 +2029,7 @@ def assumeReport (m : Module) (cfg : Config) (w : World)
     let recur := recurs m cfg
     let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
     m.assumes.zipIdx.map fun (a, i) =>
-      if core? θ O Rs a then s!"assumption {i + 1} proved" ++ (if written defs Γ [a] then " as written" else "") ++
+      if core? θ O Rs a then s!"assumption {i + 1} proved" ++ (if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ [a] then " as written" else "") ++
         (if recur.isEmpty then "" else " where" ++ recur)
       else s!"assumption {i + 1} not proved: {shortly (coreWhy θ defs O Rs a)} is not of the fragment"
 
@@ -2030,8 +2041,8 @@ holds of its definitions, constants and the expressions the verdict
 reads (`asWritten`, `written_invariant_holds` and the others of
 `Ref/Spec/Written.lean`). -/
 def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
-    (written : List (_root_.String × List _root_.String × Expr) → List _root_.String → List Expr → Bool :=
-      fun _ _ _ => false) :
+    (written : (Expr → Option Val) → List (_root_.String × List _root_.String × Expr) → List _root_.String →
+      List Expr → Bool := fun _ _ _ _ => false) :
     List _root_.String :=
   (if (moduleOf? m cfg w).isSome then assumeReport m cfg w written else []) ++
   match fragmentOf? m cfg w md with
@@ -2045,18 +2056,18 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
     let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
     md.invariants.map (fun (x, e) =>
       if invOk? θ O Rs defs e then
-        s!"invariant {x} proved" ++ (if written defs Γ (atomExprs e ++ modelExprs md) then " as written" else "") ++ proved.drop 6
+        s!"invariant {x} proved" ++ (if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ (atomExprs e ++ modelExprs md) then " as written" else "") ++ proved.drop 6
       else s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment") ++
     (if md.deadlock then
       [if nextOk? θ O Rs md then
-        "deadlock proved" ++ (if md.next.any (written defs Γ <| atomExprs ·.1 ++ modelExprs md) then " as written" else "") ++ proved.drop 6
+        "deadlock proved" ++ (if md.next.any (written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ <| atomExprs ·.1 ++ modelExprs md) then " as written" else "") ++ proved.drop 6
       else "deadlock not proved"] else []) ++
     md.properties.map fun (x, e) =>
       match toLtl md.c [] false e with
       | .ok f =>
         match (md.fairness.foldl .and f).atoms.find? (fun a => !(valsOk? Rs a.2 && propAtomOk? θ O Rs m.vars defs a.2 a.1)) with
         | none =>
-          let written := if written defs Γ ((md.fairness.foldl .and f).atoms.flatMap (atomExprs ·.1) ++ modelExprs md)
+          let written := if written (worldVal? (kindsOf defs) (opsOf defs S) Rs w fuel) defs Γ ((md.fairness.foldl .and f).atoms.flatMap (atomExprs ·.1) ++ modelExprs md)
             then " as written" else ""
           if md.constraints.isEmpty && md.actionConstraints.isEmpty then s!"property {x} proved{written}" ++ proved.drop 6
           else s!"property {x} proved{written} where it holds" ++ (if recur.isEmpty then "" else " and" ++ recur)

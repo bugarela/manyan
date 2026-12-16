@@ -58,44 +58,55 @@ its own and its instances'. -/
 def writtenDefs (mods : List Module) (m : Module) : List (_root_.String × List _root_.String × Expr) :=
   extFlat mods mods.length m ++ (units m).flatMap (unitDefs mods mods.length)
 
-universe u in
 /-- Where `flatOk?` holds of `e` in the definitions `D'` and constants
-`Γ ++ vs` that `substConsts?` makes of `D` and `Γ`, `e` means in `m` as
-written with `Γ ++ vs`, and bindings `P` above, what it means in `D` with
-`Γ`. -/
-theorem written_in {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+`Γ ++ vs` that `substConsts?` makes of `D` and `Γ`, with `val` right of
+them, `e` means in `m` as written with `Γ ++ vs`, and bindings `P`
+above, what it means in `D` with `Γ`. -/
+theorem written_in {U : Type _} {M : Model U} {ι : _root_.String → U} {val : Expr → Option Val}
     {mods : List Module} {m fm : Module} {D D' : List (_root_.String × List _root_.String × Expr)}
     {Γ vs : List (_root_.String × Val)} {Ns : List _root_.String}
-    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm) (hcs : substConsts? (Γ.map (·.1)) Ns D = some (vs, D'))
+    (hval : ∀ d v, val d = some v → ∀ m, M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) d m = M.ofVal ι v)
+    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
+    (hcs : substConsts? val (Γ.map (·.1)) Ns D = some (vs, D'))
     (hsw : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) (writtenDefs mods m))
-    (hsf : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D') {e : Expr}
-    (h : flatOk? mods mods.length m fm D' ((Γ ++ vs).map (·.1)) e = true) (P : Scope V) :
+    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) {e : Expr}
+    (h : flatOk? mods mods.length m fm D' ((Γ ++ vs).map (·.1)) e = true) (P : Scope U) :
     M.den (P ++ ((M.defined mods (mods.length + 1) m (M.constScope ι (Γ ++ vs) ++ M.preludeScope)).map (·.2) ++
       M.constScope ι (Γ ++ vs) ++ M.preludeScope)) e = M.den (P ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) e := by
-  rw [flatOk?_in hfl h hsw hsf P]
+  have hs := scopeOf_substConsts hval Ns Γ D (fun _ => rfl) hcs
+  rw [flatOk?_in hfl h hsw (hs.2 hsf) P]
   refine den_agree e fun y _ => ?_
-  rw [List.lookup_append, List.lookup_append, (scopeOf_substConsts hM hι Ns Γ D hcs).1 y]
+  rw [List.lookup_append, List.lookup_append, hs.1 y]
 
-universe u in
 /-- So of each of `es`, with no bindings above. -/
-theorem written_sem {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+theorem written_sem {U : Type _} {M : Model U} {ι : _root_.String → U} {val : Expr → Option Val}
     {mods : List Module} {m fm : Module} {D D' : List (_root_.String × List _root_.String × Expr)}
     {Γ vs : List (_root_.String × Val)} {Ns : List _root_.String} {es : List Expr}
-    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm) (hcs : substConsts? (Γ.map (·.1)) Ns D = some (vs, D'))
+    (hval : ∀ d v, val d = some v → ∀ m, M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) d m = M.ofVal ι v)
+    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
+    (hcs : substConsts? val (Γ.map (·.1)) Ns D = some (vs, D'))
     (h : es.all (flatOk? mods mods.length m fm D' ((Γ ++ vs).map (·.1))) = true)
     (hsw : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) (writtenDefs mods m))
-    (hsf : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D') :
+    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) :
     ∀ e ∈ es, M.modSem mods (mods.length + 1) m (M.constScope ι (Γ ++ vs)) e = M.sem (M.constScope ι Γ) D e :=
-  fun e he => written_in hM hι hfl hcs hsw hsf (List.all_eq_true.1 h e he) []
+  fun e he => written_in hval hfl hcs hsw hsf (List.all_eq_true.1 h e he) []
 
 universe u in
-/-- And the definitions `D` are solvable where `D'` is. -/
-theorem written_solvable {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
-    {D D' : List (_root_.String × List _root_.String × Expr)} {Γ vs : List (_root_.String × Val)} {Ns : List _root_.String}
-    (hcs : substConsts? (Γ.map (·.1)) Ns D = some (vs, D'))
-    (hsf : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D') :
-    M.Solvable (M.constScope ι Γ ++ M.preludeScope) D :=
-  (scopeOf_substConsts hM hι Ns Γ D hcs).2 hsf
+/-- `worldVal?` is right of the definitions `ref` checks, where the
+configuration and module are of the fragment. -/
+theorem written_val {m : Module} {cfg : Config} (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+    (hsf : M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)) :
+    ∀ d v, worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel d = some v → ∀ m',
+      M.den (M.scopeOf (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)) d m' = M.ofVal ι v := by
+  obtain ⟨hv, hwd⟩ := mkWorld_defs h3 hsub hw hord
+  exact fun d v h m' => worldVal?_sound hM hι (modOk?_sound hok) ((modOk?_sound hok).wf hM hι) hsf hwd hv h m'
 
 section
 variable {U : Type _} {M : Model U} {ι : _root_.String → U} {Γ Γ' : List (_root_.String × Val)} {mods : List Module}
@@ -148,8 +159,8 @@ theorem written_invariant_holds {mods : List Module} {m₀ fm m : Module} {cfg :
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -159,8 +170,8 @@ theorem written_invariant_holds {mods : List Module} {m₀ fm m : Module} {cfg :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
         (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
-        D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ b : _root_.Nat → _root_.String → V,
       writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b 0) →
       (∀ i, b (i + 1) = b i ∨ writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)
@@ -168,10 +179,10 @@ theorem written_invariant_holds {mods : List Module} {m₀ fm m : Module} {cfg :
       ∀ k, M.holds (M.modSem mods (mods.length + 1) m₀
         (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e ⟨b k, b k, false⟩) := by
   intro V M hM ι hι hsw hsf b hi hs k
-  have key := written_sem (M := M) hM hι hfl hcs hwr hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   rw [key e (.head _)]
-  exact model_invariant_holds h3 hsub hw hmd hord hok hspec h hxe hinv hx V M hM ι hι (written_solvable hM hι hcs hsf) b ((written_init hm).1 hi)
+  exact model_invariant_holds h3 hsub hw hmd hord hok hspec h hxe hinv hx V M hM ι hι hsf b ((written_init hm).1 hi)
     (fun i => (hs i).imp id (written_step hm).1) k
 
 universe u in
@@ -190,8 +201,8 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -203,8 +214,8 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
       M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
         (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
-        D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (p 0) ∧
       (∀ i < k, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step
         (p i) (p (i + 1))) ∧
@@ -212,9 +223,9 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
         (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e (M.moment ι (p k) (p k))) := by
   obtain ⟨e, hxe, k, p, hp⟩ := model_invariant_violated h3 hsub hw hmd hord hok hspec h hinv
   refine ⟨e, hxe, k, p, fun V M hM ι hι hsw hsf => ?_⟩
-  have key := written_sem (M := M) hM hι hfl hcs (hwr e hxe) hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs (hwr e hxe) hsw hsf
   rw [written_sys fun e' he' => key e' (.tail _ he'), key e (.head _)]
-  exact hp V M hM ι hι (written_solvable hM hι hcs hsf)
+  exact hp V M hM ι hι hsf
 
 universe u in
 /-- `model_deadlock_reached` of the module as written: where `ref model`
@@ -232,8 +243,8 @@ theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg 
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
     {d} (h : md.ReportsDeadlock d)
@@ -243,8 +254,8 @@ theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg 
       M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
         (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
-        D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (p 0) ∧
       (∀ i < k, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step (p i) (p (i + 1))) ∧
       ∀ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) →
@@ -252,9 +263,9 @@ theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg 
           ⟨(M.moment ι (p k) (p k)).cur, m', false⟩) := by
   obtain ⟨a, ha, k, p, hp⟩ := model_deadlock_reached h3 hsub hw hmd hord hok hspec hnext h
   refine ⟨a, ha, k, p, fun V M hM ι hι hsw hsf => ?_⟩
-  have key := written_sem (M := M) hM hι hfl hcs (hwr a ha) hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs (hwr a ha) hsw hsf
   rw [written_sys fun e' he' => key e' (.tail _ he'), key a.1 (.head _)]
-  exact hp V M hM ι hι (written_solvable hM hι hcs hsf)
+  exact hp V M hM ι hι hsf
 
 universe u in
 /-- `model_deadlock_free` of the module as written: where `ref model`
@@ -272,8 +283,8 @@ theorem written_deadlock_free {mods : List Module} {m₀ fm m : Module} {cfg : C
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
     (hdl : md.deadlock = true) {r} (h : md.check = .ok r) (hd : r.deadlock = none) {a} (hna : md.next = some a)
@@ -282,18 +293,18 @@ theorem written_deadlock_free {mods : List Module} {m₀ fm m : Module} {cfg : C
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
         (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope)
-        D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ b : _root_.Nat → _root_.String → V,
       writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b 0) →
       (∀ i, b (i + 1) = b i ∨ writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b i) (b (i + 1))) →
       ∀ k, ∃ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) ∧
         M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a.1 ⟨b k, m', false⟩) := by
   intro V M hM ι hι hsw hsf b hi hs k
-  have key := written_sem (M := M) hM hι hfl hcs (hwr a hna) hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs (hwr a hna) hsw hsf
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   simp only [key a.1 (.head _)]
-  exact model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι (written_solvable hM hι hcs hsf) b ((written_init hm).1 hi)
+  exact model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι hsf b ((written_init hm).1 hi)
     (fun i => (hs i).imp id (written_step hm).1) k
 
 /-- What `e` means in module `m` of `mods` as written with `ρ`'s values
@@ -317,20 +328,21 @@ noncomputable def writtenAtom (M : Model U) (ι : _root_.String → U) (κ : Sco
     | none => writtenIn M ι κ mods m ρ e
   | _ => writtenIn M ι κ mods m ρ e
 
-universe u in
 /-- Where `flatOk?` holds of what an atom reads, it means in the module as
 written what it means in the flattened definitions `D`. -/
-theorem writtenAtom_eq {V : Type u} {M : Model V} (hM : M.Axioms) {ι : _root_.String → V} (hι : M.Fresh ι)
+theorem writtenAtom_eq {U : Type _} {M : Model U} {ι : _root_.String → U} {val : Expr → Option Val}
     {mods : List Module} {m fm : Module} {D D' : List (_root_.String × List _root_.String × Expr)}
     {Γ vs : List (_root_.String × Val)} {Ns : List _root_.String}
-    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm) (hcs : substConsts? (Γ.map (·.1)) Ns D = some (vs, D'))
+    (hval : ∀ d v, val d = some v → ∀ m, M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) d m = M.ofVal ι v)
+    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
+    (hcs : substConsts? val (Γ.map (·.1)) Ns D = some (vs, D'))
     (hsw : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) (writtenDefs mods m))
-    (hsf : M.Solvable (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D') {e : Expr}
+    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) {e : Expr}
     (h : (atomExprs e).all (flatOk? mods mods.length m fm D' ((Γ ++ vs).map (·.1))) = true) (ρ : Env) :
     writtenAtom M ι (M.constScope ι (Γ ++ vs)) mods m ρ e = atomIn M ι (M.constScope ι Γ) D ρ e := by
   have hin : ∀ e' ∈ atomExprs e, ∀ ρ, writtenIn M ι (M.constScope ι (Γ ++ vs)) mods m ρ e' =
       semIn M ι (M.constScope ι Γ) D ρ e' := fun e' he' ρ =>
-    written_in hM hι hfl hcs hsw hsf (List.all_eq_true.1 h e' he') _
+    written_in hval hfl hcs hsw hsf (List.all_eq_true.1 h e' he') _
   by_cases hE : ∃ y, e = .op "ENABLED" [y]
   · obtain ⟨y, rfl⟩ := hE
     rw [writtenAtom.eq_1, atomIn.eq_1]
@@ -374,8 +386,8 @@ theorem written_property_holds {mods : List Module} {m₀ fm m : Module} {cfg : 
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
     {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties)
@@ -383,7 +395,7 @@ theorem written_property_holds {mods : List Module} {m₀ fm m : Module} {cfg : 
     ∃ e, (x, e) ∈ md.properties ∧
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ b : _root_.Nat → _root_.String → V, writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b 0) →
       (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b i) (b (i + 1))) →
       ∃ run : _root_.Nat → State, (∀ k, StateOk M ι m.vars (run k) ∧
@@ -391,8 +403,8 @@ theorem written_property_holds {mods : List Module} {m₀ fm m : Module} {cfg : 
         ((∀ g ∈ md.fairness, g.Sat (evalAtoms md.atom) run) → TSat md.c [] e 0 run) := by
   obtain ⟨e, he, hp⟩ := model_property_holds h3 hsub hw hmd hord hok hspec h hx
   refine ⟨e, he, fun V M hM ι hι hsw hsf b hi hs => ?_⟩
-  have key := written_sem (M := M) hM hι hfl hcs hwm hsw hsf
-  exact hp V M hM ι hι (written_solvable hM hι hcs hsf) b ((written_init key).1 hi) fun i => (written_step key).1 (hs i)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwm hsw hsf
+  exact hp V M hM ι hι hsf b ((written_init key).1 hi) fun i => (written_step key).1 (hs i)
 
 universe u in
 /-- `model_property_holds_model` of the module as written: where `ref
@@ -410,8 +422,8 @@ theorem written_property_holds_model {mods : List Module} {m₀ fm m : Module} {
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
     {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties)
@@ -422,17 +434,17 @@ theorem written_property_holds_model {mods : List Module} {m₀ fm m : Module} {
           (atomExprs a.1).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) →
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ b : _root_.Nat → _root_.String → V, writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b 0) →
       (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b i) (b (i + 1))) →
       ¬ (md.fairness.foldl .and f).Sat (fun a s t pos =>
         M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
   obtain ⟨e, f, hxe, hf, hn⟩ := model_property_holds_model h3 hsub hw hmd hord hok hspec h hx
   refine ⟨e, f, hxe, hf, fun ha V M hM ι hι hsw hsf b hi hs hsat => ?_⟩
-  have key := written_sem (M := M) hM hι hfl hcs hwm hsw hsf
-  refine hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι (written_solvable hM hι hcs hsf) b ((written_init key).1 hi)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwm hsw hsf
+  refine hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι hsf b ((written_init key).1 hi)
     (fun i => (written_step key).1 (hs i)) ((Ltl.sat_congr _ (ha.imp fun a h k pos => ?_)).1 hsat)
-  rw [writtenAtom_eq hM hι hfl hcs hsw hsf h.2.2]
+  rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hsw hsf h.2.2]
 
 universe u in
 /-- `model_property_violated_model` of the module as written: where `ref
@@ -452,8 +464,8 @@ theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
     {r} (h : md.check = .ok r) {x} (hx : (x, .ok false) ∈ r.properties)
@@ -465,7 +477,7 @@ theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module
           (atomExprs a.1).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) →
       ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       let b := fun i x => (((lasso trace j hj i).lookup x).map (M.ofVal ι)).getD M.default
       writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b 0) ∧
       (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (b i) (b (i + 1))) ∧
@@ -473,10 +485,10 @@ theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module
         M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
   obtain ⟨e, f, hxe, hf, trace, j, hj, hn⟩ := model_property_violated_model h3 hsub hw hmd hcon hacon hord hok hspec h hx
   refine ⟨e, f, hxe, hf, trace, j, hj, fun ha V M hM ι hι hsw hsf => ?_⟩
-  have key := written_sem (M := M) hM hι hfl hcs hwm hsw hsf
-  obtain ⟨h1, h2, h3⟩ := hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι (written_solvable hM hι hcs hsf)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwm hsw hsf
+  obtain ⟨h1, h2, hsat⟩ := hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι hsf
   exact ⟨(written_init key).2 h1, fun i => (written_step key).2 (h2 i),
-    (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq hM hι hfl hcs hsw hsf h.2.2])).2 h3⟩
+    (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hsw hsf h.2.2])).2 hsat⟩
 
 universe u in
 /-- `model_assume_holds` of the module as written: where ref evaluates an
@@ -491,19 +503,19 @@ theorem written_assume_holds {mods : List Module} {m₀ fm m : Module} {cfg : Co
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     {a : Expr} (ha : core? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs a = true)
     {n : _root_.Nat} {b : Bool} (ev : ((tie Oracle.exec w n).ev .empty [] a >>= asBool) = .ok b)
     (hwa : flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1)) a = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a (M.moment ι [] [])) ↔ b = true) := by
   intro V M hM ι hι hsw hsf
-  rw [written_sem (M := M) hM hι hfl hcs (es := [a]) (by simpa using hwa) hsw hsf a (.head _)]
-  exact model_assume_holds h3 hsub hw hord hok ha ev V M hM ι hι (written_solvable hM hι hcs hsf)
+  rw [written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs (es := [a]) (by simpa using hwa) hsw hsf a (.head _)]
+  exact model_assume_holds h3 hsub hw hord hok ha ev V M hM ι hι hsf
 
 universe u in
 /-- `model_trace_behaves` of the module as written, where `flatOk?` holds of
@@ -517,8 +529,8 @@ theorem written_trace_behaves {mods : List Module} {m₀ fm m : Module} {cfg : C
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -527,12 +539,12 @@ theorem written_trace_behaves {mods : List Module} {m₀ fm m : Module} {cfg : C
     (hwr : (modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∃ s0, trace.head? = some s0 ∧ (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init s0 ∧
         ∀ i (hi : i + 1 < trace.length), (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[i] trace[i + 1] := by
   intro V M hM ι hι hsw hsf
-  rw [written_sys (written_sem (M := M) hM hι hfl hcs hwr hsw hsf)]
-  exact model_trace_behaves h3 hsub hw hmd hord hok hspec htr h V M hM ι hι (written_solvable hM hι hcs hsf)
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf)]
+  exact model_trace_behaves h3 hsub hw hmd hord hok hspec htr h V M hM ι hι hsf
 
 universe u in
 /-- `model_trace_wrong` of the module as written, where `flatOk?` holds of
@@ -546,8 +558,8 @@ theorem written_trace_wrong {mods : List Module} {m₀ fm m : Module} {cfg : Con
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -556,14 +568,14 @@ theorem written_trace_wrong {mods : List Module} {m₀ fm m : Module} {cfg : Con
     (hwr : (modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       trace = [] ∨ ∃ s0 rest, trace = s0 :: rest ∧ (k = 1 → ¬ (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init s0) ∧
         ((h2 : 2 ≤ k) → (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init s0 ∧ ∃ hk : k ≤ trace.length,
           (∀ i (hi : i + 2 < k), (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[i] trace[i + 1]) ∧
           ¬ (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[k - 2] trace[k - 1]) := by
   intro V M hM ι hι hsw hsf
-  rw [written_sys (written_sem (M := M) hM hι hfl hcs hwr hsw hsf)]
-  exact model_trace_wrong h3 hsub hw hmd hord hok hspec htr h V M hM ι hι (written_solvable hM hι hcs hsf)
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf)]
+  exact model_trace_wrong h3 hsub hw hmd hord hok hspec htr h V M hM ι hι hsf
 
 universe u in
 /-- `model_trace_invariant` of the module as written, where `flatOk?` holds
@@ -577,8 +589,8 @@ theorem written_trace_invariant {mods : List Module} {m₀ fm m : Module} {cfg :
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -589,12 +601,12 @@ theorem written_trace_invariant {mods : List Module} {m₀ fm m : Module} {cfg :
     (hwe : [e].all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ i (hi : i < trace.length), (∀ k, r = some k → i + 1 ≤ k) →
         (M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e (M.moment ι trace[i] trace[i])) ↔ r ≠ some (i + 1)) := by
   intro V M hM ι hι hsw hsf
-  rw [written_sem (M := M) hM hι hfl hcs hwe hsw hsf e (.head _)]
-  exact model_trace_invariant h3 hsub hw hmd hord hok hspec htr hinv h V M hM ι hι (written_solvable hM hι hcs hsf)
+  rw [written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwe hsw hsf e (.head _)]
+  exact model_trace_invariant h3 hsub hw hmd hord hok hspec htr hinv h V M hM ι hι hsf
 
 universe u in
 /-- `model_trace_lasso` of the module as written, where `flatOk?` holds of
@@ -608,8 +620,8 @@ theorem written_trace_lasso {mods : List Module} {m₀ fm m : Module} {cfg : Con
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -619,12 +631,12 @@ theorem written_trace_lasso {mods : List Module} {m₀ fm m : Module} {cfg : Con
     (hwr : (modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (lasso trace j hj 0) ∧
       ((∀ i, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step (lasso trace j hj i) (lasso trace j hj (i + 1))) ↔ b = true) := by
   intro V M hM ι hι hsw hsf
-  rw [written_sys (written_sem (M := M) hM hι hfl hcs hwr hsw hsf)]
-  exact model_trace_lasso h3 hsub hw hmd hord hok hspec htr h hj hl V M hM ι hι (written_solvable hM hι hcs hsf)
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf)]
+  exact model_trace_lasso h3 hsub hw hmd hord hok hspec htr h hj hl V M hM ι hι hsf
 
 universe u in
 /-- `model_trace_sat` of the module as written, where `flatOk?` holds of
@@ -638,8 +650,8 @@ theorem written_trace_sat {mods : List Module} {m₀ fm m : Module} {cfg : Confi
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -650,12 +662,12 @@ theorem written_trace_sat {mods : List Module} {m₀ fm m : Module} {cfg : Confi
     (hwf : f.All fun a => (atomExprs a.1).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       (f.Sat (fun a s t pos => M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 (M.moment ι s t)) ↔ pos = true)
         (lasso trace j hj) ↔ b = true) := by
   intro V M hM ι hι hsw hsf
-  exact (Ltl.sat_congr f (hwf.imp fun a h k pos => by rw [writtenAtom_eq hM hι hfl hcs hsw hsf h])).trans
-    (model_trace_sat h3 hsub hw hmd hord hok hspec htr hj hf h V M hM ι hι (written_solvable hM hι hcs hsf))
+  exact (Ltl.sat_congr f (hwf.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hsw hsf h])).trans
+    (model_trace_sat h3 hsub hw hmd hord hok hspec htr hj hf h V M hM ι hι hsf)
 
 universe u in
 /-- `model_validate_follows` of the module as written, where `flatOk?` holds
@@ -669,8 +681,8 @@ theorem written_validate_follows {mods : List Module} {m₀ fm m : Module} {cfg 
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -679,7 +691,7 @@ theorem written_validate_follows {mods : List Module} {m₀ fm m : Module} {cfg 
     (hwr : (md.next.toList.map (·.1) ++ modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ k < c, ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∃ p : _root_.Nat → State, (∀ i ≤ k, StateOk M ι m.vars (p i)) ∧
         (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (p 0) ∧
         (∀ i < k, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step (p i) (p (i + 1)) ∧
@@ -687,11 +699,11 @@ theorem written_validate_follows {mods : List Module} {m₀ fm m : Module} {cfg 
         ∀ i ≤ k, ∃ e, trace[i]? = some e ∧
           ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
   intro k hk V M hM ι hι hsw hsf
-  have key := written_sem (M := M) hM hι hfl hcs hwr hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   rw [written_sys hm]
-  refine (model_validate_follows h3 hsub hw hmd hord hok hspec hact hev h k hk V M hM ι hι (written_solvable hM hι hcs hsf)).imp
+  refine (model_validate_follows h3 hsub hw hmd hord hok hspec hact hev h k hk V M hM ι hι hsf).imp
     fun p ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, fun i hi => (h3 i hi).imp id fun ⟨a, hna, hh⟩ => ⟨a, hna, ?_⟩, h4⟩
   rw [ha a hna]; exact hh
 
@@ -707,8 +719,8 @@ theorem written_validate_none {mods : List Module} {m₀ fm m : Module} {cfg : C
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -717,17 +729,17 @@ theorem written_validate_none {mods : List Module} {m₀ fm m : Module} {cfg : C
     (hwr : (md.next.toList.map (·.1) ++ modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ k < trace.length, ∀ x : _root_.Nat → _root_.String → V,
         writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (x 0) →
         (∀ i < k, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (x i) (x (i + 1)) ∧
           ∃ a, md.next = some (a, []) ∧ M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a ⟨x i, x (i + 1), false⟩)) →
         (∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) → k < c := by
   intro V M hM ι hι hsw hsf k hk x hx0 hxs hxt
-  have key := written_sem (M := M) hM hι hfl hcs hwr hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
-  refine model_validate_none h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι (written_solvable hM hι hcs hsf) k hk x
+  refine model_validate_none h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι hsf k hk x
     ((written_init hm).1 hx0) (fun i hi => ?_) hxt
   obtain ⟨h1, a, hna, hh⟩ := hxs i hi
   exact ⟨(written_step hm).1 h1, a, hna, by rw [← ha a hna]; exact hh⟩
@@ -744,8 +756,8 @@ theorem written_next_follows {mods : List Module} {m₀ fm m : Module} {cfg : Co
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -754,7 +766,7 @@ theorem written_next_follows {mods : List Module} {m₀ fm m : Module} {cfg : Co
     (hwr : (md.next.toList.map (·.1) ++ modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ t ∈ ts, ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∃ p : _root_.Nat → State, p trace.length = t ∧ (∀ i ≤ trace.length, StateOk M ι m.vars (p i)) ∧
         (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (p 0) ∧
         (∀ i < trace.length, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step (p i) (p (i + 1)) ∧
@@ -762,11 +774,11 @@ theorem written_next_follows {mods : List Module} {m₀ fm m : Module} {cfg : Co
         ∀ i < trace.length, ∀ e, trace[i]? = some e →
           ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
   intro t ht V M hM ι hι hsw hsf
-  have key := written_sem (M := M) hM hι hfl hcs hwr hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   rw [written_sys hm]
-  refine (model_next_follows h3 hsub hw hmd hord hok hspec hact hev h t ht V M hM ι hι (written_solvable hM hι hcs hsf)).imp
+  refine (model_next_follows h3 hsub hw hmd hord hok hspec hact hev h t ht V M hM ι hι hsf).imp
     fun p ⟨h0, h1, h2, h3, h4⟩ => ⟨h0, h1, h2, fun i hi => (h3 i hi).imp id fun ⟨a, hna, hh⟩ => ⟨a, hna, ?_⟩, h4⟩
   rw [ha a hna]; exact hh
 
@@ -782,8 +794,8 @@ theorem written_next_all {mods : List Module} {m₀ fm m : Module} {cfg : Config
       (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
     {Ns : List _root_.String} {vs : List (_root_.String × Val)}
     {D' : List (_root_.String × List _root_.String × Expr)}
-    (hcs : substConsts? ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns
-      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
+    (hcs : substConsts? (worldVal? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs w fuel)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) Ns (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) = some (vs, D'))
     (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)
       (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
     (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
@@ -792,7 +804,7 @@ theorem written_next_all {mods : List Module} {m₀ fm m : Module} {cfg : Config
     (hwr : (md.next.toList.map (·.1) ++ modelExprs md).all (flatOk? mods mods.length m₀ fm D' ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs).map (·.1))) = true) :
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) (writtenDefs mods m₀) →
-      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) ++ M.preludeScope) D' →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
       ∀ x : _root_.Nat → _root_.String → V,
         writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (x 0) →
         (∀ i < trace.length, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ m.vars md (x i) (x (i + 1)) ∧
@@ -800,20 +812,21 @@ theorem written_next_all {mods : List Module} {m₀ fm m : Module} {cfg : Config
         (∀ i < trace.length, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) →
         ∃ t ∈ ts, x trace.length = fun y => ((t.lookup y).map (M.ofVal ι)).getD M.default := by
   intro V M hM ι hι hsw hsf x hx0 hxs hxt
-  have key := written_sem (M := M) hM hι hfl hcs hwr hsw hsf
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι hsf) hfl hcs hwr hsw hsf
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
-  refine model_next_all h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι (written_solvable hM hι hcs hsf) x
+  refine model_next_all h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι hsf x
     ((written_init hm).1 hx0) (fun i hi => ?_) hxt
   obtain ⟨h1, a, hna, hh⟩ := hxs i hi
   exact ⟨(written_step hm).1 h1, a, hna, by rw [← ha a hna]; exact hh⟩
 
 /-- Whether `ref proof`'s theorems of the module `m` read as `ref` reads it
 are of it as written: the configuration's substitutions `Ns` are
-constants (`substConsts?`), and `flatOk?` holds of each of `es`. -/
-def asWritten (mods : List Module) (m : Module) (Ns : List _root_.String)
+constants `val` finds (`substConsts?`), and `flatOk?` holds of each of
+`es`. -/
+def asWritten (mods : List Module) (m : Module) (Ns : List _root_.String) (val : Expr → Option Val)
     (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) (es : List Expr) : Bool :=
-  match flattenParts mods m [] (mods.length + 1), substConsts? Γ Ns D with
+  match flattenParts mods m [] (mods.length + 1), substConsts? val Γ Ns D with
   | .ok fm, some (vs, D') => es.all (flatOk? mods mods.length m fm D' (Γ ++ vs.map (·.1)))
   | _, _ => false
 

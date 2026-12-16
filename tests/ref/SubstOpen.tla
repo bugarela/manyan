@@ -1,10 +1,9 @@
 ---- MODULE SubstOpen ----
 EXTENDS Naturals
-CONSTANT Big
+CONSTANT F(_)
 VARIABLE x
-Small == {1, 2}
-BigVal == Small \cup {3}
-Init == x \in Big
-Next == x' \in Big
-Inv == x \in 1..3
+FVal(a) == a + 1
+Init == x = 0
+Next == x < 3 /\ x' = F(x)
+Inv == x \in 0..3
 ====
