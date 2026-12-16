@@ -20412,9 +20412,9 @@ static FastFcn *fast_fcn(void **holder, Bound *b, int nb, Expr *body, Inst *in) 
 /* Lazy function f at a, as lambda_body finds it: compiled, where a is in
    its domain, as bind_arg finds it; NULL where the interpreter is to find
    it, or reports what it does. A function definition's, or [x \in S |-> e]
-   made where no name was bound. */
+   made where no name was bound. Not without a state: its code reads one. */
 static Value *lambda_fast(Value *f, Value *a) {
-    if (coverage >= 0 || tracking || keep_lazy) return NULL;
+    if (coverage >= 0 || tracking || keep_lazy || !cur_state) return NULL;
     Def *d = f->u.l.binder;
     Expr *e = f->u.l.expr;
     FastFcn *r = d ? (d->local == 2 ? NULL : fast_fcn(&d->fast_fcn, d->bounds, d->nb, d->body, f->u.l.inst))
@@ -20439,10 +20439,10 @@ static Value *lambda_fast(Value *f, Value *a) {
 
 /* Whether v satisfies the predicate of filter s, by its fast form: of a
    filter of one name made where no other is bound; NULL where the
-   interpreter is to find it, or reports what it does. */
+   interpreter is to find it, or reports what it does; not without a state. */
 static Value *filter_fast(Value *s, Value *v) {
     Expr *e = s->u.l.expr;
-    if (coverage >= 0 || tracking || keep_lazy || s->u.l.env || s->u.l.made_in || e->bounds[0].tuple) return NULL;
+    if (coverage >= 0 || tracking || keep_lazy || !cur_state || s->u.l.env || s->u.l.made_in || e->bounds[0].tuple) return NULL;
     FastFcn *r = fast_fcn(&e->fast_fcn, e->bounds, e->nb, e->args[0], s->u.l.inst);
     if (!r) return NULL;
     Value *frame[r->slots], *volatile p = NULL;
