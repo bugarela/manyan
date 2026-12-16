@@ -981,9 +981,9 @@ Not proved there yet:
 universe) these theorems cover, one line for each assumption, which it
 checks first (`model_assume_holds`, `assumeReport`), for each invariant,
 for deadlock and for each property: `proved`, `not proved`, or `proved
-where it holds` (a property of a specification with constraints); an
-invariant's `proved as written` is of the module as written, `modSem`'s
-(below), not only of its flattening. With
+where it holds` (a property of a specification with constraints); `proved
+as written` is of the module as written, `modSem`'s (below), not only of
+its flattening. With
 a trace, `ref proof M.tla M.cfg TRACE` says which lines of `ref trace`
 they cover (`traceProofReport`): that it is a behavior, or the first
 state that is not, its first state not initial or the step to it one
@@ -1058,11 +1058,11 @@ What the proofs rest on but do not cover, each checked another way:
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude
   (`flatOk?_sound`). `ref proof` runs it on each invariant and each
-  expression of the model: where it holds, the invariant's line says
-  `proved as written`, and its theorem is of the module as written
-  (`written_invariant_holds`, `written_invariant_violated`,
-  `Ref/Spec/Written.lean`); elsewhere, and for deadlock and properties,
-  its theorems are of the flattened module. Flattening other instances (with
+  expression of the model: where it holds, an invariant's or
+  deadlock's line says `proved as written`, and its theorem is of the
+  module as written (`written_invariant_holds`, `written_deadlock_free`
+  and the others of `Ref/Spec/Written.lean`); elsewhere, and for
+  properties, its theorems are of the flattened module. Flattening other instances (with
   parameters, of modules that instantiate, operator constants,
   `ENABLED`), a module that extends one with instances, and `LOCAL`
   is not yet proved to keep it:

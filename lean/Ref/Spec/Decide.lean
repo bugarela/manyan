@@ -1995,9 +1995,10 @@ def assumeReport (m : Module) (cfg : Config) (w : World) : List _root_.String :=
 /-- Of each verdict `ref model` gives of `m` and `cfg`, whether a theorem
 above says it is right in every model of TLAPS's axioms: the
 assumptions, which it checks first, the invariants, deadlock and each
-property, one line each. An invariant's is of the module as written
-where `asWritten` holds of its definitions, constants and expression
-(`written_invariant_holds`, `written_invariant_violated`). -/
+property, one line each. An invariant's, and deadlock's, is of the
+module as written where `asWritten` holds of its definitions, constants
+and expression (`written_invariant_holds`, `written_deadlock_free` and
+the others of `Ref/Spec/Written.lean`). -/
 def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
     (asWritten : List (_root_.String × List _root_.String × Expr) → List _root_.String → Expr → Bool := fun _ _ _ => false) :
     List _root_.String :=
@@ -2016,7 +2017,9 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
         s!"invariant {x} proved" ++ (if asWritten defs Γ e then " as written" else "") ++ proved.drop 6
       else s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment") ++
     (if md.deadlock then
-      [if nextOk? θ O Rs md then s!"deadlock {proved}" else "deadlock not proved"] else []) ++
+      [if nextOk? θ O Rs md then
+        "deadlock proved" ++ (if md.next.any (asWritten defs Γ ·.1) then " as written" else "") ++ proved.drop 6
+      else "deadlock not proved"] else []) ++
     md.properties.map fun (x, e) =>
       match toLtl md.c [] false e with
       | .ok f =>

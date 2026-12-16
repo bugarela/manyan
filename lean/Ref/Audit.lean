@@ -252,5 +252,6 @@ namespace Ref
 #assert_axioms Spec.Model.flatten_instances Spec.Model.instance_step
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.instOk?_sound
 #assert_axioms Spec.Model.written_invariant_holds Spec.Model.written_invariant_violated
+#assert_axioms Spec.Model.written_deadlock_reached Spec.Model.written_deadlock_free
 
 end Ref

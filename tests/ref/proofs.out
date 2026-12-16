@@ -1,23 +1,23 @@
 DieHard
 invariant NotSolved proved as written
-deadlock proved
+deadlock proved as written
 Rich
 invariant NotAllDone proved as written
-deadlock proved
+deadlock proved as written
 Live
-deadlock proved
+deadlock proved as written
 property P proved
 Fair
-deadlock proved
+deadlock proved as written
 property P proved
 FairEach
-deadlock proved
+deadlock proved as written
 property Each proved
 property Both proved
 RecSubset
 invariant Bound proved as written
 invariant Small proved as written
-deadlock proved
+deadlock proved as written
 EnabledNot
 property Stops proved
 property Moves proved
@@ -28,30 +28,30 @@ FcnProduct
 invariant Inv proved as written
 RecOp
 invariant Inv proved as written where its recursive operators have solutions
-deadlock proved where its recursive operators have solutions
+deadlock proved as written where its recursive operators have solutions
 Weak
-deadlock proved
+deadlock proved as written
 property P proved
 Strong
-deadlock proved
+deadlock proved as written
 property P proved
 Gen
-deadlock proved
+deadlock proved as written
 Constrained
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 Ungen
-deadlock proved
+deadlock proved as written
 Partial
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 NoExt
 undefined: -, an operator of Naturals, which NoExt does not extend
 Stutter
-deadlock proved
+deadlock proved as written
 property P proved
 Queue
-deadlock proved
+deadlock proved as written
 Steps
 
 Monolith
@@ -67,13 +67,13 @@ invariant Inv not proved: h is not of the fragment
 invariant Small proved as written
 scope/Trailing
 invariant Two proved as written
-deadlock proved
+deadlock proved as written
 scope/Inside
 invariant Two proved as written
-deadlock proved
+deadlock proved as written
 scope/Deep
 invariant Three proved as written
-deadlock proved
+deadlock proved as written
 Assign
 invariant Inv proved as written
 Bag
@@ -85,19 +85,19 @@ Labels
 invariant Inv proved
 deadlock proved
 Flip
-deadlock proved
+deadlock proved as written
 property P proved
 Order
-deadlock proved
+deadlock proved as written
 PrimedEnabled
 not proved: ENABLED A in the next-state action is not of the fragment
 Undecided
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 OpConst
 not proved: the substitution Plus <- + is not of the fragment
 Preamble
-deadlock proved
+deadlock proved as written
 LetInstance
 invariant Inv proved
 deadlock proved
@@ -108,14 +108,14 @@ assumption 3 proved
 assumption 4 proved
 AssumeFalse
 assumption 1 proved
-deadlock proved
+deadlock proved as written
 FunDef
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 InstanceParams
 deadlock proved
 InstanceDeclared
-deadlock proved
+deadlock proved as written
 ConstrainedProps
 property Below proved where it holds
 property NoFour proved where it holds
@@ -128,14 +128,14 @@ property Never9 proved where it holds
 property Ends proved where it holds
 OpenEnabled
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 UnboundKept
-deadlock proved
+deadlock proved as written
 AssumeNamedFalse
 assumption 1 proved
-deadlock proved
+deadlock proved as written
 Keeps
-deadlock proved
+deadlock proved as written
 OverrideIn
 not proved: the substitution $cfg!OverLib!Size <- Len is not of the fragment
 LetInstances
@@ -190,9 +190,9 @@ SubstConst
 not proved: the substitution D <- K is not of the fragment
 Unbounded
 invariant Inv proved as written
-deadlock proved
+deadlock proved as written
 UnboundedDeadlock
-deadlock proved
+deadlock proved as written
 Parts
 assumption 1 proved
 assumption 2 proved
@@ -233,7 +233,7 @@ unknown: [OverStdLib] Nat in the configuration, where Nat may be an operator of 
 Library
 unknown: INSTANCE Randomization, a library module the reference does not have
 CaseProp
-deadlock proved
+deadlock proved as written
 property Prop proved
 property Two not proved
 property None not proved
@@ -253,7 +253,7 @@ property Fair proved
 SubsetSet
 invariant Inv proved as written
 invariant Small proved as written
-deadlock proved
+deadlock proved as written
 EnabledInv
 invariant Live proved as written
 invariant Stuck proved as written
@@ -271,7 +271,7 @@ deadlock proved
 ParamApart
 property P proved
 StringSub
-deadlock proved
+deadlock proved as written
 property P proved
 property Q proved
 ConstrEnabled
@@ -282,7 +282,7 @@ QuantEnabled
 invariant Inv proved as written
 invariant Some proved as written
 ActEnabled
-deadlock proved
+deadlock proved as written
 property Step proved
 property Again proved
 LiveArg
@@ -332,13 +332,13 @@ assumption 2 proved
 InstConst
 invariant Small proved
 PropOut
-deadlock proved
+deadlock proved as written
 property Square not proved: [i \in Nat |-> i * i] is not of the fragment
 property Bit proved
 DefWhy
 not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
 PropName
-deadlock proved
+deadlock proved as written
 property Always proved
 property Stuck proved
 property Never proved
@@ -352,12 +352,12 @@ LocalInstHidden
 assumption 1 not proved: L!Twice(1) is not of the fragment
 RecFcnNext
 invariant Small proved as written
-deadlock proved
+deadlock proved as written
 ModelApart
 assumption 1 proved
 assumption 2 proved
 invariant TypeOK proved as written
-deadlock proved
+deadlock proved as written
 Cycle
 undefined: CycleBack, a module that extends or instantiates itself
 Fwd

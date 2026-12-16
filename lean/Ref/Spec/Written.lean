@@ -162,9 +162,92 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
   · rw [hm e (init_mem h')]; exact h1 e pos h'
   · rw [hm e (box_mem h')]; exact h2 i hi e h'
 
-/-- Whether `written_invariant_holds` and `written_invariant_violated`
-apply to the invariant `e` of `md`, a model of module `m` of `mods`, of
-the definitions `D` over constants `Γ`. -/
+universe u in
+/-- `model_deadlock_reached` of the module as written: where `ref model`
+reports a deadlock, and `flatOk?` holds of the next-state action and of
+each expression of the model besides, a run of the specification read in
+the module as written (`modSem`) ends at a state the action allows no
+step from, in every model of TLAPS's axioms where the constants are as
+ref has them. -/
+theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
+    {d} (h : md.ReportsDeadlock d)
+    (hwr : ∀ a, md.next = some a → (a.1 :: modelExprs md).all (flatOk? mods mods.length m₀ fm
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) :
+    ∃ a, md.next = some a ∧ ∃ (k : _root_.Nat) (p : _root_.Nat → State), ∀ (V : Type u) (M : Model V),
+      M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ md).init (p 0) ∧
+      (∀ i < k, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ md).step (p i) (p (i + 1))) ∧
+      ∀ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) →
+        ¬ M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) a.1
+          ⟨(M.moment ι (p k) (p k)).cur, m', false⟩) := by
+  obtain ⟨a, ha, k, p, hp⟩ := model_deadlock_reached h3 hsub hw hmd hord hok hspec hnext h
+  refine ⟨a, ha, k, p, fun V M hM ι hι hsw hsf => ?_⟩
+  have key := written_sem (M := M) hfl (hwr a ha) hsw hsf
+  have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
+  obtain ⟨h1, h2, h3⟩ := hp V M hM ι hι hsf
+  refine ⟨fun e pos h' => ?_, fun i hi e h' => ?_, fun m' hm' => by rw [key a.1 (.head _)]; exact h3 m' hm'⟩
+  · rw [hm e (init_mem h')]; exact h1 e pos h'
+  · rw [hm e (box_mem h')]; exact h2 i hi e h'
+
+universe u in
+/-- `model_deadlock_free` of the module as written: where `ref model`
+reports no deadlock, and `flatOk?` holds of the next-state action and of
+each expression of the model besides, the action allows a step from
+every state of every behavior of the specification, each read in the
+module as written (`modSem`), in every model of TLAPS's axioms where the
+constants are as ref has them. -/
+theorem written_deadlock_free {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true) (hnext : nextOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs md = true)
+    (hdl : md.deadlock = true) {r} (h : md.check = .ok r) (hd : r.deadlock = none) {a} (hna : md.next = some a)
+    (hwr : ∀ a, md.next = some a → (a.1 :: modelExprs md).all (flatOk? mods mods.length m₀ fm
+      (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order)
+      ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope)
+        (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∀ b : _root_.Nat → _root_.String → V,
+      writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b 0) →
+      (∀ i, b (i + 1) = b i ∨ writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b i) (b (i + 1))) →
+      ∀ k, ∃ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) ∧
+        M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) a.1 ⟨b k, m', false⟩) := by
+  intro V M hM ι hι hsw hsf b hi hs k
+  have key := written_sem (M := M) hfl (hwr a hna) hsw hsf
+  have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
+  simp only [key a.1 (.head _)]
+  refine model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι hsf b ?_ (fun i => ?_) k
+  · obtain ⟨h1, h2, h3⟩ := hi
+    exact ⟨h1, fun e pos h' => by rw [← hm e (init_mem h')]; exact h2 e pos h',
+      fun e h' => by rw [← hm e (constraint_mem h')]; exact h3 e h'⟩
+  · refine (hs i).imp id fun ⟨h1, h2, h3, h4⟩ => ⟨h1, fun e h' => ?_, fun e h' => ?_, fun e h' => ?_⟩
+    · rw [← hm e (box_mem h')]; exact h2 e h'
+    · rw [← hm e (constraint_mem h')]; exact h3 e h'
+    · rw [← hm e (actionConstraint_mem h')]; exact h4 e h'
+
+/-- Whether the theorems above apply to the invariant or next-state
+action `e` of `md`, a model of module `m` of `mods`, of the definitions
+`D` over constants `Γ`. -/
 def asWritten (mods : List Module) (m : Module) (md : Ref.Model) (D : List (_root_.String × List _root_.String × Expr))
     (Γ : List _root_.String) (e : Expr) : Bool :=
   match flattenParts mods m [] (mods.length + 1) with
