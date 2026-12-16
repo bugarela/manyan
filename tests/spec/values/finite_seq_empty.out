@@ -1,0 +1,11 @@
+TRUE
+TRUE
+TRUE
+TRUE
+FALSE
+Error: Evaluating assumption line 12, col 8 to line 12, col 44 of module finite_seq_empty failed.
+Attempted to apply the operator overridden by the Java method
+public static tlc2.value.IBoolValue tlc2.module.FiniteSets.IsFiniteSet(tlc2.value.impl.Value),
+but it produced the following error:
+Attempted to compute the number of elements in the overridden value Seq({}).
+exit 10

@@ -1765,7 +1765,7 @@ static int vcmp(Value *a, Value *b) {
             fp_enter(src);
             fail("Attempted to compare the set %s with the value:\n%s", pretty(a), pretty(b));
         }
-        if (set_is_infinite(a) || set_is_infinite(b)) incomparable(user_set(b) ? b : a, user_set(b) ? a : b);   /* as TLC sorts */
+        if (set_is_infinite(a) || set_is_infinite(b)) incomparable(a, b);
         a = enumerate(union_cache(a));
         b = enumerate(b);
         if (a->n != b->n) return a->n < b->n ? -1 : 1;
@@ -13947,6 +13947,12 @@ NATIVE(n_selectseq) {
     return t;
 }
 
+/* The size of a set tlc_finite finds finite: Seq of the empty set, which
+   is not enumerated, is {<<>>}. */
+static int64_t finite_size(Value *s) {
+    return s->kind == V_LAZY && s->lazy == L_SEQ ? 1 : set_size(union_cache(s));
+}
+
 /* TLC's isFinite, which IsFiniteSet asks: a function is a finite set,
    another value an error, and some sets cannot tell. */
 static int tlc_finite(Value *s) {
@@ -13975,14 +13981,15 @@ static int tlc_finite(Value *s) {
         for (int i = 0; i < s->n; i++) {
             Value *part = s->u.l.names[s->n + i];
             if (!tlc_finite(part)) all = 0;
-            else if (set_size(union_cache(part)) == 0) return 1;
+            else if (finite_size(part) == 0) return 1;
         }
         return all;
     }
     case L_FCNSET: {   /* [S -> T]: also when S or T is empty, or T has one element */
         int dom = tlc_finite(a);
-        if (dom && set_size(union_cache(a)) == 0) return 1;
+        if (dom && finite_size(a) == 0) return 1;
         int range = tlc_finite(b);
+        if (range && !dom && user_set(b)) count_infinite(b);   /* TLC counts the range, as it cannot an overridden set */
         return range && (dom || set_size(union_cache(b)) <= 1);
     }
     case L_SEQ: return tlc_finite(a) && set_size(union_cache(a)) == 0;

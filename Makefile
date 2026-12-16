@@ -92,7 +92,7 @@ else
 	$(CC) $(CFLAGS) $(PGO_USE) $(LDFLAGS) $(SRC) $(LDLIBS) -o $@
 endif
 
-test: test-spec test-result test-again test-claims test-recover test-mcp test-python test-symbolic test-typecheck test-lint test-fmt
+test: test-spec test-result test-again test-claims test-recover test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt
 
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
@@ -149,6 +149,9 @@ test-recover: manyan
 	python3 tests/recover_runner.py ./manyan
 
 # -mcp's server: each tool, through one session.
+test-value-semantics: manyan
+	python3 tests/value_semantics.py ./manyan
+
 test-mcp: manyan
 	python3 tests/mcp.py ./manyan
 

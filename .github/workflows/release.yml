@@ -244,6 +244,7 @@ jobs:
           python3 tests/spec_runner.py ./manyan.exe --strict --verbose
           python3 tests/spec_runner.py "./manyan.exe -workers 4" --strict --verbose
           python3 tests/recover_runner.py ./manyan.exe
+          python3 tests/value_semantics.py ./manyan.exe
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu
