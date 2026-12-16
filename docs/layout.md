@@ -251,3 +251,37 @@ Left to address, in the order they cost:
 5. **Models not compared to the end**: CoffeeCan3000Beans,
    MCKVSSafetyMedium, ElevatorSafetyLarge and Medium, PConProof run past
    120 s in lower mode.
+
+## What tiger-tla shows (2026-12)
+
+tiger-tla (Zig) checks PaxosCommit in 1.0 s to Manyan's 14.5 s in
+tlaplus-arena (one worker, same state counts); TLCSailfish1 1.2 s to 11.1,
+MCPaxosSmall 2.0 to 18.9, cf1s_folklore 2.3 to 18.9. Over all 157 models
+the geometric mean is 1.12x: the gap is a dozen evaluation-heavy models.
+What it does, and what Manyan would take from it:
+
+1. **Native code on packed states**, the step above: it infers each
+   variable's finite domain (TypeOK, Init, `v' = e`), lowers actions to
+   bit operations, and emits x86-64. A value outside a domain, any TLC
+   error, any violation or deadlock discards the run and starts again on
+   its general engine, so the fast tier answers only what it is sure of.
+   Manyan's tier has the same rule; what it lacks is the compilation.
+2. **Reach.** MCPaxosSmall, MCLamportMutex, MCbtree and TLCSailfish1 get
+   no layout here: tiger's general tier is a bytecode VM with a JIT
+   (packed 64-bit instructions, specialised ops such as `eq_cur_nxt_var`),
+   on by default, for what does not pack.
+3. **Memos across states**, keyed by the values of the variables a pure
+   definition reads. Tiger takes a hit on a 128-bit hash alone; Manyan
+   would compare the key exactly.
+4. **Quantified invariants re-checked by element**: of `\A i \in S : P(i)`
+   only the `i` whose state parts changed (MCBoulanger's IInv costs 29% of
+   its run; `check_same` skips only whole conjuncts).
+
+Not to take: tiger orders conjuncts cheapest first, which turns a TLC
+error into FALSE or the reverse; and its memo hits trust a hash.
+
+Measured so far: `\A` with a generating body lowers (Decide), and a whole
+variable is read once a state: PaxosCommit 17 of 19 actions, lower 37.6G
+cycles to the engine's 42.4 (plain -O2). Phase2a's filter given to the
+engine as eval cost 60G: a filter over a subset needs its own packed form
+(a bitset of the same universe) before it pays.
