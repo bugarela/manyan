@@ -3,6 +3,7 @@
 \* with a temporal property: the search checks the properties on the
 \* states before alone, the workers still at the level. TLC's output with one.
 \* options: -workers 4
+\* oracle options: -workers 1
 EXTENDS Naturals
 VARIABLES x, y, z
 vars == <<x, y, z>>
