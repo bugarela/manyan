@@ -843,6 +843,10 @@ checks a property, Manyan splits it as TLC does.
 `[<<>> EXCEPT !["a"] = 1]` is `<<>>`, with TLC's warning that the
 `EXCEPT` names a key outside the domain, as TLC gives it for
 `[i \in {} |-> 1]`, the same value; TLC fails on the tuple `<<>>`.
+A tuple of names bound in `\E`, `\A` or `{e : <<a, b>> \in S}` to a
+function on `1..n` binds its values, as the tuple it equals, as TLC binds
+them in a filter; there TLC fails, "Argument mismatch in operator
+application".
 
 Known gaps, not decisions, each to be closed:
 
@@ -866,10 +870,6 @@ Known gaps, not decisions, each to be closed:
 - With `-noGenerateSpecTE`, an error in one of Naturals' operators TLC
   computes in Java names its class `Integers`, as without; TLC names
   `Naturals` until it reports a first error, and reads Integers then.
-- A tuple of names bound in `\E`, `\A` or `{e : <<a, b>> \in S}` to a
-  function on `1..n` binds its values, as the tuple it equals, as TLC
-  binds them in a filter; there TLC fails, "Argument mismatch in
-  operator application".
 - Where TLC fails with a Java exception or hangs, Manyan reports what
   the model does instead. A simulation's counterexample is the lasso TLC's
   search finds; TLC prints the behavior's first states instead, as many
