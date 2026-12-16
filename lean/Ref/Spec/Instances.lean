@@ -420,8 +420,9 @@ theorem inst_kept {mods : List Module} {k : _root_.Nat} {m : Module}
 /-- A module that extends only plain modules, with instances among its
 definitions, each without parameters, of a plain module, as `InstOk`
 takes it (`UnitOk`): its meaning, `modSem`'s, is `sem`'s of the
-definitions `ref` flattens it to. `bad` holds of the names the
-flattening gives the substitutions, which nothing else mentions. -/
+definitions `ref` flattens it to, in any order `D` that defines each
+name before it is used. `bad` holds of the names the flattening gives
+the substitutions, which nothing else mentions. -/
 theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} {κ : Scope U}
     (bad : _root_.String → Prop) (hfl : flattenParts mods m [] (k + 1) = .ok fm)
     (hpe : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods k e)
@@ -431,12 +432,13 @@ theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} 
     (hu : ∀ pre u post, units m = pre ++ u :: post →
       M.UnitOk mods k bad (M.scopeOf (κ ++ M.preludeScope) (extFlat mods k m ++ pre.flatMap (unitDefs mods k))) u)
     (hnw : ((extFlat mods k m ++ (units m).flatMap (unitDefs mods k)).map (·.1)).Nodup)
-    (hnd : (fm.defs.map (·.1)).Nodup)
-    (hlw : Later (extFlat mods k m ++ (units m).flatMap (unitDefs mods k))) (hlf : Later fm.defs)
+    (D : List (_root_.String × List _root_.String × Expr)) (hD : ∀ q, q ∈ D ↔ q ∈ fm.defs)
+    (hnd : (D.map (·.1)).Nodup)
+    (hlw : Later (extFlat mods k m ++ (units m).flatMap (unitDefs mods k))) (hlf : Later D)
     (hsw : M.Solvable (κ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)))
-    (hsf : M.Solvable (κ ++ M.preludeScope) fm.defs)
+    (hsf : M.Solvable (κ ++ M.preludeScope) D)
     (e : Expr) (he : ∀ y, Mentions y e → ¬ bad y) :
-    M.modSem mods (k + 1) m κ e = M.sem κ fm.defs e := by
+    M.modSem mods (k + 1) m κ e = M.sem κ D e := by
   have hw : M.modSem mods (k + 1) m κ e = M.sem κ (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)) e := by
     unfold modSem sem
     rw [List.append_assoc, defined_units, scopeOf_append]
@@ -445,7 +447,7 @@ theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} 
       units_agree (units m) _ _ (fun z _ => (ext_lookup hpe hse hne z).symm)
         (fun pre u post h => by rw [← scopeOf_append]; exact hu pre u post h) y (he y hy)
   rw [hw]
-  refine sem_reorder hnw hnd (fun q => ?_) hlw hlf hsw hsf e
+  refine sem_reorder hnw hnd (fun q => (?_ : _ ↔ _).trans (hD q).symm) hlw hlf hsw hsf e
   have hnu := (List.nodup_append.1 (List.map_append ▸ hnw)).2.1
   rw [flatten_parts hpe hmc hfl, flatMap_congr' fun i hi => inst_kept ha hnu i hi,
     List.append_assoc, List.mem_append, List.mem_append, List.mem_append,

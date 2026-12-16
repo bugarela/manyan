@@ -1048,7 +1048,12 @@ What the proofs rest on but do not cover, each checked another way:
   `Ref/Spec/Instances.lean`), where each `N`, with each module it
   extends, has no instance and no `LOCAL` definition, `N` has no
   `ENABLED` and no recursive definition, its constants are of arity 0
-  and each `e` is not an operator. Flattening other instances (with
+  and each `e` is not an operator; in any order of the flattened
+  definitions that defines each before it is used. `flatOk?`
+  (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
+  model gives, the configuration's constants and the prelude
+  (`flatOk?_sound`); `ref proof` does not yet run it, so its theorems
+  are of the flattened module. Flattening other instances (with
   parameters, of modules that instantiate, operator constants,
   `ENABLED`), a module that extends one with instances, and `LOCAL`
   is not yet proved to keep it:
