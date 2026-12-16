@@ -129,8 +129,10 @@ report as TLC with one worker.
   `LET`, recursion, `EXTENDS`, parameterized `INSTANCE`, nested modules,
   labels and subexpression names (`Op(a)!lab!:!2`), SANY's level checks.
 - Standard modules: Naturals, Integers, Reals, Sequences, FiniteSets, TLC,
-  Bags, Randomization, RealTime, Toolbox, Json, and TLCExt with `Trace` but
-  its operators of counterexamples, fingerprints and interaction.
+  Bags, Randomization, RealTime, Toolbox, Json, and TLCExt with
+  its operators of counterexamples, fingerprints and interaction; as TLC
+  since 3ebc60c, TLCExt has no `Trace` (a history variable names a
+  behavior's states).
 - Model configuration: `CONSTANT` values, model values and `<-`
   substitutions, `INIT`/`NEXT` or `SPECIFICATION`, `INVARIANT`,
   `PROPERTY`, `CONSTRAINT`, `ACTION_CONSTRAINT`, `SYMMETRY`, `VIEW`,

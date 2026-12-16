@@ -794,9 +794,7 @@ Not supported, by decision, each for the reason given:
   names, which the configuration's begin; one `TLCModelValue` makes is
   indexed after the names SANY reads, and Manyan's index is another.
 
-`Trace` is the behavior to the state evaluated; to
-rebuild it TLC evaluates `Init` again, and with more than one initial
-state may give a shorter one. In a simulation
+In a simulation
 that stops at an error before its last behavior, TLC's worker goes on
 with the next one while the behavior is printed, so its `Print` output
 may come between the states; Manyan stops at the error. There a temporal

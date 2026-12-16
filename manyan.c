@@ -491,7 +491,6 @@ static void message(int code, int class, const char *fmt, ...) {
    a message of its own. */
 static const struct { int code; const char *text; } templates[] = {
     {1000, "Could not find operator: %1% in module: %2%"},
-    {1000, "In evaluating TLCExt!Trace, the state is not completely specified yet %1%"},
     {2132, "The first argument of Assert evaluated to FALSE; the second argument was:\n%1%"},
     {2144, "The EXCEPT was applied to non-existing fields of the value at\n%1%"},
     {2145, "TLCGet(%1%) was undefined."},
@@ -1014,7 +1013,7 @@ struct ManyanValue {
                                     fields as written still */
     };
     unsigned char range;     /* a V_FCN whose domain TLC keeps as the interval of its keys; a record of
-                                a state, of Trace or CounterExample, whose fields TLC keeps in the order
+                                a state, of CounterExample, whose fields TLC keeps in the order
                                 of the variables */
     int n;                   /* elements of a set, tuple, or function */
     union {
@@ -5718,9 +5717,7 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "\nTLCGetAndSet(key, Op(_,_), val, defaultVal) ==\n"
      "  LET oldVal == TLCGetOrDefault(key, defaultVal)\n"
      "  IN CHOOSE v \\in {oldVal} : TLCSet(key, Op(oldVal, val))\n"
-     "\n\n\n\n\nTrace ==\n"
-     "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  TRUE\n"
-     "\n\n\nCounterExample ==\n"
+     "\n\n\n\n\nCounterExample ==\n"
      "\n\n\n\n\n\n\n\n\n\n\n\n\n    TRUE\n"
      "\nToTrace(CE) ==\n"
      "\n\n\n\n\n\n\n\n\n    TRUE\n"
@@ -5760,7 +5757,7 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "_TLCTrace == _TLCTrace0(TRUE)\n"
      "CONSTANT _TLCTraceInputFile\n"
      "LOCAL _TLCTraceFileDeserialized == _TLCTraceDeserialize(_TLCTraceInputFile)\n"
-     "LOCAL _TLCState(level) == Trace[level]\n"
+     "LOCAL _TLCState == TRUE\n"
      "LOCAL _TLCTraceLassoTarget ==\n"
      "    LET actions == _TLCTraceFileDeserialized[\"counterexample\"][\"action\"]\n"
      "    IN IF \\E e \\in actions : e[3][1] <= e[1][1]\n"
@@ -5773,15 +5770,15 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "        vars  == dump[\"vars\"]\n"
      "    IN \\A pair \\in trace:\n"
      "            pair[1] = level =>\n"
-     "                \\A v \\in vars \\cap DOMAIN _TLCState(level):\n"
-     "                        _TLCState(level)[v] = pair[2][v]\n"
+     "                \\A v \\in vars \\cap DOMAIN _TLCState:\n"
+     "                        _TLCState[v] = pair[2][v]\n"
      "LOCAL _TLCTraceView ==\n"
      "    LET level       == TLCGet(\"level\")\n"
      "        trace       == _TLCTraceFileDeserialized[\"counterexample\"][\"state\"]\n"
      "        lassoTarget == _TLCTraceLassoTarget\n"
      "    IN IF \\E pair \\in trace : pair[1] = level\n"
-     "       THEN << level, _TLCState(level) >>\n"
-     "       ELSE << lassoTarget, _TLCState(level) >>\n"
+     "       THEN << level, _TLCState >>\n"
+     "       ELSE << lassoTarget, _TLCState >>\n"
      "====\n"},
     {"_JsonTrace",   /* TLC's, for -dumpTrace json and -loadTrace json */
      "------------------------------- MODULE _JsonTrace -------------------------------\n"
@@ -5806,8 +5803,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "CONSTANT _JsonTraceInputFile   \\* Used by -loadTrace json\n"
      "\n"
      "\\* This operator has a Java module override (tlc2.module._JsonTrace#tlcState).\n"
-     "LOCAL _TLCState(level) ==\n"
-     "\tTrace[level]\n"
+     "LOCAL _TLCState ==\n"
+     "\tTRUE\n"
      "\n"
      "LOCAL _JsonTraceDump == JsonDeserialize(_JsonTraceInputFile)\n"
      "\n"
@@ -5848,8 +5845,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "            \\* replay with specs that have different variable sets than the original spec\n"
      "            \\* that produced the trace. Another scenario is when the spec uses ALIAS\n"
      "            \\* to rename, add, or remove variables.\n"
-     "            \\A v \\in vars \\cap (DOMAIN _TLCState(level)):\n"
-     "                    _TLCState(level)[v] = trace[level][2][v]\n"
+     "            \\A v \\in vars \\cap (DOMAIN _TLCState):\n"
+     "                    _TLCState[v] = trace[level][2][v]\n"
      "\n"
      "\\* VIEW for trace replay. Includes TLCGet(\"level\") to prevent premature\n"
      "\\* state collapsing within the trace. For liveness traces, the level\n"
@@ -5859,8 +5856,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "        traceLen    == Len(_JsonTraceDump[\"counterexample\"][\"state\"])\n"
      "        lassoTarget == _JsonTraceLassoTarget\n"
      "    IN IF level <= traceLen\n"
-     "       THEN << level, _TLCState(level) >>\n"
-     "       ELSE << lassoTarget, _TLCState(level) >>\n"
+     "       THEN << level, _TLCState >>\n"
+     "       ELSE << lassoTarget, _TLCState >>\n"
      "\n"
      "=============================================================================\n"},
     {"_TraceValidation",   /* Manyan's, for -validateTrace: the states of each level are those its line matches */
@@ -11186,7 +11183,6 @@ static Def *level_probe;
    argument of a call counts, used or not. */
 static int every_argument;
 static Value *n_tlcget(Expr *call, Value **a, Ctx c);
-static Value *n_trace(Expr *call, Value **a, Ctx c);
 static Value *n_counterexample(Expr *call, Value **a, Ctx c);
 
 static int def_level(Def *d) {
@@ -11195,8 +11191,8 @@ static int def_level(Def *d) {
     if (d->level_busy) return 0;
     d->level_busy = 1;
     int l = 0;
-    if (d->kind == D_VAR || (every_argument && (d->native == n_tlcget || d->native == n_trace || d->native == n_counterexample)))
-        l = 1;   /* the minLevel of TLCGet, Trace and CounterExample */
+    if (d->kind == D_VAR || (every_argument && (d->native == n_tlcget || d->native == n_counterexample)))
+        l = 1;   /* the minLevel of TLCGet and CounterExample */
     else if (d->kind == D_OP || d->kind == D_FCN) {
         if (d->body) l = expr_level(d->body);
         for (int i = 0; i < d->nb; i++) if (d->bounds[i].set) { int b = expr_level(d->bounds[i].set); if (b > l) l = b; }
@@ -13768,7 +13764,7 @@ const char *manyan_to_string(Value *v) { return value_str(v); }
 const char *manyan_class(Value *v) { return java_class(v); }
 
 /* A record's field i as TLC keeps it before it normalizes the record, as
-   its Java sees it: as written; a state's of Trace in the order of its
+   its Java sees it: as written; a state's of CounterExample in the order of its
    variables, after _action if it has one. Stored in a state, it is
    normalized: in order. */
 size_t manyan_kept(Value *v, size_t i) {
@@ -14925,10 +14921,8 @@ NATIVE(n_tlcgetordefault) {
     return v ? v : a[1];
 }
 
-static Value *trace_value(void);
-NATIVE(n_trace) { UNUSED; effects++; return trace_value(); }
 static Value *state_record(Value **st);
-/* _JsonTrace's _TLCState(level), which -loadTrace json reads: the state at hand, whatever the level */
+/* _JsonTrace's and _TLCTrace's _TLCState, which -loadTrace reads: the state at hand */
 NATIVE(n_tlcstate) { UNUSED; return state_record(cur_state ? cur_state : NEWN(Value *, nvars + 1)); }
 
 /* -validateTrace's reading of a value of the trace, e, as the state has
@@ -15243,8 +15237,8 @@ static const struct { const char *module, *name; Native fn; const char *ret, *me
     {"TLCExt", "TLCCache", n_tlccache, J_V, "tlcEval2(" J_EVAL ")"},
     {"TLCExt", "TLCModelValue", n_tlcmodelvalue, "synchronized " J_V, "tlcModelValue(" J_V ")"},
     {"TLCExt", "TLCGetOrDefault", n_tlcgetordefault, J_V, "tlcGetOrDefault(" J_V "," J_V ")"},
-    {"TLCExt", "Trace", n_trace, "tlc2.value.impl.TupleValue", "getTrace(" J_EVAL ") throws java.io.IOException"},
     {"_JsonTrace", "_TLCState", n_tlcstate, J_V, "tlc2.module._JsonTrace.tlcState(" J_EVAL ")"},
+    {"_TLCTrace", "_TLCState", n_tlcstate, J_V, "tlc2.module._TLCTrace.tlcState(" J_EVAL ")"},
     {"_TraceValidation", "_TraceMatch", n_tracematch, J_V, "traceMatch(" J_V ")"},
     {"_TraceValidation", "_TraceState", n_tlcstate, J_V, "traceState(" J_V ")"},
     {"TLCExt", "CounterExample", n_counterexample, J_V, "error(" J_EVAL ")"},
@@ -16618,7 +16612,7 @@ static uint64_t index_hash[64];
 static int impure_native(Def *d) {
     Native f = d->native;
     return (d->api && !d->api_pure) || f == n_print || f == n_printt || f == n_tlcset || f == n_randomelement || f == n_randomsubset ||
-           f == n_randomsetofsubsets || f == n_javatime || f == n_tlcget || f == n_tlcgetordefault || f == n_trace ||
+           f == n_randomsetofsubsets || f == n_javatime || f == n_tlcget || f == n_tlcgetordefault ||
            f == n_counterexample || f == n_picksuccessor || f == n_tlcdefer;
 }
 
@@ -18871,11 +18865,6 @@ static void print_error_exception(const char *cls, const char *then) {
     xfree(b.s);
 }
 
-/* While TLC rebuilds a behavior, the states it rebuilt up to the one it
-   replays from, or prints: Trace's there. */
-static Value ***trace_path;
-static int ntrace_path;
-
 static void print_trace_states(int s1, Value **s2, int action, int print) {
     int n = 0;
     for (int i = s1; i >= 0; i = states[i].parent) n++;
@@ -18884,20 +18873,15 @@ static void print_trace_states(int s1, Value **s2, int action, int print) {
     int k = n;
     for (int i = s1; i >= 0; i = states[i].parent) path[--k] = i;
     for (int i = 0; i < n; i++) st[i] = kept_state(path[i]);
-    trace_path = st;
     /* Each state as TLC rebuilds it, from the one before as rebuilt. */
-    for (int i = 0; i + 1 < n; i++) ntrace_path = i, st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
+    for (int i = 0; i + 1 < n; i++) st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
     /* The last state is printed whole, as TLC prints it. TLC prints an
        initial one as it has it, but rebuilds it to rebuild the behavior. */
     if (print) message(2121, M_ERROR, "The behavior up to this point is:\n");
-    for (int i = 0; i + 1 < n && print; i++) {
-        ntrace_path = i + 1;
+    for (int i = 0; i + 1 < n && print; i++)
         print_numbered(i + 1, state_action(path[i]), st[i], i ? st[i - 1] : NULL, st[i + 1]);
-    }
-    ntrace_path = n - 1;
     if (n > 1 || !print) st[n - 1] = rebuilt(n > 1 ? st[n - 2] : NULL, st[n - 1], s1, n - 1);
     else reprinting++, st[0] = rebuilt(NULL, st[0], s1, 0), reprinting--;   /* as TLC made it, quietly */
-    ntrace_path = n;
     int saved_alias = alias_name;
     if (n == 1 && !s2) alias_name = 0;   /* TLC prints an initial state alone as it is, not by the ALIAS */
     if (print) print_numbered(n, state_action(s1), st[n - 1], s2 && n > 1 ? st[n - 2] : NULL, s2 ? s2 : st[n - 1]);
@@ -18907,7 +18891,6 @@ static void print_trace_states(int s1, Value **s2, int action, int print) {
         /* As TLC made it from the state before, as sets it keeps as
            written; unless another has its fingerprint under a view. */
         st[n] = s2 = view_expr || nsymmetry ? s2 : replay_match;
-        ntrace_path = n + 1;
         if (print) print_numbered(n + 1, action, s2, NULL, s2);
     }
     int *acts = NEWN(int, n + 1);
@@ -18935,8 +18918,6 @@ static int trace_states(int s1, Value **s2, int action, int print) {
     int failed = 0;
     sigjmp_buf here;
     handler = &here;
-    Value ***saved_path = trace_path;
-    int saved_n = ntrace_path;
     if (!sigsetjmp(here, 0)) print_trace_states(s1, s2, action, print);
     else {
         failed = eval_failure_status();
@@ -18949,7 +18930,6 @@ static int trace_states(int s1, Value **s2, int action, int print) {
             print_exception(trace_failure_java, ": ", trace_failure.s);
         }
     }
-    trace_path = saved_path, ntrace_path = saved_n;
     eval_restore(s);
     error_restore(&e);
     return failed;
@@ -25615,7 +25595,6 @@ static void dump_rank(int idx) {
 
 /* A state new after prev, or initial (prev NULL). */
 static Value **dump_labeling;   /* the initial state whose label is being written */
-static int dump_successor;      /* a successor's label is being written through the ALIAS */
 static void dump_state(uint64_t fp, int initial, int depth, Value **st, Value **prev) {
     if (dump_text) { dump_write(st); return; }
     /* TLC labels a state through its ALIAS, else under -difftrace a
@@ -25626,9 +25605,7 @@ static void dump_state(uint64_t fp, int initial, int depth, Value **st, Value **
     if (initial) dump_labeling = st;
     char *shown = dot_label(st, NULL, 0);
     Value **after = diff_trace ? prev : NULL;
-    dump_successor = alias_name && !initial;
     char *label = alias_name || after ? dot_label(st, after, alias_name ? depth : 0) : shown;
-    dump_successor = 0;
     dump_labeling = NULL;
     if (initial) fprintf(dump_file, "%s\",style = filled]\n", label);
     else fprintf(dump_file, "%s\",tooltip=\"%s\"];\n", label, shown);
@@ -29807,49 +29784,6 @@ static Value *state_record(Value **st) {
     return r;
 }
 
-/* TLCExt's Trace: the behavior from an initial state to the one being
-   evaluated, the state whose successors are generated or the one being
-   checked; a simulation's, as it goes. As TLC, the states between the
-   first and the last are rebuilt from the ones before, which evaluates
-   Next again; there Trace is the behavior rebuilt so far. */
-static Value *trace_value(void) {
-    if (in_worker) worker_cannot();
-    /* TLC writes a successor's label before the state is in its trace,
-       of no worker yet: Short.MAX_VALUE indexes its workers */
-    if (dump_successor) fail("Index 32767 out of bounds for length %d", tlc_nworkers);
-    List l = {0};
-    if (trace_path) {
-        for (int i = 0; i < ntrace_path; i++) list_add(&l, (Value *)trace_path[i]);
-        if (cur_state && (!l.n || l.v[l.n - 1] != (Value *)cur_state)) list_add(&l, (Value *)cur_state);
-    } else if (simulating) {
-        for (int i = 0; i < sim_trace.n; i++) list_add(&l, (Value *)sim_trace.a[i]);
-        if (cur_state && (!l.n || l.v[l.n - 1] != (Value *)cur_state)) list_add(&l, (Value *)cur_state);
-    } else {
-        int n = 0;
-        for (int i = expanding; i >= 0; i = states[i].parent) n++;
-        int *path = NEWN(int, n);
-        for (int i = expanding, k = n; i >= 0; i = states[i].parent) path[--k] = i;
-        for (int i = 0; i < n; i++) list_add(&l, (Value *)kept_state(path[i]));
-        if (cur_state && (expanding < 0 || cur_state != expanding_state)) list_add(&l, (Value *)cur_state);
-        Value ***st = (Value ***)l.v;
-        trace_path = st;
-        for (int i = 0; i < n; i++)   /* all but the first and last, as TLC rebuilds them, and those gone */
-            if (!st[i] || (i && i + 1 < l.n)) ntrace_path = i, st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
-        trace_path = NULL;
-    }
-    /* As TLC, the last state must be complete; in an ASSUME it is a state of no variables. */
-    if (!l.n) list_add(&l, (Value *)NEWN(Value *, nvars + 1));
-    for (int i = 0; i < nvars; i++)
-        if (!((Value **)l.v[l.n - 1])[i])
-            fail("In evaluating TLCExt!Trace, the state is not completely specified yet (variable %s undefined).", S(vars[i]->name));
-    /* TLC's simulator records each state with its action, which a state
-       Init is making has none of */
-    if (simulating && gen_init) fail("Cannot invoke \"tlc2.tool.Action.getParameters()\" because \"action\" is null");
-    Value *t = mk_tuple(l.n);
-    for (int i = 0; i < l.n; i++) t->u.fcn.vals[i] = state_record((Value **)l.v[i]);
-    return t;
-}
-
 /* TLCGet("stats") of a search: its counts, and the worker evaluating it, as TLC's. */
 static Value *search_stats(void) {
     const char *names[] = {"worker", "duration", "generated", "diameter", "distinct", "initial", "queue"};
@@ -29987,12 +29921,8 @@ static int sim_printing;
 static void sim_print(States *trace) {
     sim_printing = 1;
     message(2121, M_ERROR, "The behavior up to this point is:\n");
-    trace_path = trace->a;   /* Trace in the ALIAS: the behavior to the state printed */
-    for (int i = 0; i < trace->n; i++) {
-        ntrace_path = i + 1;
+    for (int i = 0; i < trace->n; i++)
         print_numbered(i + 1, trace->act[i], trace->a[i], i ? trace->a[i - 1] : NULL, trace->a[i + (i + 1 < trace->n)]);
-    }
-    trace_path = NULL;
     sim_printing = 0;
     found_behavior(trace->a, trace->act, trace->n, 0, 0);
 }
@@ -43797,10 +43727,10 @@ static void reset_check(void) {
     Z(intern_region_size); Z(enc_tries); Z(enc_saved); Z(enc_whole); Z(enc_last); Z(enc_last_resets);
     Z(enc_last_id); Z(add_one); Z(expanded); Z(view_trace); Z(cur_action); Z(replay_target); Z(replay_fp);
     Z(replay_found); Z(replay_match); Z(replay_checks); Z(replay_counting); Z(replay_violated); Z(dfid_outside); Z(replay_invariant); Z(replay_action); Z(replay_dumped); Z(replay_fresh); Z(replay_queued); Z(live_init_failed); Z(init_seq); Z(ninit_seq); Z(diff_trace); Z(alias_name);
-    Z(shown_record); Z(shown_state); Z(numbered_text); Z(trace_path); Z(ntrace_path); Z(trace_failure); Z(trace_failure_own); Z(trace_failure_code);
+    Z(shown_record); Z(shown_state); Z(numbered_text); Z(trace_failure); Z(trace_failure_own); Z(trace_failure_code);
     Z(trace_failure_java); Z(posts); Z(nposts); Z(possibles); Z(npossibles); Z(possible_counts); Z(possibles_before);
     Z(expanding_depth); Z(expanding_state); Z(succ); Z(succ_count); Z(violation); Z(error_check);
-    Z(error_state); Z(edge_pool); Z(edge_pool_used); Z(edge_pool_size); Z(dump_file); Z(dump_actions); Z(dump_text); Z(dump_written); Z(dump_labeling); Z(dump_successor); Z(dump_nredo); Z(dump_unclosed); Z(made_states); Z(nmade); Z(dumped_after); Z(dumped_from); Z(dump_from); Z(ranked_after);
+    Z(error_state); Z(edge_pool); Z(edge_pool_used); Z(edge_pool_size); Z(dump_file); Z(dump_actions); Z(dump_text); Z(dump_written); Z(dump_labeling); Z(dump_nredo); Z(dump_unclosed); Z(made_states); Z(nmade); Z(dumped_after); Z(dumped_from); Z(dump_from); Z(ranked_after);
     Z(dump_ranked); Z(dump_nranked); Z(picked_explored); Z(violation_fresh); Z(fingerprinting); Z(started);
     Z(empty_counter_example); Z(gen_after); Z(ngen_after); Z(seen_after);
     Z(nseen_after); Z(control); Z(batches); Z(claims); Z(results); Z(to_worker); Z(from_worker);

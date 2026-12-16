@@ -584,7 +584,7 @@ evaluated natively.
   `ToString`, `TLCEval`.
 - **TLCExt**: `AssertError`, `TLCCache`, `TLCModelValue`,
   `TLCGetOrDefault`; `AssertEq`, `TLCNoOp` and `TLCGetAndSet` are their
-  definitions. `Trace`, `CounterExample`, `ToTrace`, `TLCFP`,
+  definitions. `CounterExample`, `ToTrace`, `TLCFP`,
   `PickSuccessor`, `TLCDefer` and `TLCEvalDefinition` need TLC's own
   traces, fingerprints or successors: Manyan stops, saying it does not
   support the one evaluated.
