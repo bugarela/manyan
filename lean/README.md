@@ -1060,7 +1060,13 @@ What the proofs rest on but do not cover, each checked another way:
   that defines each before it is used. `flatOk?`
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude
-  (`flatOk?_sound`). `ref proof` runs it, with or without a trace, on
+  (`flatOk?_sound`). A substitution of the configuration, `N <- D`,
+  is read as the constant `N` of `D`'s value where `D` is a constant
+  of the fragment that mentions nothing the module or configuration
+  binds and ref finds it the same in a state and a primed one
+  (`substConsts?`, `scopeOf_substConsts`, `Ref/Spec/Consts.lean`);
+  so `ProcsVal == {"p1", "p2"}` (`tests/ref/SubstVal`), not
+  `BigVal == Small \cup {3}` (`SubstOpen`). `ref proof` runs it, with or without a trace, on
   each assumption, invariant and next-state action and each expression
   of the model, and of each atom of a property and its
   fairness (`flatOk?_in`, with the values a quantifier binds above):

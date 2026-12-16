@@ -116,6 +116,8 @@ InstStd
 InstEarlier
 InstOwn
 InstVar
+SubstVal
+SubstOpen
 RedefInst
 DeclInst
 RedefStd

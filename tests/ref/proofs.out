@@ -376,6 +376,13 @@ InstVar
 invariant Inv proved as written
 invariant Low proved as written
 deadlock proved as written
+SubstVal
+invariant Inv proved as written
+invariant One proved as written
+deadlock proved as written
+SubstOpen
+invariant Inv proved
+deadlock proved
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst
