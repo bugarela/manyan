@@ -33,6 +33,15 @@ def writtenStep (M : Model U) (ι : _root_.String → U) (Γ : List (_root_.Stri
     (∀ e ∈ md.constraints, M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e ⟨s', s', false⟩)) ∧
     ∀ e ∈ md.actionConstraints, M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e ⟨s, s', false⟩)
 
+/-- The specification of `md`, its expressions read in module `m` of
+`mods` as written: `specSys` with `modSem` for `sem`. -/
+def writtenSys (M : Model U) (ι : _root_.String → U) (Γ : List (_root_.String × Val)) (mods : List Module)
+    (m : Module) (md : Ref.Model) : Sys State where
+  init s := ∀ e pos, Ltl.atom (e, ([] : Env)) pos ∈ md.init →
+    (M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e (M.moment ι s s)) ↔ pos = true)
+  step s t := ∀ e, (e, ([] : Env)) ∈ md.box →
+    M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e (M.moment ι s t))
+
 /-- The expressions `modelInit` and `modelStep` read of `md`. -/
 def modelExprs (md : Ref.Model) : List Expr :=
   md.init.filterMap (fun | .atom (e, _) _ => some e | _ => none) ++ md.box.map (·.1) ++ md.constraints ++
@@ -64,6 +73,40 @@ theorem written_sem {U : Type _} {M : Model U} {mods : List Module} {m fm : Modu
     (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) :
     ∀ e ∈ es, M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e :=
   fun e he => flatOk?_sound hfl (List.all_eq_true.1 h e he) hsw hsf
+
+section
+variable {U : Type _} {M : Model U} {ι : _root_.String → U} {Γ : List (_root_.String × Val)} {mods : List Module}
+  {m : Module} {D : List (_root_.String × List _root_.String × Expr)} {md : Ref.Model} {vars : List _root_.String}
+
+theorem written_init (hm : ∀ e ∈ modelExprs md,
+    M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e) {s} :
+    writtenInit M ι Γ mods m vars md s ↔ modelInit M ι Γ D vars md s := by
+  unfold writtenInit modelInit
+  refine and_congr Iff.rfl (and_congr (forall_congr' fun e => forall_congr' fun pos => forall_congr' fun h => ?_)
+    (forall_congr' fun e => forall_congr' fun h => ?_))
+  · rw [hm e (init_mem h)]
+  · rw [hm e (constraint_mem h)]
+
+theorem written_step (hm : ∀ e ∈ modelExprs md,
+    M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e) {s s'} :
+    writtenStep M ι Γ mods m vars md s s' ↔ modelStep M ι Γ D vars md s s' := by
+  unfold writtenStep modelStep
+  refine and_congr Iff.rfl (and_congr (forall_congr' fun e => forall_congr' fun h => ?_)
+    (and_congr (forall_congr' fun e => forall_congr' fun h => ?_) (forall_congr' fun e => forall_congr' fun h => ?_)))
+  · rw [hm e (box_mem h)]
+  · rw [hm e (constraint_mem h)]
+  · rw [hm e (actionConstraint_mem h)]
+
+theorem written_sys (hm : ∀ e ∈ modelExprs md,
+    M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e) :
+    writtenSys M ι Γ mods m md = specSys M ι Γ D md := by
+  unfold writtenSys specSys
+  congr 1
+  · funext s; exact propext (forall_congr' fun e => forall_congr' fun pos => forall_congr' fun h => by
+      rw [hm e (init_mem h)])
+  · funext s t; exact propext (forall_congr' fun e => forall_congr' fun h => by rw [hm e (box_mem h)])
+
+end
 
 universe u in
 /-- `model_invariant_holds` of the module as written: where `ref model`
@@ -102,23 +145,8 @@ theorem written_invariant_holds {mods : List Module} {m₀ fm m : Module} {cfg :
   have key := written_sem (M := M) hfl hwr hsw hsf
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   rw [key e (.head _)]
-  refine model_invariant_holds h3 hsub hw hmd hord hok hspec h hxe hinv hx V M hM ι hι hsf b ?_ (fun i => ?_) k
-  · obtain ⟨h1, h2, h3⟩ := hi
-    exact ⟨h1, fun e pos h' => by rw [← hm e (init_mem h')]; exact h2 e pos h',
-      fun e h' => by rw [← hm e (constraint_mem h')]; exact h3 e h'⟩
-  · refine (hs i).imp id fun ⟨h1, h2, h3, h4⟩ => ⟨h1, fun e h' => ?_, fun e h' => ?_, fun e h' => ?_⟩
-    · rw [← hm e (box_mem h')]; exact h2 e h'
-    · rw [← hm e (constraint_mem h')]; exact h3 e h'
-    · rw [← hm e (actionConstraint_mem h')]; exact h4 e h'
-
-/-- The specification of `md`, its expressions read in module `m` of
-`mods` as written: `specSys` with `modSem` for `sem`. -/
-def writtenSys (M : Model U) (ι : _root_.String → U) (Γ : List (_root_.String × Val)) (mods : List Module)
-    (m : Module) (md : Ref.Model) : Sys State where
-  init s := ∀ e pos, Ltl.atom (e, ([] : Env)) pos ∈ md.init →
-    (M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e (M.moment ι s s)) ↔ pos = true)
-  step s t := ∀ e, (e, ([] : Env)) ∈ md.box →
-    M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e (M.moment ι s t))
+  exact model_invariant_holds h3 hsub hw hmd hord hok hspec h hxe hinv hx V M hM ι hι hsf b ((written_init hm).1 hi)
+    (fun i => (hs i).imp id (written_step hm).1) k
 
 universe u in
 /-- `model_invariant_violated` of the module as written: where `ref
@@ -156,11 +184,8 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
   obtain ⟨e, hxe, k, p, hp⟩ := model_invariant_violated h3 hsub hw hmd hord hok hspec h hinv
   refine ⟨e, hxe, k, p, fun V M hM ι hι hsw hsf => ?_⟩
   have key := written_sem (M := M) hfl (hwr e hxe) hsw hsf
-  have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
-  obtain ⟨h1, h2, h3⟩ := hp V M hM ι hι hsf
-  refine ⟨fun e pos h' => ?_, fun i hi e h' => ?_, by rw [key e (.head _)]; exact h3⟩
-  · rw [hm e (init_mem h')]; exact h1 e pos h'
-  · rw [hm e (box_mem h')]; exact h2 i hi e h'
+  rw [written_sys fun e' he' => key e' (.tail _ he'), key e (.head _)]
+  exact hp V M hM ι hι hsf
 
 universe u in
 /-- `model_deadlock_reached` of the module as written: where `ref model`
@@ -196,11 +221,8 @@ theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg 
   obtain ⟨a, ha, k, p, hp⟩ := model_deadlock_reached h3 hsub hw hmd hord hok hspec hnext h
   refine ⟨a, ha, k, p, fun V M hM ι hι hsw hsf => ?_⟩
   have key := written_sem (M := M) hfl (hwr a ha) hsw hsf
-  have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
-  obtain ⟨h1, h2, h3⟩ := hp V M hM ι hι hsf
-  refine ⟨fun e pos h' => ?_, fun i hi e h' => ?_, fun m' hm' => by rw [key a.1 (.head _)]; exact h3 m' hm'⟩
-  · rw [hm e (init_mem h')]; exact h1 e pos h'
-  · rw [hm e (box_mem h')]; exact h2 i hi e h'
+  rw [written_sys fun e' he' => key e' (.tail _ he'), key a.1 (.head _)]
+  exact hp V M hM ι hι hsf
 
 universe u in
 /-- `model_deadlock_free` of the module as written: where `ref model`
@@ -236,22 +258,194 @@ theorem written_deadlock_free {mods : List Module} {m₀ fm m : Module} {cfg : C
   have key := written_sem (M := M) hfl (hwr a hna) hsw hsf
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   simp only [key a.1 (.head _)]
-  refine model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι hsf b ?_ (fun i => ?_) k
-  · obtain ⟨h1, h2, h3⟩ := hi
-    exact ⟨h1, fun e pos h' => by rw [← hm e (init_mem h')]; exact h2 e pos h',
-      fun e h' => by rw [← hm e (constraint_mem h')]; exact h3 e h'⟩
-  · refine (hs i).imp id fun ⟨h1, h2, h3, h4⟩ => ⟨h1, fun e h' => ?_, fun e h' => ?_, fun e h' => ?_⟩
-    · rw [← hm e (box_mem h')]; exact h2 e h'
-    · rw [← hm e (constraint_mem h')]; exact h3 e h'
-    · rw [← hm e (actionConstraint_mem h')]; exact h4 e h'
+  exact model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι hsf b ((written_init hm).1 hi)
+    (fun i => (hs i).imp id (written_step hm).1) k
 
-/-- Whether the theorems above apply to the invariant or next-state
-action `e` of `md`, a model of module `m` of `mods`, of the definitions
-`D` over constants `Γ`. -/
+/-- What `e` means in module `m` of `mods` as written with `ρ`'s values
+bound: `semIn` with `modSem`'s scope. -/
+noncomputable def writtenIn (M : Model U) (ι : _root_.String → U) (κ : Scope U) (mods : List Module) (m : Module)
+    (ρ : Env) (e : Expr) : Exp U :=
+  M.den (M.constScope ι (vals ρ) ++ ((M.defined mods (mods.length + 1) m (κ ++ M.preludeScope)).map (·.2) ++ κ ++
+    M.preludeScope)) e
+
+/-- What an atom of a temporal formula means in module `m` of `mods` as
+written: `atomIn` with `writtenIn` for `semIn`. -/
+noncomputable def writtenAtom (M : Model U) (ι : _root_.String → U) (κ : Scope U) (mods : List Module) (m : Module)
+    (ρ : Env) (e : Expr) : Exp U :=
+  match e with
+  | .op "ENABLED" [y] => match enabledMarks y with
+    | some (xs, t) => fun s => M.ofProp (∃ n, M.holds (writtenIn M ι κ mods m ρ t
+        { cur := fun x => match xs.lookup x with
+            | some z => writtenIn M ι κ mods m [] (.name z) s
+            | none => s.cur x,
+          nxt := n }))
+    | none => writtenIn M ι κ mods m ρ e
+  | _ => writtenIn M ι κ mods m ρ e
+
+/-- The expressions `atomIn` reads of an atom `e`: `e`, and of an
+`ENABLED` an instance marks, its twin and the names it binds. -/
+def atomExprs (e : Expr) : List Expr :=
+  e :: match e with
+  | .op "ENABLED" [y] => match enabledMarks y with
+    | some (xs, t) => t :: xs.map fun p => .name p.2
+    | none => []
+  | _ => []
+
+/-- Where `flatOk?` holds of what an atom reads, it means in the module as
+written what it means in the flattened definitions `D`. -/
+theorem writtenAtom_eq {U : Type _} {M : Model U} {mods : List Module} {m fm : Module}
+    {D : List (_root_.String × List _root_.String × Expr)} {Γ : List (_root_.String × Val)} {ι : _root_.String → U}
+    (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
+    (hsw : M.Solvable (M.constScope ι Γ ++ M.preludeScope) (writtenDefs mods m))
+    (hsf : M.Solvable (M.constScope ι Γ ++ M.preludeScope) D) {e : Expr}
+    (h : (atomExprs e).all (flatOk? mods mods.length m fm D (Γ.map (·.1))) = true) (ρ : Env) :
+    writtenAtom M ι (M.constScope ι Γ) mods m ρ e = atomIn M ι (M.constScope ι Γ) D ρ e := by
+  have hin : ∀ e' ∈ atomExprs e, ∀ ρ, writtenIn M ι (M.constScope ι Γ) mods m ρ e' =
+      semIn M ι (M.constScope ι Γ) D ρ e' := fun e' he' ρ =>
+    flatOk?_in hfl (List.all_eq_true.1 h e' he') hsw hsf _
+  by_cases hE : ∃ y, e = .op "ENABLED" [y]
+  · obtain ⟨y, rfl⟩ := hE
+    rw [writtenAtom.eq_1, atomIn.eq_1]
+    cases hm : enabledMarks y with
+    | none => exact hin _ (.head _) ρ
+    | some p =>
+      obtain ⟨xs, t⟩ := p
+      have hmem : ∀ e', e' = t ∨ (∃ p ∈ xs, e' = .name p.2) → e' ∈ atomExprs (.op "ENABLED" [y]) := by
+        intro e' he'
+        simp only [atomExprs, hm, List.mem_cons, List.mem_map]
+        rcases he' with rfl | ⟨p, hp, rfl⟩
+        · exact .inr (.inl rfl)
+        · exact .inr (.inr ⟨p, hp, rfl⟩)
+      dsimp only
+      rw [hin t (hmem _ (.inl rfl)) ρ]
+      funext s
+      congr 1
+      refine propext (exists_congr fun n => iff_of_eq ?_)
+      congr 3
+      funext x
+      cases hl : xs.lookup x with
+      | none => rfl
+      | some z => exact congrFun (hin _ (hmem _ (.inr ⟨(x, z), mem_of_lookup hl, rfl⟩)) []) s
+  · have hE' : ∀ y, e = .op "ENABLED" [y] → False := fun y h => hE ⟨y, h⟩
+    rw [writtenAtom.eq_2 _ _ _ _ _ _ _ hE', atomIn.eq_2 _ _ _ _ _ _ hE']
+    exact hin _ (.head _) ρ
+
+universe u in
+/-- `model_property_holds` of the module as written: where `ref model`
+reports a property holds, and `flatOk?` holds of each expression of the
+model, each run of each behavior of the specification read in the module
+as written (`modSem`) is one ref's search finds, of which the property
+holds, in every model of TLAPS's axioms where the constants are as ref
+has them. -/
+theorem written_property_holds {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties)
+    (hwm : (modelExprs md).all (flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) :
+    ∃ e, (x, e) ∈ md.properties ∧
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∀ b : _root_.Nat → _root_.String → V, writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b 0) →
+      (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b i) (b (i + 1))) →
+      ∃ run : _root_.Nat → State, (∀ k, StateOk M ι m.vars (run k) ∧
+          b k = fun x => ((run k).lookup x).map (M.ofVal ι) |>.getD M.default) ∧
+        ((∀ g ∈ md.fairness, g.Sat (evalAtoms md.atom) run) → TSat md.c [] e 0 run) := by
+  obtain ⟨e, he, hp⟩ := model_property_holds h3 hsub hw hmd hord hok hspec h hx
+  refine ⟨e, he, fun V M hM ι hι hsw hsf b hi hs => ?_⟩
+  have key := written_sem (M := M) hfl hwm hsw hsf
+  exact hp V M hM ι hι hsf b ((written_init key).1 hi) fun i => (written_step key).1 (hs i)
+
+universe u in
+/-- `model_property_holds_model` of the module as written: where `ref
+model` reports a property holds, and `flatOk?` holds of what each atom
+of it and of the fairness reads and of each expression of the model, no
+behavior of the specification read in the module as written (`modSem`,
+`writtenAtom`) has the fairness and not the property, in every model of
+TLAPS's axioms where the constants are as ref has them. -/
+theorem written_property_holds_model {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {r} (h : md.check = .ok r) {x} (hx : (x, .ok true) ∈ r.properties)
+    (hwm : (modelExprs md).all (flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) :
+    ∃ e f, (x, e) ∈ md.properties ∧ toLtl md.c [] false e = .ok f ∧
+      ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
+          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true ∧
+          (atomExprs a.1).all (flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) →
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      ∀ b : _root_.Nat → _root_.String → V, writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b 0) →
+      (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b i) (b (i + 1))) →
+      ¬ (md.fairness.foldl .and f).Sat (fun a s t pos =>
+        M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
+  obtain ⟨e, f, hxe, hf, hn⟩ := model_property_holds_model h3 hsub hw hmd hord hok hspec h hx
+  refine ⟨e, f, hxe, hf, fun ha V M hM ι hι hsw hsf b hi hs hsat => ?_⟩
+  have key := written_sem (M := M) hfl hwm hsw hsf
+  refine hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι hsf b ((written_init key).1 hi)
+    (fun i => (written_step key).1 (hs i)) ((Ltl.sat_congr _ (ha.imp fun a h k pos => ?_)).1 hsat)
+  rw [writtenAtom_eq hfl hsw hsf h.2.2]
+
+universe u in
+/-- `model_property_violated_model` of the module as written: where `ref
+model` reports a property violated, of a model with no constraints, and
+`flatOk?` holds of what each atom of it and of the fairness reads and of
+each expression of the model, a lasso of states is a behavior of the
+specification read in the module as written (`modSem`, `writtenAtom`)
+with the fairness and not the property, in every model of TLAPS's axioms
+where the constants are as ref has them. -/
+theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {md : Ref.Model} (hmd : mkModel m cfg none = .ok md)
+    (hcon : md.constraints = []) (hacon : md.actionConstraints = [])
+    {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    (hspec : specOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) md = true)
+    {r} (h : md.check = .ok r) {x} (hx : (x, .ok false) ∈ r.properties)
+    (hwm : (modelExprs md).all (flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) :
+    ∃ e f, (x, e) ∈ md.properties ∧ toLtl md.c [] false e = .ok f ∧
+      ∃ (trace : List State) (j : _root_.Nat) (hj : j < trace.length),
+      ((md.fairness.foldl .and f).All (fun a => valsOk? Rs a.2 = true ∧
+          propAtomOk? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs m.vars (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) a.2 a.1 = true ∧
+          (atomExprs a.1).all (flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1))) = true) →
+      ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      let b := fun i x => (((lasso trace j hj i).lookup x).map (M.ofVal ι)).getD M.default
+      writtenInit M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b 0) ∧
+      (∀ i, writtenStep M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) mods m₀ m.vars md (b i) (b (i + 1))) ∧
+      (md.fairness.foldl .and f).Sat (fun a s t pos =>
+        M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
+  obtain ⟨e, f, hxe, hf, trace, j, hj, hn⟩ := model_property_violated_model h3 hsub hw hmd hcon hacon hord hok hspec h hx
+  refine ⟨e, f, hxe, hf, trace, j, hj, fun ha V M hM ι hι hsw hsf => ?_⟩
+  have key := written_sem (M := M) hfl hwm hsw hsf
+  obtain ⟨h1, h2, h3⟩ := hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι hsf
+  exact ⟨(written_init key).2 h1, fun i => (written_step key).2 (h2 i),
+    (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq hfl hsw hsf h.2.2])).2 h3⟩
+
+/-- Whether the theorems above apply to `md`, a model of module `m` of
+`mods`, of the definitions `D` over constants `Γ`, and the expressions
+`es` a verdict reads besides the model's (`atomExprs` of each): its
+invariant, next-state action, or the atoms of its property and fairness. -/
 def asWritten (mods : List Module) (m : Module) (md : Ref.Model) (D : List (_root_.String × List _root_.String × Expr))
-    (Γ : List _root_.String) (e : Expr) : Bool :=
+    (Γ : List _root_.String) (es : List Expr) : Bool :=
   match flattenParts mods m [] (mods.length + 1) with
-  | .ok fm => (e :: modelExprs md).all (flatOk? mods mods.length m fm D Γ)
+  | .ok fm => (es.flatMap atomExprs ++ modelExprs md).all (flatOk? mods mods.length m fm D Γ)
   | .error _ => false
 
 end Ref.Spec.Model

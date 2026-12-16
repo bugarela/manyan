@@ -6,24 +6,24 @@ invariant NotAllDone proved as written
 deadlock proved as written
 Live
 deadlock proved as written
-property P proved
+property P proved as written
 Fair
 deadlock proved as written
-property P proved
+property P proved as written
 FairEach
 deadlock proved as written
-property Each proved
-property Both proved
+property Each proved as written
+property Both proved as written
 RecSubset
 invariant Bound proved as written
 invariant Small proved as written
 deadlock proved as written
 EnabledNot
-property Stops proved
-property Moves proved
+property Stops proved as written
+property Moves proved as written
 OpArg
 invariant Inv proved as written
-property Moves proved
+property Moves proved as written
 FcnProduct
 invariant Inv proved as written
 RecOp
@@ -31,10 +31,10 @@ invariant Inv proved as written where its recursive operators have solutions
 deadlock proved as written where its recursive operators have solutions
 Weak
 deadlock proved as written
-property P proved
+property P proved as written
 Strong
 deadlock proved as written
-property P proved
+property P proved as written
 Gen
 deadlock proved as written
 Constrained
@@ -49,15 +49,15 @@ NoExt
 undefined: -, an operator of Naturals, which NoExt does not extend
 Stutter
 deadlock proved as written
-property P proved
+property P proved as written
 Queue
 deadlock proved as written
 Steps
 
 Monolith
-property Done proved
+property Done proved as written
 Nested
-property Done proved
+property Done proved as written
 Table
 not proved: an operator the configuration defines by rows is not of the fragment
 Primed
@@ -86,7 +86,7 @@ invariant Inv proved
 deadlock proved
 Flip
 deadlock proved as written
-property P proved
+property P proved as written
 Order
 deadlock proved as written
 PrimedEnabled
@@ -117,15 +117,15 @@ deadlock proved
 InstanceDeclared
 deadlock proved as written
 ConstrainedProps
-property Below proved where it holds
-property NoFour proved where it holds
-property Never6 proved where it holds
+property Below proved as written where it holds
+property NoFour proved as written where it holds
+property Never6 proved as written where it holds
 ConstrainedFair
-property Stay proved where it holds
-property NotOne proved where it holds
-property Not5 proved where it holds
-property Never9 proved where it holds
-property Ends proved where it holds
+property Stay proved as written where it holds
+property NotOne proved as written where it holds
+property Not5 proved as written where it holds
+property Never9 proved as written where it holds
+property Ends proved as written where it holds
 OpenEnabled
 invariant Inv proved as written
 deadlock proved as written
@@ -218,26 +218,26 @@ assumption 6 not proved: fact is not of the fragment
 assumption 7 not proved: [i \in Int, j \in Int |-> i + j] is not of the fragment
 assumption 8 proved
 ConstSub
-property P proved
-property Q proved
-property R proved
-property S proved
+property P proved as written
+property Q proved as written
+property R proved as written
+property S proved as written
 KeptStep
-property P proved
-property Q proved
+property P proved as written
+property Q proved as written
 OpenProperty
 invariant Inv proved as written
-property P proved
+property P proved as written
 OverStd
 unknown: [OverStdLib] Nat in the configuration, where Nat may be an operator of a standard module OverStdLib uses
 Library
 unknown: INSTANCE Randomization, a library module the reference does not have
 CaseProp
 deadlock proved as written
-property Prop proved
+property Prop proved as written
 property Two not proved
 property None not proved
-property Oth proved
+property Oth proved as written
 InstEnabled
 invariant E not proved: I!E is not of the fragment
 invariant EU not proved: I!EU is not of the fragment
@@ -272,8 +272,8 @@ ParamApart
 property P proved
 StringSub
 deadlock proved as written
-property P proved
-property Q proved
+property P proved as written
+property Q proved as written
 ConstrEnabled
 invariant Inv proved as written
 AConstrEnabled
@@ -283,13 +283,13 @@ invariant Inv proved as written
 invariant Some proved as written
 ActEnabled
 deadlock proved as written
-property Step proved
-property Again proved
+property Step proved as written
+property Again proved as written
 LiveArg
-property Live proved
-property Live1 proved
-property Live2 proved
-property Live3 proved
+property Live proved as written
+property Live1 proved as written
+property Live2 proved as written
+property Live3 proved as written
 Override
 invariant TypeOK proved
 invariant InSeq proved
@@ -334,14 +334,14 @@ invariant Small proved
 PropOut
 deadlock proved as written
 property Square not proved: [i \in Nat |-> i * i] is not of the fragment
-property Bit proved
+property Bit proved as written
 DefWhy
 not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
 PropName
 deadlock proved as written
-property Always proved
-property Stuck proved
-property Never proved
+property Always proved as written
+property Stuck proved as written
+property Never proved as written
 PropShadow
 undefined: CanStep, which Shadow binds where PropShadow has it already
 LocalInst

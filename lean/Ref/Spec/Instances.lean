@@ -419,6 +419,49 @@ theorem inst_kept {mods : List Module} {k : _root_.Nat} {m : Module}
 
 /-- A module that extends only plain modules, with instances among its
 definitions, each without parameters, of a plain module, as `InstOk`
+takes it (`UnitOk`): the scope it means its expressions in, `modSem`'s,
+gives each name but those `bad` holds of (the names the flattening gives
+the substitutions) the meaning the definitions `ref` flattens it to give
+it, in any order `D` that defines each name before it is used. -/
+theorem flatten_agree {mods : List Module} {k : _root_.Nat} {m fm : Module} {κ : Scope U}
+    (bad : _root_.String → Prop) (hfl : flattenParts mods m [] (k + 1) = .ok fm)
+    (hpe : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods k e)
+    (hse : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e →
+      Scoped mods ((extFlat mods k m).map (·.1)) k e)
+    (hmc : ∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) (ha : ∀ i ∈ m.instances, i.after ≤ m.defs.length)
+    (hu : ∀ pre u post, units m = pre ++ u :: post →
+      M.UnitOk mods k bad (M.scopeOf (κ ++ M.preludeScope) (extFlat mods k m ++ pre.flatMap (unitDefs mods k))) u)
+    (hnw : ((extFlat mods k m ++ (units m).flatMap (unitDefs mods k)).map (·.1)).Nodup)
+    (D : List (_root_.String × List _root_.String × Expr)) (hD : ∀ q, q ∈ D ↔ q ∈ fm.defs)
+    (hnd : (D.map (·.1)).Nodup)
+    (hlw : Later (extFlat mods k m ++ (units m).flatMap (unitDefs mods k))) (hlf : Later D)
+    (hsw : M.Solvable (κ ++ M.preludeScope) (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)))
+    (hsf : M.Solvable (κ ++ M.preludeScope) D) :
+    ∀ y, ¬ bad y → ((M.defined mods (k + 1) m (κ ++ M.preludeScope)).map (·.2) ++ (κ ++ M.preludeScope)).lookup y =
+      (M.scopeOf (κ ++ M.preludeScope) D).lookup y := by
+  have hp : ∀ q, q ∈ extFlat mods k m ++ (units m).flatMap (unitDefs mods k) ↔ q ∈ D := by
+    refine fun q => (?_ : _ ↔ _).trans (hD q).symm
+    have hnu := (List.nodup_append.1 (List.map_append ▸ hnw)).2.1
+    rw [flatten_parts hpe hmc hfl, flatMap_congr' fun i hi => inst_kept ha hnu i hi,
+      List.append_assoc, List.mem_append, List.mem_append, List.mem_append,
+      List.mem_flatMap, List.mem_flatMap]
+    refine or_congr Iff.rfl ?_
+    constructor
+    · rintro ⟨u, hu', hq⟩
+      rcases (mem_units ha u).1 hu' with ⟨q', hq', rfl⟩ | ⟨i, hi, rfl⟩
+      · simp only [unitDefs, List.mem_singleton] at hq; subst hq; exact .inr hq'
+      · exact .inl ⟨i, hi, hq⟩
+    · rintro (⟨i, hi, hq⟩ | hq)
+      · exact ⟨.inr i, (mem_units ha _).2 (.inr ⟨i, hi, rfl⟩), hq⟩
+      · exact ⟨.inl q, (mem_units ha _).2 (.inl ⟨q, hq, rfl⟩), by simp [unitDefs]⟩
+  intro y hy
+  rw [defined_units, ← scopeOf_reorder hnw hnd hp hlw hlf hsw hsf y, scopeOf_append]
+  have hne := (List.nodup_append.1 (List.map_append ▸ hnw)).1
+  exact units_agree (units m) _ _ (fun z _ => (ext_lookup hpe hse hne z).symm)
+    (fun pre u post h => by rw [← scopeOf_append]; exact hu pre u post h) y hy
+
+/-- A module that extends only plain modules, with instances among its
+definitions, each without parameters, of a plain module, as `InstOk`
 takes it (`UnitOk`): its meaning, `modSem`'s, is `sem`'s of the
 definitions `ref` flattens it to, in any order `D` that defines each
 name before it is used. `bad` holds of the names the flattening gives
@@ -439,27 +482,8 @@ theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} 
     (hsf : M.Solvable (κ ++ M.preludeScope) D)
     (e : Expr) (he : ∀ y, Mentions y e → ¬ bad y) :
     M.modSem mods (k + 1) m κ e = M.sem κ D e := by
-  have hw : M.modSem mods (k + 1) m κ e = M.sem κ (extFlat mods k m ++ (units m).flatMap (unitDefs mods k)) e := by
-    unfold modSem sem
-    rw [List.append_assoc, defined_units, scopeOf_append]
-    have hne := (List.nodup_append.1 (List.map_append ▸ hnw)).1
-    exact den_agree e fun y hy =>
-      units_agree (units m) _ _ (fun z _ => (ext_lookup hpe hse hne z).symm)
-        (fun pre u post h => by rw [← scopeOf_append]; exact hu pre u post h) y (he y hy)
-  rw [hw]
-  refine sem_reorder hnw hnd (fun q => (?_ : _ ↔ _).trans (hD q).symm) hlw hlf hsw hsf e
-  have hnu := (List.nodup_append.1 (List.map_append ▸ hnw)).2.1
-  rw [flatten_parts hpe hmc hfl, flatMap_congr' fun i hi => inst_kept ha hnu i hi,
-    List.append_assoc, List.mem_append, List.mem_append, List.mem_append,
-    List.mem_flatMap, List.mem_flatMap]
-  refine or_congr Iff.rfl ?_
-  constructor
-  · rintro ⟨u, hu', hq⟩
-    rcases (mem_units ha u).1 hu' with ⟨q', hq', rfl⟩ | ⟨i, hi, rfl⟩
-    · simp only [unitDefs, List.mem_singleton] at hq; subst hq; exact .inr hq'
-    · exact .inl ⟨i, hi, hq⟩
-  · rintro (⟨i, hi, hq⟩ | hq)
-    · exact ⟨.inr i, (mem_units ha _).2 (.inr ⟨i, hi, rfl⟩), hq⟩
-    · exact ⟨.inl q, (mem_units ha _).2 (.inl ⟨q, hq, rfl⟩), by simp [unitDefs]⟩
+  unfold modSem sem
+  rw [List.append_assoc]
+  exact den_agree e fun y hy => flatten_agree bad hfl hpe hse hmc ha hu hnw D hD hnd hlw hlf hsw hsf y (he y hy)
 
 end Ref.Spec.Model

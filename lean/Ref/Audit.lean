@@ -253,5 +253,7 @@ namespace Ref
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.instOk?_sound
 #assert_axioms Spec.Model.written_invariant_holds Spec.Model.written_invariant_violated
 #assert_axioms Spec.Model.written_deadlock_reached Spec.Model.written_deadlock_free
+#assert_axioms Spec.Model.written_property_holds Spec.Model.written_property_holds_model
+#assert_axioms Spec.Model.written_property_violated_model
 
 end Ref

@@ -1058,11 +1058,13 @@ What the proofs rest on but do not cover, each checked another way:
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude
   (`flatOk?_sound`). `ref proof` runs it on each invariant and each
-  expression of the model: where it holds, an invariant's or
-  deadlock's line says `proved as written`, and its theorem is of the
-  module as written (`written_invariant_holds`, `written_deadlock_free`
-  and the others of `Ref/Spec/Written.lean`); elsewhere, and for
-  properties, its theorems are of the flattened module. Flattening other instances (with
+  expression of the model, and of each atom of a property and its
+  fairness (`flatOk?_in`, with the values a quantifier binds above):
+  where it holds, the line says `proved as written`, and its theorem
+  is of the module as written (`written_invariant_holds`,
+  `written_property_holds_model` and the others of
+  `Ref/Spec/Written.lean`); elsewhere its theorems are of the
+  flattened module. Flattening other instances (with
   parameters, of modules that instantiate, operator constants,
   `ENABLED`), a module that extends one with instances, and `LOCAL`
   is not yet proved to keep it:
