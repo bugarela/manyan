@@ -859,12 +859,13 @@ function on `1..n` binds its values, as the tuple it equals, as TLC binds
 them in a filter; there TLC fails, "Argument mismatch in operator
 application". `\A`, `\E`, `CHOOSE` and a filter over `<<a, b>> \in S`
 range over the pairs of `S` (Specifying Systems 16.1): a tuple of
-another length or a record is left out, where TLC fails but for a filter
-it computes at once. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |->
+another length or a record of other than two fields is left out, where
+TLC fails but for a filter it computes at once. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |->
 e]` such an element leaves `a` and `b` unspecified, and an `e` that names
 neither has its value; TLC fails, "which does not match its formal
-parameter". An element that is no function (a number, a string, a set)
-is TLC's error, as TLA+ does not say whether it is a pair.
+parameter". An element that is no function (a number, a string, a set),
+or a record of two fields, is TLC's error, as TLA+ does not say whether
+it is a pair (whether a string is a number).
 
 Known gaps, not decisions, each to be closed:
 

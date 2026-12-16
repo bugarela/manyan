@@ -1285,8 +1285,15 @@ static int fcn_is_tuple(Value *f) {
    (Specifying Systems 16.1): 1 v is an n-tuple; 0 a function that is not,
    which \A, \E, CHOOSE and a filter leave out, and where a map or a
    function leaves the names unspecified; -1 a value of which TLA+ leaves
-   it open, TLC's error. */
-static int tuple_fits(Value *v, int n) { return is_fcn(v) ? fcn_is_tuple(v) && v->n == n : -1; }
+   it open, TLC's error: no function, or one of n keys not all numbers, as
+   TLA+ does not say whether a string is a number. */
+static int tuple_fits(Value *v, int n) {
+    if (!is_fcn(v)) return -1;
+    if (fcn_is_tuple(v)) return v->n == n;
+    if (v->n != n) return 0;
+    for (int i = 0; i < v->n; i++) if (v->u.fcn.keys[i]->kind != V_INT) return -1;
+    return 0;
+}
 
 static int fcn_is_record(Value *f) {
     if (f->kind != V_FCN || f->n == 0) return 0;
