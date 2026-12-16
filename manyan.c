@@ -19937,6 +19937,7 @@ static int fast_refs(Expr *e, FEnv *env, FEnv **out, int n) {
     }
     for (int i = 0; i < e->n; i++) n = fast_refs(e->args[i], env, out, n);
     for (int i = 0; i < e->nb; i++) n = fast_refs(e->bounds[i].set, env, out, n);
+    if (e->kind == X_LAMBDA) n = fast_refs(e->def->body, env, out, n);
     if (e->kind == X_LET)
         for (int i = 0; i < e->ndefs; i++) {
             n = fast_refs(e->defs[i]->body, env, out, n);
@@ -20024,7 +20025,7 @@ static int fast_level(Expr *e) {
         if (l && vars > l) l = vars;
         break;
     }
-    case K_CALL: case X_OPREF: {
+    case K_CALL: case X_OPREF: case X_LAMBDA: {
         Def *d = e->def;
         if (!d) return 2;
         if (d->replacement) d = d->replacement;
@@ -20072,6 +20073,11 @@ static int gen_level(Expr *e, FEnv *env) {
         break;
     case K_DECL: l = fast_level(e); break;
     case X_LET: return 2;
+    case X_LAMBDA: {   /* its body, its parameters bound to values */
+        FEnv p[e->def->nparams];
+        for (int i = 0; i < e->def->nparams; i++) p[i] = (FEnv){.d = e->def->params[i], .next = env}, env = &p[i];
+        return gen_level(e->def->body, env);
+    }
     default: break;
     }
     for (int i = 0; i < e->nb && l < 2; i++) { int x = gen_level(e->bounds[i].set, env); if (x > l) l = x; }
@@ -20107,6 +20113,13 @@ static int fast_names(Expr *e) {
             if (nnames_bound == 64) { nnames_bound = outer; return 1; }
             names_bound[nnames_bound++] = e->bounds[i].defs[k];
         }
+    if (e->kind == X_LAMBDA) {
+        for (int k = 0; k < e->def->nparams; k++) {
+            if (nnames_bound == 64) { nnames_bound = outer; return 1; }
+            names_bound[nnames_bound++] = e->def->params[k];
+        }
+        r = fast_names(e->def->body);
+    }
     for (int i = 0; i < e->n && !r; i++) r = fast_names(e->args[i]);
     if (e->kind == X_LET)
         for (int i = 0; i < e->ndefs && !r; i++) r = fast_names(e->defs[i]->body);
