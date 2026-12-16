@@ -179,8 +179,13 @@ static _Noreturn void stop(int status) {
 typedef union Block { struct { union Block *prev, *next; } link; max_align_t align; } Block;
 static Block blocks = {{&blocks, &blocks}};
 
+static _Noreturn void out_of_memory(void) {
+    fputs("manyan: out of memory\n", stderr);
+    stop(MANYAN_ERROR);
+}
+
 static void *linked(Block *b, int tracked) {
-    if (!b) { fputs("manyan: out of memory\n", stderr); stop(MANYAN_ERROR); }
+    if (!b) out_of_memory();
     b->link.prev = b->link.next = NULL;
     if (tracked) {
         b->link.prev = &blocks, b->link.next = blocks.link.next;
@@ -270,7 +275,7 @@ static void free_check(void) {
 
 /* A fresh chunk at the head of the arena, for n bytes (rounded). */
 static __attribute__((cold, noinline)) Chunk *chunk_for(size_t n) {
-    if (n > SIZE_MAX - sizeof(Chunk) - 7) linked(NULL, 0);
+    if (n > SIZE_MAX - sizeof(Chunk) - 7) out_of_memory();
     Chunk *c = arena->head;
     size_t size = n > 1 << 20 ? n : 1 << 20;
     Chunk *fresh = size == 1 << 20 && arena->spare ? arena->spare : xmalloc(sizeof(Chunk) + size);
@@ -283,7 +288,10 @@ static __attribute__((cold, noinline)) Chunk *chunk_for(size_t n) {
 static inline void *alloc_raw(size_t n) {
     Chunk *c = arena->head;
     size_t r = (n + 7) & ~(size_t)7;
-    if (__builtin_expect(!c || n > SIZE_MAX - 8 || r > c->size - c->used, 0)) c = chunk_for(n > SIZE_MAX - 8 ? n : r);
+    if (__builtin_expect(!c || n > SIZE_MAX - 8 || r > c->size - c->used, 0)) {
+        c = chunk_for(n > SIZE_MAX - 8 ? n : r);
+        if (n > SIZE_MAX - 8) __builtin_unreachable();   /* chunk_for stops first */
+    }
     void *p = c->data + c->used;
     c->used += r;
     return p;
@@ -12670,7 +12678,7 @@ static int cup_member(Value *v, Expr *e, Ctx c) {
 
 static __attribute__((noinline)) Value *ev_in(Expr *e, Ctx c) {
     Expr *x = e->args[0];
-    Value *v, *s, *xs[4];
+    Value *v = NULL, *s = NULL, *xs[4];   /* in >= 0 where they are not set */
     int in = -1;
     if (e->args[1]->kind == X_SETENUM) {
         in = literal_member(eval(x, c), e->args[1], c);
