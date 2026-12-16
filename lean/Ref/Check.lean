@@ -409,9 +409,9 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
   -- The instance's parameters, passed on under names no module uses.
   let fresh := (List.range i.params.length).map (s!"#{p}{·}")   -- apart from those of instances in `N`
   let pre := fresh.map Expr.name
-  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module
+  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module, of an operator constant `Op`
   let named (x : String) : Option String :=
-    if !declared.contains x then none else match (i.substs.lookup x).getD (.name x) with
+    if !declared.contains x || (n.arities.lookup x).getD 0 == 0 then none else match (i.substs.lookup x).getD (.name x) with
       | .name y => if i.params.contains y then none else some y
       | _ => none
   let f (x : String) : Option (Option (List Expr) → Expr) :=

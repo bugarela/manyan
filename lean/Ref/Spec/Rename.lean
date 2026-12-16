@@ -59,16 +59,16 @@ theorem Untouched.mono {r : _root_.String → Option _root_.String} {S T : List 
 `r` does not rename looked up alike; one it renames, its image in `ρ`
 as it in `ρ'`, defined there. -/
 def Ren (r : _root_.String → Option _root_.String) (ρ ρ' : Scope U) : Prop :=
-  (∀ x, r x = none → ρ.lookup x = ρ'.lookup x) ∧
+  (∀ x, r x = none → (∀ y, r y ≠ some x) → ρ.lookup x = ρ'.lookup x) ∧
   ∀ x x', r x = some x' → ρ.lookup x' = ρ'.lookup x ∧ (ρ.lookup x').isSome
 
 /-- Names bound alike, none renamed nor an image. -/
 theorem Ren.push {r : _root_.String → Option _root_.String} {ρ ρ' : Scope U} (h : Ren r ρ ρ') (l : Scope U)
     (hl : Untouched r (l.map (·.1))) : Ren r (l ++ ρ) (l ++ ρ') := by
-  refine ⟨fun x hx => ?_, fun x x' hr => ?_⟩
+  refine ⟨fun x hx hi => ?_, fun x x' hr => ?_⟩
   · by_cases hm : x ∈ l.map (·.1)
     · rw [lookup_app_mem hm, lookup_app_mem hm]
-    · rw [lookup_app_not hm, lookup_app_not hm]; exact h.1 x hx
+    · rw [lookup_app_not hm, lookup_app_not hm]; exact h.1 x hx hi
   · have hm : x ∉ l.map (·.1) := fun h' => by rw [hl.1 x h'] at hr; cases hr
     rw [lookup_app_not (hl.2 x x' hr), lookup_app_not hm]
     exact h.2 x x' hr
@@ -92,10 +92,10 @@ theorem rename_op {r : _root_.String → Option _root_.String} {B : List _root_.
   · simp [hx, hB o hx]
   · cases h : r o <;> simp [hx, renamer, h]
 
-theorem Ren.lookup {r : _root_.String → Option _root_.String} {ρ ρ' : Scope U} (h : Ren r ρ ρ') (x : _root_.String) :
-    ρ.lookup ((r x).getD x) = ρ'.lookup x := by
+theorem Ren.lookup {r : _root_.String → Option _root_.String} {ρ ρ' : Scope U} (h : Ren r ρ ρ') {x : _root_.String}
+    (hi : ∀ y, r y ≠ some x) : ρ.lookup ((r x).getD x) = ρ'.lookup x := by
   cases hr : r x with
-  | none => exact h.1 x hr
+  | none => exact h.1 x hr hi
   | some x' => exact (h.2 x x' hr).1
 
 theorem denArgs_map {ρ ρ' : Scope U} (g : Expr → Expr) : ∀ args : List Expr,
@@ -155,11 +155,12 @@ each image defined and meaning what the name it renames does: `e`
 renamed means what `e` does. -/
 theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched r ["@", "$self", "$any", "SelectSeq"]) :
     ∀ (e : Expr) {ρ ρ' : Scope U} {B : List _root_.String}, Ren r ρ ρ' → (∀ x ∈ B, r x = none) →
-      Untouched r e.binders → M.den ρ (e.rename (renamer r) B) = M.den ρ' e
-  | .bool _, _, _, _, _, _, _ | .int _, _, _, _, _, _, _ | .str _, _, _, _, _, _, _ => by rw [Expr.rename] <;> first | rfl | simp
-  | .lambda .., _, _, _, _, _, _ => by rw [Expr.rename, den, den]
-  | .name x, ρ, ρ', B, h, hB, _ => by
-    rw [rename_name hB, den, den, h.lookup x]
+      Untouched r e.binders → (∀ x, Mentions x e → ∀ y, r y ≠ some x) →
+      M.den ρ (e.rename (renamer r) B) = M.den ρ' e
+  | .bool _, _, _, _, _, _, _, _ | .int _, _, _, _, _, _, _, _ | .str _, _, _, _, _, _, _, _ => by rw [Expr.rename] <;> first | rfl | simp
+  | .lambda .., _, _, _, _, _, _, _ => by rw [Expr.rename, den, den]
+  | .name x, ρ, ρ', B, h, hB, _, hI => by
+    rw [rename_name hB, den, den, h.lookup (hI x .name)]
     cases hr : r x with
     | none => rfl
     | some x' =>
@@ -169,13 +170,13 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
       cases hl : ρ.lookup x' with
       | none => rw [hl] at hs; cases hs
       | some μ => cases μ <;> rfl
-  | .op o args, ρ, ρ', B, h, hB, hU => by
+  | .op o args, ρ, ρ', B, h, hB, hU, hI => by
     have hU' : ∀ a ∈ args, Untouched r a.binders := fun a ha =>
       hU.mono fun y hy => by rw [Expr.binders]; exact List.mem_flatMap.2 ⟨a, ha, hy⟩
     have IH : ∀ a ∈ args, M.den ρ (a.rename (renamer r) B) = M.den ρ' a := fun a ha =>
       have := List.sizeOf_lt_of_mem ha
-      den_rename hc a h hB (hU' a ha)
-    rw [rename_op hB, den, den, h.lookup o]
+      den_rename hc a h hB (hU' a ha) fun x hx => hI x (.arg ha hx)
+    rw [rename_op hB, den, den, h.lookup (hI o .op)]
     cases hl : ρ'.lookup o with
     | none =>
       have ho : (r o).getD o = o := by
@@ -190,7 +191,7 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
       | exp e => simp only [List.isEmpty_map]
       | op f =>
         dsimp only
-        rw [denArgs_map _ args IH (fun a _ x hx => ⟨_, by rw [hx, rename_name hB], h.lookup x⟩)
+        rw [denArgs_map _ args IH (fun a ha x hx => ⟨_, by rw [hx, rename_name hB], h.lookup (hI x (.arg ha (hx ▸ .name)))⟩)
           (fun a ha ps b hx => by
             subst hx
             refine ⟨b.rename (renamer r) (ps ++ B), by rw [Expr.rename], fun es => ?_⟩
@@ -199,32 +200,37 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
             have hUl := hU' _ ha
             rw [Expr.binders] at hUl
             refine den_rename hc b (h.push _ (hUl.mono fun y hy => ?_)) (fun x hx => ?_) (hUl.mono fun y hy => ?_)
+              fun x hx => hI x (.arg ha (.lamBody hx))
             · exact List.mem_append_left _ (keys_zip hy)
             · rcases List.mem_append.1 hx with hx | hx
               · exact hUl.1 x (List.mem_append_left _ hx)
               · exact hB x hx
             · exact List.mem_append_right _ hy)
           fun a _ => rename_shape hB a]
-  | .bind b y s body, ρ, ρ', B, h, hB, hU => by
+  | .bind b y s body, ρ, ρ', B, h, hB, hU, hI => by
     have hb : (Expr.bind b y s body).binders = y :: s.binders ++ body.binders := by rw [Expr.binders]
     rw [hb] at hU
     have hy : r y = none := hU.1 y (.head _)
     have hy' : ∀ x x', r x = some x' → x' ≠ y := fun x x' hr he => hU.2 x x' hr (he ▸ .head _)
-    have hS := den_rename hc s h hB (hU.mono fun z hz => by simp [hz])
+    have hS := den_rename hc s h hB (hU.mono fun z hz => by simp [hz]) fun x hx => hI x (.bindSet hx)
     have hB' : ∀ x ∈ y :: B, r x = none := fun x hx => by
       rcases List.mem_cons.1 hx with rfl | hx
       · exact hy
       · exact hB x hx
     have hUb : Untouched r body.binders := hU.mono fun z hz => by simp [hz]
+    have hIb : ∀ x, Mentions x body → ∀ z, r z ≠ some x := fun x hx z hz => by
+      by_cases hxy : x = y
+      · exact hy' z x hz hxy
+      · exact hI x (.bindBody hxy hx) z hz
     have hBd : ∀ u : U, M.den ((y, .exp fun _ => u) :: ρ) (body.rename (renamer r) (y :: B)) =
         M.den ((y, .exp fun _ => u) :: ρ') body := fun u =>
-      den_rename hc body (h.cons y _ hy hy') hB' hUb
+      den_rename hc body (h.cons y _ hy hy') hB' hUb hIb
     have hself : r "$self" = none := hc.1 _ (by simp)
     have hself' : ∀ x x', r x = some x' → x' ≠ "$self" := fun x x' hr he => hc.2 x x' hr (by simp [he])
     have hR : ∀ F u : U, M.den ((y, .exp fun _ => u) :: ("$self", .exp fun _ => F) :: ρ) (body.rename (renamer r) (y :: B)) =
         M.den ((y, .exp fun _ => u) :: ("$self", .exp fun _ => F) :: ρ') body := fun F u =>
-      den_rename hc body ((h.cons "$self" _ hself hself').cons y _ hy hy') hB' hUb
-    have hsel : ρ.lookup "SelectSeq" = ρ'.lookup "SelectSeq" := h.1 _ (hc.1 _ (by simp))
+      den_rename hc body ((h.cons "$self" _ hself hself').cons y _ hy hy') hB' hUb hIb
+    have hsel : ρ.lookup "SelectSeq" = ρ'.lookup "SelectSeq" := h.1 _ (hc.1 _ (by simp)) fun z hz => hc.2 z _ hz (by simp)
     rw [Expr.rename]
     cases b
     case select => rw [den, den]; simp only [hS, hBd, hsel]
@@ -246,29 +252,31 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
             rw [hr, Option.getD_some] at hz
             exact hc.2 z z' hr (by rw [← hz]; simp)
         rw [den, den] <;> first | exact hs | exact hs' | simp only [hS, hBd, hR]
-  | .record fs, ρ, ρ', B, h, hB, hU => by
+  | .record fs, ρ, ρ', B, h, hB, hU, hI => by
     have hF : (fs.map fun ke => (ke.1, ke.2.rename (renamer r) B)).map (M.den ρ ·.2) = fs.map (M.den ρ' ·.2) := by
       rw [List.map_map]
       exact List.map_congr_left fun (fe : _root_.String × Expr) hfe =>
         have : sizeOf fe.2 < sizeOf fe := by cases fe; simp; omega
         have := List.sizeOf_lt_of_mem hfe
         den_rename hc fe.2 h hB (hU.mono fun z hz => by rw [Expr.binders]; exact List.mem_flatMap.2 ⟨fe, hfe, hz⟩)
+          fun x hx => hI x (.field hfe hx)
     rw [Expr.rename, den, den, denFields_eq, denFields_eq, hF, List.map_map]
     rfl
-  | .recordSet fs, ρ, ρ', B, h, hB, hU => by
+  | .recordSet fs, ρ, ρ', B, h, hB, hU, hI => by
     have hF : (fs.map fun ke => (ke.1, ke.2.rename (renamer r) B)).map (M.den ρ ·.2) = fs.map (M.den ρ' ·.2) := by
       rw [List.map_map]
       exact List.map_congr_left fun (fe : _root_.String × Expr) hfe =>
         have : sizeOf fe.2 < sizeOf fe := by cases fe; simp; omega
         have := List.sizeOf_lt_of_mem hfe
         den_rename hc fe.2 h hB (hU.mono fun z hz => by rw [Expr.binders]; exact List.mem_flatMap.2 ⟨fe, hfe, hz⟩)
+          fun x hx => hI x (.fieldSet hfe hx)
     rw [Expr.rename, den, den, denFields_eq, denFields_eq, hF, List.map_map]
     rfl
-  | .except f us, ρ, ρ', B, h, hB, hU => by
+  | .except f us, ρ, ρ', B, h, hB, hU, hI => by
     have hb : (Expr.except f us).binders = f.binders ++ us.flatMap fun u => u.1.flatMap (fun k => k.binders) ++ u.2.binders := by
       rw [Expr.binders]
     rw [hb] at hU
-    have hf := den_rename hc f h hB (hU.mono fun z hz => List.mem_append_left _ hz)
+    have hf := den_rename hc f h hB (hU.mono fun z hz => List.mem_append_left _ hz) fun x hx => hI x (.exceptFcn hx)
     have hat : r "@" = none := hc.1 _ (by simp)
     have hat' : ∀ x x', r x = some x' → x' ≠ "@" := fun x x' hr he => hc.2 x x' hr (by simp [he])
     have hUs : ((us.map fun u => (u.1.map (·.rename (renamer r) B), u.2.rename (renamer r) B)).map fun q =>
@@ -285,14 +293,15 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
       have hK : ∀ k ∈ q.1, M.den ρ (k.rename (renamer r) B) = M.den ρ' k := fun k hk =>
         have h4 := List.sizeOf_lt_of_mem hk
         den_rename hc k h hB (hU.mono fun z hz =>
-          hq' z (List.mem_append_left _ (List.mem_flatMap.2 ⟨k, hk, hz⟩)))
+          hq' z (List.mem_append_left _ (List.mem_flatMap.2 ⟨k, hk, hz⟩))) fun x hx => hI x (.exceptKey hq hk hx)
       simp only [Function.comp, List.map_map]
       congr 1
       · exact List.map_congr_left hK
       · funext old
         exact den_rename hc q.2 (h.cons "@" _ hat hat') hB (hU.mono fun z hz => hq' z (List.mem_append_right _ hz))
+          fun x hx => hI x (.exceptVal hq hx)
     rw [Expr.rename, den, den, denUpdates_eq, denUpdates_eq, hUs, hf]
-  | .letIn x ps d body, ρ, ρ', B, h, hB, hU => by
+  | .letIn x ps d body, ρ, ρ', B, h, hB, hU, hI => by
     have hb : (Expr.letIn x ps d body).binders = x :: ps ++ d.binders ++ body.binders := by rw [Expr.binders]
     rw [hb] at hU
     have hx : r x = none := hU.1 x (.head _)
@@ -308,19 +317,24 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
     have hUd : Untouched r d.binders := hU.mono fun z hz => by simp [hz]
     have hUb : Untouched r body.binders := hU.mono fun z hz => by simp [hz]
     have hUp : Untouched r ps := hU.mono fun z hz => by simp [hz]
+    have hId : ∀ z, Mentions z d → ∀ w, r w ≠ some z := fun z hz => hI z (.letDef hz)
+    have hIb : ∀ z, Mentions z body → ∀ w, r w ≠ some z := fun z hz w hw => by
+      by_cases hzx : z = x
+      · exact hx' w z hw hzx
+      · exact hI z (.letBody hzx hz) w hw
     have hdA : ∀ as, M.den (M.bindParams ps as ++ ρ) (d.rename (renamer r) (ps ++ B)) =
         M.den (M.bindParams ps as ++ ρ') d := fun as =>
-      den_rename hc d (h.push _ (hUp.mono fun y hy => keys_zip hy)) hBp hUd
+      den_rename hc d (h.push _ (hUp.mono fun y hy => keys_zip hy)) hBp hUd hId
     rw [Expr.rename, den, den]
     by_cases hp : ps.isEmpty
     · simp only [hp, if_true]
-      rw [den_rename hc d h hBp hUd]
-      exact den_rename hc body (h.cons x _ hx hx') hBx hUb
+      rw [den_rename hc d h hBp hUd hId]
+      exact den_rename hc body (h.cons x _ hx hx') hBx hUb hIb
     · simp only [hp, Bool.false_eq_true, if_false]
       rw [show (fun as => M.den (M.bindParams ps as ++ ρ) (d.rename (renamer r) (ps ++ B))) =
         fun as => M.den (M.bindParams ps as ++ ρ') d from funext hdA]
-      exact den_rename hc body (h.cons x _ hx hx') hBx hUb
-  | .case arms o, ρ, ρ', B, h, hB, hU => by
+      exact den_rename hc body (h.cons x _ hx hx') hBx hUb hIb
+  | .case arms o, ρ, ρ', B, h, hB, hU, hI => by
     have hb : (Expr.case arms o).binders = arms.flatMap (fun pa => pa.1.binders ++ pa.2.binders) ++
         (o.attach.map fun ⟨e, _⟩ => e.binders).getD [] := by rw [Expr.binders]
     rw [hb] at hU
@@ -335,8 +349,8 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
           (o.attach.map fun ⟨e, _⟩ => e.binders).getD [] :=
         fun z hz => List.mem_append_left _ (List.mem_flatMap.2 ⟨q, hq, hz⟩)
       simp only [Function.comp]
-      rw [den_rename hc q.1 h hB (hU.mono fun z hz => hq' z (List.mem_append_left _ hz)),
-        den_rename hc q.2 h hB (hU.mono fun z hz => hq' z (List.mem_append_right _ hz))]
+      rw [den_rename hc q.1 h hB (hU.mono fun z hz => hq' z (List.mem_append_left _ hz)) (fun z hz => hI z (.guard hq hz)),
+        den_rename hc q.2 h hB (hU.mono fun z hz => hq' z (List.mem_append_right _ hz)) (fun z hz => hI z (.arm hq hz))]
     cases ho0 : o with
     | none =>
       rw [Expr.rename]
@@ -346,6 +360,7 @@ theorem den_rename {r : _root_.String → Option _root_.String} (hc : Untouched 
       rw [Expr.rename]
       simp only [Option.attach_some, Option.map_some]
       have ho := den_rename hc o h hB (hU.mono fun z hz => List.mem_append_right _ (by subst ho0; simpa using hz))
+        fun z hz => hI z (by subst ho0; exact .other hz)
       rw [den, den, denArms_eq, denArms_eq, hA, ho]
 termination_by e => sizeOf e
 decreasing_by all_goals (subst_vars; simp_wf; omega)
