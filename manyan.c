@@ -30979,7 +30979,7 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
     Buf b = {0};
     int deep = eval_depth >= 5000 || stack_low();
     if (deep) decided = INT_MIN;
-    switch (deep ? -1 : e->kind) {
+    switch (deep || e->label ? -1 : e->kind) {   /* TLC's split sees through no label */
     case X_BOOL:   /* as TLC, a part it finds TRUE is dropped, FALSE an error */
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
         return;
