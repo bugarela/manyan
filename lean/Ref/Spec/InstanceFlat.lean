@@ -462,11 +462,6 @@ theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp : _root_.St
       rw [hF0 y fun h => hy1 (by
         obtain ⟨c, hc, e⟩ := List.mem_map.1 h; exact List.mem_map.2 ⟨c, (List.mem_filter.1 hc).1, e⟩), hy2]
 
-omit M in
-theorem foldl_same {α β} {f : α → β → α} : ∀ {l : List β} {a : α}, (∀ a, ∀ x ∈ l, f a x = a) → l.foldl f a = a
-  | [], _, _ => rfl
-  | x :: l, a, h => by rw [List.foldl_cons, h a x (.head _), foldl_same fun a y hy => h a y (.tail _ hy)]
-
 variable (M) in
 /-- What an instance `i` of `N` adds where `ρ` is in scope: each name
 `N` exports, `x`, as `I!x`. -/
@@ -653,15 +648,5 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     refine ⟨fun h => hy ?_, fun h => hx ?_⟩
     · obtain ⟨c, hc, e⟩ := List.mem_map.1 h; exact List.mem_map.2 ⟨c, hc, e⟩
     · obtain ⟨q, hq, e⟩ := List.mem_map.1 h; exact ⟨q.1, List.mem_map.2 ⟨q, hq, rfl⟩, e.symm⟩
-
-omit M in
-theorem forIn_same {ε σ} {xs : List _root_.String} {body : _root_.String → σ → Except ε (ForInStep σ)}
-    (hb : ∀ x ∈ xs, ∀ s, body x s = .ok (.yield s)) : ∀ {s out}, forIn xs s body = .ok out → out = s := by
-  induction xs with
-  | nil => intro s out h; cases h; rfl
-  | cons x xs ih =>
-    intro s out h
-    rw [List.forIn_cons, hb x (.head _) s] at h
-    exact ih (fun y hy => hb y (.tail _ hy)) h
 
 end Ref.Spec.Model
