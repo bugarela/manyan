@@ -102,12 +102,12 @@ LetInstance
 invariant Inv proved
 deadlock proved
 Assumes
-assumption 1 proved
-assumption 2 proved
-assumption 3 proved
-assumption 4 proved
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
 AssumeFalse
-assumption 1 proved
+assumption 1 proved as written
 deadlock proved as written
 FunDef
 invariant Inv proved as written
@@ -132,7 +132,7 @@ deadlock proved as written
 UnboundKept
 deadlock proved as written
 AssumeNamedFalse
-assumption 1 proved
+assumption 1 proved as written
 deadlock proved as written
 Keeps
 deadlock proved as written
@@ -151,10 +151,10 @@ assumption 3 proved where its recursive operators have solutions
 assumption 4 proved where its recursive operators have solutions
 assumption 5 proved where its recursive operators have solutions
 Unnamed
-assumption 1 proved
-assumption 2 proved
-assumption 3 proved
-assumption 4 proved
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
 LetCapture
 assumption 1 proved
 assumption 2 proved
@@ -172,9 +172,9 @@ assumption 4 proved
 assumption 5 proved
 assumption 6 proved
 Theorems
-assumption 1 proved
-assumption 2 proved
-assumption 3 proved
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
 LetImplicit
 assumption 1 proved
 assumption 2 proved
@@ -184,8 +184,8 @@ not proved: Parity, which mentions ev$LetRecursive$2 defined after it is not of 
 CfgNames
 not proved: an operator the configuration defines by rows is not of the fragment
 Deep
-assumption 1 proved where its recursive operators have solutions
-assumption 2 proved where its recursive operators have solutions
+assumption 1 proved as written where its recursive operators have solutions
+assumption 2 proved as written where its recursive operators have solutions
 SubstConst
 not proved: the substitution D <- K is not of the fragment
 Unbounded
@@ -216,7 +216,7 @@ assumption 4 not proved: [j \in Nat |-> i + j] is not of the fragment
 assumption 5 not proved: [j \in Nat |-> i + j] is not of the fragment
 assumption 6 not proved: fact is not of the fragment
 assumption 7 not proved: [i \in Int, j \in Int |-> i + j] is not of the fragment
-assumption 8 proved
+assumption 8 proved as written
 ConstSub
 property P proved as written
 property Q proved as written
@@ -327,8 +327,8 @@ FunSetDom
 invariant TypeOK proved as written
 invariant Some proved as written
 AssumeOnlyFalse
-assumption 1 proved
-assumption 2 proved
+assumption 1 proved as written
+assumption 2 proved as written
 InstConst
 invariant Small proved
 PropOut
@@ -354,8 +354,8 @@ RecFcnNext
 invariant Small proved as written
 deadlock proved as written
 ModelApart
-assumption 1 proved
-assumption 2 proved
+assumption 1 proved as written
+assumption 2 proved as written
 invariant TypeOK proved as written
 deadlock proved as written
 Cycle

@@ -42,11 +42,6 @@ def writtenSys (M : Model U) (ι : _root_.String → U) (Γ : List (_root_.Strin
   step s t := ∀ e, (e, ([] : Env)) ∈ md.box →
     M.holds (M.modSem mods (mods.length + 1) m (M.constScope ι Γ) e (M.moment ι s t))
 
-/-- The expressions `modelInit` and `modelStep` read of `md`. -/
-def modelExprs (md : Ref.Model) : List Expr :=
-  md.init.filterMap (fun | .atom (e, _) _ => some e | _ => none) ++ md.box.map (·.1) ++ md.constraints ++
-    md.actionConstraints
-
 theorem init_mem {md : Ref.Model} {e pos} (h : Ltl.atom (e, ([] : Env)) pos ∈ md.init) : e ∈ modelExprs md :=
   by simp only [modelExprs, List.mem_append]; exact .inl (.inl (.inl (List.mem_filterMap.2 ⟨_, h, rfl⟩)))
 
@@ -282,15 +277,6 @@ noncomputable def writtenAtom (M : Model U) (ι : _root_.String → U) (κ : Sco
     | none => writtenIn M ι κ mods m ρ e
   | _ => writtenIn M ι κ mods m ρ e
 
-/-- The expressions `atomIn` reads of an atom `e`: `e`, and of an
-`ENABLED` an instance marks, its twin and the names it binds. -/
-def atomExprs (e : Expr) : List Expr :=
-  e :: match e with
-  | .op "ENABLED" [y] => match enabledMarks y with
-    | some (xs, t) => t :: xs.map fun p => .name p.2
-    | none => []
-  | _ => []
-
 /-- Where `flatOk?` holds of what an atom reads, it means in the module as
 written what it means in the flattened definitions `D`. -/
 theorem writtenAtom_eq {U : Type _} {M : Model U} {mods : List Module} {m fm : Module}
@@ -438,14 +424,36 @@ theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module
   exact ⟨(written_init key).2 h1, fun i => (written_step key).2 (h2 i),
     (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq hfl hsw hsf h.2.2])).2 h3⟩
 
-/-- Whether the theorems above apply to `md`, a model of module `m` of
-`mods`, of the definitions `D` over constants `Γ`, and the expressions
-`es` a verdict reads besides the model's (`atomExprs` of each): its
-invariant, next-state action, or the atoms of its property and fairness. -/
-def asWritten (mods : List Module) (m : Module) (md : Ref.Model) (D : List (_root_.String × List _root_.String × Expr))
+universe u in
+/-- `model_assume_holds` of the module as written: where ref evaluates an
+assumption of the fragment, and `flatOk?` holds of it, it means in the
+module as written (`modSem`) what ref says it is, in every model of
+TLAPS's axioms where the constants are as ref has them. -/
+theorem written_assume_holds {mods : List Module} {m₀ fm m : Module} {cfg : Config}
+    (hfl : flattenParts mods m₀ [] (mods.length + 1) = .ok fm) (h3 : cfg.rows = [])
+    (hsub : cfg.allSubsts.all (fun p => !decide (p.2 ∈ cfg.allConsts.map (·.1)) && decide (p.2 ∈ m.defs.map (·.1))) = true)
+    {w : World} (hw : mkWorld m cfg = .ok w) {order S Rs : List _root_.String}
+    (hord : (substDefs cfg.allSubsts m.defs ++ m.defs).all
+      (fun q => decide (q.1 ∈ order) || decide (q.1 ∈ cfg.allConsts.map (·.1))) = true)
+    (hok : modOk? θ (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) m.vars S Rs = true)
+    {a : Expr} (ha : core? θ (opsOf (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) S) Rs a = true)
+    {n : _root_.Nat} {b : Bool} (ev : ((tie Oracle.exec w n).ev .empty [] a >>= asBool) = .ok b)
+    (hwa : flatOk? mods mods.length m₀ fm (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) ((constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)) a = true) :
+    ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (writtenDefs mods m₀) →
+      M.Solvable (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length) ++ M.preludeScope) (reorder (substDefs cfg.allSubsts m.defs ++ m.defs) order) →
+      (M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length)) a (M.moment ι [] [])) ↔ b = true) := by
+  intro V M hM ι hι hsw hsf
+  rw [flatOk?_sound hfl hwa hsw hsf]
+  exact model_assume_holds h3 hsub hw hord hok ha ev V M hM ι hι hsf
+
+/-- Whether `flatOk?` holds of each of `es`, in module `m` of `mods`, of
+the definitions `D` over constants `Γ`: where a verdict reads only
+these, the theorems above say it of the module as written. -/
+def asWritten (mods : List Module) (m : Module) (D : List (_root_.String × List _root_.String × Expr))
     (Γ : List _root_.String) (es : List Expr) : Bool :=
   match flattenParts mods m [] (mods.length + 1) with
-  | .ok fm => (es.flatMap atomExprs ++ modelExprs md).all (flatOk? mods mods.length m fm D Γ)
+  | .ok fm => es.all (flatOk? mods mods.length m fm D Γ)
   | .error _ => false
 
 end Ref.Spec.Model

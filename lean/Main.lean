@@ -373,10 +373,10 @@ def proof (args : List String) : IO UInt32 := do
     let (m, cfg) ← checked mods m cfg
     let w ← mkWorld m cfg
     "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
-      pure (Spec.Model.assumeReport m cfg w) else do
+      pure (Spec.Model.assumeReport m cfg w (Spec.Model.asWritten mods m₀)) else do
     let md ← mkModel m cfg none
     match tText with
-    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀ md))
+    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀))
     | some t =>
       if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)) else
       let (trace, loopTo) ← traceOf md m cfg t
