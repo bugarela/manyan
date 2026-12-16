@@ -859,9 +859,20 @@ checks a property, Manyan splits it as TLC does.
 A tuple of names bound in `\E`, `\A` or `{e : <<a, b>> \in S}` to a
 function on `1..n` binds its values, as the tuple it equals, as TLC binds
 them in a filter; there TLC fails, "Argument mismatch in operator
-application".
+application". `\A`, `\E`, `CHOOSE` and a filter over `<<a, b>> \in S`
+range over the pairs of `S` (Specifying Systems 16.1): a tuple of
+another length or a record is left out, where TLC fails but for a filter
+it computes at once. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |->
+e]` such an element leaves `a` and `b` unspecified, and an `e` that names
+neither has its value; TLC fails, "which does not match its formal
+parameter". An element that is no function (a number, a string, a set)
+is TLC's error, as TLA+ does not say whether it is a pair.
 
 Known gaps, not decisions, each to be closed:
+
+- An `e` of `{e : <<a, b>> \in S}` or `[<<a, b>> \in S |-> e]` that names
+  `a` or `b` is TLC's error on an element that is no pair, even where it
+  does not evaluate them there (`IF FALSE THEN a ELSE 0`).
 
 - In a simulation, a temporal property's conditions print where Manyan
   evaluates them on the behavior's product, not each time TLC's

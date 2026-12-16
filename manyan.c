@@ -1282,6 +1282,13 @@ static int fcn_is_tuple(Value *f) {
     return 1;
 }
 
+/* Whether a tuple of n names fits v, as <<x1, ..., xn>> \in S binds them
+   (Specifying Systems 16.1): 1 v is an n-tuple; 0 a function that is not,
+   which \A, \E, CHOOSE and a filter leave out, and where a map or a
+   function leaves the names unspecified; -1 a value of which TLA+ leaves
+   it open, TLC's error. */
+static int tuple_fits(Value *v, int n) { return is_fcn(v) ? fcn_is_tuple(v) && v->n == n : -1; }
+
 static int fcn_is_record(Value *f) {
     if (f->kind != V_FCN || f->n == 0) return 0;
     for (int i = 0; i < f->n; i++)
@@ -11478,10 +11485,19 @@ static int bounds_reducible(Value *dom, int total) {
     return 1;
 }
 
+/* Whether body uses a name of tuple b: one left unspecified it must not. */
+static int tuple_names_used(Bound *b, Expr *body) {
+    for (int j = 0; j < b->n; j++) {
+        List seen = {0};
+        if (expr_uses(body, b->defs[j], &seen)) return 1;
+    }
+    return 0;
+}
+
 /* Binds the variables of the bounds to the parts of a domain element:
    0, or 2 if a part a tuple of names is bound to is not a tuple of as
    many, as TLC checks it; that part is *argno, as bind_arg has it. */
-static int bind_key(Bound *bs, int nb, Value *key, Env **env, int *argno) {
+static int bind_key(Bound *bs, int nb, Value *key, Expr *body, Env **env, int *argno) {
     int total = bounds_total(bs, nb), k = 0;
     *argno = total == 1 ? 0 : -1;
     for (int i = 0; i < nb; i++) {
@@ -11490,8 +11506,9 @@ static int bind_key(Bound *bs, int nb, Value *key, Env **env, int *argno) {
             Value *part = total == 1 ? key : key->u.fcn.vals[k];
             if (total > 1) *argno = k + 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            if (!is_fcn(part) || !fcn_is_tuple(part) || part->n != b->n) return 2;
-            for (int m = 0; m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
+            int fit = tuple_fits(part, b->n);
+            if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
+            for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
     }
     return 0;
@@ -11545,7 +11562,7 @@ static Value *mk_lambda(Value *dom, Expr *e, Def *d, Ctx c) {
 }
 
 static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where);
-static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *argno);
+static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **env, int *argno);
 static _Noreturn void lambda_outside(Value *f, Value *a, int why, int argno, Expr *where);
 
 static Value *lambda_body(Value *f, Value *a);
@@ -11604,7 +11621,7 @@ static Expr *lambda_bind(Value *f, Value *a, Ctx *c, Expr *where) {
     *c = (Ctx){f->u.l.env, f->u.l.inst};
     if (f->u.l.binder) return fcndef_bind(f->u.l.binder, a, c, where);
     Expr *e = f->u.l.expr;
-    int argno, why = bind_arg(e->bounds, e->nb, f->u.l.a, a, &c->env, &argno);
+    int argno, why = bind_arg(e->bounds, e->nb, f->u.l.a, a, e->args[0], &c->env, &argno);
     if (why) lambda_outside(f, a, why, argno, where);
     return e->args[0];
 }
@@ -12070,7 +12087,7 @@ static Value *bound_set(Bound *b, Ctx c) { return enumerate(bound_value(b, c)); 
    fastest; but where one is empty there is no binding, and the sets after
    it are not evaluated: a \in {}, b \in S binds nothing whatever S is,
    where TLC reports an error S has. */
-static int for_bindings(Bound *bs, int nb, Ctx c, BindFn fn, void *data) {
+static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *data) {
     if (nb == 1 && bs[0].n == 1 && !bs[0].tuple) {
         /* x \in S, the common case; an interval, as TLC, one by one, once
            TLC has its size. */
@@ -12106,11 +12123,13 @@ static int for_bindings(Bound *bs, int nb, Ctx c, BindFn fn, void *data) {
             Bound *b = owner[k];
             Value *v = sets[k]->u.set.elems[index[k]];
             if (!b->tuple) { env = mk_binding(b->defs[slot[k]], v, env); continue; }
-            if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
+            int fit = tuple_fits(v, b->n);
+            if (fit < 0 || (!fit && map && tuple_names_used(b, map)))
                 fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* where the pattern's first name is */
-            for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
+            if (!fit && !map) break;   /* not one of the n-tuples the quantifier ranges over */
+            for (int j = 0; fit && j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
         }
-        if (fn((Ctx){env, c.inst}, data)) return 1;
+        if (k == total && fn((Ctx){env, c.inst}, data)) return 1;
         for (k = 0; k < total && ++index[k] == sets[k]->n; k++) index[k] = 0;
         if (k == total) return 0;
     }
@@ -12166,9 +12185,9 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     Bound *b = &e->bounds[0];
     Env *env = s->u.l.env;
     if (b->tuple) {
-        int at_once = reducible(s->u.l.a);   /* a filter TLC computes at once leaves out a tuple of another length */
-        if (is_fcn(v) && fcn_is_tuple(v) && v->n != b->n && at_once) return FALSEV;
-        if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
+        int fit = tuple_fits(v, b->n), at_once = reducible(s->u.l.a);
+        if (!fit) return FALSEV;
+        if (fit < 0)
             fail_at(at_once ? e : NULL, "Attempted to check if the value:\n%s\nis an element of a set of %d-tuples.", pretty(v), b->n);
         for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
     } else {
@@ -12201,7 +12220,7 @@ static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where) {
         env = b ? b->ctx_env : c->env;
     }
     Value *dom = bounds_domain(d->bounds, d->nb, (Ctx){env, c->inst});
-    int argno, why = bind_arg(d->bounds, d->nb, dom, a, &env, &argno);
+    int argno, why = bind_arg(d->bounds, d->nb, dom, a, d->body, &env, &argno);
     if (why) lambda_outside(mk_lambda(dom, NULL, d, *c), a, why, argno, where);
     c->env = env;
     return d->body;
@@ -12229,7 +12248,7 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
         Value *k = dom->u.set.elems[i];
         if (d) { f->u.fcn.vals[i] = fcndef_apply(d, k, c); continue; }
         Env *env = c.env;
-        int argno, why = bind_key(e->bounds, e->nb, k, &env, &argno);
+        int argno, why = bind_key(e->bounds, e->nb, k, e->args[0], &env, &argno);
         if (why) lambda_outside(mk_lambda(bounds, e, NULL, c), k, why, argno, NULL);
         f->u.fcn.vals[i] = eval(e->args[0], (Ctx){env, c.inst});
     }
@@ -13042,7 +13061,7 @@ static __attribute__((noinline)) Value *ev_map(Expr *e, Ctx c) {
     MapData d;
     memset(&d, 0, sizeof d);
     d.body = e->args[0];
-    for_bindings(e->bounds, e->nb, c, map_fn, &d);
+    for_bindings(e->bounds, e->nb, c, e->args[0], map_fn, &d);
     return enum_set(&d.out, NULL);
 }
 
@@ -13121,7 +13140,7 @@ static __attribute__((noinline)) Value *ev_forall(Expr *e, Ctx c) {
         if (!e->bounds[i].set)
             fail_at(e, "TLC attempted to evaluate an unbounded %s.\nMake sure that the expression is of form %s x \\in S: P(x).", op, op);
     if (nwitnesses && witnessed(e, c, e->kind == X_EXISTS)) return BOOLV(e->kind == X_EXISTS);
-    for_bindings(e->bounds, e->nb, c, e->kind == X_FORALL ? forall_fn : exists_fn, &q);
+    for_bindings(e->bounds, e->nb, c, NULL, e->kind == X_FORALL ? forall_fn : exists_fn, &q);
     return BOOLV(q.value);
 }
 
@@ -13138,9 +13157,11 @@ static __attribute__((noinline)) Value *ev_choose(Expr *e, Ctx c) {
         if (!b->tuple) {
             env = mk_binding(b->defs[0], x, env);
         } else {
-            if (!is_fcn(x) || !fcn_is_tuple(x) || x->n != b->n)
+            int fit = tuple_fits(x, b->n);
+            if (fit < 0)
                 fail_at(e, "Attempted to compute the value of an expression of form\n"
                            "CHOOSE <<x1, ... , xN>> \\in S: P, but S was not a set\nof N-tuples.");
+            if (!fit) continue;
             for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], x->u.fcn.vals[j], env);
         }
         if (expected_bool(eval(e->args[0], (Ctx){env, c.inst}), e)) return x;
@@ -15645,7 +15666,7 @@ static void print_filter(Buf *b, Value *s) {
    argument a, with TLC's checks: 0, or 1 if a part is outside its set and
    2 if it is not a tuple where one is needed, that part being *argno (0:
    the only one, -1: the whole argument). */
-static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *argno) {
+static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **env, int *argno) {
     int total = bounds_total(bs, nb), k = 0;
     *argno = total == 1 ? 0 : -1;
     Value **parts = &a;
@@ -15660,8 +15681,9 @@ static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *arg
             if (total > 1) *argno = k + 1;
             if (!set_member(part, set)) return b->tuple && total > 1 ? 3 : 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            if (!is_fcn(part) || !fcn_is_tuple(part) || part->n != b->n) return 2;
-            for (int m = 0; m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
+            int fit = tuple_fits(part, b->n);
+            if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
+            for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
     }
     return 0;
@@ -15768,18 +15790,19 @@ static int gen_exists_random(Expr *e, Ctx c, Cont *k) {
     for (int j = 0; j < total; j++) cur[j] = order_next(&o[j]);
     for (;;) {
         Env *env = c.env;
-        for (int j = 0; j < total; j++) {
+        int j = 0;
+        for (; j < total; j++) {
             Bound *b = owner[j];
             Value *v = cur[j];
             if (!b->tuple) { env = mk_binding(b->defs[slot[j]], v, env); continue; }
-            if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
-                fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
+            int fit = tuple_fits(v, b->n);
+            if (fit < 0) fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
+            if (!fit) break;
             for (int m = 0; m < b->n; m++) env = mk_binding(b->defs[m], v->u.fcn.vals[m], env);
         }
-        int r = gen(e->args[0], (Ctx){env, c.inst}, k);
+        int r = j < total ? 0 : gen(e->args[0], (Ctx){env, c.inst}, k);
         if (r || sim_kept()) return r;
-        int j = 0;
-        for (; j < total; j++) {
+        for (j = 0; j < total; j++) {
             cur[j] = order_next(&o[j]);
             if (++at[j] < o[j].size) break;
             at[j] = 0;
@@ -16149,7 +16172,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         if (choosing()) return gen_exists_random(e, c, k);
         GenData g = {e->args[0], k};
         if (slicing && !choice_begin()) return 0;
-        int r = for_bindings(e->bounds, e->nb, c, gen_bound_fn, &g);
+        int r = for_bindings(e->bounds, e->nb, c, NULL, gen_bound_fn, &g);
         if (slicing) choice_depth--;
         return r;
     }
@@ -16157,7 +16180,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         /* As TLC: the conjunction of the body for each binding, the
            first, then the others from the last, each a choice point. */
         Ctxs l = {0};
-        for_bindings(e->bounds, e->nb, c, collect_fn, &l);
+        for_bindings(e->bounds, e->nb, c, NULL, collect_fn, &l);
         if (!l.n) return gen_cont(k);
         for (int i = 1; i < l.n; i++) k = mk_cont(e->args[0], l.v[i], k);
         return gen(e->args[0], l.v[0], k);
@@ -16477,7 +16500,7 @@ static void split_action(Expr *e, Ctx c, int name, Def *op) {
             handler = &here;
             if (sigsetjmp(here, 0)) nactions = n;
             /* past TLC's bound on a set's size, one action: TLC, out of memory, splits none */
-            else if (!(many = bindings_many(e, c, symbolic_mode ? 64 : set_bound))) for_bindings(e->bounds, e->nb, c, split_fn, &s);
+            else if (!(many = bindings_many(e, c, symbolic_mode ? 64 : set_bound))) for_bindings(e->bounds, e->nb, c, NULL, split_fn, &s);
             eval_restore(es);
             error_restore(&er);
             if (many) { add_action(e, c, name, e->args[0], op); return; }   /* located as TLC's action of each binding */
@@ -19545,6 +19568,13 @@ FRUN(fr_let) {
 }
 FRUN(fr_letdef) { return s[f->i] ? s[f->i] : (s[f->i] = RUN(f->a[0])); }
 
+/* Whether the tuple of names of f's bound fits x, as tuple_fits: 1 where
+   the bound is one name. */
+static int fast_fits(Fast *f, Value *x) {
+    Bound *b = &f->e->bounds[0];
+    return b->tuple ? tuple_fits(x, b->n) : 1;
+}
+
 /* [x \in S |-> e] of one name, as fcn_in_full makes it, its domain one
    ev_fcn computes in full: a[0] S, a[1] e, x in slot i. */
 FRUN(fr_fcn) {
@@ -19556,7 +19586,7 @@ FRUN(fr_fcn) {
     memcpy(g->u.fcn.keys, dom->u.set.elems, sizeof(Value *) * (size_t)dom->n);
     for (int j = 0; j < dom->n; j++) {
         s[f->i] = dom->u.set.elems[j];
-        if (!(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
+        if (fast_fits(f, s[f->i]) < 0 || !(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
     }
     g->made = MADE_LAMBDA;
     g->range = range && dom->n;
@@ -19570,7 +19600,9 @@ FRUN(fr_choose) {
     if (!t || !is_set(t) || user_set(t)) return NULL;
     t = enumerate(t);
     for (int j = 0; j < t->n; j++) {
-        s[f->i] = t->u.set.elems[j];
+        int fit = fast_fits(f, s[f->i] = t->u.set.elems[j]);
+        if (fit < 0) return NULL;
+        if (!fit) continue;
         Value *v = RUN(f->a[1]);
         if (!v || v->kind != V_BOOL) return NULL;
         if (v->u.i) return t->u.set.elems[j];
@@ -19591,6 +19623,9 @@ FRUN(fr_filter) {
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
         Value *x = s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
+        int fit = fast_fits(f, x);
+        if (fit < 0) return NULL;
+        if (!fit) continue;
         Value *p = RUN(f->a[1]);
         if (!p || p->kind != V_BOOL) return NULL;
         if (p->u.i) list_add(&out, x), bounded(out.n);
@@ -19619,7 +19654,7 @@ FRUN(fr_map) {   /* over any set ev_map enumerates (bound_set), as it does; a co
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
         s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
-        Value *v = RUN(f->a[1]);
+        Value *v = fast_fits(f, s[f->i]) < 0 ? NULL : RUN(f->a[1]);
         if (!v) return NULL;
         list_add(&out, v);
         bounded(out.n);
@@ -31084,7 +31119,7 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         sigjmp_buf here;
         handler = &here;
         int failed = sigsetjmp(here, 0);   /* as TLC, a set that fails is no constant: the part is whole */
-        if (!failed) for_bindings(e->bounds, e->nb, c, collect_ctx, &each);
+        if (!failed) for_bindings(e->bounds, e->nb, c, NULL, collect_ctx, &each);
         eval_restore(es);
         error_restore(&er);
         if (failed) break;
@@ -32222,7 +32257,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
             const char *text = buf_take(&why);
             cannot_handle(e, e->kind == X_FORALL ? text : NULL);
         }
-        for_bindings(e->bounds, e->nb, c, tf_bound_fn, &d);
+        for_bindings(e->bounds, e->nb, c, NULL, tf_bound_fn, &d);
         eval_restore(es);
         return d.acc ? d.acc : tf_new(d.op == TF_AND ? TF_TRUE : TF_FALSE, NULL, NULL);
     }
@@ -33297,7 +33332,7 @@ static int fairness_bound_fn(Ctx c, void *body) {
 static void collect_fairness(Expr *e, Ctx c) {
     e = unfold(e);
     if (e->kind == K_AND) { for (int i = 0; i < e->n; i++) collect_fairness(e->args[i], c); return; }
-    if (e->kind == X_FORALL) { for_bindings(e->bounds, e->nb, c, fairness_bound_fn, e->args[0]); return; }
+    if (e->kind == X_FORALL) { for_bindings(e->bounds, e->nb, c, NULL, fairness_bound_fn, e->args[0]); return; }
     if (e->kind == X_WF || e->kind == X_SF) {
         FairParts parts = fairness_parts(e);
         fairs = xrealloc(fairs, sizeof(Fair) * (size_t)(nfairs + 1));
