@@ -28,6 +28,7 @@ import Ref.Spec.Order
 import Ref.Spec.InstanceFlat
 import Ref.Spec.Instances
 import Ref.Spec.FlatCheck
+import Ref.Spec.Written
 import Ref.Spec.Sets
 import Ref.Spec.Rep
 import Ref.Spec.Peano
@@ -250,5 +251,6 @@ namespace Ref
 #assert_axioms Spec.Model.sem_reorder Spec.Model.den_rename
 #assert_axioms Spec.Model.flatten_instances Spec.Model.instance_step
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.instOk?_sound
+#assert_axioms Spec.Model.written_invariant_holds Spec.Model.written_invariant_violated
 
 end Ref

@@ -1995,8 +1995,12 @@ def assumeReport (m : Module) (cfg : Config) (w : World) : List _root_.String :=
 /-- Of each verdict `ref model` gives of `m` and `cfg`, whether a theorem
 above says it is right in every model of TLAPS's axioms: the
 assumptions, which it checks first, the invariants, deadlock and each
-property, one line each. -/
-def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List _root_.String :=
+property, one line each. An invariant's is of the module as written
+where `asWritten` holds of its definitions, constants and expression
+(`written_invariant_holds`, `written_invariant_violated`). -/
+def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model)
+    (asWritten : List (_root_.String × List _root_.String × Expr) → List _root_.String → Expr → Bool := fun _ _ _ => false) :
+    List _root_.String :=
   (if (moduleOf? m cfg w).isSome then assumeReport m cfg w else []) ++
   match fragmentOf? m cfg w md with
   | none => [s!"not proved: {fragmentWhy m cfg w (some md)} is not of the fragment"]
@@ -2006,8 +2010,10 @@ def proofReport (m : Module) (cfg : Config) (w : World) (md : Ref.Model) : List 
     let O := opsOf defs S
     let recur := recurs m cfg
     let proved := if recur.isEmpty then "proved" else "proved where" ++ recur
+    let Γ := (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length).map (·.1)
     md.invariants.map (fun (x, e) =>
-      if invOk? θ O Rs defs e then s!"invariant {x} {proved}"
+      if invOk? θ O Rs defs e then
+        s!"invariant {x} proved" ++ (if asWritten defs Γ e then " as written" else "") ++ proved.drop 6
       else s!"invariant {x} not proved: {shortly (atomWhy θ defs O Rs e)} is not of the fragment") ++
     (if md.deadlock then
       [if nextOk? θ O Rs md then s!"deadlock {proved}" else "deadlock not proved"] else []) ++
