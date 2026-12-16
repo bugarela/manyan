@@ -1,4 +1,5 @@
 import Ref.Spec.InstanceFlat
+import Ref.Spec.Free
 
 /-!
 # Flattening a module's instances
@@ -170,7 +171,10 @@ structure InstOk (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Mo
   defsNodup : (n'.defs.map (·.1)).Nodup
   disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
   apart : ∀ c ∈ (n'.vars ++ n'.consts), ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x
-  kept : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → c ∉ substNames i n' ∧ ρ.lookup c = some (M.argMeaning ρ (instEs i c))
+  kept : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → c ∉ substNames i n' ∧
+    (ρ.lookup c = some (M.argMeaning ρ (instEs i c)) ∨ ρ.lookup c = none)
+  unapplied : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → ρ.lookup c = none → c ≠ "SelectSeq" ∧
+    (∀ q ∈ instanceDefs i n', ¬ Applies c q.2.2) ∧ ∀ c' ∈ (n'.vars ++ n'.consts), ¬ Applies c (instEs i c')
   substs : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), ∀ z, Mentions z (instEs i c) → z ∉ substNames i n'
   values : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), M.argMeaning ρ (instEs i c) = .exp (M.den ρ (instEs i c))
   noRec : ∀ q ∈ n'.defs, ¬ Mentions q.1 q.2.2
@@ -186,10 +190,73 @@ theorem InstOk.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN :
     (hy : y ∉ substNames i (hideLocals fN)) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i (hideLocals fN))).lookup y := by
   obtain ⟨hd, hl⟩ := flatten_plain h.plain hfN
-  refine inst_base (n' := hideLocals fN) h.params h.plain h.scope (by rw [(hideLocals_plain hl).1, hd])
-    (fun c => (flatten_decl h.plain hfN c).trans Iff.rfl) h.arity
-    h.noLambda h.noEnabled h.declNodup h.defsNodup h.disjoint h.apart h.kept h.substs h.values h.noRec h.later h.free
+  have hdefs : (hideLocals fN).defs = flatPlain mods n N := by rw [(hideLocals_plain hl).1, hd]
+  have hdecl : ∀ c, c ∈ declared mods n N ↔ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts :=
+    fun c => (flatten_decl h.plain hfN c).trans Iff.rfl
+  -- the kept names `ρ` does not bind, which `ρ'` binds to their free reading
+  let K : _root_.String → Prop := fun c =>
+    c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts ∧ instKept i c = true ∧ ρ.lookup c = none
+  by_cases hyK : K y
+  · refine inst_other h.params h.plain hdefs h.arity h.noLambda h.noEnabled y hy fun ⟨x, hx, e⟩ => ?_
+    rw [instPre_kept hyK.2.1, String.empty_append] at e
+    exact h.disjoint y hyK.1 (e ▸ hx)
+  let ks := ((hideLocals fN).vars ++ (hideLocals fN).consts).filter fun c => instKept i c && (ρ.lookup c).isNone
+  have hks : ∀ c, c ∈ ks ↔ K c := fun c => by
+    simp only [ks, K, List.mem_filter, Bool.and_eq_true, Option.isNone_iff_eq_none]
+  have hkeys : (ks.map fun c => (c, Meaning.exp (M.free c))).map (·.1) = ks := by
+    rw [List.map_map]; exact List.map_id' _
+  let ρ' : Scope U := (ks.map fun c => (c, .exp (M.free c))) ++ ρ
+  have hout : ∀ x, ¬ K x → ρ'.lookup x = ρ.lookup x := fun x hx =>
+    lookup_app_not (by rw [hkeys]; exact fun h => hx ((hks x).1 h))
+  have hin : ∀ x, K x → ρ'.lookup x = some (.exp (M.free x)) := fun x hx => by
+    show ((ks.map fun c => (c, Meaning.exp (M.free c))) ++ ρ).lookup x = _
+    rw [lookup_app_mem (by rw [hkeys]; exact (hks x).2 hx), lookup_map_self ((hks x).2 hx)]
+  have hrel : RelF M K ρ ρ' := fun x => by
+    by_cases hx : K x
+    · exact .inr ⟨hx, hx.2.2, hin x hx⟩
+    · exact .inl (hout x hx).symm
+  have hSel : ¬ K "SelectSeq" := fun hk => (h.unapplied _ hk.1 hk.2.1 hk.2.2).1 rfl
+  have hes : ∀ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts, ∀ x, K x → ¬ Applies x (instEs i c) :=
+    fun c hc x hx => (h.unapplied x hx.1 hx.2.1 hx.2.2).2.2 c hc
+  have harg : ∀ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts,
+      M.argMeaning ρ (instEs i c) = M.argMeaning ρ' (instEs i c) := fun c hc => argMeaning_relF hSel hrel (hes c hc)
+  have hname : ∀ c, instKept i c = true → instEs i c = .name c := fun c hk => by
+    simp only [instKept, Bool.and_eq_true] at hk
+    obtain ⟨-, hk⟩ := hk
+    split at hk
+    · next z e => simp only [beq_iff_eq] at hk; rw [e, hk]
+    · exact absurd hk Bool.false_ne_true
+  have h0 := inst_base (ρ := ρ') (n' := hideLocals fN) h.params h.plain h.scope hdefs hdecl h.arity
+    h.noLambda h.noEnabled h.declNodup h.defsNodup h.disjoint h.apart
+    (fun c hc hk => ⟨(h.kept c hc hk).1, by
+      by_cases hcK : K c
+      · rw [hin c hcK, hname c hk]
+        unfold argMeaning
+        simp only [denArgs, hin c hcK, den]
+      · rw [hout c hcK, ← harg c hc]
+        exact (h.kept c hc hk).2.resolve_right fun e => hcK ⟨hc, hk, e⟩⟩)
+    h.substs
+    (fun c hc => by
+      rw [← harg c (List.mem_filter.1 hc).1, h.values c hc,
+        den_agreeF hSel _ (hrel.agreeF (hes c (List.mem_filter.1 hc).1))])
+    h.noRec h.later
+    (fun pre q post e z hz => by
+      rcases h.free pre q post e z hz with (h1 | ⟨h1, h2⟩) | h3
+      · exact .inl (.inl h1)
+      · by_cases hzK : K z
+        · exact .inl (.inl hzK.1)
+        · exact .inl (.inr ⟨h1, by rw [hout z hzK]; exact h2⟩)
+      · exact .inr h3)
     h.special h.binders y hy
+  have hE : M.instEntries mods n i N ρ' = M.instEntries mods n i N ρ := by
+    have hσ : ((declared mods n N).map fun c => (c, M.argMeaning ρ' ((i.substs.lookup c).getD (.name c)))) =
+        (declared mods n N).map fun c => (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c))) :=
+      List.map_congr_left fun c hc => congrArg (c, ·) (harg c ((hdecl c).1 hc)).symm
+    unfold instEntries withParams
+    simp only [h.params, List.isEmpty_nil, ite_true, hσ]
+  rw [lookup_append_congr _ fun _ => (hout y hyK).symm, ← hE, h0]
+  exact ((scopeOf_relF hSel (fun q hq x hx => (h.unapplied x hx.1 hx.2.1 hx.2.2).2.1 q hq) hrel y).resolve_right
+    fun ⟨hk, _⟩ => hyK hk).symm
 
 omit M in
 /-- The definitions an instance adds, flattened: none for a standard module's. -/

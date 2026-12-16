@@ -1,4 +1,5 @@
 import Ref.Spec.Instances
+import Ref.Spec.Free
 import Ref.Spec.Decide
 
 /-!
@@ -302,6 +303,26 @@ theorem instEs_kept {i : Instance} {c : _root_.String} (h : instKept i c = true)
   · cases h
 
 omit M in
+/-- Whether nothing binds `y` at the scope `D` and the constants `Γ` make,
+nor the prelude. -/
+def unbound? (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) (y : _root_.String) : Bool :=
+  bare? D Γ y && !(prelude.map (·.1)).contains y
+
+theorem unbound?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
+    {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
+    (h : unbound? D (Γ.map (·.1)) y = true) :
+    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = none := by
+  simp only [unbound?, Bool.and_eq_true, Bool.not_eq_true'] at h
+  rw [bare?_sound h.1, preludeScope_none (not_mem_iff_contains.1 h.2)]
+
+omit M in
+/-- Whether a name `c` an instance of `n'` keeps, which nothing binds, is
+applied nowhere it is read: then it means its free reading. -/
+def keptFree? (i : Instance) (n' : Module) (c : _root_.String) : Bool :=
+  c != "SelectSeq" && (instanceDefs i n').all (fun q => !(opNames q.2.2).contains c) &&
+    (n'.vars ++ n'.consts).all fun c' => !(opNames (instEs i c')).contains c
+
+omit M in
 /-- Whether instance `i` of `N` (`n'` flattened) is as `InstOk` takes it,
 where definitions `D` are in scope over constants `Γ`. -/
 def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
@@ -315,7 +336,8 @@ def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
   decl.all (fun v => match instEs i v with | .lambda _ _ => false | _ => true) &&
   n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) && decide decl.Nodup && decide dn.Nodup &&
   decl.all (fun c => !dn.contains c) && decl.all (fun c => dn.all fun x => instInner i n' c != instPre i ++ x) &&
-  decl.all (fun c => !instKept i c || (!(substNames i n').contains c && isExp? D Γ c)) &&
+  decl.all (fun c => !instKept i c || (!(substNames i n').contains c &&
+    (isExp? D Γ c || unbound? D Γ c && keptFree? i n' c))) &&
   rest.all (fun c => (substNames i n').all fun z => !mentions? z (instEs i c)) &&
   rest.all (fun c => match instEs i c with | .name g => notOp? D Γ g | _ => true) &&
   n'.defs.all (fun q => !mentions? q.1 q.2.2) && laterOk? n'.defs &&
@@ -332,15 +354,26 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
     Bool.not_eq_true', bne_iff_ne, ne_eq, and_assoc] at h
   obtain ⟨hp, hpl, hsc, har, hlam, hen, hdn, hdfn, hdis, hap, hkp, hsub, hval, hrec, hlat, hfree, hspec, hbind⟩ := h
   refine ⟨hp, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_, hen, hdn, hdfn,
-    fun c hc hm => ?_, hap, fun c hc hk => ?_, fun c hc z hz hm => ?_, fun c hc => ?_, fun q hq hm => ?_,
+    fun c hc hm => ?_, hap, fun c hc hk => ?_, fun c hc hk hnone => ?_, fun c hc z hz hm => ?_, fun c hc => ?_, fun q hq hm => ?_,
     laterOk?_sound hlat, fun pre q post e y hy => ?_, untouched?_sound hspec, fun q hq => ?_⟩
   · have := hlam v hv; rw [e] at this; cases this
   · have := hdis c hc; rw [List.contains_iff_mem.2 hm] at this; cases this
   · have := hkp c hc
     rw [hk] at this
-    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at this
-    obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd this.2
-    exact ⟨not_mem_iff_contains.1 this.1, by rw [instEs_kept hk]; exact kept_of_exp hd⟩
+    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at this
+    refine ⟨not_mem_iff_contains.1 this.1, this.2.imp (fun he => ?_) fun hu => unbound?_sound hu.1⟩
+    obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd he
+    rw [instEs_kept hk]; exact kept_of_exp hd
+  · have := hkp c hc
+    rw [hk] at this
+    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at this
+    rcases this.2 with he | ⟨-, hf⟩
+    · obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd he
+      rw [hnone] at hd; cases hd
+    · simp only [keptFree?, Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true, Bool.not_eq_true'] at hf
+      refine ⟨hf.1.1, fun q hq ha => ?_, fun c' hc' ha => ?_⟩
+      · have := hf.1.2 q hq; rw [List.contains_iff_mem.2 (applies_opNames ha)] at this; cases this
+      · have := hf.2 c' hc'; rw [List.contains_iff_mem.2 (applies_opNames ha)] at this; cases this
   · have := hsub c hc z hm; rw [mentions?_complete hz] at this; cases this
   · refine argMeaning_exp (fun qs b e => ?_) (fun g f e => ?_)
     · have := hlam c (List.mem_filter.1 hc).1; rw [e] at this; cases this

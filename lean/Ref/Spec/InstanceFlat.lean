@@ -575,6 +575,30 @@ theorem instInner_subst {i : Instance} {n : Module} {c : _root_.String} (h : c �
   have : (n.vars ++ n.consts).contains c = true := by simpa using h
   simp only [instInner, this, hk, Bool.not_true, Bool.false_or, Bool.false_eq_true, ite_false]
 
+/-- A name that is not `instPre i ++ x` for a definition `x` of the
+module, nor a substitution's: neither the draft nor the flattening gives
+it, so both read it beneath. -/
+theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
+    (hp : i.params = []) (hN : Plain mods n N) (hdefs : n'.defs = flatPlain mods n N)
+    (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
+    (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
+    (hen : ∀ q ∈ n'.defs, q.2.2.enabledActs = [])
+    (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
+    (hx : ¬ ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x) :
+    (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
+  rw [instanceDefs_simple hp har hlam hen]
+  have hnot : (M.instEntries mods n i N ρ).lookup y = none := by
+    unfold instEntries
+    refine lookup_prefix_not fun x hxl e => hx ⟨x, ?_, e⟩
+    rw [List.mem_reverse, List.mem_eraseDups,
+      List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) hN).1 q hq] at hxl
+    rw [hdefs]; exact ((defined_plain (M := M) hN).2 x).1 hxl
+  rw [List.lookup_append, hnot, Option.none_or, scopeOf_lookup]
+  rw [List.map_append, List.mem_append, not_or, List.map_map, List.map_map]
+  refine ⟨fun h => hy ?_, fun h => hx ?_⟩
+  · obtain ⟨c, hc, e⟩ := List.mem_map.1 h; exact List.mem_map.2 ⟨c, hc, e⟩
+  · obtain ⟨q, hq, e⟩ := List.mem_map.1 h; exact ⟨q.1, List.mem_map.2 ⟨q, hq, rfl⟩, e.symm⟩
+
 /-- Right after an instance, without parameters, of a plain module: what
 the draft defines and what the flattening does agree, but on the
 flattening's names of the substitutions. -/
@@ -604,10 +628,10 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
       ∀ z, Mentions z q.2.2 → instR i n' z = none → ∀ y, instR i n' y ≠ some z)
     (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n')) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
-  rw [instanceDefs_simple hp har hlam hen]
   have hnd' : ((flatPlain mods n N).map (·.1)).Nodup := hdefs ▸ hnd
   by_cases hx : ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x
-  · obtain ⟨x, hx, rfl⟩ := hx
+  · rw [instanceDefs_simple hp har hlam hen]
+    obtain ⟨x, hx, rfl⟩ := hx
     have hxf : x ∈ (flatPlain mods n N).map (·.1) := hdefs ▸ hx
     have hin : (((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n')).Nodup := by
       rw [List.Nodup, List.pairwise_map]
@@ -637,16 +661,6 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     unfold σN
     rw [List.lookup_append, List.lookup_append, lookup_map_congr (l := declared mods n N) hdecl]
     rfl
-  · have hnot : (M.instEntries mods n i N ρ).lookup y = none := by
-      unfold instEntries
-      refine lookup_prefix_not fun x hxl e => hx ⟨x, ?_, e⟩
-      rw [List.mem_reverse, List.mem_eraseDups,
-        List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) hN).1 q hq] at hxl
-      rw [hdefs]; exact ((defined_plain (M := M) hN).2 x).1 hxl
-    rw [List.lookup_append, hnot, Option.none_or, scopeOf_lookup]
-    rw [List.map_append, List.mem_append, not_or, List.map_map, List.map_map]
-    refine ⟨fun h => hy ?_, fun h => hx ?_⟩
-    · obtain ⟨c, hc, e⟩ := List.mem_map.1 h; exact List.mem_map.2 ⟨c, hc, e⟩
-    · obtain ⟨q, hq, e⟩ := List.mem_map.1 h; exact ⟨q.1, List.mem_map.2 ⟨q, hq, rfl⟩, e.symm⟩
+  · exact inst_other hp hN hdefs har hlam hen y hy hx
 
 end Ref.Spec.Model

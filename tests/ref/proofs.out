@@ -372,6 +372,10 @@ invariant I7 proved
 deadlock proved
 InstOwn
 unknown: INSTANCE InstOwnN in InstOwn, which has Foo already: InstOwnN's definitions use its own Foo
+InstVar
+invariant Inv proved as written
+invariant Low proved as written
+deadlock proved as written
 RedefInst
 undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
 DeclInst

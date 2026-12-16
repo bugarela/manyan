@@ -115,6 +115,7 @@ FwdInst
 InstStd
 InstEarlier
 InstOwn
+InstVar
 RedefInst
 DeclInst
 RedefStd
