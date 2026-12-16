@@ -324,7 +324,6 @@ standard module `x` brings in. -/
 def stdExports : String → List String
   | "Integers" => ["Integers", "Naturals"]
   | "Reals" => ["Reals", "Integers", "Naturals"]
-  | "TLC" => ["TLC", "Naturals", "Sequences"]
   | x => [x]
 
 /-- The standard modules whose operators `m` may use, or `none` if it
@@ -342,9 +341,66 @@ def stdScope (mods : List Module) (m : Module) (own := true) (fuel := mods.lengt
       | none => if standardModules.contains x then out := out ++ stdExports x else none
     pure out
 
+/-- The operators a standard module defines (SANY's, which `TLC`,
+`Sequences` and `FiniteSets` see of the others by `LOCAL INSTANCE`). -/
+def stdNames : String → List String
+  | "Naturals" => ["Nat", "+", "-", "*", "^", "<", ">", "<=", ">=", "%", "\\div", ".."]
+  | "Integers" => ["Int", "-."]
+  | "Reals" => ["Real", "/", "Infinity"]
+  | "Sequences" => ["Seq", "Len", "\\o", "Append", "Head", "Tail", "SubSeq", "SelectSeq"]
+  | "FiniteSets" => ["IsFiniteSet", "Cardinality"]
+  | "TLC" => ["Print", "PrintT", "Assert", "JavaTime", "TLCGet", "TLCSet", ":>", "@@", "Permutations",
+      "SortSeq", "RandomElement", "Any", "ToString", "TLCEval"]
+  | _ => []
+
+/-- A name a module writes, not one `ref` makes (`D!p`, `N$x`, `P#`). -/
+def written (x : String) : Bool := !x.any fun c => c == '!' || c == '$' || c == '#'
+
+/-- The names `EXTENDS x` (or `INSTANCE x` without a name) gives a
+module, each with the module that defines or declares it and how: `c` a
+constant, `v` a variable, `d` a definition; `decls` false for an
+instance, which declares nothing. None from the modules `seen`, which
+use it (a module that uses itself is an error of its own). -/
+def exportsOf (mods : List Module) (seen : List String) (x : String) (decls : Bool) (fuel := mods.length + 1) :
+    List (String × String × Char) :=
+  match fuel, mods.find? (·.name == x) with
+  | 0, _ => []
+  | _, none => (stdExports x).flatMap fun s => (stdNames s).map (·, s, 'd')
+  | fuel + 1, some n =>
+    if seen.contains x then [] else
+    (if decls then n.consts.map (·, n.name, 'c') ++ n.vars.map (·, n.name, 'v') else []) ++
+    ((n.defs.map (·.1) ++ (n.instances.filter (!·.name.isEmpty)).map (·.name)).filter
+      (fun d => written d && !n.locals.contains d)).map (·, n.name, 'd') ++
+    n.extends_.flatMap (exportsOf mods (x :: seen) · decls fuel) ++
+    (n.instances.filter fun i => i.name.isEmpty && !i.isLocal).flatMap (exportsOf mods (x :: seen) ·.module false fuel)
+
 /-- `m`'s definitions use no built-in operator of a standard module it
-does not extend: TLA⁺ gives such an operator no meaning there. -/
+does not extend: TLA⁺ gives such an operator no meaning there. And, as
+SANY has it, `m` defines each name once, declares none it defines, has
+none again from what it extends but a constant or variable declared
+again as one, declares none an instance without a name gives it, and
+defines none after such an instance gives it. (Such an instance may
+give a name `m` has already: SANY warns, and keeps the earlier.) -/
 def checkScope (mods : List Module) (m : Module) : M Unit := do
+  let ext := m.extends_.flatMap (exportsOf mods [m.name] · true)
+  let inst (i : Instance) := if i.name.isEmpty then exportsOf mods [m.name] i.module false else []
+  let mine := m.consts.map (·, 'c') ++ m.vars.map (·, 'v') ++
+    ((m.defs.map (·.1) ++ (m.instances.filter (!·.name.isEmpty)).map (·.name)).filter written).map (·, 'd')
+  -- a constant or variable declared again as one is the same
+  let again (k k' : Char) := k == k' && k != 'd'
+  for (x, k) in mine do
+    if mine.any fun (y, k') => y == x && !again k k' then
+      if (mine.filter (·.1 == x)).length > 1 then undef s!"{x}, which {m.name} defines or declares twice"
+    if let some (_, o, _) := ext.find? fun (y, _, k') => y == x && !again k k' then
+      undef s!"{x}, which {m.name} has from {o} and defines or declares again"
+  for (x, _) in m.consts.map (·, ()) ++ m.vars.map (·, ()) do
+    if let some i := m.instances.find? fun i => (inst i).any (·.1 == x) then
+      undef s!"{x}, which {m.name} declares and has from INSTANCE {i.module}"
+  for i in m.instances do
+    for (x, _) in inst i do
+      let later := (m.defs.drop i.after).map (·.1) ++
+        (m.instances.filter fun j => !j.name.isEmpty && j.after ≥ i.after && j.name != i.name).map (·.name)
+      if later.contains x then undef s!"{x}, which {m.name} has from INSTANCE {i.module} and defines again"
   let some scope := stdScope mods m | pure ()
   let own := m.consts ++ m.vars ++ m.defs.map (·.1)
   for (ps, e) in m.defs.map (·.2) ++ m.assumes.map ([], ·) do
@@ -479,7 +535,9 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
       if libraryModules.contains i.module then unknown s!"INSTANCE {i.module}, a library module the reference does not have"
       else undef s!"INSTANCE {i.module}, a module not found"
     let n := hideLocals (← flattenParts mods n over fuel)
-    let added := instanceDefs i n
+    -- a definition the module has before the instance it keeps, as SANY does
+    let earlier := (m.defs.take i.after).map (·.1)
+    let added := (instanceDefs i n).filter (!earlier.contains ·.1)
     -- a `LOCAL INSTANCE N` or `LOCAL I == INSTANCE N`: its definitions are
     -- this module's own, hidden from one that extends or instantiates it
     let isLocal := i.isLocal || !i.name.isEmpty && m.locals.contains i.name

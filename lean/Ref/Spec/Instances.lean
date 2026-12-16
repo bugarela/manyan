@@ -324,7 +324,8 @@ its instances' definitions, then its own. -/
 theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
     (hp : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods k e)
     (hc : ∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) (h : flattenParts mods m [] (k + 1) = .ok fm) :
-    fm.defs = extFlat mods k m ++ m.instances.flatMap (instDefsOf mods k) ++ m.defs := by
+    fm.defs = extFlat mods k m ++ m.instances.flatMap (fun i =>
+      (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1)) ++ m.defs := by
   unfold flattenParts at h
   simp only [List.forIn_nil, pure, Except.pure] at h
   obtain ⟨_, -, h⟩ := ok_bind h
@@ -349,7 +350,8 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
   obtain ⟨s1, hs1, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
   cases h
-  have hd := forIn_defs' (D := instDefsOf mods k) (fun i _ s r hr => by
+  have hd := forIn_defs' (D := fun i => (instDefsOf mods k i).filter
+      (!((m.defs.take i.after).map (·.1)).contains ·.1)) (fun i _ s r hr => by
     cases hf : mods.find? (·.name == i.module) with
     | none =>
       simp only [hf, Option.isNone_none, Bool.true_and] at hr
@@ -375,6 +377,45 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
   exact Expr.rename_self _ e [] fun y hy _ => by
     have : y ≠ "$capture" := fun h => hc _ hq (h ▸ hy)
     simp [this]
+
+omit M in
+theorem flatMap_apart {α β} {g : α → List β} {a b : α} {y : β} :
+    ∀ {l : List α}, (l.flatMap g).Nodup → a ∈ l → b ∈ l → a ≠ b → y ∈ g a → y ∈ g b → False
+  | [], _, ha, _, _, _, _ => by cases ha
+  | c :: l, h, ha, hb, hab, hya, hyb => by
+    rw [List.flatMap_cons, List.nodup_append] at h
+    obtain ⟨-, hl, hd⟩ := h
+    rcases List.mem_cons.1 ha with ea | ha' <;> rcases List.mem_cons.1 hb with eb | hb'
+    · exact hab (ea.trans eb.symm)
+    · subst ea; exact hd y hya y (List.mem_flatMap.2 ⟨b, hb', hyb⟩) rfl
+    · subst eb; exact hd y hyb y (List.mem_flatMap.2 ⟨a, ha', hya⟩) rfl
+    · exact flatMap_apart hl ha' hb' hab hya hyb
+
+omit M in
+theorem flatMap_congr' {α β} {f g : α → List β} : ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
+  | [], _ => rfl
+  | x :: l, h => by
+    rw [List.flatMap_cons, List.flatMap_cons, h x (.head _), flatMap_congr' fun y hy => h y (.tail _ hy)]
+
+omit M in
+/-- Where the flattening names each definition once, an instance gives
+no name the module defines before it: `flattenParts` drops none. -/
+theorem inst_kept {mods : List Module} {k : _root_.Nat} {m : Module}
+    (ha : ∀ i ∈ m.instances, i.after ≤ m.defs.length)
+    (hnw : (((units m).flatMap (unitDefs mods k)).map (·.1)).Nodup) (i : Instance) (hi : i ∈ m.instances) :
+    (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1) = instDefsOf mods k i := by
+  refine List.filter_eq_self.2 fun q hq => ?_
+  cases hc : ((m.defs.take i.after).map (·.1)).contains q.1 with
+  | false => rfl
+  | true =>
+  exfalso
+  have hm : q.1 ∈ (m.defs.take i.after).map (·.1) := by simpa using hc
+  obtain ⟨q', hq', e⟩ := List.mem_map.1 hm
+  rw [List.map_flatMap] at hnw
+  have hq2 : q ∈ unitDefs mods k (Sum.inr i) := hq
+  exact flatMap_apart (a := .inr i) (b := .inl q') (y := q.1) hnw ((mem_units ha _).2 (.inr ⟨i, hi, rfl⟩))
+    ((mem_units ha _).2 (.inl ⟨q', List.mem_of_mem_take hq', rfl⟩)) (by simp)
+    (List.mem_map.2 ⟨q, hq2, rfl⟩) (List.mem_map.2 ⟨q', by simp [unitDefs], e⟩)
 
 /-- A module that extends only plain modules, with instances among its
 definitions, each without parameters, of a plain module, as `InstOk`
@@ -405,7 +446,9 @@ theorem flatten_instances {mods : List Module} {k : _root_.Nat} {m fm : Module} 
         (fun pre u post h => by rw [← scopeOf_append]; exact hu pre u post h) y (he y hy)
   rw [hw]
   refine sem_reorder hnw hnd (fun q => ?_) hlw hlf hsw hsf e
-  rw [flatten_parts hpe hmc hfl, List.append_assoc, List.mem_append, List.mem_append, List.mem_append,
+  have hnu := (List.nodup_append.1 (List.map_append ▸ hnw)).2.1
+  rw [flatten_parts hpe hmc hfl, flatMap_congr' fun i hi => inst_kept ha hnu i hi,
+    List.append_assoc, List.mem_append, List.mem_append, List.mem_append,
     List.mem_flatMap, List.mem_flatMap]
   refine or_congr Iff.rfl ?_
   constructor

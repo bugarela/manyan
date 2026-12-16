@@ -84,7 +84,12 @@ CommunityModules on its class path, those of a directory of
 `-DTLA-Library=d1:d2...` that are not SANY's own; one not found is an
 error, as SANY has it, and so is a module that uses a definition or
 instance before it writes it, or one in itself that `RECURSIVE` does not
-declare. `I!D` is `D` with the
+declare, or that defines or declares a name twice, again after what it
+extends gives it, or (a definition) after an instance without a name
+gives it, or declares one such an instance gives (`RedefStd`,
+`RedefInst`, `DeclInst`). An instance without a name that gives a name
+the module has already gives nothing: SANY warns, and keeps the earlier
+(`InstEarlier`); `modSem` does not yet, and takes the instance's. `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 `I(k) == INSTANCE N WITH v <- e` with `p` for `k`. A standard
 module's operator `N` uses is `unknown` where the instancing module

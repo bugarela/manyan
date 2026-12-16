@@ -113,4 +113,8 @@ Cycle
 Fwd
 FwdInst
 InstStd
+InstEarlier
+RedefInst
+DeclInst
+RedefStd
 FwdSelf

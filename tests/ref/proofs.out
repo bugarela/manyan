@@ -365,5 +365,17 @@ Fwd
 error: B used before it is defined
 FwdInst
 error: K used before it is defined
+InstStd
+unknown: INSTANCE InstStdN in InstStd, where InstStdN's Len is a standard module's and InstStd has its own
+InstEarlier
+invariant I2 proved
+invariant I7 proved
+deadlock proved
+RedefInst
+undefined: G, which RedefInst has from INSTANCE InstEarlierN and defines again
+DeclInst
+undefined: G, which DeclInst declares and has from INSTANCE InstEarlierN
+RedefStd
+undefined: Len, which RedefStd has from Sequences and defines or declares again
 FwdSelf
 error: F used before it is defined
