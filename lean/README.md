@@ -895,8 +895,8 @@ the same by any name); a configuration's constant may override a definition; and
 definition the fragment does not read, as a specification's temporal
 formula or an operator nothing applies, is opaque. An operator may apply itself (`RECURSIVE`): TLAPS
 has no recursive operators, and `Ref/Spec/Den.lean` reads one as
-TLA⁺ 2 defines it: where expanding the definition a finite number of
-times computes a value, that value (`fixedAt`, `opOf`; Lamport, *TLA⁺
+TLA⁺ 2 defines it: of arguments at a moment where expanding the
+definition a finite number of times computes a value, that value (`fixedAt`, `opOf`; Lamport, *TLA⁺
 Version 2: A Preliminary Guide*, §2), which every operator that
 satisfies the definition has too, and the definition holds there
 (`opOf_fixed`, `solution_fixed`, `Ref/Spec/Recursive.lean`); elsewhere
