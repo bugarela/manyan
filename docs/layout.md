@@ -153,9 +153,11 @@ gave it back.
   the first name fastest), `x' = e` assigns an unassigned `x`, and once
   every variable is assigned the rest are formulas, as gen_cont has them.
   LET binds its definitions as let_env does, each call lowered in their
-  scope. `\A` over one name whose body only tests takes its bindings as
-  gen does, the first, then the others from the last; as a formula once
-  all is assigned, in for_bindings order. Anything else, and any case the
+  scope. `\A` over one name takes its bindings as
+  gen does, the first, then the others from the last, each a continuation
+  its body generates again (gn_forall: a body with `\E` continues once for
+  each witness, as TLC counts them); as a formula once all is assigned, in
+  for_bindings order. Anything else, and any case the
   engine handles otherwise (`x' \in S`, an assigned `x' = e`, CASE,
   instances), keeps the action the engine's.
 - **Expressions** are typed Boolean, integer, id or place. An expression

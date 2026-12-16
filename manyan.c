@@ -24226,6 +24226,8 @@ static int ly_ids_equal(int a, int b) {
 /* The id of the value packed at p, of x's layout, not an atom: by its bits,
    kept in x's table while they fit a word, else by its encoding. */
 static Buf ly_read_buf;
+static int64_t *ly_cid;              /* each variable's id, read whole from the state's words */
+static unsigned *ly_cidgen, ly_cgen; /* of the words ly_cgen names, which moves as they do */
 static int64_t ly_read(Ln *x, LyPlace p) {
     Layout *l = x->l;
     int64_t at = p.at;
@@ -24250,9 +24252,12 @@ static int64_t ly_id(Ln *x) {
     case LN_CONST: return x->k;
     case LN_SLOT: return ly_frame[x->k];
     case LN_READ: {
-        LyPlace p = ly_spot(x->a[0]);
+        Ln *v = x->a[0];
+        LyPlace p = ly_spot(v);
         if (x->l->kind == LY_ATOM) return ly_rid(x->l, (int)ly_get(p.w, &p.at, x->l->bits));
-        return ly_read(x, p);
+        if (v->op != LN_VAR || v->next) return ly_read(x, p);
+        if (ly_cidgen[v->k] != ly_cgen) ly_cid[v->k] = ly_read(x, p), ly_cidgen[v->k] = ly_cgen;
+        return ly_cid[v->k];
     }
     case LN_DOT: {
         int id = (int)ly_id(x->a[0]);
@@ -24605,9 +24610,7 @@ static Ln *ly_stmt(Expr *e, Ctx c, LyEnv *env) {
         return ly_stmt(e->args[0], c, ly_let(e, c, env));
     case X_FORALL: {   /* of a test: the first binding, then the others from the last, as gen does */
         if (e->nb != 1 || e->bounds[0].n != 1) ly_fail();
-        x = ly_quantifier(SN_FORALL, e, c, env, ly_stmt);
-        if (!ly_plain(x->a[1])) ly_fail();
-        return x;
+        return ly_quantifier(SN_FORALL, e, c, env, ly_stmt);
     }
     case X_CASE: case K_PARAMCALL: case K_INSTCALL: case K_CDOT: case X_SQACT: case X_ANGLEACT:
     case X_NUM: case X_STR:
@@ -24764,7 +24767,10 @@ static void ly_write_value(Layout *l, uint64_t *w, int64_t at, Ln *x) {
     ly_write(l, w, at, ly_value_id(x));
 }
 
-typedef struct LyK { Ln *s; int i; struct LyK *next; } LyK;   /* what is left: s's conjuncts from i, then next */
+/* What is left: s's conjuncts from i, then next; or, i < 0, s a \A whose
+   body runs again with its name bound to id (gn_forall's GCont). */
+typedef struct LyK { Ln *s; int i; struct LyK *next; int64_t id; } LyK;
+static int ly_nframe;   /* the slots of the action running */
 static void ly_gen(Ln *s, LyK *k);
 
 /* The ids of the elements of a quantifier's domain d, in order, in ids. */
@@ -24824,12 +24830,23 @@ static void ly_found(void) {
 static void ly_and(Ln *s, int i, LyK *k);
 
 /* gen_cont: once every variable has a value, the rest are formulas. */
+/* gen_cont: once every variable has a value, the rest are formulas. A
+   \A's binding runs its body while the frames that began it are open, and
+   they are given back as they were (fg_cont). */
 static void ly_cont(LyK *k) {
     if (!k) { ly_found(); return; }
-    if (ly_nassigned < nvars) { ly_and(k->s, k->i, k->next); return; }
-    for (; k; k = k->next)
-        for (int i = k->i; i < k->s->n; i++) if (!ly_formula(k->s->a[i])) return;
-    ly_found();
+    if (ly_nassigned < nvars && k->i >= 0) { ly_and(k->s, k->i, k->next); return; }
+    int64_t frame[ly_nframe ? ly_nframe : 1];
+    if (k->i < 0) {
+        memcpy(frame, ly_frame, sizeof(int64_t) * (size_t)ly_nframe);
+        ly_frame[k->s->slot] = k->id;
+        if (ly_nassigned < nvars) ly_gen(k->s->a[1], k->next);
+        else if (ly_formula(k->s->a[1])) ly_cont(k->next);
+        memcpy(ly_frame, frame, sizeof(int64_t) * (size_t)ly_nframe);
+        return;
+    }
+    for (int i = k->i; i < k->s->n; i++) if (!ly_formula(k->s->a[i])) return;
+    ly_cont(k->next);
 }
 
 /* s's conjuncts from i, then k: guards tested in turn, the first other
@@ -24844,7 +24861,7 @@ static void ly_and(Ln *s, int i, LyK *k) {
     }
     if (i == s->n) { ly_cont(k); return; }
     if (i + 1 == s->n) { ly_gen(s->a[i], k); return; }
-    LyK rest = {s, i + 1, k};
+    LyK rest = {s, i + 1, k, 0};
     ly_gen(s->a[i], &rest);
 }
 
@@ -24954,7 +24971,22 @@ static void ly_gen(Ln *s, LyK *k) {
         }
         return;
     }
-    case SN_FORALL: if (ly_formula_by(s, 1)) ly_cont(k); return;
+    case SN_FORALL: {   /* gn_forall: the first binding, then the others from the last */
+        if (ly_plain(s->a[1])) {
+            if (ly_formula_by(s, 1)) ly_cont(k);
+            return;
+        }
+        int64_t ids[LY_SLOTS_MAX];
+        int n = ly_elements(s->a[0], ids, LY_SLOTS_MAX);
+        if (!n) { ly_cont(k); return; }
+        LyK c[n];
+        for (int t = 1; t < n; t++) c[t] = (LyK){s, -1, k, ids[t]}, k = &c[t];
+        int64_t old = ly_frame[s->slot];
+        ly_frame[s->slot] = ids[0];
+        ly_gen(s->a[1], k);
+        ly_frame[s->slot] = old;
+        return;
+    }
     case SN_IF: ly_gen(ly_b(s->a[0]) ? s->a[1] : s->a[2], k); return;
     case SN_IMPLIES: if (ly_b(s->a[0])) ly_gen(s->a[1], k); else ly_cont(k); return;
     case SN_GUARD: if (ly_b(s->a[0])) ly_cont(k); return;
@@ -24990,10 +25022,12 @@ static int ly_load(int idx) {
         ly_cur = xcalloc((size_t)nvars, sizeof(uint64_t *)), ly_next = xcalloc((size_t)nvars, sizeof(uint64_t *));
         for (int i = 0; i < nvars; i++) ly_cur[i] = ly_cw + ly_woff[i], ly_next[i] = ly_nw + ly_woff[i];
         ly_assigned = xcalloc((size_t)nvars, 1);
+        ly_cid = xcalloc((size_t)nvars, sizeof *ly_cid), ly_cidgen = xcalloc((size_t)nvars, sizeof *ly_cidgen);
         ly_chash = xcalloc((size_t)nvars, sizeof(uint64_t)), ly_chashed = xcalloc((size_t)nvars, 1);
         ly_csum = xcalloc((size_t)nvars, sizeof(uint64_t)), ly_cn = xcalloc((size_t)nvars, sizeof(uint64_t)), ly_csummed = xcalloc((size_t)nvars, 1);
     }
     ly_loaded = -1;
+    ly_cgen++;
     memset(ly_cw, 0, sizeof(uint64_t) * (size_t)ly_words);
     memset(ly_chashed, 0, (size_t)nvars);
     memset(ly_csummed, 0, (size_t)nvars);
@@ -25085,12 +25119,13 @@ static int ly_checks(int j, int from, int to, int step) {
     ly_fail_to = &here;
     volatile int ok = -1;
     if (step) ly_next = at, memset(ly_assigned, 1, (size_t)nvars);
-    else ly_cur = at;
+    else ly_cur = at, ly_cgen++;
     ly_stamp++;
     if (!sigsetjmp(here, 0)) {
         ok = 1;
         for (int i = from; i < to && ok; i++) ok = ly_b(ly_invs[i]);
     }
+    if (!step) ly_cgen++;
     ly_cur = saved, ly_next = saved_next;
     if (step) memset(ly_assigned, 0, (size_t)nvars);
     ly_fail_to = was;
@@ -25191,6 +25226,7 @@ static int ly_expand(int idx, int a) {
         if (r < f->ntab && f->tab[r] == 1) { la->ran++; return 1; }
     }
     if (ly_capframe < la->nslots) ly_capframe = la->nslots, ly_frame = xrealloc(ly_frame, sizeof(int64_t) * (size_t)ly_capframe);
+    ly_nframe = la->nslots;
     sigjmp_buf here, *was = ly_fail_to;
     ly_fail_to = &here;
     ly_nout = 0;
@@ -25283,8 +25319,8 @@ static void layout_reset(void) {
     ly_search_keep = (LyKeep){.arena = &ids_arena}, ly_decoded_keep = (LyKeep){.arena = &decoded_arena};
     LZ(lid_v); LZ(lid_cls); LZ(lid_n); LZ(lid_cap); LZ(lid_enc); LZ(lid_val); LZ(lid_size); LZ(ly_bool_ids); LZ(ly_int_ids);
     LZ(ly_fail_to); LZ(ly_nslots); LZ(ly_priming); LZ(ly_at); LZ(ly_free_vars); LZ(ly_shared_defs); LZ(ly_shared); LZ(ly_nshared); LZ(ly_sharing); LZ(ly_stamp);
-    LZ(ly_cur); LZ(ly_next); LZ(ly_assigned); LZ(ly_nassigned); LZ(ly_capframe); LZ(ly_frame); LZ(ly_own); LZ(ly_pairs); LZ(ly_cappairs); LZ(ly_npairs);
-    LZ(ly_acts); LZ(ly_why); LZ(ly_words); LZ(ly_cw); LZ(ly_nw); LZ(ly_out); LZ(ly_nout); LZ(ly_capout); ly_loaded = -1;
+    LZ(ly_cur); LZ(ly_next); LZ(ly_assigned); LZ(ly_nassigned); LZ(ly_capframe); LZ(ly_frame); LZ(ly_nframe); LZ(ly_own); LZ(ly_pairs); LZ(ly_cappairs); LZ(ly_npairs);
+    LZ(ly_acts); LZ(ly_why); LZ(ly_words); LZ(ly_cw); LZ(ly_nw); LZ(ly_cid); LZ(ly_cidgen); LZ(ly_cgen); LZ(ly_out); LZ(ly_nout); LZ(ly_capout); ly_loaded = -1;
     LZ(ly_chash); LZ(ly_chashed); LZ(ly_csum); LZ(ly_cn); LZ(ly_csummed);
     LZ(ly_invs); LZ(ly_invs_known); LZ(ly_inv_slots); LZ(ly_nknown); LZ(ly_nadded); LZ(ly_noutside_found); LZ(ly_nengine); LZ(ly_inv_why);
     LZ(ly_outside); LZ(ly_capoutside); LZ(ly_noutside); LZ(ly_compared); LZ(ly_mismatched); LZ(ly_cmp_j); LZ(ly_cmp_bad);
