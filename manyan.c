@@ -11470,18 +11470,23 @@ static int bounds_reducible(Value *dom, int total) {
     return 1;
 }
 
-/* Binds the variables of the bounds to the parts of a domain element. */
-static Env *bind_key(Bound *bs, int nb, Value *key, Env *env, Expr *where) {
+/* Binds the variables of the bounds to the parts of a domain element:
+   0, or 2 if a part a tuple of names is bound to is not a tuple of as
+   many, as TLC checks it; that part is *argno, as bind_arg has it. */
+static int bind_key(Bound *bs, int nb, Value *key, Env **env, int *argno) {
     int total = bounds_total(bs, nb), k = 0;
+    *argno = total == 1 ? 0 : -1;
     for (int i = 0; i < nb; i++) {
         Bound *b = &bs[i];
         for (int j = 0; j < (b->tuple ? 1 : b->n); j++, k++) {
-            Value *part = total == 1 ? key : fcn_apply(key, mk_int(k + 1), where);
-            if (!b->tuple) { env = mk_binding(b->defs[j], part, env); continue; }
-            for (int m = 0; m < b->n; m++) env = mk_binding(b->defs[m], fcn_apply(part, mk_int(m + 1), where), env);
+            Value *part = total == 1 ? key : key->u.fcn.vals[k];
+            if (total > 1) *argno = k + 1;
+            if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
+            if (!is_fcn(part) || !fcn_is_tuple(part) || part->n != b->n) return 2;
+            for (int m = 0; m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
     }
-    return env;
+    return 0;
 }
 
 /* In a simulation a state may hold a lazy value, which outlives the states
@@ -12203,6 +12208,7 @@ static Value *fcndef_apply(Def *d, Value *a, Ctx c) {
 static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
     fp_enter(where);
     int range = interval_domain(dom, d ? d->bounds : e->bounds, d ? d->nb : e->nb);
+    Value *bounds = dom;
     dom = enumerate(dom);
     Value *f = mk_fcn(dom->n);
     memcpy(f->u.fcn.keys, dom->u.set.elems, sizeof(Value *) * (size_t)dom->n);
@@ -12211,8 +12217,11 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
     for (int j = 0; j < dom->n; j++) {
         int i = at ? at[j] : j;
         Value *k = dom->u.set.elems[i];
-        f->u.fcn.vals[i] = d ? fcndef_apply(d, k, c)
-                             : eval(e->args[0], (Ctx){bind_key(e->bounds, e->nb, k, c.env, e), c.inst});
+        if (d) { f->u.fcn.vals[i] = fcndef_apply(d, k, c); continue; }
+        Env *env = c.env;
+        int argno, why = bind_key(e->bounds, e->nb, k, &env, &argno);
+        if (why) lambda_outside(mk_lambda(bounds, e, NULL, c), k, why, argno, NULL);
+        f->u.fcn.vals[i] = eval(e->args[0], (Ctx){env, c.inst});
     }
     fp_leave(where);
     if (!d) f->made = MADE_LAMBDA;
@@ -15189,7 +15198,7 @@ static const struct { const char *module, *name; Native fn; const char *ret, *me
     {"TLCExt", "ToTrace", n_totrace, J_V, "lassoOrdinal(" J_V ")"},
     {"TLCExt", "TLCDefer", n_tlcdefer, J_V, "tlcDefer(" J_EVAL ")"},
     {"TLCExt", "PickSuccessor", n_picksuccessor, "synchronized " J_V, "pickSuccessor(" J_EVAL ")"},
-    {"TLCExt", "TLCFP", n_tlcfp, J_V, "tlcFingerprint(" J_V ")"},
+    {"TLCExt", "TLCFP", n_tlcfp, "synchronized " J_I, "tlcFingerprint(" J_V ")"},
     {"TLCExt", "TLCEvalDefinition", n_tlcevaldefinition, J_V, "tlcDefByName(" J_EVAL ")"},
     {"TLC", "Print", n_print, J_V, "Print(" J_V "," J_V ")"},
     {"TLC", "PrintT", n_printt, J_V, "PrintT(" J_V ")"},
@@ -15539,7 +15548,7 @@ NATIVE(n_asserterror) {
     if (!failed) eval(call->args[1], c);
     else if (error_java) { eval_restore(s); xfree(saved.msg.s); raise_error(); }   /* Java's own exception */
     Buf held = {0};   /* as TLC's exception holds it: framed with -tool */
-    if (failed) exception_text(&held, error_message.s ? error_message.s : "");
+    if (failed) exception_text(&held, error_whole());   /* where it was is in the exception's message */
     int same = failed && !strcmp(held.s ? held.s : "", S((int)err->num));
     xfree(held.s);
     eval_restore(s);
@@ -20327,6 +20336,8 @@ static Value *lambda_fast(Value *f, Value *a) {
     FastFcn *r = d ? (d->local == 2 ? NULL : fast_fcn(&d->fast_fcn, d->bounds, d->nb, d->body, f->u.l.inst))
                    : e && !f->u.l.env ? fast_fcn(&e->fast_fcn, e->bounds, e->nb, e->args[0], f->u.l.inst) : NULL;
     if (!r) return NULL;
+    Bound *b = d ? d->bounds : e->bounds;
+    if (b->tuple && (!is_fcn(a) || !fcn_is_tuple(a) || a->n != b->n)) return NULL;   /* a body without its names checks no part */
     Value *frame[r->slots], *volatile v = NULL;
     frame[0] = a;
     EvalState es = eval_save();
