@@ -414,3 +414,6 @@ BindVar
 undefined: x, which F binds where BindVar has it already
 FwdSelf
 error: F used before it is defined
+TupleBinders
+invariant Inv proved as written
+deadlock proved as written

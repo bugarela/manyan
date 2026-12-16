@@ -129,3 +129,4 @@ DeclInst
 RedefStd
 BindVar
 FwdSelf
+TupleBinders
