@@ -35,7 +35,8 @@ state (a record of the variables), and for a property's lasso a line
 (`Ref/Print.lean`) and checks that it reads back as itself: of each line
 of its input, the writing or `error: ` and why; of each definition and
 assumption of the modules given, each that does not, and `read back N,
-K files not read`, N those with a writing, K files `ref` does not read.
+K files not read`, N those with a writing, K files `ref` does not read,
+each named on stderr with why.
 
 `ref validate M.tla M.cfg TRACE` checks a trace in ITF whose states
 name some of the variables, as `-validateTrace` does: `states N`, then
@@ -414,7 +415,7 @@ def printBack : List String → IO UInt32
     let mut unread := 0
     for f in files do
       match parseModules (← IO.FS.readFile f) with
-      | .error _ => unread := unread + 1
+      | .error why => unread := unread + 1; IO.eprintln s!"{f}: not read: {why}"
       | .ok ms =>
         for m in ms do
           for (x, e) in m.defs.map (fun (x, _, e) => (x, e)) ++ m.assumes.map ("ASSUME", ·) do

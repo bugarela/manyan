@@ -153,6 +153,7 @@ theorem flatten_plain {mods : List Module} : ∀ {n m fm}, Plain mods n m → fl
     simp only [List.forIn_nil, pure, Except.pure, hi] at h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
+    obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨out, hf, h⟩ := ok_bind h
     obtain ⟨out', ho, h⟩ := ok_bind h
     cases ho

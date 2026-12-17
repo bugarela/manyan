@@ -390,6 +390,84 @@ where
   hit (x : String) : Bool := written x && !x.startsWith "@" && sc.contains x
   dup (ps : List String) : Option String := ps.find? fun x => written x && ps.count x > 1
 
+/-- The level of a built-in operator (*Specifying Systems* 17.2): 1 a
+state's, 2 an action's, 3 a temporal formula's; 0 one of its operands. -/
+def opLevel : String → Nat
+  | "ENABLED" => 1
+  | "'" | "UNCHANGED" | "[A]_" | "<<A>>_" | "\\cdot" => 2
+  | "[]" | "<>" | "WF_" | "SF_" | "~>" | "-+->" | "\\EE" | "\\AA" => 3
+  | _ => 0
+
+/-- The level of `e` where `vars` are the variables and `defs` the
+definitions: a variable's 1, a definition's its body's, an operator's
+argument's only where its parameter is in the body. `0` where `fuel`
+runs out, or for a name neither: a level too low rejects nothing. -/
+partial def staticLevel (defs : List (String × List String × Expr)) (vars : List String) :
+    Nat → List String → Expr → Nat
+  | 0, _, _ => 0
+  | fuel + 1, bound, e =>
+    let go := staticLevel defs vars fuel
+    let def? (x : String) := if bound.contains x then none else defs.find? (·.1 == x)
+    match e with
+    | .name x => if bound.contains x then 0 else if vars.contains x then 1 else
+        match def? x with | some (_, [], d) => go [] d | _ => 0
+    | .op o args =>
+      let own := match def? o with
+        | some (_, ps, d) => (go [] d).max ((ps.zip args).foldl (fun k (q, a) =>
+            if d.uses.contains q then k.max (go bound a) else k) 0)
+        | none => if o == "ENABLED" || o == "'" then opLevel o
+                  else (opLevel o).max (args.foldl (fun k a => k.max (go bound a)) 0)
+      own
+    | .bind _ x s b => (go bound s).max (go (x :: bound) b)
+    | .lambda ps b => go (ps ++ bound) b
+    | .letIn x ps d b => (go (ps ++ bound) d).max (go (x :: bound) b)
+    | .record fs | .recordSet fs => fs.foldl (fun k (_, e) => k.max (go bound e)) 0
+    | .except f us => us.foldl (fun k (ks, e) => (ks.foldl (fun k a => k.max (go bound a)) k).max (go bound e)) (go bound f)
+    | .case arms o => arms.foldl (fun k (p, e) => (k.max (go bound p)).max (go bound e)) ((o.map (go bound)).getD 0)
+    | _ => 0
+
+/-- The definitions of module `x` and of those it extends. -/
+def defsOf (mods : List Module) (x : String) : Nat → List (String × List String × Expr)
+  | 0 => []
+  | fuel + 1 => match mods.find? (·.name == x) with
+    | some n => n.defs ++ n.extends_.flatMap (defsOf mods · fuel)
+    | none => []
+
+/-- Each instance in `m` legal as *Specifying Systems* 17.5.5 has it:
+it substitutes only `N`'s declarations, each once; one it leaves is a
+name where it is; its parameters are new names; and where `N` is not
+constant, a constant's substitution is of constant level, a variable's
+of level 0 or 1. -/
+def checkInstances (mods : List Module) (m : Module) : M Unit := do
+  let ext := m.extends_.flatMap (exportsOf mods [m.name] · true)
+  let std := ((stdScope mods m).getD []).flatMap stdNames
+  let vars := m.vars ++ (ext.filter (·.2.2 == 'v')).map (·.1)
+  let defs := m.defs ++ m.extends_.flatMap (defsOf mods · (mods.length + 1))
+  for i in m.instances do
+    if !(i.name.isEmpty || written i.name) then continue
+    let ndcl := (exportsOf mods [m.name] i.module true).filter (·.2.2 != 'd')
+    if ndcl.isEmpty && (mods.find? (·.name == i.module)).isNone then continue   -- a standard module
+    let decls := (m.consts ++ m.vars).filter fun x => (m.declAt.lookup x).all (· ≤ i.after)
+    let sc := ext.map (·.1) ++ std ++ decls ++ (m.defs.take i.after).map (·.1) ++ m.instances.flatMap fun j =>
+      if j.after > i.after || j.name == i.name then [] else
+      if j.name.isEmpty then (exportsOf mods [m.name] j.module false).map (·.1) else [j.name]
+    for (q, _) in i.substs do
+      if !ndcl.any (·.1 == q) then undef s!"{q} <-, which {i.module} does not declare"
+      if (i.substs.filter (·.1 == q)).length > 1 then undef s!"{q} <- twice in INSTANCE {i.module}"
+    for p in i.params do
+      if sc.contains p then undef s!"{p}, a parameter of {i.name}, which {m.name} has already"
+    for (q, _, _) in ndcl do
+      if !(i.substs.any (·.1 == q)) && !sc.contains q && !i.params.contains q then
+        undef s!"{q}, which INSTANCE {i.module} substitutes for itself, and {m.name} does not have"
+    let ndefs := defsOf mods i.module (mods.length + 1)
+    let constant := ndcl.all (·.2.2 == 'c') && ndefs.all fun (_, _, d) => d.uses.all (opLevel · == 0)
+    if constant then continue
+    for (q, _, k) in ndcl do
+      let e := (i.substs.lookup q).getD (.name q)
+      let l := staticLevel defs vars 200 i.params e
+      if k == 'c' && l > 0 then undef s!"{q} <- an expression of level {l}: {i.module} is not constant, and {q} a constant"
+      if k == 'v' && l > 1 then undef s!"{q} <- an expression of level {l}: {q} a variable of {i.module}"
+
 /-- `m`'s definitions use no built-in operator of a standard module it
 does not extend: TLA⁺ gives such an operator no meaning there. And, as
 SANY has it, `m` defines each name once, declares none it defines, has
@@ -532,6 +610,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
   | 0 => undef s!"{m.name}, a module that extends or instantiates itself"
   | fuel + 1 => do
   checkScope mods m
+  checkInstances mods m
   for (n, x) in over do
     let ns := (m :: mods).filter (·.name == n)
     if !ns.any (·.defs.any (·.1 == x)) then

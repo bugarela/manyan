@@ -319,6 +319,7 @@ test-ref: $(REF) proofs-ref
 	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \
 	../../$(REF) print < prints | diff -u prints.out - || fail=1; exit $$fail
 	$(REF) print $$(git ls-files '*.tla' ':!tests/lint')
+	python3 tests/ref_sany.py $(REF)
 	python3 tests/ref_spec.py $(REF)
 	python3 tests/ref_model_spec.py $(REF)
 	python3 tests/ref_values_spec.py $(REF)

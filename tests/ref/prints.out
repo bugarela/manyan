@@ -26,8 +26,8 @@ LET a ++ b == a IN 1 ++ 2
 [A]_ <<x, y>>
 WF_vars(Next)
 ENABLED (A \/ B)
-SUBSET S \cup T
-SUBSET S \cup T
+error: SUBSET and \cup without parentheses, whose precedence ranges overlap
+SUBSET (S \cup T)
 DOMAIN f \cup g
 CASE (\E x \in {1} : x = 1) -> 2 [] OTHER -> 3
 error: + and % without parentheses, whose precedence ranges overlap
@@ -43,3 +43,16 @@ a + b - c
 a - b - c
 a @@ b @@ c
 S \X T \subseteq A
+error: ENABLED and \cup without parentheses, whose precedence ranges overlap
+error: [] and = without parentheses, whose precedence ranges overlap
+error: SUBSET and \cup without parentheses, whose precedence ranges overlap
+error: - and !! without parentheses, whose precedence ranges overlap
+error: DOMAIN and .. without parentheses, whose precedence ranges overlap
+error: ENABLED and ' without parentheses, whose precedence ranges overlap
+ENABLED (A')
+~ A = B
+- A * B
+(- A) * B
+A * - B
+error: @ bound, which names only an EXCEPT's old value
+error: unexpected Ref.Tok.sym "\\X"

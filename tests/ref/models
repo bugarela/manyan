@@ -141,3 +141,8 @@ SsStringEscape
 SsSubmoduleTwice
 SsPrecConflict
 ProofSteps
+SsInstConstVar
+SsInstImplicitMissing
+SsInstNotDeclared
+SsInstParamDefined
+SsInstVarPrimed

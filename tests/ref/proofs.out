@@ -498,3 +498,13 @@ error: % and % without parentheses, whose precedence ranges overlap
 ProofSteps
 invariant Inv proved as written
 deadlock proved as written
+SsInstConstVar
+undefined: c <- an expression of level 1: SsInstConstVarN is not constant, and c a constant
+SsInstImplicitMissing
+undefined: c, which INSTANCE SsInstImplicitMissingN substitutes for itself, and SsInstImplicitMissing does not have
+SsInstNotDeclared
+undefined: D <-, which SsInstNotDeclaredN does not declare
+SsInstParamDefined
+undefined: p, a parameter of I, which SsInstParamDefined has already
+SsInstVarPrimed
+undefined: u <- an expression of level 2: u a variable of SsInstVarPrimedN

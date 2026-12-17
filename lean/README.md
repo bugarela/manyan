@@ -96,7 +96,30 @@ warns, and keeps the earlier, and so does `modSem` (`InstEarlier`,
 `InstTwice`, `ExtTwice`). Where the
 instance's own definitions use the one it gives again, they mean its
 own (TLC), which flattening cannot keep apart: `unknown` unless the two
-are written alike (`InstOwn`). `I!D` is `D` with the
+are written alike (`InstOwn`).
+
+What *Specifying Systems* calls illegal is an error too, as SANY has
+it. Two operators whose precedence ranges overlap (Table 6) are not
+written next to each other without parentheses: `a + b % c`, `a = b =
+c`, `ENABLED A \cup B`, `[] A = B`, `ENABLED A'` (`SsPrecConflict`,
+`tests/ref/prints`); a string has only the escapes `\" \\ \t \n \f
+\r`; `EXTENDS` is a module's first statement, nothing but a definition
+or an instance is `LOCAL`, a module ends with `====` and has no two
+submodules of one name; `@` is bound nowhere. An instance substitutes
+only what `N` declares, each once, has the rest in scope, its
+parameters new; where `N` is not constant, a constant's substitution is
+of constant level and a variable's of level 0 or 1 (§17.5.5, `SsInst*`).
+`tests/ref_sany.py` reads each of SANY's own parser cases in
+`tests/lint/sany` and checks ref fails the same ones, but those
+`tests/ref/sany_differs` lists, with why: TLA⁺'s Unicode symbols, the
+proof language, `USE` and `HIDE`, labels, an operator as a parameter
+written `_^+` or `-._`, a tab in an aligned `/\` list, which ref does
+not read; and `A * -B`, which ref reads, as the book has the order of
+its operators determined, and SANY fails ([tlaplus#893](https://github.com/tlaplus/tlaplus/issues/893)).
+Levels are checked only where an instance substitutes: a module that
+writes `[](x' = x)` or `WF_(x')(A)` is not refused.
+
+`I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 `I(k) == INSTANCE N WITH v <- e` with `p` for `k`. A standard
 module's operator `N` uses is `unknown` where the instancing module

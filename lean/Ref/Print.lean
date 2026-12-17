@@ -32,12 +32,6 @@ that would read on. -/
 def shut (x : Shown) : String := if x.absorb == 100 then x.s else x.paren
 end Shown
 
-/-- Operators of one argument written before it, and the precedence an
-operand needs. -/
-def prefixes : List (String × Nat) :=
-  [("-.", 12), ("~", 4), ("[]", 4), ("<>", 4), ("DOMAIN", 9), ("SUBSET", 8), ("UNION", 8),
-   ("ENABLED", 16), ("UNCHANGED", 16)]
-
 /-- A name as TLA⁺ writes it, `I!D` for an instance's or a part's, as `D!lab!1`. -/
 def surface (x : String) : Bool :=
   x.any Char.isAlpha && x.all (fun c => c.isAlphanum || c == '_' || c == '!') && !(x.splitOn "!").any (·.isEmpty)
@@ -57,7 +51,7 @@ partial def show_ : Expr → Option Shown
   | .str s => some { s := strLit s }
   | .name x => if x == "@" || surface x then some { s := x } else none
   | .lambda ["$a"] (.op o [.name "$a"]) =>
-    if o == "-." || (prefixes.lookup o).isSome || postfixes.contains o then some { s := o } else none
+    if o == "-." || (prefixRanges.lookup o).isSome || postfixes.contains o then some { s := o } else none
   | .lambda ["$a", "$b"] (.op o [.name "$a", .name "$b"]) =>
     if (infixes.lookup o).isSome then some { s := o } else none
   | .lambda ps body => do
@@ -204,14 +198,18 @@ partial def op (o : String) (args : List Expr) : Option Shown := do
     let fs ← fs.zipIdx.mapM fun (f, i) => do
       let x ← show_ f
       -- the first factor a product of its own, else as the right operand
-      let wrap := if i == 0 then (f matches .op "\\X" _) || x.top < 10 || x.absorb ≤ 10 else x.top ≤ 10
+      let wrap := if i == 0 then (f matches .op "\\X" _) || x.top ≤ 13 || x.absorb ≤ 13 else x.top ≤ 13
       pure (if wrap then { s := x.paren } else x)
     pure { s := " \\X ".intercalate (fs.map (·.s)), top := 10, absorb := (fs.getLast?.map (·.absorb)).getD 100 }
   | o, [a] =>
-    if let some m := prefixes.lookup o then do
+    if let some (lo, hi) := prefixRanges.lookup o then do
+      -- its operand bare where its operator's range is above o's; an infix
+      -- operator after it whose range reaches lo needs the whole parenthesized
       let x ← show_ a
-      let x : Shown := if x.top < m then { s := x.paren } else x
-      pure { s := s!"{if o == "-." then "-" else o} {x.s}", absorb := min m x.absorb }
+      -- or a postfix one (15-15) where o's range reaches 15, as ENABLED (A')
+      let post := match a with | .op p [_] => (p == "'" || postfixes.contains p) && hi ≥ 15 | _ => false
+      let x : Shown := if x.top ≤ hi || post then { s := x.paren } else x
+      pure { s := s!"{if o == "-." then "-" else o} {x.s}", absorb := min lo x.absorb }
     else if postfixes.contains o then pure { s := s!"{(← show_ a).atom}{o}" }
     else pure { s := ← call o [← items [a]] }
   | o, [a, b] =>
@@ -221,7 +219,7 @@ partial def op (o : String) (args : List Expr) : Option Shown := do
       -- an operand bare where its operator's range is above all of o's, or it is o and o associates
       let (hi, assoc) := infixTop o
       let same := assoc && match a with | .op o' [_, _] => o' == o | _ => false
-      let x : Shown := if (x.top ≤ hi && !same) || x.absorb ≤ p then { s := x.paren } else x
+      let x : Shown := if (x.top ≤ hi && !same) || x.absorb ≤ hi then { s := x.paren } else x
       let y : Shown := if y.top ≤ hi then { s := y.paren } else y
       pure { s := s!"{x.s} {o} {y.s}", top := p, absorb := y.absorb }
     else pure { s := ← call o [← items [a, b]] }

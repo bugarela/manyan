@@ -361,7 +361,7 @@ class Gen:
             lambda: f"{{{x} \\in Nat : {p}}}",
             lambda: f"(Nat \\ {s()})",
             lambda: f"({s()} \\cup Int)",
-            lambda: f"UNION {{{s()}, Nat}}",
+            lambda: f"(UNION {{{s()}, Nat}})",
         )
 
     def recursive(self, d, dom):
@@ -388,9 +388,9 @@ class Gen:
             lambda: f"({s()} \\ {s()})",
             lambda: self.filter(d),
             lambda: self.image(d),
-            lambda: f"DOMAIN {self.seq(d + 1)}",
-            lambda: f"DOMAIN {self.fcn(d + 1)}",
-            lambda: f"UNION {{{s()}, {s()}}}",
+            lambda: f"(DOMAIN {self.seq(d + 1)})",
+            lambda: f"(DOMAIN {self.fcn(d + 1)})",
+            lambda: f"(UNION {{{s()}, {s()}}})",
             lambda: f"({s()} \\cap {self.lazy(d + 1)})",
             lambda: f"({s()} \\ {self.lazy(d + 1)})",
         )
@@ -404,10 +404,10 @@ class Gen:
         s = lambda: self.set(d + 1)
         sm = lambda: self.small_set(d + 1)
         return self.pick(
-            lambda: f"DOMAIN {self.record(d + 1)}",
+            lambda: f"(DOMAIN {self.record(d + 1)})",
             lambda: "{" + ", ".join(self.rng.sample(STRINGS, self.rng.randint(0, 3))) + "}",
-            lambda: f"SUBSET {sm()}",
-            lambda: "SUBSET {}",
+            lambda: f"(SUBSET {sm()})",
+            lambda: "(SUBSET {})",
             lambda: f"({sm()} \\X {sm()})",
             lambda: f"({{}} \\X {self.lazy(d + 1)})",
             lambda: f"[{sm()} -> {sm()}]",
@@ -544,7 +544,8 @@ class Unevaluated(Gen):
     """Gen's expressions, with each set kept unevaluated: the same value written otherwise."""
 
     def set(self, d=0):
-        return f"({super().set(d)} \\cup {{u \\in Nat : FALSE}})"
+        # the set parenthesized: UNION S \cup T has overlapping precedences (Table 6)
+        return f"(({super().set(d)}) \\cup {{u \\in Nat : FALSE}})"
 
 
 class Recursive(Gen):

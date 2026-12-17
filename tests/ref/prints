@@ -43,3 +43,16 @@ a + b - c
 a - b - c
 a @@ b @@ c
 S \X T \subseteq A
+ENABLED A \cup B
+[] A = B
+SUBSET A \cup B
+- A !! B
+DOMAIN A .. B
+ENABLED A'
+ENABLED (A')
+~ A = B
+- A * B
+(- A) * B
+A * - B
+{@ \in S : TRUE}
+F(\X, 1)

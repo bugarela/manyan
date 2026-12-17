@@ -1,0 +1,204 @@
+# Cases of tests/lint/sany where ref and SANY differ on parsing (tests/ref_sany.py)
+test-model/Alias.tla	ref counts a tab as one column in aligning a /\ or \/ list
+test-model/Bug156/FindOp.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/CodePlexBug08/EWD840MC1.tla	ref counts a tab as one column in aligning a /\ or \/ list
+test-model/CodePlexBug08/MCa.tla	ref counts a tab as one column in aligning a /\ or \/ list
+test-model/EmptySetEqTheorems_proofs.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/Github1521SemanticsProof.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/Github604.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+test-model/Github807.tla	ref counts a tab as one column in aligning a /\ or \/ list
+test-model/KSubsetTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/ModuleSemanticsTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/MongoReplBenchmark/MongoReplBenchmark.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/PlusCalOptions.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/PrimedFcnApplySemanticsProof.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/TESpecTest/TESpecDependencyTest.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/Test3.tla	ref counts a tab as one column in aligning a /\ or \/ list
+test-model/UseHideModuleDefsXml.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+test-model/UserModuleOverrideBase.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/ValueSemanticsTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/pcal/DetlefTest.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/test214.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+test-model/suite/test218.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/test23bis.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/testa.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/testfoo.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/suite/testt37.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/symmetry/OneBitMutex/OneBitMutexNoSymmetryMC.tla	ref counts a tab as one column in aligning a /\ or \/ list
+tla2sany/corpus/at/as_a_proof_label.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/at/as_a_theorem_name.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/at/bound_by_pick.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/at/bound_by_take.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/at/declared_by_new.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/conjlist/keyword_unit_terminated_conjlist.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/disjlist/keyword_unit_terminated_disjlist.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/labels/label_interfering_with_precedence.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/let_in/conjlist_with_instance_in_let_in.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/let_in/disjlist_with_instance_in_let_in.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/modules/module_with_extends.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/modules/nested_modules.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/operators/junct_tokens_as_higher_level_parameters_gh_tstla_96.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/operators/negative_prefix_op_on_rhs_of_infix_gh_tlaplus_tlaplus_893.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/corpus/postfix_op/nonfix_postfix_operators.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/postfix_op/postfix_operator_declaration_as_parameter.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/postfix_op/postfix_operator_definition.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/prefix_op/nonfix_prefix_operators.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/prefix_op/prefix_operator_declaration_as_parameter.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/prefix_op/prefix_operator_definition.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/corpus/proofs/extra_qed.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/proofs/invalid_use_of_local_in_proof.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/proofs/proof_with_instance_step_type.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/step_expressions/step_expression_requiring_lookahead.tla	a proof or label of TLA+2, which ref does not check
+tla2sany/corpus/step_expressions/step_expression_with_parameterized_subscript.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/corpus/unicode/case-unicode/basic_unicode_case.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/conjlist_inside_case.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/conjlist_with_case.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/disjlist_inside_case.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/disjlist_with_case.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_arms_across_nested_conjunction_and_disjunction_lists.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_arms_across_nested_disjunction_and_conjunction_lists.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_separator_aligned_with_conjunction_bullet.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_separator_aligned_with_disjunction_bullet.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_separator_one_column_right_of_conjunction_bullet.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_case_separator_one_column_right_of_disjunction_bullet.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_conjunct_inside_ambiguous_case_gh_tlaplus_tlaplus_487.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_outer_case_arm_after_case_in_conjunction_list.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_outer_case_arm_after_case_in_disjunction_list.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_outer_other_after_case_in_conjunction_list.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/case-unicode/unicode_outer_other_after_case_in_disjunction_list.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/basic_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/division_infix_op_terminated_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/division_infix_op_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/double_nested_unicode_conjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/infix_op_terminated_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/infix_op_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/inline_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/left_shifted_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/module_end_terminated_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/multiline_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/nested_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/nested_unicode_conjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/not_a_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/right_shifted_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/separated_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/start_of_line_nested_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/start_of_line_unicode_conjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/unicode_conjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/unicode_conjlist_with_empty_set.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/unicode_conjlist_with_empty_tuple.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/conjlist-unicode/unicode_conjlist_with_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/basic_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/division_infix_op_terminated_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/division_infix_op_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/double_nested_unicode_disjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/infix_op_terminated_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/infix_op_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/inline_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/left_shifted_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/module_end_terminated_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/multiline_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/nested_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/nested_unicode_disjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/not_a_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/right_shifted_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/separated_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/start_of_line_nested_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/start_of_line_unicode_disjlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/unicode_disjlist_terminated_by_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/unicode_disjlist_with_empty_set.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/unicode_disjlist_with_empty_tuple.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/disjlist-unicode/unicode_disjlist_with_parentheses.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/function_definition.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/function_literal.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/function_literal_with_multiple_parameters_and_jlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/jlist_inside_function_evaluation.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/jlist_inside_unicode_function_evaluation.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/functions-unicode/jlist_inside_unicode_function_set.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/labels-unicode/basic_label.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/labels-unicode/label_with_parameters.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/numbers-unicode/unicode_number_sets.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/nonfix_unicode_operators.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/unicode_junct_tokens_as_higher_level_parameters_gh_tstla_96.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/unicode_operator_application.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/unicode_operator_declarations_as_parameters.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/unicode_operator_definitions.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/operators-unicode/unicode_operator_references.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/quantification-unicode/bounded_choose.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/quantification-unicode/bounded_quantification.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/quantification-unicode/unbounded_choose.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/quantification-unicode/unbounded_quantification.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_filter.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_filter_precedence.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_filter_with_jlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_filter_with_tuple.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_map.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/sets-unicode/set_map_with_multiple_generators.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/tuples-unicode/tuple_literal.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unicode/tuples-unicode/tuple_literal_with_jlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/corpus/unit/instance_with_jlist_substitutions.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/unit/local_declarations.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/use_or_hide/complicated_use_hide.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/corpus/use_or_hide/hide_multiple_definitions.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/corpus/use_or_hide/simple_use_or_hide.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/corpus/use_or_hide/use_hide_modules.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/parser/OperatorPrecedenceTests/case_10475.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_10590.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_10715.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_10716.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_10945.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_10946.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11175.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11176.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11395.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11510.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11625.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11740.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11855.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_11970.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12085.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12210.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12211.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12430.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12545.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/parser/OperatorPrecedenceTests/case_12660.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
+tla2sany/semantic/TestInstanceNode/testOperatorArgumentMinimumLevelDiagnostic.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/semantic/TestLevelChecking/case_04.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_06.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_08.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_10.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_12.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_14.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_16.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_18.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_20.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_22.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_26.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_27.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_28.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_32.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_33.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_34.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_36.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_38.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_40.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_42.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_44.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_45.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_46.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_47.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_48.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_49.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/TestLevelChecking/case_50.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
+tla2sany/semantic/corpus/NegativeOpTest.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
+tla2sany/semantic/error_corpus/E4200_Use_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/semantic/error_corpus/E4220_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/semantic/error_corpus/E4221_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/semantic/error_corpus/E4222_Instance_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/semantic/error_corpus/E4222_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/semantic/error_corpus/E4244_Always_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
+tla2sany/semantic/error_corpus/E4244_Eventually_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
+tla2sany/semantic/error_corpus/E4244_Prime_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
+tla2sany/semantic/error_corpus/E4246_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
+tla2sany/semantic/error_corpus/E4294_Use_or_Hide_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read
+tla2sany/semantic/error_corpus/E4357_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read

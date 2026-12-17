@@ -233,7 +233,7 @@ MUTANTS = [
     ("D <- K in a configuration, K a constant: nothing defines K", 'Ref/Check.lean',
      'match (consts ++ ops ++ defs).lookup y with', 'match (ops ++ defs).lookup y with'),
     ("printing: a left operand that would read on unparenthesized", 'Ref/Print.lean',
-     'if (x.top ≤ hi && !same) || x.absorb ≤ p then { s := x.paren } else x', 'if x.top ≤ hi && !same then { s := x.paren } else x'),
+     'if (x.top ≤ hi && !same) || x.absorb ≤ hi then { s := x.paren } else x', 'if x.top ≤ hi && !same then { s := x.paren } else x'),
     ("printing: a + b + c as (a + b) + c", 'Ref/Print.lean',
      'let same := assoc && match', 'let same := false && match'),
     ("printing: a right operand of the same precedence unparenthesized", 'Ref/Print.lean',
@@ -243,7 +243,7 @@ MUTANTS = [
     ("a theorem's statement read on into its proof's <1>1", 'Ref/Parse.lean',
      'if o == "<" && (← peek 2) == .sym ">"', 'if false && (← peek 2) == .sym ">"'),
     ("any escape in a string", 'Ref/Parse.lean',
-     '| c => throw s!"\\\\{c} in a string', '| c => pure c --'),
+     '| c => bad cs (col + 2) start out', '| c => str cs (c :: acc) (col + 2) start out --'),
     ("EXTENDS anywhere", 'Ref/Parse.lean',
      'if t == .id "EXTENDS" && begun then throw', 'if false then throw'),
     ("LOCAL CONSTANT", 'Ref/Parse.lean',
@@ -251,7 +251,31 @@ MUTANTS = [
     ("two submodules of one name", 'Ref/Parse.lean',
      'if inner.any (·.name == n.name) then throw', 'if false then throw'),
     ("printing: a prefix operator's operand never parenthesized", 'Ref/Print.lean',
-     'if x.top < m then { s := x.paren } else x', 'x'),
+     'if x.top ≤ hi || post then { s := x.paren } else x', 'x'),
+    ("printing: ENABLED (A') as ENABLED A'", 'Ref/Print.lean',
+     '&& hi ≥ 15 | _ => false', '&& false | _ => false'),
+    ("a prefix operator and an infix one whose ranges overlap read", 'Ref/Parse.lean',
+     'if l ≤ hi && lo ≤ h then', 'if false then'),
+    ("ENABLED A' read", 'Ref/Parse.lean',
+     'if ["\'", "^+", "^*", "^#"].contains p && lo ≤ 15 && 15 ≤ hi then', 'if false then'),
+    ("@ bound", 'Ref/Parse.lean',
+     'if gs.any (·.1.any fun p => (names p).any (· matches .name "@")) then', 'if false then'),
+    ("a module without ====", 'Ref/Parse.lean',
+     '| .sym "end" => throw s!"{m.name} without its closing ===="', '| .sym "end" => break'),
+    ("F(\\X) as F(LAMBDA a, b : a \\X b)", 'Ref/Parse.lean',
+     'if o != "\\\\X" && ((← peek 1)', 'if true && ((← peek 1)'),
+    ("a bad string after the module read as an error", 'Ref/Parse.lean',
+     'do skip', 'do let _ ← next'),
+    ("INSTANCE N WITH D <- e, D N's definition", 'Ref/Check.lean',
+     'if !ndcl.any (·.1 == q) then undef', 'if false then undef'),
+    ("INSTANCE N with N's c, which the module does not have", 'Ref/Check.lean',
+     'if !(i.substs.any (·.1 == q)) && !sc.contains q && !i.params.contains q then', 'if false then'),
+    ("I(p) == INSTANCE N with p defined already", 'Ref/Check.lean',
+     'if sc.contains p then undef', 'if false then undef'),
+    ("a constant of a module not constant given a variable", 'Ref/Check.lean',
+     "if k == 'c' && l > 0 then undef", "if false then undef"),
+    ("a variable given a primed expression", 'Ref/Check.lean',
+     "if k == 'v' && l > 1 then undef", "if false then undef"),
     ("printing: F(*x) opens a comment", 'Ref/Print.lean',
      r"""let gap := if ['*', '+', '-', '/', '.', '\\'].any (a.startsWith ·.toString) then " " else "" """.strip(),
      'let gap := ""'),
@@ -302,6 +326,9 @@ def failing():
     got = subprocess.run([R, 'print'], stdin=open('prints'), capture_output=True, text=True).stdout
     if got != open('prints.out').read(): bad.append('prints')
     if subprocess.run([R, 'print'] + specs, cwd=root, capture_output=True).returncode: bad.append('the specs read back')
+    # SANY's own cases, slower: only for a mutant nothing else catches
+    if not bad and subprocess.run(['python3', 'tests/ref_sany.py', R], cwd=root, capture_output=True).returncode:
+        bad.append("SANY's parse cases")
     return bad
 
 specs = subprocess.run(['git', 'ls-files', '*.tla', ':!tests/lint'], cwd=root, capture_output=True, text=True).stdout.split()
