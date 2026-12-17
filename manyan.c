@@ -71,6 +71,10 @@ typedef jmp_buf sigjmp_buf;
 static int fork(void) { return -1; }
 static int waitpid(int pid, int *status, int options) { (void)pid; (void)status; (void)options; return -1; }
 static int kill(int pid, int sig) { (void)pid; (void)sig; return -1; }
+#define WNOHANG 1
+#define F_SETFD 2
+#define FD_CLOEXEC 1
+static int fcntl(int fd, int cmd, int arg) { (void)fd; (void)cmd; (void)arg; return 0; }
 static void *mmap(void *at, size_t n, int prot, int flags, int fd, off_t off) {   /* anonymous, this process's */
     (void)at; (void)prot; (void)flags; (void)fd; (void)off;
     return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -27787,6 +27791,8 @@ static void start_workers(int n) {
     worker_pids = xmalloc(sizeof(pid_t) * (size_t)nworkers);
     for (int i = 0; i < n; i++) {
         if (pipe(to_worker[i]) || pipe(from_worker[i])) { fputs("manyan: cannot start workers\n", stderr); stop(MANYAN_ERROR); }
+        for (int k = 0; k < 2; k++)   /* not a compiler's the JIT runs, which would hold them open */
+            fcntl(to_worker[i][k], F_SETFD, FD_CLOEXEC), fcntl(from_worker[i][k], F_SETFD, FD_CLOEXEC);
         pid_t pid = fork();
         if (pid < 0) { fputs("manyan: cannot start workers\n", stderr); stop(MANYAN_ERROR); }
         if (pid == 0) {
