@@ -44022,13 +44022,15 @@ static int check_model(const ManyanOptions *o) {
     int ntraces = 0;
     if (o->dump_trace) traces[ntraces++] = "json", traces[ntraces++] = o->dump_trace;
     for (const char *const *p = o->dump_traces; p && p[0] && p[1] && ntraces < 8; p += 2) {
+        /* TLC reads the format in any case */
+        const char *format = !strcasecmp(p[0], "json") ? "json" : !strcasecmp(p[0], "tla") ? "tla" : NULL;
         int again = 0;
-        for (int k = 0; k < ntraces; k += 2) again |= !strcmp(traces[k], p[0]);
-        if (again || (strcmp(p[0], "json") && strcmp(p[0], "tla"))) {
+        for (int k = 0; k < ntraces; k += 2) again |= format && !strcmp(traces[k], format);
+        if (again || !format) {
             fprintf(stderr, "manyan: -dumpTrace writes json or tla, each once, not %s\n", p[0]);
             return MANYAN_ERROR;
         }
-        traces[ntraces++] = p[0], traces[ntraces++] = p[1];
+        traces[ntraces++] = format, traces[ntraces++] = p[1];
     }
     for (int k = 1; k < ntraces; k += 2) io_files[nio_files++] = traces[k];
     int extra = ntraces / 2 + 2;   /* and -loadTrace's and -validateTrace's */
@@ -45103,7 +45105,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             }
             postconditions[npostconditions++] = pc;
         }
-        else if (strcmp(argv[i], "-dumpTrace") == 0 && i + 2 < argc) {
+        else if (!strcasecmp(argv[i], "-dumpTrace") && i + 2 < argc) {   /* as TLC, any case */
             dump_traces[ndump_traces++] = argv[++i];
             dump_traces[ndump_traces++] = argv[++i];
         }
