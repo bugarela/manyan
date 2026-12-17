@@ -9,8 +9,10 @@ batch, or while it waits on its pipe as the search expands small levels
 alone. The check must print "a worker stopped" and exit 255 within a
 minute, with no worker left.
 
-A worker that joins (-join) and dies leaves the check to others: the last
-case kills the only one, and one that joins after it must be given states.
+A worker that joins (-join) and dies leaves the check to others: the
+joined case kills the only one, and one that joins after it must be given
+states. And an error the search finds as it expands a state a worker gave
+back ends the check at once, not once the workers are through the level.
 """
 import os
 import re
@@ -109,10 +111,31 @@ def joined(engine):
         return None
 
 
+def error(engine):
+    model = """---- MODULE D ----
+EXTENDS Naturals
+VARIABLES x, c
+Init == x = 0 /\\ c = 0
+Next == \\/ c = 0 /\\ x' \\in 0..5999 /\\ c' = 1
+        \\/ c = 1 /\\ x' = (IF x = 3 THEN 1 \\div 0 ELSE x) /\\ c' = 2 /\\ \\A i \\in 1..(400000 + x) : i # 0
+====
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "D.tla").write_text(model)
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        start = time.monotonic()
+        p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=120)
+        took = time.monotonic() - start
+        if p.returncode != 255 or "The second argument of \\div is 0" not in p.stdout or took > 4:
+            return f"exit {p.returncode} after {took:.1f} s"
+        return None
+
+
 def main():
     engine = [str(Path(sys.argv[1]).resolve())]
     cases = {name: lambda m=model, a=after: case(engine, m, a) for name, (model, after) in CASES.items()}
     cases["joined"] = lambda: joined(engine)
+    cases["error"] = lambda: error(engine)
     passed = 0
     for name, run in cases.items():
         failed = run()

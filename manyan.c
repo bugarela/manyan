@@ -27815,6 +27815,8 @@ static void start_workers(int n) {
 
 static void stop_workers(void) {
     if (!workers_running) return;
+    atomic_store(&control->next, control->nbatches);   /* a part an error left, as run_level ends it */
+    intern_frozen = 0;
     for (int i = 0; i < nforked; i++) close(to_worker[i][1]);
     for (int i = 0; i < nforked; i++) waitpid(worker_pids[i], NULL, 0), close(from_worker[i][0]);
     workers_running = 0;
