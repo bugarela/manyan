@@ -1,4 +1,4 @@
-\* book: §11.1.1 p.171 — expected: rejected; "local extends Sequences" is "not legal" (ref answers)
+\* book: §11.1.1 p.171 — expected: rejected; "local extends Sequences" is "not legal"
 ---- MODULE SsLocalExtends ----
 VARIABLE x
 LOCAL EXTENDS Naturals

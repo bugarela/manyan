@@ -27,6 +27,7 @@ DIFFERS = {
     "config/spec_constant_true": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
     "config/spec_true_literal": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
     "errors/alias_format_width_continue": "TLC runs out of memory printing the behavior to the violation, and prints its initial state alone",
+    "liveness/mult_under_eventually": "Specifying Systems 17.2: <>(1 * x' = 2) is <> of an action, no formula; TLC's Naturals writes a * b with a body using neither, so SANY finds it constant",
 }
 
 # Options that leave the verdict as it is; a test with any other is left out. With

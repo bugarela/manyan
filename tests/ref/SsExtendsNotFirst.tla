@@ -1,4 +1,4 @@
-\* book: §17.5.1 p.328 — expected: rejected; EXTENDS "must be the first" statement (ref answers)
+\* book: §17.5.1 p.328 — expected: rejected; EXTENDS "must be the first" statement
 ---- MODULE SsExtendsNotFirst ----
 VARIABLE x
 EXTENDS Naturals

@@ -116,8 +116,16 @@ proof language, `USE` and `HIDE`, labels, an operator as a parameter
 written `_^+` or `-._`, a tab in an aligned `/\` list, which ref does
 not read; and `A * -B`, which ref reads, as the book has the order of
 its operators determined, and SANY fails ([tlaplus#893](https://github.com/tlaplus/tlaplus/issues/893)).
-Levels are checked only where an instance substitutes: a module that
-writes `[](x' = x)` or `WF_(x')(A)` is not refused.
+Each definition is level-correct (§17.2): `'` and `UNCHANGED` apply to
+a state function, `ENABLED` to an action, `[]`, `<>` and `~>` to no
+action but in `[][A]_v` and `<><<A>>_v`, a subscript is a state
+function, and no operator takes an action and a temporal formula
+together, as an action is not a temporal formula (`SsBoxAction`,
+`SsActAndTemporal`, `SsDoublePrime`, `SsWfPrimed`). A call has its
+body's level with each parameter its argument's, so `LET F(A, B) == A /\
+[]B IN F(x = 1, x' = y + 1)` is refused, which SANY misses (`SsLetBox`);
+and `<>(1 * x' = 2)` is, which TLC checks, as its `Naturals` writes `*`
+with a body that uses neither operand.
 
 `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of

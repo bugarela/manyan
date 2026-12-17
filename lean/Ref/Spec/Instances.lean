@@ -115,6 +115,7 @@ theorem flatten_decl {mods : List Module} : ∀ {n N fN}, Plain mods n N → fla
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
+    obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨out, hf, h⟩ := ok_bind h
     obtain ⟨out', ho, h⟩ := ok_bind h
     cases ho
@@ -589,6 +590,7 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
       (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1)) ++ m.defs := by
   unfold flattenParts at h
   simp only [List.forIn_nil, pure, Except.pure] at h
+  obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h

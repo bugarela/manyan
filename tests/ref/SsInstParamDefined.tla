@@ -1,4 +1,4 @@
-\* book: §17.5.5 p.330 — expected: rejected; "Neither I nor ... the definition parameters p_i may be defined or declared in CC" (ref answers)
+\* book: §17.5.5 p.330 — expected: rejected; "Neither I nor ... the definition parameters p_i may be defined or declared in CC"
 ---- MODULE SsInstParamDefined ----
 VARIABLE x
 p == 3

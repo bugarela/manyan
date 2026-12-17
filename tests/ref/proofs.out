@@ -508,3 +508,13 @@ SsInstParamDefined
 undefined: p, a parameter of I, which SsInstParamDefined has already
 SsInstVarPrimed
 undefined: u <- an expression of level 2: u a variable of SsInstVarPrimedN
+SsActAndTemporal
+undefined: P in SsActAndTemporal: /\ of an action and a temporal formula (17.2)
+SsBoxAction
+undefined: P in SsBoxAction: [] of an action, which is not a temporal formula (17.2)
+SsDoublePrime
+undefined: Next in SsDoublePrime: ' of an action (17.2)
+SsLetBox
+undefined: P in SsLetBox: [] of an action, which is not a temporal formula (17.2)
+SsWfPrimed
+undefined: Spec in SsWfPrimed: WF_ of an action as subscript (17.2)

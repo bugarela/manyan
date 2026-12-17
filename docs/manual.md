@@ -858,6 +858,10 @@ every such quotient is one value no one knows, and `(7 \div (-2)) =
 (1 \div (-2))` is TRUE there, FALSE here. A string is a tuple of
 characters (§16.1.10), but `DOMAIN "ab"` and `"ab"[1]` fail, and so does
 `Seq({}) = {<<>>}`, comparing `Seq` of a set with an enumerated one.
+And where the book has no formula, Manyan, as TLC, may check one:
+`<>(1 * x' = 2)` is `<>` of an action (§17.2), but TLC's `Naturals`
+writes `*` with a body that uses neither operand, so SANY finds the
+action constant.
 A property TLC rejects because its tableau cannot take an action ("Temporal
 formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
 ("TLC cannot handle the temporal formula") is checked when deciding its

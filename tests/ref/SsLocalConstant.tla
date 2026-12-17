@@ -1,4 +1,4 @@
-\* book: §11.1.1 p.171 — expected: rejected; "local constant N" is "not legal" (ref answers)
+\* book: §11.1.1 p.171 — expected: rejected; "local constant N" is "not legal"
 ---- MODULE SsLocalConstant ----
 VARIABLE x
 LOCAL CONSTANT N

@@ -1,4 +1,4 @@
-\* book: §17.5.5 p.330, §17.8 p.334 — expected: rejected; a nonconstant N cannot have constant c <- variable x ([][c' = c]_c would become [][x' = x]_x) (ref answers "property P violated")
+\* book: §17.5.5 p.330, §17.8 p.334 — expected: rejected; a nonconstant N cannot have constant c <- variable x ([][c' = c]_c would become [][x' = x]_x)
 ---- MODULE SsInstConstVar ----
 EXTENDS Integers
 VARIABLE x

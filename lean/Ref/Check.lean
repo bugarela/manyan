@@ -398,33 +398,86 @@ def opLevel : String → Nat
   | "[]" | "<>" | "WF_" | "SF_" | "~>" | "-+->" | "\\EE" | "\\AA" => 3
   | _ => 0
 
-/-- The level of `e` where `vars` are the variables and `defs` the
-definitions: a variable's 1, a definition's its body's, an operator's
-argument's only where its parameter is in the body. `0` where `fuel`
-runs out, or for a name neither: a level too low rejects nothing. -/
-partial def staticLevel (defs : List (String × List String × Expr)) (vars : List String) :
-    Nat → List String → Expr → Nat
-  | 0, _, _ => 0
-  | fuel + 1, bound, e =>
-    let go := staticLevel defs vars fuel
-    let def? (x : String) := if bound.contains x then none else defs.find? (·.1 == x)
-    match e with
-    | .name x => if bound.contains x then 0 else if vars.contains x then 1 else
-        match def? x with | some (_, [], d) => go [] d | _ => 0
-    | .op o args =>
-      let own := match def? o with
-        | some (_, ps, d) => (go [] d).max ((ps.zip args).foldl (fun k (q, a) =>
-            if d.uses.contains q then k.max (go bound a) else k) 0)
-        | none => if o == "ENABLED" || o == "'" then opLevel o
-                  else (opLevel o).max (args.foldl (fun k a => k.max (go bound a)) 0)
-      own
-    | .bind _ x s b => (go bound s).max (go (x :: bound) b)
-    | .lambda ps b => go (ps ++ bound) b
-    | .letIn x ps d b => (go (ps ++ bound) d).max (go (x :: bound) b)
-    | .record fs | .recordSet fs => fs.foldl (fun k (_, e) => k.max (go bound e)) 0
-    | .except f us => us.foldl (fun k (ks, e) => (ks.foldl (fun k a => k.max (go bound a)) k).max (go bound e)) (go bound f)
-    | .case arms o => arms.foldl (fun k (p, e) => (k.max (go bound p)).max (go bound e)) ((o.map (go bound)).getD 0)
-    | _ => 0
+/-- A definition, the levels of its arguments, and the level of its call. -/
+abbrev LevelM := StateT (Std.HashMap (String × List Nat) Nat) (Except String)
+
+/-- The level of `e` (*Specifying Systems* 17.2), or why it has none: a
+variable's 1, `e'` and `UNCHANGED e` 2 of an `e` of level at most 1,
+`ENABLED A` 1 of an `A` at most 2, `[A]_v` 2 and `WF_v(A)` and
+`[][A]_v` 3 of those and a `v` at most 1, `[]F`, `<>F` and `\EE x : F`
+3 of an `F` not an action; any other operator the greatest of its operands' levels, but
+not of an action and a temporal formula together, as an action is not
+a temporal formula. A call has the level its definition's body has with
+each parameter its argument's (`env`), and `locals` are the `LET`
+definitions with what their parameters had where written. A name it does
+not see (`I!D`), an operator as an argument and a definition calling
+itself have level 0: a level too low rejects nothing. -/
+partial def levelOf (defs : List (String × List String × Expr)) (vars : List String)
+    (locals : List (String × List String × Expr × List (String × Nat))) (env : List (String × Nat)) :
+    Expr → LevelM Nat
+  | .name x => match env.lookup x with
+    | some l => pure l
+    | none => if vars.contains x then pure 1 else call x []
+  | .op o args => do
+    if env.lookup o |>.isNone then
+      if let some l ← callIf o args then return l
+    let go := levelOf defs vars locals env
+    let atMost (k : Nat) (what : String) (a : Expr) : LevelM Unit := do
+      if (← go a) > k then throw s!"{o} of {what} (17.2)"
+    match o, args with
+    | "'", [a] | "UNCHANGED", [a] => atMost 1 "an action" a; pure 2
+    | "ENABLED", [a] => atMost 2 "a temporal formula" a; pure 1
+    | "[A]_", [a, v] | "<<A>>_", [a, v] => atMost 2 "a temporal formula" a; atMost 1 "an action as subscript" v; pure 2
+    | "WF_", [v, a] | "SF_", [v, a] => atMost 2 "a temporal formula" a; atMost 1 "an action as subscript" v; pure 3
+    | "\\cdot", [a, b] => atMost 2 "a temporal formula" a; atMost 2 "a temporal formula" b; pure 2
+    | "[]", [.op "[A]_" [a, v]] | "<>", [.op "<<A>>_" [a, v]] =>   -- [][A]_v, <><<A>>_v
+      atMost 2 "a temporal formula" a; atMost 1 "an action as subscript" v; pure 3
+    | "[]", [a] | "<>", [a] => notAction o [← go a]
+    | "~>", [a, b] | "-+->", [a, b] => notAction o [← go a, ← go b]
+    | "\\EE", [.lambda xs b] | "\\AA", [.lambda xs b] =>
+      notAction o [← levelOf defs vars locals (xs.map (·, 1) ++ env) b]
+    | _, _ => mix o (← (args.filter fun a => !(a matches .lambda ..)).mapM go)
+  | .bind _ x s b => do
+    mix "a bound" [← levelOf defs vars locals env s, ← levelOf defs vars locals ((x, 0) :: env) b]
+  | .lambda ps b => levelOf defs vars locals (ps.map (·, 0) ++ env) b
+  | .letIn x ps d b => do
+    if ps.isEmpty then
+      levelOf defs vars locals ((x, ← levelOf defs vars locals env d) :: env) b
+    else levelOf defs vars ((x, ps, d, env) :: locals) (env.filter (·.1 != x)) b
+  | .record fs | .recordSet fs => do mix "a record" (← fs.mapM (levelOf defs vars locals env ·.2))
+  | .except f us => do
+    mix "EXCEPT" (← (f :: us.flatMap fun (ks, e) => e :: ks).mapM (levelOf defs vars locals env))
+  | .case arms o => do
+    mix "CASE" (← (arms.flatMap (fun (p, a) => [p, a]) ++ o.toList).mapM (levelOf defs vars locals env))
+  | _ => pure 0
+where
+  mix (o : String) (ls : List Nat) : LevelM Nat :=
+    if ls.contains 2 && ls.contains 3 then throw s!"{o} of an action and a temporal formula (17.2)"
+    else pure (ls.foldl max 0)
+  notAction (o : String) (ls : List Nat) : LevelM Nat :=
+    if ls.contains 2 then throw s!"{o} of an action, which is not a temporal formula (17.2)" else pure 3
+  /-- The level of a call of `x`, a definition, with arguments of levels `ls`. -/
+  call (x : String) (ls : List Nat) : LevelM Nat := do
+    match locals.find? (·.1 == x) with
+    | some (_, ps, d, denv) =>
+      if ps.length != ls.length then return 0
+      levelOf defs vars (locals.filter (·.1 != x)) (ps.zip ls ++ denv) d
+    | none =>
+    match defs.find? (·.1 == x) with
+    | some (_, ps, d) =>
+      if ps.length != ls.length then return 0
+      if let some l := (← get).get? (x, ls) then return l
+      modify (·.insert (x, ls) 0)   -- a call of itself: 0
+      let l ← levelOf defs vars [] (ps.zip ls) d
+      modify (·.insert (x, ls) l)
+      pure l
+    | none => pure 0
+  callIf (o : String) (args : List Expr) : LevelM (Option Nat) := do
+    if !(locals.any (·.1 == o) || defs.any (·.1 == o)) then return none
+    let ls ← args.mapM fun a => match a with
+      | .lambda .. => pure 0
+      | a => levelOf defs vars locals env a
+    some <$> call o ls
 
 /-- The definitions of module `x` and of those it extends. -/
 def defsOf (mods : List Module) (x : String) : Nat → List (String × List String × Expr)
@@ -432,6 +485,15 @@ def defsOf (mods : List Module) (x : String) : Nat → List (String × List Stri
   | fuel + 1 => match mods.find? (·.name == x) with
     | some n => n.defs ++ n.extends_.flatMap (defsOf mods · fuel)
     | none => []
+
+/-- `m`'s definitions and assumptions level-correct (17.2). -/
+def checkLevels (mods : List Module) (m : Module) : M Unit := do
+  let ext := m.extends_.flatMap (exportsOf mods [m.name] · true)
+  let vars := m.vars ++ (ext.filter (·.2.2 == 'v')).map (·.1)
+  let defs := m.defs ++ m.extends_.flatMap (defsOf mods · (mods.length + 1))
+  for (x, ps, e) in m.defs.filter (written ·.1) ++ m.assumes.map ("ASSUME", [], ·) do
+    if let .error why := (levelOf defs vars [] (ps.map (·, 0)) e).run' {} then
+      undef s!"{x} in {m.name}: {why}"
 
 /-- Each instance in `m` legal as *Specifying Systems* 17.5.5 has it:
 it substitutes only `N`'s declarations, each once; one it leaves is a
@@ -464,7 +526,9 @@ def checkInstances (mods : List Module) (m : Module) : M Unit := do
     if constant then continue
     for (q, _, k) in ndcl do
       let e := (i.substs.lookup q).getD (.name q)
-      let l := staticLevel defs vars 200 i.params e
+      let l ← match (levelOf defs vars [] (i.params.map (·, 0)) e).run' {} with
+        | .ok l => pure l
+        | .error why => undef s!"{q} <- {why}"
       if k == 'c' && l > 0 then undef s!"{q} <- an expression of level {l}: {i.module} is not constant, and {q} a constant"
       if k == 'v' && l > 1 then undef s!"{q} <- an expression of level {l}: {q} a variable of {i.module}"
 
@@ -611,6 +675,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
   | fuel + 1 => do
   checkScope mods m
   checkInstances mods m
+  checkLevels mods m
   for (n, x) in over do
     let ns := (m :: mods).filter (·.name == n)
     if !ns.any (·.defs.any (·.1 == x)) then

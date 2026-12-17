@@ -1,4 +1,4 @@
-\* book: §17.5.7 p.332 — expected: rejected; a submodule is legal "iff the module name N is not defined in CC" (ref answers)
+\* book: §17.5.7 p.332 — expected: rejected; a submodule is legal "iff the module name N is not defined in CC"
 ---- MODULE SsSubmoduleTwice ----
 VARIABLE x
 ---- MODULE S ----
