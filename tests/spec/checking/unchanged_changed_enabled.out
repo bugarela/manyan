@@ -1,0 +1,10 @@
+Warning: The variable x was changed while it is specified as UNCHANGED at
+line 8, col 28 to line 8, col 28 of module unchanged_changed_enabled
+(Use the -nowarning option to disable this warning.)
+Finished computing initial states: 1 distinct state generated.
+Warning: The variable x was changed while it is specified as UNCHANGED at
+line 8, col 28 to line 8, col 28 of module unchanged_changed_enabled
+Model checking completed. No error has been found.
+3 states generated, 2 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+exit 0

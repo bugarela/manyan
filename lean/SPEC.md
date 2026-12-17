@@ -1,10 +1,10 @@
-# A trusted specification for ref
+# A trusted specification for manyan-sem
 
-Goal: ref's answers proved correct against a small, independent statement
-of TLA⁺'s meaning, so that ref can be trusted as the reference for any
+Goal: manyan-sem's answers proved correct against a small, independent statement
+of TLA⁺'s meaning, so that manyan-sem can be trusted as the reference for any
 TLA⁺ model checker, not only cross-checked by tests.
 
-Today the proofs relate ref to definitions written alongside it
+Today the proofs relate manyan-sem to definitions written alongside it
 (`Sem`'s oracles, `Fragment`'s `den`). A mistake in those definitions is
 proved, not caught. The plan replaces them with one trusted core, kept
 small enough to read against its source, and proves the rest against it.
@@ -25,7 +25,7 @@ logic TLAPS checks proofs in, line by line:
   `CHOOSE`, sequences as functions on `1..n`, strings as sequences of
   characters.
 
-A model is a type with these operations satisfying these axioms. A ref
+A model is a type with these operations satisfying these axioms. A manyan-sem
 answer is a claim about every model:
 
 - a value `v`: `⟦e⟧ = v` in every model;
@@ -42,13 +42,13 @@ States, behaviors (`Nat → State`), `[]`, `<>`, `ENABLED` over all states,
 coq-tla) states the same and is checked against. Liveness verdicts come
 from verse-lab/Lasso (Apache-2.0), an LTL model checker proved end to end,
 fairness included (`modelCheckFair_empty_unsat`, `_nonEmpty_sat`), in place
-of ref's own tableau.
+of manyan-sem's own tableau.
 
 ## What is proved against the core, in order
 
 1. Constant expressions: `Sem`'s answers hold in every model (replacing
    `Fragment`'s `den`, then widening to the whole language).
-2. Enumeration: the states ref finds are exactly those `Init` and `Next`
+2. Enumeration: the states manyan-sem finds are exactly those `Init` and `Next`
    allow, in every model (`Gen`).
 3. Model checking: invariants, deadlock, and properties through Lasso.
 4. Traces: `behavior` exactly when a behavior of the specification has

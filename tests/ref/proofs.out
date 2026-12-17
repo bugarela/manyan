@@ -361,7 +361,7 @@ InstConst
 invariant Small proved
 PropOut
 deadlock proved as written
-property Square not proved: [i \in Nat |-> i * i] is not of the fragment
+property Square proved as written
 property Bit proved as written
 DefWhy
 not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
@@ -442,6 +442,31 @@ BindVar
 undefined: x, which F binds where BindVar has it already
 FwdSelf
 error: F used before it is defined
+TupleBinders
+invariant Inv proved as written
+deadlock proved as written
+RecursiveGen
+invariant Inv proved as written
+deadlock proved as written
+RecursiveUnfixed
+assumption 1 not proved: R(n + 1) is not of the fragment
+RecursiveSubset
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
+PrintTSet
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
+assumption 5 proved as written
+LazyFcn
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
+assumption 5 proved as written
 BookTaut
 deadlock proved as written
 property T1 proved as written

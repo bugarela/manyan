@@ -7,11 +7,11 @@ to be tested against. It follows *Specifying Systems* (chapter 16) and
 the definitions of the standard modules.
 
 ```sh
-lake build                       # .lake/build/bin/ref
+lake build                       # .lake/build/bin/manyan-sem
 lake build Ref.Audit             # checks the proofs below, and what they rest on
-echo '{x \in 1..5 : x % 2 = 1}' | .lake/build/bin/ref
+echo '{x \in 1..5 : x % 2 = 1}' | .lake/build/bin/manyan-sem
 {1, 3, 5}
-printf '<<>>[1]\n' | .lake/build/bin/ref
+printf '<<>>[1]\n' | .lake/build/bin/manyan-sem
 undefined: a function applied outside its domain
 ```
 
@@ -21,23 +21,23 @@ full, and fails if one rests on an axiom beyond Lean's three
 `native_decide` or `implemented_by` beneath it would add one.
 
 A line `EXPR<TAB>VALUE` asks whether `EXPR` equals `VALUE`: `same`, or
-`differs: ` and its value. `make fuzz-ref` sends it random expressions
+`differs: ` and its value. `make fuzz-sem` sends it random expressions
 with the values Manyan prints for them.
 
-Of an expression of the fragment, with no module, the value `ref`
+Of an expression of the fragment, with no module, the value `manyan-sem`
 gives is its meaning in every model of TLAPS's axioms (`model_value`),
 and `same` or `differs` whether every model has the two equal
-(`model_same`). `ref proof -values` says, line by line, which answers a
+(`model_same`). `manyan-sem proof -values` says, line by line, which answers a
 theorem covers (`tests/ref/exprs.proofs.out`).
 
-`ref print` writes an expression back as TLA⁺, with only the parentheses
+`manyan-sem print` writes an expression back as TLA⁺, with only the parentheses
 the precedence table needs (`Ref/Print.lean`), and checks that the
 parser reads the writing back as the same expression. The parser is
 `partial`, which Lean does not reason about, so that round trip is
-checked, not proved: `make test-ref` reads back the 10990 definitions of
-the specs in `tests/`, `tests/fuzz.py ref` writes back each random
+checked, not proved: `make test-sem` reads back the 10990 definitions of
+the specs in `tests/`, `tests/fuzz.py sem` writes back each random
 expression (2000 runs, none read back otherwise), and `tests/ref/prints`
-pins the precedence cases neither reaches. `make mutants-ref` plants a
+pins the precedence cases neither reaches. `make mutants-sem` plants a
 bug in each rule of the printer, and `prints` or the specs catch each.
 
 A part of a definition is named as TLA⁺ 2 names it: `D!1` its first
@@ -55,7 +55,7 @@ one of them false.
 ## Models
 
 ```sh
-.lake/build/bin/ref model [-DTLA-Library=DIRS] M.tla M.cfg [U] [TRACE]
+.lake/build/bin/manyan-sem model [-DTLA-Library=DIRS] M.tla M.cfg [U] [TRACE]
 ```
 
 checks the model `M.tla` with `M.cfg` as TLA⁺ means it. With no `U` (or
@@ -150,7 +150,7 @@ TLC does, though TLC leaves `D` as it is where an instance in a `LET`
 names it (`LET M == INSTANCE N IN M!D`, not `M!E` of an `E` that uses
 `D`). Where the specification extends `X` and instantiates `Y`, which
 extends `X` too, TLC gives the instance `X`'s constant definitions with
-the specification's constants, not the instance's; `ref` substitutes
+the specification's constants, not the instance's; `manyan-sem` substitutes
 them. `CONSTRAINT` is TLC's, not TLA⁺'s:
 a state outside it is checked against the invariants, the step to it
 against the action properties, and it is not explored. Where there are
@@ -158,7 +158,7 @@ constraints, a property's `[]P` and `[][A]_v` are checked, as TLC checks
 them, on each state and step found, in them or not: a behavior of the
 constrained graph need not be fair (`ConstrainedFair`).
 
-With no universe the levels may never end. `ref model` then searches 16
+With no universe the levels may never end. `manyan-sem model` then searches 16
 levels, then 256, 4096 and 65536, until the search ends or its levels
 show an invariant violated or a deadlock at a depth they cover; then it
 prints `cut N`, the levels searched, and the errors of those levels, no
@@ -167,7 +167,7 @@ none shallower is. A search that ends within its levels is the whole
 search, and the verdict is read off its levels, not searched again
 (`Model.check_of_exploreTo`). `Model.answer` is that search, `Main.lean`
 only prints it: a verdict it gives is `Model.check`'s
-(`Model.answer_whole`), the errors of a cut search those `ref model`
+(`Model.answer_whole`), the errors of a cut search those `manyan-sem model`
 reports (`Model.answer_cut`).
 
 `Ref/Behavior.lean` says what these verdicts mean, over behaviors. A
@@ -195,13 +195,13 @@ decided position by position (`holdsOnLasso`), which answers exactly as
 are about the steps the evaluator computes: `[][N]_v` evaluated by `sem`.
 The keys are as fine as the steps: `stateKey` tells apart states of the
 variables with nothing kept unevaluated (`plain_inj`, by `enc_inj`), and
-every state the search of `ref model` is given is such, of the universe
+every state the search of `manyan-sem model` is given is such, of the universe
 or enumerated, else `unknown` (`Model.candidates`); so the search is
 `explore`, with no assumption on its keys left (`Model.explore_eq`), and
 the states it counts are the reachable states, each once
 (`Model.states_exact`, by `explore_nodup`). It reads no `SYMMETRY`: where TLC
 counts one state of each class of states a permutation of model values
-maps to each other, `ref` counts them all.
+maps to each other, `manyan-sem` counts them all.
 
 A property's verdict comes from the tableau (`Ref/Tableau.lean`).
 `number` numbers a formula by its subformulas, each operand before the
@@ -223,7 +223,7 @@ from an initial state satisfies the formula (`tableau_none`): one that
 did would keep to one rank from some step on, and put that `<>` off for
 ever. Tarjan's algorithm is checked, not proved. Each run of the system
 the search explores is a path of that graph, through the same states
-(`graph_path`), so where `ref model` says a property holds, no run
+(`graph_path`), so where `manyan-sem model` says a property holds, no run
 satisfies the fairness and violates it (`Model.check_holds`, by
 `Model.violatedIn_false`).
 The formula is the one `toLtl` writes of the property, in negation
@@ -242,7 +242,7 @@ on such a guard is the branch it takes, and a `CASE` on such guards the
 arm of the one guard TRUE, or `OTHER` where none is (`caseArm`); a
 `LET` or an operator's argument of such is its value, as `\A` and `\E`
 bind one (`foldDef`); a `CASE` of several guards TRUE, which chooses among their arms, or of
-guards not constant, is unknown. So where `ref model` says a property holds, it
+guards not constant, is unknown. So where `manyan-sem model` says a property holds, it
 holds, so defined, of every fair run of the system it searched: it
 evaluates each atom on each step of the graph, and where one has no
 value, neither has the property (`satisfiable_none`,
@@ -254,21 +254,21 @@ every run it searched that satisfies the specification, so defined
 property, so defined, where its atoms have values along it
 (`Model.validate_violates`).
 Where it finds a fair cycle, the tableau gives its counterexample as a
-lasso, and `ref model` reports the violation only if the lasso passes
-`Model.validate`, the check `ref trace` makes. A lasso that passes is a
+lasso, and `manyan-sem model` reports the violation only if the lasso passes
+`Model.validate`, the check `manyan-sem trace` makes. A lasso that passes is a
 behavior of the specification, it satisfies the fairness and it
 violates the property, as `Ltl.Sat` defines them
 (`Model.validate_sound`). A lasso that does not pass, or a search
-`checkNone` rejects, is `unknown`. So each violation `ref model` reports
+`checkNone` rejects, is `unknown`. So each violation `manyan-sem model` reports
 is such a lasso, or a state or step TLC checks as it finds it at which
 the property's `[]P` or `[][A]_v` is false (`Model.check_violated`). A
-property ref cannot decide is reported on its own, `property P unknown:
+property manyan-sem cannot decide is reported on its own, `property P unknown:
 why`, and the verdicts on the invariants, a deadlock and the other
 properties stand. A verdict that rests on a value TLA⁺ leaves open is
 `unknown`, not `undefined`: one open value need not leave the verdict
 open, as `x' = 1 \/ x' = <<>>[1]` reaches 1 whatever the other is.
 
-The states `ref model` checks outside the constraints are exactly the
+The states `manyan-sem model` checks outside the constraints are exactly the
 initial states they rule out, and the steps they rule out from each
 reachable state (`Model.outside_exact`); as TLC, it checks the
 invariants on them and the action properties on the steps to them, and
@@ -299,7 +299,7 @@ unevaluated, which keeps the state it is made at, and `(ENABLED A)'`,
 `Ctx.whole`). A recursive function over an enumerated set, not under a
 prime, is forced at once at the current state alone, so a next state
 not complete yet does not stop it; where its body reads a primed
-variable, `ref` answers `unknown`. A condition enumeration cannot decide yet keeps the states
+variable, `manyan-sem` answers `unknown`. A condition enumeration cannot decide yet keeps the states
 it might. `x' = e`, `x' \in S`, `x' \subseteq S` and `UNCHANGED` give a
 variable the value `sem` computes, or each value, with nothing kept
 unevaluated (else `unknown`), in the order of the variables (`Gen.put`).
@@ -321,7 +321,7 @@ state current.
 ## Traces from any checker
 
 ```sh
-.lake/build/bin/ref trace M.tla M.cfg TRACE [U]
+.lake/build/bin/manyan-sem trace M.tla M.cfg TRACE [U]
 ```
 
 checks a counterexample a model checker prints against what TLA⁺ means,
@@ -360,30 +360,30 @@ TLA⁺ leaves open does not hide a later one that decides: where the step
 to state 2 is open and the one to state 3 not allowed, the trace is not
 a behavior, but which step is first is open, so it says `unknown`.
 
-`make test-ref` runs `ref trace` and `ref model` on `tests/ref`, each
+`make test-sem` runs `manyan-sem trace` and `manyan-sem model` on `tests/ref`, each
 case a module with what a checker may get wrong about it: weak against
 strong fairness (`Weak`, `Strong`), fairness for each of a set
 (`FairEach`), a violation only a fair behavior
 shows (`Flip`), each form TLC enumerates (`Gen`), a condition TLC cannot
-enumerate, which ref decides once the state is whole (`Ungen`,
+enumerate, which manyan-sem decides once the state is whole (`Ungen`,
 `Guarded`, and `Undecided` for `IF` and `CASE`), an initial predicate that reads a variable before giving it
 (`Order`), `(ENABLED A)'` (`PrimedEnabled`), state and action
 constraints (`Constrained`, `ConstrainedProps`, `ConstrainedFair`), stuttering forever (`Stutter`), a function
 applied outside its domain (`Partial`), an operator of a module not
 extended (`NoExt`), and traces with a wrong initial state, step, loop or
-`-difftrace` state. `make mutants-ref` builds `ref` with a plausible bug
+`-difftrace` state. `make mutants-sem` builds `manyan-sem` with a plausible bug
 in each of its parts and checks that some case catches each one.
 
-`make test-ref` also runs `ref trace` on the 446 traces TLC prints in
+`make test-sem` also runs `manyan-sem trace` on the 446 traces TLC prints in
 `tests/spec`: 406 are behaviors. The rest are `unknown` where TLC
-prints an `ALIAS` or `VIEW` in place of states or uses what `ref` does
+prints an `ALIAS` or `VIEW` in place of states or uses what `manyan-sem` does
 not compute (`TLCGet`, `Trace`), or `undefined` where TLC itself
 reports an error at that state. Four
 are not behaviors, each for a reason `tests/ref_spec.py` gives: TLC's
 `-dump` and `-view` print other things than traces, and under a `VIEW`
 TLC rebuilds a trace from fingerprints that no step allows.
 
-It runs `ref model` on the models `tests/spec` checks, too, whose options
+It runs `manyan-sem model` on the models `tests/spec` checks, too, whose options
 leave the verdict alone: the distinct states and depth a test expects,
 or the invariant, deadlock or property it finds violated, at the length
 of its trace, or an assumption false, or, where the configuration names
@@ -391,17 +391,17 @@ no behavior, that the assumptions hold (`tests/ref_model_spec.py`). 448
 agree, and three differ, each for a reason the script gives: TLC drops
 an initial predicate `TRUE` and finds no state where TLA⁺ has the empty
 one, and counts a level of initial states its constraint drops. The rest are
-answers `ref` cannot give, or tests without a verdict. And it asks `ref`
+answers `manyan-sem` cannot give, or tests without a verdict. And it asks `manyan-sem`
 for the values `tests/spec` prints with `ASSUME PrintT(e)`
 (`tests/ref_values_spec.py`), alone or, where it needs the module's
-definitions, in the module: 97 are the value `ref` computes. That found
+definitions, in the module: 97 are the value `manyan-sem` computes. That found
 `(A \X B) \X C` read as `A \X B \X C`, and that TLC's `BagIn(2, 2 :> -1)`
 is `FALSE`, where `Bags` defines it `TRUE` for that function, not a bag.
 
 ## Trace validation
 
 ```sh
-.lake/build/bin/ref validate M.tla M.cfg TRACE
+.lake/build/bin/manyan-sem validate M.tla M.cfg TRACE
 ```
 
 checks a trace in ITF whose states name some of the variables, as
@@ -414,20 +414,20 @@ behavior has the trace's first K − 1 states and none its first K.
 A state is as the trace has it where each variable the trace names has
 its value by `=` (`Model.fits`), which TLA⁺ may leave open: a trace's
 `<<>>` for a state's `""` is equal in every model, `{}` for `<<>>` left
-open, so `ref` says neither fits (`tests/ref/validates`).
+open, so `manyan-sem` says neither fits (`tests/ref/validates`).
 
 Against TLAPS: of a module of the fragment whose next-state action is of
 `Core` too (`actOk?`), and a trace whose states name only variables,
 their values whole and apart (`eventsOk?`), in every model of TLAPS's
-axioms: the first states `ref validate` finds some behavior's are a
+axioms: the first states `manyan-sem validate` finds some behavior's are a
 run's from an initial state, each step one the specification allows and
 one of the action, each state as the trace has it by the model's `=`
 (`model_validate_follows`, by `follows_model`); and no such run, in the
 constraints, has one state more (`not a behavior K`: `model_validate_none`,
 by `follows_complete`, as `reached` takes each step of the model to one
-ref finds). Likewise each state `ref next` gives comes next after the
+manyan-sem finds). Likewise each state `manyan-sem next` gives comes next after the
 trace's in some such run, and every run's next state is one it gives
-(`model_next_follows`, `model_next_all`). `ref proof -validate` or
+(`model_next_follows`, `model_next_all`). `manyan-sem proof -validate` or
 `-next M.tla M.cfg TRACE` says which (`onTraceProofReport`;
 `tests/ref/validate-proofs.out`).
 
@@ -444,7 +444,7 @@ trace is found at its level (`follows_found`).
 Manyan's simulator walks, some changed (a value, two states swapped, a
 state repeated, cut short), and some naming only some variables.
 
-`ref next M.tla M.cfg TRACE` prints, in ITF, the states that follow a
+`manyan-sem next M.tla M.cfg TRACE` prints, in ITF, the states that follow a
 trace of whole states one step further, or the initial states, of a
 trace of none: the same search, of the trace and a state after it that
 names no variable (`Model.reachedNext_iff`). `tests/fuzz.py mbt` checks
@@ -510,7 +510,7 @@ unevaluated is written one way. `Ref/Canon.lean` proves it: two such
 values the evaluator computes are the same if they are equal
 (`computed_eq`, `computed_eq_eval`), so nothing it computes from them
 can differ, and sorting does not change what a value is (`canon_feq`). The
-compiled `ref` runs `tieFast` (`Ref/Fast.lean`) in place of `tie`: it
+compiled `manyan-sem` runs `tieFast` (`Ref/Fast.lean`) in place of `tie`: it
 stops at the side or member that decides a connective, quantifier or
 `ENABLED`, leaves a value already in order unsorted, compares two values
 in place, not by their codes, reads the world's definitions from a table
@@ -791,7 +791,7 @@ whose membership no depth decides, as `{y \in Nat : f[y]}` for
 `f[n \in Nat] == f[n + 1]`, so `\A x \in SUBSET Nat : P` has no value.
 It would need a recursion without end to be `undef`, a value TLA⁺ leaves
 open, which a depth cannot tell from one that ends deeper, or quantifiers
-over sets rather than over the expressions that denote them. `make fuzz-ref` tests what is not proved
+over sets rather than over the expressions that denote them. `make fuzz-sem` tests what is not proved
 instead: each random expression has twins, its sets kept unevaluated
 (`S \cup {u \in Nat : FALSE}`) or its functions recursive, and where
 the reference gives both a value, it is the same.
@@ -813,7 +813,7 @@ oracle (`Ref/Seqs.lean`):
   `tail_tuple`, `append_tuple`, `concat_tuple`, `subseq_tuple`).
 
 Those proofs restate each definition by hand. `Ref/Modules.lean` takes
-the definitions as Sequences.tla writes them, the text ref's parser
+the definitions as Sequences.tla writes them, the text manyan-sem's parser
 reads (`#guard`) and `tests/ref_modules.py` finds in the TLC jar's
 module, and proves the fragment's denotations of the built-ins are the
 denotations of their definitions, under any environment with `Nat` the
@@ -876,30 +876,30 @@ unevaluated (`Ref/Sets.lean`):
 
 ## Proved against TLAPS
 
-`Ref/Spec` is a second definition of TLA⁺, for `ref` to be proved
+`Ref/Spec` is a second definition of TLA⁺, for `manyan-sem` to be proved
 against rather than tested: the object logic of TLAPS, ported from
 `tlapm`'s `isabelle/*.thy` into Lean (`Model`, its axioms `Axioms`, of
 which `Ref/Spec/Models.lean` builds a model), and `den`, what an expression
 means in such a model (`Ref/Spec/Den.lean`). TLAPS proves less than the
 reference that runs assumes: it cannot prove `1 # "a"`, so a model may
 make them equal, and every claim below is made in every model of the
-axioms where the module's constants are as `ref` has them and the
+axioms where the module's constants are as `manyan-sem` has them and the
 configuration's model values are `Fresh` (`Ref/Spec/Rep.lean`): each is
 itself only, equal to no other value of
-`ref`'s, as TLC has them. So a model value `=` a number, string, set or
+`manyan-sem`'s, as TLC has them. So a model value `=` a number, string, set or
 function is `FALSE`, and one `\in Nat` or `Int` too; TLAPS cannot prove
 it, as it cannot `1 # "a"`, but the premise is not empty: the model of
 sets has such model values (`fresh_exists`, `Ref/Spec/Fresh.lean`).
 Every model has each value these read (`Wf`: no function in it maps
 an element of the model twice): each the constants take, and each a
-quantifier binds in a property, whose functions' arguments `ref proof`
+quantifier binds in a property, whose functions' arguments `manyan-sem proof`
 finds apart by `=` (`ModOk.wf`, `ValsApart`, `wf_of_apart`), and each
-`ref` gives a variable (`genStates_ok`, `run_ok`, `Ref/Spec/Complete.lean`).
-No model tells apart every two values `ref` does: `""` is `<<>>` in
-every model, which `ref` leaves open (`not_all_wf`, `Ref/Spec/Apart.lean`),
+`manyan-sem` gives a variable (`genStates_ok`, `run_ok`, `Ref/Spec/Complete.lean`).
+No model tells apart every two values `manyan-sem` does: `""` is `<<>>` in
+every model, which `manyan-sem` leaves open (`not_all_wf`, `Ref/Spec/Apart.lean`),
 so a theorem that took that would say nothing.
 
-`model_invariant_violated` (`Ref/Spec/Decide.lean`): where `ref model`
+`model_invariant_violated` (`Ref/Spec/Decide.lean`): where `manyan-sem model`
 reports an invariant violated, by its whole search or one cut short, a run of the specification, its initial
 predicate and each step its actions allow, ends at a state the
 invariant is false of, in every such model. Its premises are checkers
@@ -924,7 +924,7 @@ constants values, and `C = [N] e` a definition of a module `N`
 `N`'s `C`), and substitutes definitions `C <- D`, and `C <- [N] D` in a
 module `N` (`Config.allSubsts`). The definitions
 are taken in an order the checker is given in which each mentions only
-those before it, as `ref`'s flattening may put an instance's definitions
+those before it, as `manyan-sem`'s flattening may put an instance's definitions
 first, and names apart a parameter named as a definition (`Ign(P(_))`
 beside `P == ...` takes `P#`, `Module.paramsApart`: a bound name means
 the same by any name); a configuration's constant may override a definition; and a
@@ -936,36 +936,46 @@ definition a finite number of times computes a value, that value (`fixedAt`, `op
 Version 2: A Preliminary Guide*, §2), which every operator that
 satisfies the definition has too, and the definition holds there
 (`opOf_fixed`, `solution_fixed`, `Ref/Spec/Recursive.lean`); elsewhere
-it is unspecified. So each call ref evaluates is one that finite
+it is unspecified. So each call manyan-sem evaluates is one that finite
 expansion fixes, and the theorems need no more of it: of each operator
-that agrees with what fewer expansions fix, the body has the value ref
+that agrees with what fewer expansions fix, the body has the value manyan-sem
 found, so one more expansion fixes it (`staged_call`, through scopes
-`DefsRep` gives to each depth, `Built`). A recursive operator is no
-set's, no operator's argument (`Kinds.recs`), and ref neither takes one
-for a constant (`constLevel`) nor enumerates states through it
-(`Gen.var`, `Gen.leaves`, `Gen.states`). An operator may take operators: a `LAMBDA` or the name
+`DefsRep` gives to each depth, `Built`). A recursive operator is a set
+only where its body is `Core`, `SUBSET` of `Core`, `IF` of two such, or
+a call of one (`FinSet`): the value manyan-sem finds, enumerated or `SUBSET` of
+one kept unevaluated, pins the set in every scope, so each expansion
+means the same (`finSet_pinned`, `staged_pinned`). It is no operator's
+argument (`Kinds.recs`), and manyan-sem does not take one for a constant
+(`constLevel`). The states manyan-sem enumerates through one are
+all the model's: where none is, the action is FALSE, so FALSE at each
+expansion and fixed so (`states_none`). Open: of
+`R(n) == {x \in Nat : x = n \/ x \in R(n + 1)}`, no finite expansion
+fixes `R(0)`, yet TLC and `manyan-sem model` find `3 \in R(0)`, and the guide
+leaves its precise definition unpublished. Until that is settled, `manyan-sem
+model` keeps TLC's answer and `manyan-sem proof` does not prove it
+(`tests/ref/RecursiveUnfixed`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 
-`model_invariant_holds`: where `ref model` reports an invariant not
+`model_invariant_holds`: where `manyan-sem model` reports an invariant not
 violated, of such a module and configuration, the invariant holds at
 every state of every behavior of the specification in its constraints
 and action constraints, as TLC's model is, in every model whose
-constants are as `ref` has them, whatever values its states take
+constants are as `manyan-sem` has them, whatever values its states take
 (`Ref/Spec/Complete.lean`). Each state a model allows,
-`ref` enumerates: a condition `ref` finds FALSE of a state it has given
+`manyan-sem` enumerates: a condition `manyan-sem` finds FALSE of a state it has given
 some variables is FALSE of every state that agrees on those, `x' = e`
 gives `x` the value the model gives `e`, and `x' \in S` one of `S`'s
 values, one of which the model's is. So a behavior in any model is one
-of `ref`'s states, each reached.
+of `manyan-sem`'s states, each reached.
 
-`model_deadlock_reached` and `model_deadlock_free`: a deadlock `ref
+`model_deadlock_reached` and `model_deadlock_free`: a deadlock `manyan-sem
 model` reports is a state a run reaches from which no model allows the
 next-state action a step, to any state; where it reports none, each
 model allows a step from each state of each behavior, its states those
-`ref` enumerates.
+`manyan-sem` enumerates.
 
-`enabled_iff`: `ENABLED A`, where `ref` answers it without a universe,
+`enabled_iff`: `ENABLED A`, where `manyan-sem` answers it without a universe,
 `A` of the fragment, is TLAPS's: some next state, of any values, `A`
 allows, in every model.
 
@@ -979,13 +989,13 @@ an atom so and otherwise as `semIn`). `WF_v(A)` of a marked `A` has its
 mark only under `ENABLED`: its `<<A>>_v` is `A`'s own (`Expr.unmark`).
 
 `model_property_holds`: each behavior of the specification in a model,
-every step one it allows, is a run of `ref`'s search, of `ref`'s values
-(`behavior_run`), and a property `ref model` reports holds holds of that
+every step one it allows, is a run of `manyan-sem`'s search, of `manyan-sem`'s values
+(`behavior_run`), and a property `manyan-sem model` reports holds holds of that
 run as *Specifying Systems* defines the temporal operators (`TSat`).
-`model_property_holds_model`: where the atoms of the formula `ref model`
+`model_property_holds_model`: where the atoms of the formula `manyan-sem model`
 searched for, the fairness and the property's negation as `toLtl` writes
 them, are of the fragment, `ENABLED` of one, or `~`, `<=>`, `/\`, `\/` and `=>`
-of such (`AtomE`, `atomOk?`; `atomE_den`: where `ref` finds one `TRUE`
+of such (`AtomE`, `atomOk?`; `atomE_den`: where `manyan-sem` finds one `TRUE`
 or `FALSE`, so is it in the model), or an instance's `ENABLED` of one
 (`PropAtom`, `propAtomOk?`, `propAtom_holds`), each with the
 values a quantifier binds in it, as `\A i \in S : WF_v(A(i))` binds `i`
@@ -994,14 +1004,14 @@ the specification satisfies that formula, its atoms meaning what
 `atomIn` has them mean in the model. `WF_v(A)` and `SF_v(A)` are so read as TLAPS reads them
 (`enabled_iff`).
 
-`model_property_violated_model`: where `ref model` reports a property
+`model_property_violated_model`: where `manyan-sem model` reports a property
 violated, of such a module with no constraints, its counterexample is a
 lasso of states that, in every such model, is a behavior of the
 specification, its first state initial and each step one its actions
 allow, that satisfies that formula: fair, and violating the property,
 each atom meaning what it means in the model (`property_violated_model`;
 `Ltl.sat_mono`: the formula, with no negation, is satisfied under any
-reading of its atoms that agrees with `ref` wherever `ref` answers).
+reading of its atoms that agrees with `manyan-sem` wherever `manyan-sem` answers).
 
 Not proved there yet:
 
@@ -1011,25 +1021,26 @@ Not proved there yet:
   universe, nor an instance's `ENABLED` in an invariant (`atomIn` reads
   only a property's atoms).
 - `[x \in S |-> e]` over a set kept unevaluated, which keeps its
-  environment (over `S1 \X ... \X Sn` of the fragment it is: `Core.fcnX`,
-  `ref` answering `unknown` for a product too large to enumerate); an operator passed to an operator
+  environment, but applied where it is written or under `DOMAIN`
+  (`Core.appMap`, `SetE.domMap`, `e` mentioning no `$self`) (over `S1 \X ... \X Sn` of the fragment it is: `Core.fcnX`,
+  `manyan-sem` answering `unknown` for a product too large to enumerate); an operator passed to an operator
   that itself takes one (its kinds `θ`, which `kindsOf` guesses from the
   bodies, must be first-order: a `LAMBDA` or a name with no operator
   parameter, `OpArgOk`); `UNION` of a set other than `{e : x \in S}` or
   `{S1, ..., Sn}`; a set operator applied where
   a value is but `\in`, `\subseteq`, `=` and `#` (`<<Nbrs(n)>>`), or passed
-  as an operator; `=` of two sets kept unevaluated, which `ref` leaves
+  as an operator; `=` of two sets kept unevaluated, which `manyan-sem` leaves
   open, as a value kept unevaluated stands for a set only as `\in` answers
   of it.
 
-`ref proof M.tla M.cfg` says which of `ref model`'s verdicts (with no
+`manyan-sem proof M.tla M.cfg` says which of `manyan-sem model`'s verdicts (with no
 universe) these theorems cover, one line for each assumption, which it
 checks first (`model_assume_holds`, `assumeReport`), for each invariant,
 for deadlock and for each property: `proved`, `not proved`, or `proved
 where it holds` (a property of a specification with constraints); `proved
 as written` is of the module as written, `modSem`'s (below), not only of
 its flattening. With
-a trace, `ref proof M.tla M.cfg TRACE` says which lines of `ref trace`
+a trace, `manyan-sem proof M.tla M.cfg TRACE` says which lines of `manyan-sem trace`
 they cover (`traceProofReport`): that it is a behavior, or the first
 state that is not, its first state not initial or the step to it one
 no model allows (`model_trace_behaves`, `model_trace_wrong`), and the
@@ -1039,8 +1050,8 @@ back (`loop`, `not a lasso`: then each of its steps is one the
 specification allows, `model_trace_lasso`) and whether its fairness and
 each property hold of it (`model_trace_sat`, by `holdsOnLasso_sat`), its
 atoms of `PropAtom`; where each state is of the module's variables, its
-functions' arguments apart (`stateOk_of_check`), and `ref trace` decides
-the line. It reads the trace as `ref trace` does (`traceOf`). It runs the
+functions' arguments apart (`stateOk_of_check`), and `manyan-sem trace` decides
+the line. It reads the trace as `manyan-sem trace` does (`traceOf`). It runs the
 checkers on the order, sets and opaque definitions it guesses
 (`fragmentOf?`, `fragmentOf?_sound`), on the module as TLC reads it: a
 configuration's override of a built-in, `Nat <- NatOverride` or `Seq <-
@@ -1048,13 +1059,13 @@ LimitedSeq`, is the definition written in its place (`overrides`). Where
 the module is not of the fragment, it names the first part that is not
 (`fragmentWhy`): in the initial predicate or the next-state action, the
 least expression the checkers refuse, followed into the definitions it
-calls (`coreWhy`); of an invariant not proved, the same (`atomWhy`). `make test-ref` pins its answer for each model of
+calls (`coreWhy`); of an invariant not proved, the same (`atomWhy`). `make test-sem` pins its answer for each model of
 `tests/ref` (`proofs.out`) and each trace (`trace-proofs.out`).
 
-`ref` evaluates the initial predicate as enumeration does, the state as
+`manyan-sem` evaluates the initial predicate as enumeration does, the state as
 the next from none (`Ltl.holdsInit`); the claims above read it, as TLA⁺
 does, of the state alone, as the invariants are (`stRep_init`: primed,
-`ref` reads nothing primed, so its state stands for the moment either
+`manyan-sem` reads nothing primed, so its state stands for the moment either
 way).
 
 ## Checked, not proved
@@ -1062,20 +1073,20 @@ way).
 What the proofs rest on but do not cover, each checked another way:
 
 - The parser (`Ref/Parse.lean`) is `partial`: each expression it reads
-  is written back and read again (`ref print`, above).
+  is written back and read again (`manyan-sem print`, above).
 - Tarjan's algorithm, a loop, is not proved to find each fair cycle;
   where it finds none, `checkNone` checks a certificate of that.
 - A set kept unevaluated is decided only where one depth decides it:
-  `make fuzz-ref` compares each random expression with its twins.
-- That each behavior of a specification is a run `ref model` searches,
+  `make fuzz-sem` compares each random expression with its twins.
+- That each behavior of a specification is a run `manyan-sem model` searches,
   beyond the fragment (`behavior_run` proves it within).
   Enumeration is proved complete (`Model.initStates_iff`,
   `Model.steps_iff`), but outside the fragment `Model.check_holds_spec`
   takes the run to be one the search found. `tests/ref_model_spec.py`
   compares the distinct states and the depth with TLC's.
-- The counts `ref model` prints, `states`, `init` and `depth`, are
+- The counts `manyan-sem model` prints, `states`, `init` and `depth`, are
   TLC's: states distinct as values (`Model.states_exact`), not proved of
-  TLAPS's models, and `ref proof` says nothing of them. Two states
+  TLAPS's models, and `manyan-sem proof` says nothing of them. Two states
   distinct as values can be one in every model: `x = ""` and
   `x = <<>>`, as `"" = <<>>` there. `tests/ref_model_spec.py` compares
   them with TLC's.
@@ -1112,15 +1123,15 @@ What the proofs rest on but do not cover, each checked another way:
   (`Ref/Spec/FlatCheck.lean`) decides these premises at the scope a
   model gives, the configuration's constants and the prelude
   (`flatOk?_sound`). A substitution of the configuration, `N <- D`,
-  is read as the constant `N` of `D`'s value where ref finds that
+  is read as the constant `N` of `D`'s value where manyan-sem finds that
   value, of the fragment, the same in a state and a primed one
   (`substConsts?`, `worldVal?_sound`, `scopeOf_substConsts`,
   `Ref/Spec/Consts.lean`; `tests/ref/SubstVal`), and so is an override
-  of an operator of the language, `Nat <- NatOverride`, which ref reads
+  of an operator of the language, `Nat <- NatOverride`, which manyan-sem reads
   as `NatOverride` written in `Nat`'s place: the module as written
   with the constant `Nat` of that value (`overConsts?`,
   `scopeOf_overConsts`, `Ref/Spec/Override.lean`; `tests/ref/NatOver`).
-  An operator `F <- G` is not yet (`SubstOpen`, `Seq <- LimitedSeq`). `ref proof` runs it, with or without a trace, on
+  An operator `F <- G` is not yet (`SubstOpen`, `Seq <- LimitedSeq`). `manyan-sem proof` runs it, with or without a trace, on
   each assumption, invariant and next-state action and each expression
   of the model, and of each atom of a property and its
   fairness (`flatOk?_in`, with the values a quantifier binds above):
@@ -1135,15 +1146,15 @@ What the proofs rest on but do not cover, each checked another way:
   `tests/ref` and the specs of `tests/spec` check it, and mutants of it
   are caught.
 - Reading the configuration and traces, TLC's text and ITF
-  (`Ref/Trace.lean`), is `partial`. `ref trace`'s theorems are of the
+  (`Ref/Trace.lean`), is `partial`. `manyan-sem trace`'s theorems are of the
   states it read. `tests/ref/cases` checks it.
-- Printing: what `ref` prints of a value (`Val.show`, `Val.itf`) is not
-  proved to be that value. It is read back (`ref print`, `make
-  fuzz-ref`).
+- Printing: what `manyan-sem` prints of a value (`Val.show`, `Val.itf`) is not
+  proved to be that value. It is read back (`manyan-sem print`, `make
+  fuzz-sem`).
 - `undefined` and `unknown` are not theorems: no proof says that models
-  of TLAPS's axioms give `<<>>[1]` different values, or that `ref`
+  of TLAPS's axioms give `<<>>[1]` different values, or that `manyan-sem`
   could not have decided an `unknown`.
-- Outside the fragment, `ref proof` says `not proved`: functions over
+- Outside the fragment, `manyan-sem proof` says `not proved`: functions over
   a domain left unevaluated (`[i \in Nat |-> i]`, a definition's set as
   a domain), operators given operators that take arguments, `\cdot`,
   `SYMMETRY`, a counterexample lasso through a state outside a
@@ -1202,8 +1213,7 @@ What the proofs rest on but do not cover, each checked another way:
   unknown: `1 \in (3 \cup {1})` is TRUE. So are states TLA⁺ leaves open: from
   `x = 0`, `x' = 1 \/ x' = <<>>[1]` goes to 1 and to a state TLA⁺ leaves
   open, and `x # 1` fails at the first whatever the second is. A trace
-  state the reference cannot read is unknown too, and a state set only
-  through a recursive operator (`RECURSIVE F(_)`, `Init == F(0)`). So is a recursive
+  state the reference cannot read is unknown too. So is a recursive
   function over an enumerated set some of whose values the reference
   cannot compute: `f[x \in S] == e` is `CHOOSE f : f = [x \in S |-> e]`,
   with values only where some function satisfies it, and the reference

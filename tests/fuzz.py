@@ -7,20 +7,20 @@ usage: fuzz.py crash ENGINE [--runs N] [--seed S]
        fuzz.py sym ENGINE [--runs N] [--seed S]
        fuzz.py workers ENGINE [--runs N] [--seed S]
        fuzz.py diff ENGINE --tlc "TLC CMD" [--runs N] [--seed S]
-       fuzz.py sim ENGINE --tlc "TLC CMD" [--ref REF] [--runs N] [--seed S]
+       fuzz.py sim ENGINE --tlc "TLC CMD" [--sem SEM] [--runs N] [--seed S]
        fuzz.py check ENGINE --tlc "TLC CMD" [--runs N] [--seed S]
        fuzz.py live ENGINE --tlc "TLC CMD" [--runs N] [--seed S]
        fuzz.py prove ENGINE --tlapm TLAPM [--runs N] [--seed S]
-       fuzz.py ref ENGINE --ref REF [--runs N] [--seed S]
-       fuzz.py modules ENGINE --tlc "TLC CMD" --ref REF [--runs N] [--seed S] [--keep DIR]
-       fuzz.py layout ENGINE --tlc "TLC CMD" --ref REF [--runs N] [--seed S] [--keep DIR]
-       fuzz.py notation ENGINE --tlc "TLC CMD" --ref REF [--runs N] [--seed S] [--keep DIR]
-       fuzz.py config ENGINE --tlc "TLC CMD" --ref REF [--runs N] [--seed S] [--keep DIR]
-       fuzz.py traces ENGINE --tlc "TLC CMD" --ref REF [--runs N] [--seed S]
-       fuzz.py itf ENGINE --ref REF [--runs N] [--seed S]
-       fuzz.py validate ENGINE --ref REF [--runs N] [--seed S]
-       fuzz.py mbt LIB --ref REF [--runs N] [--seed S]
-       fuzz.py apalache "APALACHE CMD" --ref REF [--runs N] [--seed S]
+       fuzz.py sem ENGINE --sem SEM [--runs N] [--seed S]
+       fuzz.py modules ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
+       fuzz.py layout ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
+       fuzz.py notation ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
+       fuzz.py config ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
+       fuzz.py traces ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S]
+       fuzz.py itf ENGINE --sem SEM [--runs N] [--seed S]
+       fuzz.py validate ENGINE --sem SEM [--runs N] [--seed S]
+       fuzz.py mbt LIB --sem SEM [--runs N] [--seed S]
+       fuzz.py apalache "APALACHE CMD" --sem SEM [--runs N] [--seed S]
 
 crash: mutates the models of tests/spec and runs the engine (a sanitizer
 build) on each, half of them as random simulations (-simulate or
@@ -49,8 +49,8 @@ and temporal properties).
 sim: runs models of tests/spec as random simulations (-simulate or
 -generate, sometimes with -continue), with random seeds and depths, with
 the engine and with TLC; they must print the same (but see live), or,
-with --ref, where both violate a temporal property, the engine's
-counterexample be a fair behavior that violates it by REF: TLC prints a
+with --sem, where both violate a temporal property, the engine's
+counterexample be a fair behavior that violates it by SEM: TLC prints a
 simulation's first states instead (docs/manual.md).
 
 check: checks models of tests/spec with random options (-deadlock,
@@ -77,15 +77,15 @@ printed, or else that it does not. A proof of the negation is a finding:
 the engine's value contradicts TLA+'s semantics, whatever TLC prints.
 What TLAPS proves neither way is inconclusive and left out.
 
-ref: makes the expressions of prove and asks REF, the reference semantics
+sem: makes the expressions of prove and asks SEM, the reference semantics
 of lean/, whether each equals the value the engine prints. Another value
 is a finding; an expression whose value TLA+ leaves unspecified, or the
 reference cannot compute, is left out. The reference also compares each
 expression with twins written otherwise, its sets kept unevaluated or
 its functions recursive: where both have a value, it is one. And with
-parentheses dropped at random: REF must read it as the engine does,
-whose parser is SANY's, so find it the value the engine prints. And REF
-writes each back as TLA+ (`ref print`): its parser must read the
+parentheses dropped at random: SEM must read it as the engine does,
+whose parser is SANY's, so find it the value the engine prints. And SEM
+writes each back as TLA+ (`manyan-sem print`): its parser must read the
 writing back as the expression.
 
 workers: checks random models of 10^4 to 3*10^5 states, past the
@@ -105,7 +105,7 @@ constants substituted by instances with and without a name, with
 parameters and inside LET, there using a definition's parameter, a
 RECURSIVE that is not LOCAL, a LET RECURSIVE, a configuration's D = [N] e and
 D <- [N] E) whose main module prints a tuple of numbers. The engine must
-print what TLC prints, and REF find the tuple equal to it. A world SANY
+print what TLC prints, and SEM find the tuple equal to it. A world SANY
 rejects is left out.
 
 layout: as modules, worlds of one module whose definitions are bulleted
@@ -122,22 +122,22 @@ config: as modules, worlds of a module of constants and a configuration
 that gives them values in the forms people write (see config_world).
 
 traces: counterexamples whose variable takes random values in turn (the
-values ref mode prints, strings with escapes, values long enough that
+values sem mode prints, strings with escapes, values long enough that
 TLC breaks them over lines), as TLC prints them, with -difftrace or
-not, its module extending TLC or not: REF must read each as a behavior
+not, its module extending TLC or not: SEM must read each as a behavior
 whose last state violates the invariant, or, a lasso back to an earlier
 state or stuttering, as one that violates a liveness property.
 
 itf: as traces, of a variable of a random type (sets, sequences, tuples,
 functions, records of numbers, strings, Booleans), as manyan -symbolic
--run-dir writes them in ITF: manyan's writer against ref's reader.
+-run-dir writes them in ITF: manyan's writer against manyan-sem's reader.
 
 validate: behaviors manyan's simulator walks in random models, some of
 them changed, some naming only some variables, in ITF: -validateTrace
-against `ref validate`, whose search Ref/Validate.lean proves.
+against `manyan-sem validate`, whose search Ref/Validate.lean proves.
 
 mbt: the initial states and successors manyan.mbt's Model gives, walking
-random models breadth first, against `ref next` of the path walked.
+random models breadth first, against `manyan-sem next` of the path walked.
 
 apalache: Apalache's verdicts on random models typed for it, of bounded
 length, against lean/: no error where lean/ has none that soon, and each
@@ -665,7 +665,7 @@ def ref(engine, reference, runs, seed):
         print(f"FAIL {e}\n--- manyan\n{v}\n--- lean/, with fewer parentheses\n{a}")
     print(f"{sum(a == 'same' for a in answers)}/{len(pairs)} with fewer parentheses have manyan's value by lean/, "
           f"{len(wrong)} another; {left_out(answers)}")
-    # REF writes each expression back as TLA+, and its parser reads the writing back as it.
+    # SEM writes each expression back as TLA+, and its parser reads the writing back as it.
     every += [e for e, _ in pairs]
     done = subprocess.run([reference, "print"], input="".join(f"{e}\n" for e in every),
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=600)
@@ -1211,7 +1211,7 @@ def spec_models():
 
 
 def sim(engine, tlc, runs, seed, reference=None):
-    """reference: REF, to judge a counterexample to a temporal property the
+    """reference: SEM, to judge a counterexample to a temporal property the
     engine prints otherwise than TLC (docs/manual.md): a fair behavior that
     violates it is no failure."""
     rng = random.Random(seed)
@@ -1244,7 +1244,7 @@ def sim(engine, tlc, runs, seed, reference=None):
 
 
 def fair_lasso(reference, path, ours, theirs):
-    """Whether both violate the same temporal property, and REF reads the
+    """Whether both violate the same temporal property, and SEM reads the
     engine's counterexample as a fair behavior that violates it. TLC names
     none where its lasso violates none (LiveCheck's post-hoc attribution)."""
     m = re.search(r"^Error: Temporal property (\S+) was violated", ours, re.M)
@@ -2125,7 +2125,7 @@ def notation_world(rng):
 
 def traces(engine, tlc, reference, runs, seed):
     """Counterexamples whose variable takes random values in turn, as TLC
-    prints them, read by REF as walk says."""
+    prints them, read by SEM as walk says."""
     rng = random.Random(seed)
     values = [v for _, v in valued(engine, standard(rng, runs * 4))]
     values += ['"a\\"b"', '"c\\\\d"', '""', '"t\\te"', '<<"x", {"y"}>>', '[s |-> "q\\"r"]'] * 3
@@ -2163,7 +2163,7 @@ def walk(rng, vs, extends, variables, of=None):
     """A module T whose x takes the values vs in turn, as i counts them,
     and its configuration: Inv fails at the last, or a lasso, back to an
     earlier state or stuttering, fails <>(i = n) under weak fairness.
-    With what REF must say of its trace, and the options it needs. of:
+    With what SEM must say of its trace, and the options it needs. of:
     the values' type, in Apalache's syntax, for checkers that want it."""
     n, back = len(vs), rng.randrange(len(vs) - 1)
     lasso = rng.choice([None, None, "back", "stutter"])
@@ -2181,9 +2181,9 @@ def walk(rng, vs, extends, variables, of=None):
 
 
 def read_back(reference, d, trace, want, name="T"):
-    """REF's reading of the trace of name (T) in d: "agree" if it says each line
+    """SEM's reading of the trace of name (T) in d: "agree" if it says each line
     of want (as far as its first three words); "left out" if unknown to
-    REF. The checker made the trace: undefined is as wrong as another."""
+    SEM. The checker made the trace: undefined is as wrong as another."""
     try:
         lines = subprocess.run([reference, "trace", f"{name}.tla", f"{name}.cfg", trace], cwd=d, capture_output=True,
                                text=True, timeout=120).stdout.strip().split("\n")
@@ -2225,7 +2225,7 @@ def typed(rng, depth=0):
 def itf(engine, reference, runs, seed):
     """Counterexamples whose variable, of a random type, takes random
     values in turn, as manyan -symbolic -run-dir writes them in ITF, read
-    by REF as walk says."""
+    by SEM as walk says."""
     rng = random.Random(seed)
     counts, failed = collections.Counter(), 0
     for _ in range(runs):
@@ -2259,7 +2259,7 @@ def validate(engine, reference, runs, seed):
     """Behaviors manyan's simulator walks in a random Machine, written in
     ITF, half of them changed (a value, two states swapped, one repeated,
     or cut short), half of them naming only some variables in each state:
-    -validateTrace and `REF validate` (Ref/Validate.lean, proved) agree
+    -validateTrace and `SEM validate` (Ref/Validate.lean, proved) agree
     whether one is a behavior, and if not, at which state it stops."""
     rng = random.Random(seed)
     counts, failed = collections.Counter(), 0
@@ -2327,7 +2327,7 @@ def validate(engine, reference, runs, seed):
 def mbt(lib, reference, runs, seed):
     """The initial states manyan.mbt's Model gives of a random Machine, and
     the successors it gives of each state it walks to, breadth first: those
-    `REF next` gives of the path to that state (Ref/Validate.lean, proved).
+    `SEM next` gives of the path to that state (Ref/Validate.lean, proved).
     LIB is the library manyan.c builds to link, libmanyan."""
     sys.path.insert(0, str(ROOT / "python"))
     import manyan
@@ -2595,12 +2595,12 @@ def modules(engine, tlc, reference, runs, seed, keep=None, world=module_world, k
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["crash", "fmt", "lint", "typecheck", "sym", "workers", "diff", "sim", "check", "live", "prove", "ref", "model", "modules", "layout", "notation", "config", "traces", "itf", "validate", "mbt", "apalache"])
+    parser.add_argument("mode", choices=["crash", "fmt", "lint", "typecheck", "sym", "workers", "diff", "sim", "check", "live", "prove", "sem", "model", "modules", "layout", "notation", "config", "traces", "itf", "validate", "mbt", "apalache"])
     parser.add_argument("engine")
     parser.add_argument("--tlc")
     parser.add_argument("--sany")
     parser.add_argument("--tlapm")
-    parser.add_argument("--ref")
+    parser.add_argument("--sem")
     parser.add_argument("--symbolic", action="store_true", help="model: check with -symbolic")
     parser.add_argument("--simulate", action="store_true", help="model: check with -simulate")
     parser.add_argument("--keep", help="model: a directory to keep failing models in")
@@ -2625,42 +2625,42 @@ def main():
             parser.error("prove needs --tlapm")
         return 1 if prove(engine, str(Path(args.tlapm).resolve()), args.runs, args.seed) else 0
     if args.mode == "itf":
-        if not args.ref:
-            parser.error("itf needs --ref")
-        return 1 if itf(engine, str(Path(args.ref).resolve()), args.runs, args.seed) else 0
+        if not args.sem:
+            parser.error("itf needs --sem")
+        return 1 if itf(engine, str(Path(args.sem).resolve()), args.runs, args.seed) else 0
     if args.mode == "apalache":
-        if not args.ref:
-            parser.error("apalache needs --ref")
-        return 1 if apalache(args.engine, str(Path(args.ref).resolve()), args.runs, args.seed) else 0
+        if not args.sem:
+            parser.error("apalache needs --sem")
+        return 1 if apalache(args.engine, str(Path(args.sem).resolve()), args.runs, args.seed) else 0
     if args.mode == "mbt":
-        if not args.ref:
-            parser.error("mbt needs --ref")
-        return 1 if mbt(str(Path(args.engine).resolve()), str(Path(args.ref).resolve()), args.runs, args.seed) else 0
+        if not args.sem:
+            parser.error("mbt needs --sem")
+        return 1 if mbt(str(Path(args.engine).resolve()), str(Path(args.sem).resolve()), args.runs, args.seed) else 0
     if args.mode == "validate":
-        if not args.ref:
-            parser.error("validate needs --ref")
-        return 1 if validate(engine, str(Path(args.ref).resolve()), args.runs, args.seed) else 0
+        if not args.sem:
+            parser.error("validate needs --sem")
+        return 1 if validate(engine, str(Path(args.sem).resolve()), args.runs, args.seed) else 0
     if args.mode == "traces":
-        if not (args.tlc and args.ref):
-            parser.error("traces needs --tlc and --ref")
-        return 1 if traces(engine, args.tlc, str(Path(args.ref).resolve()), args.runs, args.seed) else 0
+        if not (args.tlc and args.sem):
+            parser.error("traces needs --tlc and --sem")
+        return 1 if traces(engine, args.tlc, str(Path(args.sem).resolve()), args.runs, args.seed) else 0
     if args.mode in ("modules", "layout", "notation", "config"):
-        if not (args.tlc and args.ref):
-            parser.error(args.mode + " needs --tlc and --ref")
+        if not (args.tlc and args.sem):
+            parser.error(args.mode + " needs --tlc and --sem")
         world = {"modules": (module_world, "module"), "layout": (layout_world, "layout"),
                  "notation": (notation_world, "notation"), "config": (config_world, "config")}[args.mode]
-        return 1 if modules(engine, args.tlc, str(Path(args.ref).resolve()), args.runs, args.seed, args.keep, *world) else 0
-    if args.mode in ("ref", "model"):
-        if not args.ref:
-            parser.error(args.mode + " needs --ref")
-        reference = str(Path(args.ref).resolve())
+        return 1 if modules(engine, args.tlc, str(Path(args.sem).resolve()), args.runs, args.seed, args.keep, *world) else 0
+    if args.mode in ("sem", "model"):
+        if not args.sem:
+            parser.error(args.mode + " needs --sem")
+        reference = str(Path(args.sem).resolve())
         if args.mode == "model":
             return 1 if models(engine, reference, args.runs, args.seed, args.symbolic, args.simulate, args.keep) else 0
         return 1 if ref(engine, reference, args.runs, args.seed) else 0
     if not args.tlc:
         parser.error(args.mode + " needs --tlc")
     if args.mode == "sim":
-        return 1 if sim(engine, args.tlc, args.runs, args.seed, args.ref and str(Path(args.ref).resolve())) else 0
+        return 1 if sim(engine, args.tlc, args.runs, args.seed, args.sem and str(Path(args.sem).resolve())) else 0
     return 1 if {"check": check, "live": live, "diff": diff}[args.mode](engine, args.tlc, args.runs, args.seed) else 0
 
 

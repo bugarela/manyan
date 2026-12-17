@@ -4,7 +4,7 @@ TRUE
 TRUE
 Error: Evaluating assumption line 16, col 8 to line 16, col 19 of module assert_error_location failed.
 In applying the function
-[<<a, b>> \in {<<1, 2, 3>>}, c \in {4} |-> <expression 42>],
+[<<a, b>> \in {<<1, 2, 3>>}, c \in {4} |-> <expression line 10, col 59 to line 10, col 59 of module assert_error_location>],
 the argument number 1 is:
 <<1, 2, 3>>
 which does not match its formal parameter.

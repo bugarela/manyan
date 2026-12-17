@@ -34,10 +34,10 @@ The proof language (§12) is parsed only as far as needed to skip it.
 
 ### 2.1 Oracle
 
-What a module means is decided by `ref`, the reference semantics in Lean
+What a module means is decided by `manyan-sem`, the reference semantics in Lean
 ([reference.md](../reference.md)); what is printed for it, by the [Output
 Specification](output.md). TLC 1.8.0 is a cross-check: where it differs
-from `ref`, the difference is settled against TLA⁺'s semantics, and one
+from `manyan-sem`, the difference is settled against TLA⁺'s semantics, and one
 that stays is written down. A test of this Standard is a module, a model
 configuration, and its expected output, first taken from TLC. An
 implementation conforms when, for every test, it produces the same
@@ -584,7 +584,7 @@ evaluated natively.
   `ToString`, `TLCEval`.
 - **TLCExt**: `AssertError`, `TLCCache`, `TLCModelValue`,
   `TLCGetOrDefault`; `AssertEq`, `TLCNoOp` and `TLCGetAndSet` are their
-  definitions. `Trace`, `CounterExample`, `ToTrace`, `TLCFP`,
+  definitions. `CounterExample`, `ToTrace`, `TLCFP`,
   `PickSuccessor`, `TLCDefer` and `TLCEvalDefinition` need TLC's own
   traces, fingerprints or successors: Manyan stops, saying it does not
   support the one evaluated.

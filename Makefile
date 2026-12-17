@@ -56,7 +56,7 @@ TLAPS_URL = https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1
 TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
 
-.PHONY: all lib test test-spec test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-ref proofs-ref mutants-ref fuzz-ref fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean
+.PHONY: all lib test test-spec test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-sem proofs-sem mutants-sem fuzz-sem fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean
 
 all: manyan
 
@@ -279,90 +279,90 @@ fuzz-prove: manyan $(TLAPS)
 	python3 tests/fuzz.py prove ./manyan --tlapm $(TLAPS) --runs $(RUNS) --seed $(SEED)
 
 # The reference, and the proofs about it.
-REF = lean/.lake/build/bin/ref
-$(REF): lean/Main.lean lean/Ref/*.lean lean/Ref/Spec/*.lean lean/lakefile.toml
+SEM = lean/.lake/build/bin/manyan-sem
+$(SEM): lean/Main.lean lean/Ref/*.lean lean/Ref/Spec/*.lean lean/lakefile.toml
 	cd lean && lake build
 
-# The proofs, built whenever ref is tested: lake rebuilds only what changed.
+# The proofs, built whenever manyan-sem is tested: lake rebuilds only what changed.
 # Ref/Audit.lean imports each proof and fails if a headline theorem rests on
 # an axiom beyond Lean's three (a sorry, native_decide or implemented_by).
-proofs-ref: $(TLA_JAR)
+proofs-sem: $(TLA_JAR)
 	cd lean && lake build Ref.Audit
 	python3 tests/ref_modules.py $(TLA_JAR)
 
-# ref trace on traces TLC prints and ITF: each line of tests/ref/cases is
-# a module M, a trace T and maybe a universe U; M.TU.out what ref prints. ref model
+# manyan-sem trace on traces TLC prints and ITF: each line of tests/ref/cases is
+# a module M, a trace T and maybe a universe U; M.TU.out what manyan-sem prints. manyan-sem model
 # on each line of tests/ref/models, a module M and maybe a universe U; MU.model.out,
 # and on LibraryPath, whose module is in the directory -DTLA-Library names
 # (without it, LibraryPath.nolib.out: a module not found is an error).
-# ref proof of each trace without a universe; trace-proofs.out.
-# ref validate and ref next on each line of tests/ref/validates, a module M and a trace T:
-# M.T.validate.out, M.T.next.out; ref proof -validate and -next of each, validate-proofs.out.
-# ref on each expression of tests/ref/exprs; exprs.out its values; ref proof -values, exprs.proofs.out.
+# manyan-sem proof of each trace without a universe; trace-proofs.out.
+# manyan-sem validate and manyan-sem next on each line of tests/ref/validates, a module M and a trace T:
+# M.T.validate.out, M.T.next.out; manyan-sem proof -validate and -next of each, validate-proofs.out.
+# manyan-sem on each expression of tests/ref/exprs; exprs.out its values; manyan-sem proof -values, exprs.proofs.out.
 # Then what tests/spec expects: its traces, its models' verdicts, the values it prints.
-test-ref: $(REF) proofs-ref
+test-sem: $(SEM) proofs-sem
 	@cd tests/ref && fail=0; while read -r m t u; do \
-	  ../../$(REF) trace $$m.tla $$m.cfg $$t $$u | diff -u $$m.$$t$$u.out - || fail=1; \
+	  ../../$(SEM) trace $$m.tla $$m.cfg $$t $$u | diff -u $$m.$$t$$u.out - || fail=1; \
 	done < cases; while read -r m u; do \
-	  ../../$(REF) model $$m.tla $$m.cfg $$u | diff -u $$m$$u.model.out - || fail=1; \
-	done < models; ../../$(REF) model -DTLA-Library=lib LibraryPath.tla LibraryPath.cfg | diff -u LibraryPath.model.out - || fail=1; \
-	../../$(REF) model LibraryPath.tla LibraryPath.cfg 2>&1 | diff -u LibraryPath.nolib.out - || fail=1; \
-	while read -r m u; do [ -z "$$u" ] && { echo "$$m"; ../../$(REF) proof $$m.tla $$m.cfg; }; \
+	  ../../$(SEM) model $$m.tla $$m.cfg $$u | diff -u $$m$$u.model.out - || fail=1; \
+	done < models; ../../$(SEM) model -DTLA-Library=lib LibraryPath.tla LibraryPath.cfg | diff -u LibraryPath.model.out - || fail=1; \
+	../../$(SEM) model LibraryPath.tla LibraryPath.cfg 2>&1 | diff -u LibraryPath.nolib.out - || fail=1; \
+	while read -r m u; do [ -z "$$u" ] && { echo "$$m"; ../../$(SEM) proof $$m.tla $$m.cfg; }; \
 	done < models | diff -u proofs.out - || fail=1; \
-	while read -r m t u; do [ -z "$$u" ] && { echo "$$m $$t"; ../../$(REF) proof $$m.tla $$m.cfg $$t; }; \
+	while read -r m t u; do [ -z "$$u" ] && { echo "$$m $$t"; ../../$(SEM) proof $$m.tla $$m.cfg $$t; }; \
 	done < cases | diff -u trace-proofs.out - || fail=1; while read -r m t; do for c in validate next; do \
-	  ../../$(REF) $$c $$m.tla $$m.cfg $$t 2>&1 | diff -u $$m.$$t.$$c.out - || fail=1; done; \
+	  ../../$(SEM) $$c $$m.tla $$m.cfg $$t 2>&1 | diff -u $$m.$$t.$$c.out - || fail=1; done; \
 	done < validates; while read -r m t; do echo "$$m $$t"; for c in validate next; do \
-	  ../../$(REF) proof -$$c $$m.tla $$m.cfg $$t; done; \
-	done < validates | diff -u validate-proofs.out - || fail=1; ../../$(REF) < exprs | diff -u exprs.out - || fail=1; \
-	../../$(REF) proof -values < exprs | diff -u exprs.proofs.out - || fail=1; \
-	cut -f1 exprs | ../../$(REF) print > /dev/null || fail=1; \
-	../../$(REF) print < prints | diff -u prints.out - || fail=1; exit $$fail
-	$(REF) print $$(git ls-files '*.tla' ':!tests/lint')
-	python3 tests/ref_sany.py $(REF)
-	python3 tests/ref_spec.py $(REF)
-	python3 tests/ref_model_spec.py $(REF)
-	python3 tests/ref_values_spec.py $(REF)
+	  ../../$(SEM) proof -$$c $$m.tla $$m.cfg $$t; done; \
+	done < validates | diff -u validate-proofs.out - || fail=1; ../../$(SEM) < exprs | diff -u exprs.out - || fail=1; \
+	../../$(SEM) proof -values < exprs | diff -u exprs.proofs.out - || fail=1; \
+	cut -f1 exprs | ../../$(SEM) print > /dev/null || fail=1; \
+	../../$(SEM) print < prints | diff -u prints.out - || fail=1; exit $$fail
+	$(SEM) print $$(git ls-files '*.tla' ':!tests/lint')
+	python3 tests/ref_sany.py $(SEM)
+	python3 tests/ref_spec.py $(SEM)
+	python3 tests/ref_model_spec.py $(SEM)
+	python3 tests/ref_values_spec.py $(SEM)
 
-# ref with a plausible bug in each mutant: tests/ref must catch each.
-mutants-ref: $(REF)
+# manyan-sem with a plausible bug in each mutant: tests/ref must catch each.
+mutants-sem: $(SEM)
 	python3 tests/ref_mutants.py
 
-fuzz-ref: manyan $(REF)
-	python3 tests/fuzz.py ref ./manyan --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-sem: manyan $(SEM)
+	python3 tests/fuzz.py sem ./manyan --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-model: manyan $(REF)
-	python3 tests/fuzz.py model ./manyan --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-model: manyan $(SEM)
+	python3 tests/fuzz.py model ./manyan --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-model-simulate: manyan $(REF)
-	python3 tests/fuzz.py model ./manyan --ref $(REF) --simulate --runs $(RUNS) --seed $(SEED)
+fuzz-model-simulate: manyan $(SEM)
+	python3 tests/fuzz.py model ./manyan --sem $(SEM) --simulate --runs $(RUNS) --seed $(SEED)
 
-fuzz-model-symbolic: manyan $(REF)
-	python3 tests/fuzz.py model ./manyan --ref $(REF) --symbolic --runs $(RUNS) --seed $(SEED)
+fuzz-model-symbolic: manyan $(SEM)
+	python3 tests/fuzz.py model ./manyan --sem $(SEM) --symbolic --runs $(RUNS) --seed $(SEED)
 
-fuzz-modules: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py modules ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-modules: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py modules ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-layout: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py layout ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-layout: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py layout ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-notation: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py notation ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-notation: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py notation ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-config: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py config ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-config: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py config ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-traces: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py traces ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-traces: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py traces ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
-fuzz-itf: manyan $(REF)
-	python3 tests/fuzz.py itf ./manyan --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-itf: manyan $(SEM)
+	python3 tests/fuzz.py itf ./manyan --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
 fuzz-oracle: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/fuzz.py diff ./manyan --tlc "$(TLC)" --runs $(RUNS) --seed $(SEED)
 
-fuzz-sim: manyan $(REF) $(TLA_JAR) $(COMMUNITY)
-	python3 tests/fuzz.py sim ./manyan --tlc "$(TLC)" --ref $(REF) --runs $(RUNS) --seed $(SEED)
+fuzz-sim: manyan $(SEM) $(TLA_JAR) $(COMMUNITY)
+	python3 tests/fuzz.py sim ./manyan --tlc "$(TLC)" --sem $(SEM) --runs $(RUNS) --seed $(SEED)
 
 fuzz-check: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/fuzz.py check ./manyan --tlc "$(TLC)" --runs $(RUNS) --seed $(SEED)

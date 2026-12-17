@@ -1,4 +1,4 @@
-"""Each mutant is ref with a plausible bug; tests/ref must catch each.
+"""Each mutant is manyan-sem with a plausible bug; tests/ref must catch each.
 
 A mutant is a change to lean/; it is built, and survives if every case
 of tests/ref/cases and tests/ref/models still prints what it should, and
@@ -12,7 +12,7 @@ import os, pathlib, re, subprocess, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 L = str(root / 'lean')
 T = str(root / 'tests' / 'ref')
-R = L + '/.lake/build/bin/ref'
+R = L + '/.lake/build/bin/manyan-sem'
 
 MUTANTS = [
     ("SF read as WF", 'Ref/Check.lean',
@@ -104,8 +104,7 @@ MUTANTS = [
     ("a string not a sequence for \\o", 'Ref/Sem.lean',
      '    | .str a, .str b => pure (.str (a ++ b))\n', ''),
     ("enumeration not through an instance's parameter", 'Ref/Gen.lean',
-     '      if ps.length == args.length && !mentions? f d then var n (ps.zip (args.map (g.c.arg ρ)) ++ ρ\') d else none\n',
-     '      none\n'),
+     '    | some (.op ps d ρ\') => if ps.length == args.length then var n (ps.zip (args.map (g.c.arg ρ)) ++ ρ\') d else none\n', ''),
     ("a fairness subscript's arguments taken as the action", 'Ref/Parse.lean',
      '      if ← isSym "(" then\n        let _ ← next\n        let act ← expr', '      if false then\n        let _ ← next\n        let act ← expr'),
     ("a configuration's rows not told apart by their arguments", 'Ref/Check.lean',
@@ -121,7 +120,10 @@ MUTANTS = [
     ("<<a, b>> \\in S gives a and b each other's part", 'Ref/Parse.lean',
      '| .name x => .letIn x [] (.op "app" [v, .int (i + 1)]) e', '| .name x => .letIn x [] (.op "app" [v, .int (xs.length - i)]) e'),
     ("a product's bounds named each the first part", 'Ref/Parse.lean',
-     'letPatOpen p (.op "app" [.name "#t", .int (i + 1)]) e) body)', 'letPatOpen p (.op "app" [.name "#t", .int 1]) e) body)'),
+     'bindPat b p (.op "app" [.name "#t", .int (i + 1)]) e) body)', 'bindPat b p (.op "app" [.name "#t", .int 1]) e) body)'),
+    ("<<a, b>> \\in S binds a tuple of another length", 'Ref/Parse.lean',
+     '| .ex | .choose | .filter => .op "/\\\\" [isTuple v xs.length, letPat p v body]',
+     '| .ex | .choose | .filter => letPat p v body'),
     ("a ++ b defined as b ++ a", 'Ref/Parse.lean',
      'return (o, [f, b], ← binding [f, b] expr)', 'return (o, [b, f], ← binding [f, b] expr)'),
     ("a module after the spec in its file read before the file beside it", 'Main.lean',
@@ -191,7 +193,7 @@ MUTANTS = [
     ("named ASSUME not checked", 'Ref/Parse.lean',
      'assumes := m.assumes ++ [.name x]', 'assumes := m.assumes'),
     ("UNCHANGED Op(a): arguments dropped", 'Ref/Gen.lean',
-     "if ps.length == args.length && !mentions? f d then leaves n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none",
+     "if ps.length == args.length then leaves n (ps.zip (args.map (g.c.arg ρ)) ++ ρ') d else none",
      "leaves n ρ' d"),
     ("C <- [N] D: N's own definition kept", 'Ref/Check.lean',
      '    if !over.contains (m.name, d) then (d, ps, e) else\n', '    if true then (d, ps, e) else\n'),
@@ -363,7 +365,7 @@ for name, f, a, b in MUTANTS:
         mutant = src
         for x, y in zip(a, b): mutant = mutant.replace(x, y)
         open(p, 'w').write(mutant)
-        r = subprocess.run(['lake', 'build', 'ref', 'Ref.Audit'], cwd=L, capture_output=True, text=True)
+        r = subprocess.run(['lake', 'build', 'manyan-sem', 'Ref.Audit'], cwd=L, capture_output=True, text=True)
         if r.returncode != 0:
             # a theorem that no longer holds is a catch; an error in the mutated file, a bad mutant
             errors = re.findall(r'^error: (\S+?\.lean):', r.stdout + r.stderr, re.M)
@@ -375,6 +377,6 @@ for name, f, a, b in MUTANTS:
         print(f'{name}: ' + (', '.join(bad) if bad else 'SURVIVED'), flush=True)
     finally:
         open(p, 'w').write(src)
-subprocess.run(['lake', 'build', 'ref', 'Ref.Audit'], cwd=L, capture_output=True)
+subprocess.run(['lake', 'build', 'manyan-sem', 'Ref.Audit'], cwd=L, capture_output=True)
 print(f'{len(MUTANTS) - survived}/{len(MUTANTS)} mutants caught')
 sys.exit(1 if survived else 0)

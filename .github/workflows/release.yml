@@ -250,8 +250,8 @@ jobs:
           targets: x86_64-pc-windows-gnu
       - run: cargo test --manifest-path crates/Cargo.toml --workspace --target x86_64-pc-windows-gnu
 
-  # The reference semantics' checker, ref (lean/), its proofs checked.
-  ref:
+  # The reference semantics' checker, manyan-sem (lean/), its proofs checked.
+  sem:
     needs: version
     strategy:
       matrix:
@@ -264,19 +264,19 @@ jobs:
       - run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: make test-ref
+      - run: make test-sem
       - run: |
-          dir=ref-${{ needs.version.outputs.version }}-${{ matrix.name }}
-          mkdir $dir && cp lean/.lake/build/bin/ref lean/README.md LICENSE $dir
+          dir=manyan-sem-${{ needs.version.outputs.version }}-${{ matrix.name }}
+          mkdir $dir && cp lean/.lake/build/bin/manyan-sem lean/README.md LICENSE $dir
           tar -czf $dir.tar.gz $dir
       - uses: actions/upload-artifact@v4
         with:
-          name: release-ref-${{ matrix.name }}
+          name: release-sem-${{ matrix.name }}
           path: "*.tar.gz"
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, macos, linux, windows, windows-arm, ref]
+    needs: [version, macos, linux, windows, windows-arm, sem]
     runs-on: ubuntu-latest
     permissions:
       contents: write

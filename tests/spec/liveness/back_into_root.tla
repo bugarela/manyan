@@ -2,6 +2,7 @@
 \* semantics: TLC prints the cycle 4 -> 3 -> 1 -> 4 as stuttering in 4, which WF_s(A) rules out
 \* The lasso's cycle passes other states and comes back into the state it
 \* starts in: it goes back to that state, though TLC prints it stuttering.
+\* options: -fp 0
 EXTENDS Naturals
 VARIABLE s
 Init == s \in {2, 5}

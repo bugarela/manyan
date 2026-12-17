@@ -1,3 +1,42 @@
+Unreleased:
+
+- `ref`, the reference semantics in `lean/`, is now `manyan-sem`: the
+  binary (`lean/.lake/build/bin/manyan-sem`), the release archives
+  (`manyan-sem-X.Y.Z-OS.tar.gz`) and the make targets (`test-sem`,
+  `proofs-sem`, `mutants-sem`, `fuzz-sem`). `tests/fuzz.py` takes `sem`
+  and `--sem`. Breaking.
+
+2026-12-17 0.29.3:
+
+- Tuple binders mean what Specifying Systems 16.1 defines. `\A`, `\E`,
+  `CHOOSE` and a filter over `<<a, b>> \in S` range over the pairs of
+  `S`: a tuple of another length or a record is left out, where TLC
+  fails. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |-> e]` such an
+  element leaves `a` and `b` unspecified, and an `e` that names neither
+  has its value. A compiled `CHOOSE` or filter whose body names no part
+  kept such an element. Whether an n-field record equals an n-tuple TLA+
+  leaves open: there Manyan gives TLC's error. `ref` agrees.
+- TLC's warning that a variable was changed while `UNCHANGED` names it,
+  in a step and in `ENABLED`, as TLC 1.8.0 prints it.
+- TLCExt has no `Trace`, as TLC since 3ebc60c (2026-12-12): a spec that
+  names it fails as in TLC ("Unknown operator"). A history variable names
+  a behavior's states. Breaking.
+- Four specs TLC or SANY reject are checked as TLA+ defines them, as
+  `ref` proves (#131): a labeled `[][A]_v`, `[](WF /\ WF)`, a `RECURSIVE`
+  call in a temporal formula passed an operator that reads a variable,
+  and a label inside `EXCEPT`.
+- A definition TLC takes for a constant through Naturals' `a * b ==
+  TRUE` no longer crashes Manyan where it builds a function or filter
+  that reads the state (exit 139, a FuzzTLA finding).
+- An invariant `A /\ B` whose `B` fails with an error once `A` holds
+  reports that error, as TLC; Manyan took it as holding (a FuzzTLA
+  finding).
+- ref: a recursive operator's call and a state set built through one are
+  proved, with no side condition on the operator; a recursive set no
+  finite expansion fixes is answered unknown.
+- The spec runner's TLC oracle passes every test again: a test may give
+  TLC's one-worker options on an `oracle options:` line.
+
 2026-12-16 0.29.2:
 
 - An invariant, action or fold with a `LAMBDA` that reads the state is

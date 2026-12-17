@@ -302,45 +302,43 @@ def letPat (p v body : Expr) : Expr :=
   | .name x => .letIn x [] v body
   | _ => body
 
-/-- Whether `v` is a tuple pattern `p` matches: of its length
-(Specifying Systems 16.1.1: `\A <<x, y>> \in S : P` is
-`\A x, y : <<x, y>> \in S => P`). Of a value no function, TLA⁺ does
-not say. -/
-def tupleOf (p v : Expr) : Expr :=
-  match p with
-  | .op "<<>>" xs => .op "=" [.op "DOMAIN" [v], .op ".." [.int 1, .int xs.length]]
-  | _ => .bool true
+/-- `v` is a tuple of `k` parts: `v = <<x1, .., xk>>` for some `x1`, ..,
+`xk`. The domain first, so a tuple of other length is not one at once;
+written `{1, .., k}`, which needs no module (`..` is Naturals'). -/
+def isTuple (v : Expr) (k : Nat) : Expr :=
+  let dom := Expr.op "{}" ((List.range k).map fun i => .int (i + 1 : Nat))
+  .op "/\\" [.op "=" [.op "DOMAIN" [v], dom], .op "=" [v, .bind .fcn "#i" dom (.op "app" [v, .name "#i"])]]
 
-/-- `letPat`, but of a `v` that `p` does not match, each part the value
-`CHOOSE <<x, y>> : v = <<x, y>>` has, of which TLA⁺ says nothing
-(16.1.6, 16.1.7: `{e : <<x, y>> \in S}`, `[<<x, y>> \in S |-> e]`). -/
-def letPatOpen (p v body : Expr) : Expr :=
+/-- `body` with what a bound `p` binds of `v`, as Specifying Systems
+(§16.1) defines tuple binders. Under a quantifier, `CHOOSE` or a set
+filter (`b`), `<<x1, .., xk>> \in S` ranges over the `k`-tuples of `S`
+only: `\E <<x1, .., xk>> \in S : P` is `\E x1, .., xk : <<x1, .., xk>> \in S
+/\ P`. In a set map or a function, `xi` is `z[i]`, `z` the tuple
+`CHOOSE <<x1, .., xk>> : v = <<x1, .., xk>>`: `v` if it is one, else
+`CHOOSE w : FALSE`, which TLA⁺ leaves open (written `CHOOSE w \in {} :
+TRUE`, the same choice: of no value). -/
+def bindPat (b : Binder) (p v body : Expr) : Expr :=
   match p with
-  | .op "<<>>" xs => xs.zipIdx.foldr (fun (x, i) e => match x with
-      | .name x => .letIn x [] (.op "IF" [tupleOf p v, .op "app" [v, .int (i + 1)],
-          .bind .choose "#o" (.op "{}" []) (.bool true)]) e
-      | _ => e) body
+  | .op "<<>>" xs => match b with
+    | .all => .op "=>" [isTuple v xs.length, letPat p v body]
+    | .ex | .choose | .filter => .op "/\\" [isTuple v xs.length, letPat p v body]
+    | _ => letPat p (.op "IF" [isTuple v xs.length, v, .bind .choose "#w" (.op "{}" []) (.bool true)]) body
   | _ => letPat p v body
 
-/-- A quantifier over each bound in turn; `<<x, y>> \in S` binds a pair
-of `S` and gives `x` and `y` its parts. -/
+/-- A quantifier over each bound in turn; `<<x, y>> \in S` binds a tuple
+of `S` and gives `x` and `y` its parts (`bindPat`). -/
 def nest (b : Binder) (bounds : List (Expr × Expr)) (body : Expr) : Expr :=
   bounds.foldr (fun (p, s) e => match p with
     | .name x => .bind b x s e
-    | _ =>
-      let t := Expr.name "#t"
-      .bind b "#t" s (.op (if b == .all then "=>" else "/\\") [tupleOf p t, letPat p t e])) body
+    | _ => .bind b "#t" s (bindPat b p (.name "#t") e)) body
 
 /-- One name over the bounds' product, and the body that names their
-parts: `{e : x \in S, y \in T}` is `{e : #t \in S \X T}`. Of a filter
-`{<<x, y>> \in S : P}`, the pairs of `S`; otherwise a part of a value no
-pattern matches is open (`letPatOpen`). -/
+parts: `{e : x \in S, y \in T}` is `{e : #t \in S \X T}`. -/
 def product (b : Binder) : List (Expr × Expr) → Expr → String × Expr × Expr
   | [(.name x, s)], body => (x, s, body)
-  | [(p, s)], body => ("#t", s, if b == .filter then .op "/\\" [tupleOf p (.name "#t"), letPat p (.name "#t") body]
-      else letPatOpen p (.name "#t") body)
+  | [(p, s)], body => ("#t", s, bindPat b p (.name "#t") body)
   | bounds, body => ("#t", .op "\\X" (bounds.map (·.2)),
-      bounds.zipIdx.foldr (fun ((p, _), i) e => letPatOpen p (.op "app" [.name "#t", .int (i + 1)]) e) body)
+      bounds.zipIdx.foldr (fun ((p, _), i) e => bindPat b p (.op "app" [.name "#t", .int (i + 1)]) e) body)
 
 /-! ### Subexpressions
 

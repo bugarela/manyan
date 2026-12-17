@@ -162,7 +162,7 @@ for it, the first of:
 So a file `Counter.tla` beside the spec is read before a module
 `Counter` after the spec in its file. Every binding (C, Python, Rust,
 JavaScript, whose files are a directory in memory) finds modules so, and
-so does `lean/`'s `ref` (`tests/ref/scope`).
+so does `lean/`'s `manyan-sem` (`tests/ref/scope`).
 
 ## Model configuration
 
@@ -639,7 +639,7 @@ make fuzz-check        # tests/spec models checked with random options, by Manya
 make fuzz-live         # random temporal properties under fairness, by Manyan and by TLC
 make fuzz-workers      # random models past the workers' thresholds, with one worker and four
 make fuzz-prove        # random expressions: TLAPS proves Manyan's value, or proves it wrong (downloads TLAPS)
-make fuzz-ref          # random expressions, Manyan's value against lean/'s semantics of TLA⁺ (needs Lean 4)
+make fuzz-sem          # random expressions, Manyan's value against lean/'s semantics of TLA⁺ (needs Lean 4)
 make fuzz-model        # random models, Manyan's verdict, counts and traces against lean/'s
 make fuzz-model-simulate  # the same with -simulate: each error found is one, by a behavior of the spec
 make fuzz-model-symbolic  # the same, typed for Apalache, with -symbolic and a random -length
@@ -713,7 +713,7 @@ TLC can be wrong too, so two fuzzers check Manyan against the semantics
 of TLA⁺ instead. `make fuzz-prove` takes the value Manyan prints for a
 random expression `e`, `v`, and asks TLAPS to prove `e = v`, and
 otherwise `e # v`: a proof of that is a value TLA⁺ says is wrong.
-What TLAPS proves neither way is left out. `make fuzz-ref` asks
+What TLAPS proves neither way is left out. `make fuzz-sem` asks
 `lean/`, a reference semantics in Lean 4, whether `e` equals `v`; it
 leaves out what TLA⁺ leaves unspecified, as `<<>>[1]` or `1 = "a"`, and
 what it cannot compute, as a quantifier over `Nat`. Where the semantics
@@ -776,7 +776,7 @@ Not supported, by decision, each for the reason given:
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say, where TLC evaluates `S` first and reports
-  its error. Manyan stops at the empty set, as `ref` decides.
+  its error. Manyan stops at the empty set, as `manyan-sem` decides.
 - TLC's check of a temporal property under `SYMMETRY` or a `VIEW`: from
   a state its graph keeps one step to each state kept, the first its
   table holds, so where a violation takes another step to it, TLC misses
@@ -794,9 +794,7 @@ Not supported, by decision, each for the reason given:
   names, which the configuration's begin; one `TLCModelValue` makes is
   indexed after the names SANY reads, and Manyan's index is another.
 
-`Trace` is the behavior to the state evaluated; to
-rebuild it TLC evaluates `Init` again, and with more than one initial
-state may give a shorter one. In a simulation
+In a simulation
 that stops at an error before its last behavior, TLC's worker goes on
 with the next one while the behavior is printed, so its `Print` output
 may come between the states; Manyan stops at the error. There a temporal
@@ -827,7 +825,10 @@ named with an instance's prefix, `A!B!l(x) :: e`
 [#885](https://github.com/tlaplus/tlaplus/issues/885)); Manyan rejects both.
 SANY rejects `[<< ... >> ...]` and `{<< ... >> ...}` whose tuple holds
 `<<A>>_v` when `\in` follows a later `>>`, its lookahead for a bound
-tuple not counting `>>_` as a closer; Manyan accepts them.
+tuple not counting `>>_` as a closer; Manyan accepts them. SANY rejects
+a label inside an `EXCEPT` ("Labels inside EXCEPT clauses are not yet
+implemented"); Manyan takes it, as TLA⁺ does
+([#131](https://github.com/soasme/manyan/issues/131)).
 Under a temporal operator, TLC evaluates each constant part of a formula
 as it builds its tableau, a conjunct after `FALSE` or an `IF` branch no
 state takes among them, and fails if one does: `<>(FALSE /\ Head(<<>>)
@@ -865,10 +866,16 @@ action constant.
 A property TLC rejects because its tableau cannot take an action ("Temporal
 formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
 ("TLC cannot handle the temporal formula") is checked when deciding its
-`IF`s and `CASE`s whose guards are constants, and expanding its
-`RECURSIVE` calls, leaves parts it can check: `IF FALSE THEN []TRUE ELSE
-[][x']_v` is the action property `[][x']_v`, as is `R(FALSE)` with
-`R(d) == IF d THEN [][x']_v ELSE R(~d)` ([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389)).
+`IF`s and `CASE`s whose guards are constants, expanding its `RECURSIVE`
+calls, seeing through its labels and splitting `[](A /\ B)` into `[]A /\
+[]B` leaves parts it can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is
+the action property `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN
+[][x']_v ELSE R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is
+the two fairness properties
+([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
+[#131](https://github.com/soasme/manyan/issues/131)). A `RECURSIVE` call
+in a temporal formula has its arguments' level, an operator argument its
+body's, where TLC takes it to be constant and fails on its variables.
 A `CASE` is decided only where one guard is true, or none and it has an
 `OTHER`: of two true guards TLA+ chooses an arm no one knows. Where TLC
 checks a property, Manyan splits it as TLC does.
@@ -878,9 +885,21 @@ checks a property, Manyan splits it as TLC does.
 A tuple of names bound in `\E`, `\A` or `{e : <<a, b>> \in S}` to a
 function on `1..n` binds its values, as the tuple it equals, as TLC binds
 them in a filter; there TLC fails, "Argument mismatch in operator
-application".
+application". `\A`, `\E`, `CHOOSE` and a filter over `<<a, b>> \in S`
+range over the pairs of `S` (Specifying Systems 16.1): a tuple of
+another length or a record of other than two fields is left out, where
+TLC fails but for a filter it computes at once. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |->
+e]` such an element leaves `a` and `b` unspecified, and an `e` that names
+neither has its value; TLC fails, "which does not match its formal
+parameter". An element that is no function (a number, a string, a set),
+or a record of two fields, is TLC's error, as TLA+ does not say whether
+it is a pair (whether a string is a number).
 
 Known gaps, not decisions, each to be closed:
+
+- An `e` of `{e : <<a, b>> \in S}` or `[<<a, b>> \in S |-> e]` that names
+  `a` or `b` is TLC's error on an element that is no pair, even where it
+  does not evaluate them there (`IF FALSE THEN a ELSE 0`).
 
 - In a simulation, a temporal property's conditions print where Manyan
   evaluates them on the behavior's product, not each time TLC's

@@ -491,7 +491,6 @@ static void message(int code, int class, const char *fmt, ...) {
    a message of its own. */
 static const struct { int code; const char *text; } templates[] = {
     {1000, "Could not find operator: %1% in module: %2%"},
-    {1000, "In evaluating TLCExt!Trace, the state is not completely specified yet %1%"},
     {2132, "The first argument of Assert evaluated to FALSE; the second argument was:\n%1%"},
     {2144, "The EXCEPT was applied to non-existing fields of the value at\n%1%"},
     {2145, "TLCGet(%1%) was undefined."},
@@ -1014,7 +1013,7 @@ struct ManyanValue {
                                     fields as written still */
     };
     unsigned char range;     /* a V_FCN whose domain TLC keeps as the interval of its keys; a record of
-                                a state, of Trace or CounterExample, whose fields TLC keeps in the order
+                                a state, of CounterExample, whose fields TLC keeps in the order
                                 of the variables */
     int n;                   /* elements of a set, tuple, or function */
     union {
@@ -1280,6 +1279,20 @@ static int fcn_is_tuple(Value *f) {
     for (int i = 0; i < f->n; i++)
         if (f->u.fcn.keys[i]->kind != V_INT || f->u.fcn.keys[i]->u.i != i + 1) return 0;
     return 1;
+}
+
+/* Whether a tuple of n names fits v, as <<x1, ..., xn>> \in S binds them
+   (Specifying Systems 16.1): 1 v is an n-tuple; 0 a function that is not,
+   which \A, \E, CHOOSE and a filter leave out, and where a map or a
+   function leaves the names unspecified; -1 a value of which TLA+ leaves
+   it open, TLC's error: no function, or one of n keys not all numbers, as
+   TLA+ does not say whether a string is a number. */
+static int tuple_fits(Value *v, int n) {
+    if (!is_fcn(v)) return -1;
+    if (fcn_is_tuple(v)) return v->n == n;
+    if (v->n != n) return 0;
+    for (int i = 0; i < v->n; i++) if (v->u.fcn.keys[i]->kind != V_INT) return -1;
+    return 0;
 }
 
 static int fcn_is_record(Value *f) {
@@ -5711,9 +5724,7 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "\nTLCGetAndSet(key, Op(_,_), val, defaultVal) ==\n"
      "  LET oldVal == TLCGetOrDefault(key, defaultVal)\n"
      "  IN CHOOSE v \\in {oldVal} : TLCSet(key, Op(oldVal, val))\n"
-     "\n\n\n\n\nTrace ==\n"
-     "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  TRUE\n"
-     "\n\n\nCounterExample ==\n"
+     "\n\n\n\n\nCounterExample ==\n"
      "\n\n\n\n\n\n\n\n\n\n\n\n\n    TRUE\n"
      "\nToTrace(CE) ==\n"
      "\n\n\n\n\n\n\n\n\n    TRUE\n"
@@ -5753,7 +5764,7 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "_TLCTrace == _TLCTrace0(TRUE)\n"
      "CONSTANT _TLCTraceInputFile\n"
      "LOCAL _TLCTraceFileDeserialized == _TLCTraceDeserialize(_TLCTraceInputFile)\n"
-     "LOCAL _TLCState(level) == Trace[level]\n"
+     "LOCAL _TLCState == TRUE\n"
      "LOCAL _TLCTraceLassoTarget ==\n"
      "    LET actions == _TLCTraceFileDeserialized[\"counterexample\"][\"action\"]\n"
      "    IN IF \\E e \\in actions : e[3][1] <= e[1][1]\n"
@@ -5766,15 +5777,15 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "        vars  == dump[\"vars\"]\n"
      "    IN \\A pair \\in trace:\n"
      "            pair[1] = level =>\n"
-     "                \\A v \\in vars \\cap DOMAIN _TLCState(level):\n"
-     "                        _TLCState(level)[v] = pair[2][v]\n"
+     "                \\A v \\in vars \\cap DOMAIN _TLCState:\n"
+     "                        _TLCState[v] = pair[2][v]\n"
      "LOCAL _TLCTraceView ==\n"
      "    LET level       == TLCGet(\"level\")\n"
      "        trace       == _TLCTraceFileDeserialized[\"counterexample\"][\"state\"]\n"
      "        lassoTarget == _TLCTraceLassoTarget\n"
      "    IN IF \\E pair \\in trace : pair[1] = level\n"
-     "       THEN << level, _TLCState(level) >>\n"
-     "       ELSE << lassoTarget, _TLCState(level) >>\n"
+     "       THEN << level, _TLCState >>\n"
+     "       ELSE << lassoTarget, _TLCState >>\n"
      "====\n"},
     {"_JsonTrace",   /* TLC's, for -dumpTrace json and -loadTrace json */
      "------------------------------- MODULE _JsonTrace -------------------------------\n"
@@ -5799,8 +5810,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "CONSTANT _JsonTraceInputFile   \\* Used by -loadTrace json\n"
      "\n"
      "\\* This operator has a Java module override (tlc2.module._JsonTrace#tlcState).\n"
-     "LOCAL _TLCState(level) ==\n"
-     "\tTrace[level]\n"
+     "LOCAL _TLCState ==\n"
+     "\tTRUE\n"
      "\n"
      "LOCAL _JsonTraceDump == JsonDeserialize(_JsonTraceInputFile)\n"
      "\n"
@@ -5841,8 +5852,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "            \\* replay with specs that have different variable sets than the original spec\n"
      "            \\* that produced the trace. Another scenario is when the spec uses ALIAS\n"
      "            \\* to rename, add, or remove variables.\n"
-     "            \\A v \\in vars \\cap (DOMAIN _TLCState(level)):\n"
-     "                    _TLCState(level)[v] = trace[level][2][v]\n"
+     "            \\A v \\in vars \\cap (DOMAIN _TLCState):\n"
+     "                    _TLCState[v] = trace[level][2][v]\n"
      "\n"
      "\\* VIEW for trace replay. Includes TLCGet(\"level\") to prevent premature\n"
      "\\* state collapsing within the trace. For liveness traces, the level\n"
@@ -5852,8 +5863,8 @@ static const struct { const char *name, *text; } standard_modules[] = {
      "        traceLen    == Len(_JsonTraceDump[\"counterexample\"][\"state\"])\n"
      "        lassoTarget == _JsonTraceLassoTarget\n"
      "    IN IF level <= traceLen\n"
-     "       THEN << level, _TLCState(level) >>\n"
-     "       ELSE << lassoTarget, _TLCState(level) >>\n"
+     "       THEN << level, _TLCState >>\n"
+     "       ELSE << lassoTarget, _TLCState >>\n"
      "\n"
      "=============================================================================\n"},
     {"_TraceValidation",   /* Manyan's, for -validateTrace: the states of each level are those its line matches */
@@ -9892,8 +9903,7 @@ static void resolve_expr(Expr *e, Scope *sc) {
         at = label_span(e);
         /* as SANY, an illegal label's expression is left unresolved */
         const char *bad = !in_def_body ? "Label not in definition or proof step."
-                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE."
-                        : except_fcn ? "Labels inside EXCEPT clauses are not yet implemented." : NULL;
+                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE." : NULL;
         if (bad) {
             semantic_note(at, "%s", bad);
             unresolved(e);
@@ -11188,7 +11198,6 @@ static Def *level_probe;
    argument of a call counts, used or not. */
 static int every_argument;
 static Value *n_tlcget(Expr *call, Value **a, Ctx c);
-static Value *n_trace(Expr *call, Value **a, Ctx c);
 static Value *n_counterexample(Expr *call, Value **a, Ctx c);
 
 static int def_level(Def *d) {
@@ -11197,8 +11206,8 @@ static int def_level(Def *d) {
     if (d->level_busy) return 0;
     d->level_busy = 1;
     int l = 0;
-    if (d->kind == D_VAR || (every_argument && (d->native == n_tlcget || d->native == n_trace || d->native == n_counterexample)))
-        l = 1;   /* the minLevel of TLCGet, Trace and CounterExample */
+    if (d->kind == D_VAR || (every_argument && (d->native == n_tlcget || d->native == n_counterexample)))
+        l = 1;   /* the minLevel of TLCGet and CounterExample */
     else if (d->kind == D_OP || d->kind == D_FCN) {
         if (d->body) l = expr_level(d->body);
         for (int i = 0; i < d->nb; i++) if (d->bounds[i].set) { int b = expr_level(d->bounds[i].set); if (b > l) l = b; }
@@ -11487,10 +11496,19 @@ static int bounds_reducible(Value *dom, int total) {
     return 1;
 }
 
+/* Whether body uses a name of tuple b: one left unspecified it must not. */
+static int tuple_names_used(Bound *b, Expr *body) {
+    for (int j = 0; j < b->n; j++) {
+        List seen = {0};
+        if (expr_uses(body, b->defs[j], &seen)) return 1;
+    }
+    return 0;
+}
+
 /* Binds the variables of the bounds to the parts of a domain element:
    0, or 2 if a part a tuple of names is bound to is not a tuple of as
    many, as TLC checks it; that part is *argno, as bind_arg has it. */
-static int bind_key(Bound *bs, int nb, Value *key, Env **env, int *argno) {
+static int bind_key(Bound *bs, int nb, Value *key, Expr *body, Env **env, int *argno) {
     int total = bounds_total(bs, nb), k = 0;
     *argno = total == 1 ? 0 : -1;
     for (int i = 0; i < nb; i++) {
@@ -11499,8 +11517,9 @@ static int bind_key(Bound *bs, int nb, Value *key, Env **env, int *argno) {
             Value *part = total == 1 ? key : key->u.fcn.vals[k];
             if (total > 1) *argno = k + 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            if (!is_fcn(part) || !fcn_is_tuple(part) || part->n != b->n) return 2;
-            for (int m = 0; m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
+            int fit = tuple_fits(part, b->n);
+            if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
+            for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
     }
     return 0;
@@ -11554,7 +11573,7 @@ static Value *mk_lambda(Value *dom, Expr *e, Def *d, Ctx c) {
 }
 
 static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where);
-static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *argno);
+static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **env, int *argno);
 static _Noreturn void lambda_outside(Value *f, Value *a, int why, int argno, Expr *where);
 
 static Value *lambda_body(Value *f, Value *a);
@@ -11613,7 +11632,7 @@ static Expr *lambda_bind(Value *f, Value *a, Ctx *c, Expr *where) {
     *c = (Ctx){f->u.l.env, f->u.l.inst};
     if (f->u.l.binder) return fcndef_bind(f->u.l.binder, a, c, where);
     Expr *e = f->u.l.expr;
-    int argno, why = bind_arg(e->bounds, e->nb, f->u.l.a, a, &c->env, &argno);
+    int argno, why = bind_arg(e->bounds, e->nb, f->u.l.a, a, e->args[0], &c->env, &argno);
     if (why) lambda_outside(f, a, why, argno, where);
     return e->args[0];
 }
@@ -11710,6 +11729,11 @@ static int level_in(Expr *e, Ctx c) {
         if (d->kind == D_OP && !d->native && d->body && !d->recursive && !d->replacement && (d->local != 2 || b)) {
             int a = level_in(d->body, call_ctx(d, b ? b->ctx_env : NULL, c.inst, e->args, c));
             if (a > l) l = a;
+        } else if (d->kind == D_OP && d->recursive) {   /* past TLC: bounded by every argument, unexpanded */
+            for (int i = 0; i < e->n; i++) {
+                int a = is_oparg(e->args[i]) ? applied_level(e->args[i], c, NULL, 0, c) : level_in(e->args[i], c);
+                if (a > l) l = a;
+            }
         }
     }
     if (l >= 3 || !c.env) return l;
@@ -12101,7 +12125,7 @@ static Value *bound_set(Bound *b, Ctx c) { return enumerate(bound_value(b, c)); 
    fastest; but where one is empty there is no binding, and the sets after
    it are not evaluated: a \in {}, b \in S binds nothing whatever S is,
    where TLC reports an error S has. */
-static int for_bindings(Bound *bs, int nb, Ctx c, BindFn fn, void *data) {
+static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *data) {
     if (nb == 1 && bs[0].n == 1 && !bs[0].tuple) {
         /* x \in S, the common case; an interval, as TLC, one by one, once
            TLC has its size. */
@@ -12137,11 +12161,13 @@ static int for_bindings(Bound *bs, int nb, Ctx c, BindFn fn, void *data) {
             Bound *b = owner[k];
             Value *v = sets[k]->u.set.elems[index[k]];
             if (!b->tuple) { env = mk_binding(b->defs[slot[k]], v, env); continue; }
-            if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
+            int fit = tuple_fits(v, b->n);
+            if (fit < 0 || (!fit && map && tuple_names_used(b, map)))
                 fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* where the pattern's first name is */
-            for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
+            if (!fit && !map) break;   /* not one of the n-tuples the quantifier ranges over */
+            for (int j = 0; fit && j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
         }
-        if (fn((Ctx){env, c.inst}, data)) return 1;
+        if (k == total && fn((Ctx){env, c.inst}, data)) return 1;
         for (k = 0; k < total && ++index[k] == sets[k]->n; k++) index[k] = 0;
         if (k == total) return 0;
     }
@@ -12197,9 +12223,9 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     Bound *b = &e->bounds[0];
     Env *env = s->u.l.env;
     if (b->tuple) {
-        int at_once = reducible(s->u.l.a);   /* a filter TLC computes at once leaves out a tuple of another length */
-        if (is_fcn(v) && fcn_is_tuple(v) && v->n != b->n && at_once) return FALSEV;
-        if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
+        int fit = tuple_fits(v, b->n), at_once = reducible(s->u.l.a);
+        if (!fit) return FALSEV;
+        if (fit < 0)
             fail_at(at_once ? e : NULL, "Attempted to check if the value:\n%s\nis an element of a set of %d-tuples.", pretty(v), b->n);
         for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
     } else {
@@ -12232,7 +12258,7 @@ static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where) {
         env = b ? b->ctx_env : c->env;
     }
     Value *dom = bounds_domain(d->bounds, d->nb, (Ctx){env, c->inst});
-    int argno, why = bind_arg(d->bounds, d->nb, dom, a, &env, &argno);
+    int argno, why = bind_arg(d->bounds, d->nb, dom, a, d->body, &env, &argno);
     if (why) lambda_outside(mk_lambda(dom, NULL, d, *c), a, why, argno, where);
     c->env = env;
     return d->body;
@@ -12260,7 +12286,7 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
         Value *k = dom->u.set.elems[i];
         if (d) { f->u.fcn.vals[i] = fcndef_apply(d, k, c); continue; }
         Env *env = c.env;
-        int argno, why = bind_key(e->bounds, e->nb, k, &env, &argno);
+        int argno, why = bind_key(e->bounds, e->nb, k, e->args[0], &env, &argno);
         if (why) lambda_outside(mk_lambda(bounds, e, NULL, c), k, why, argno, NULL);
         f->u.fcn.vals[i] = eval(e->args[0], (Ctx){env, c.inst});
     }
@@ -12373,25 +12399,40 @@ static void warning(int code, const char *text) {
     fflush(stdout);
 }
 
-static char **except_seen;
-static int nexcept_seen;
-/* TLC's warning that an EXCEPT names a key outside the domain, each
-   message once: the first, with the -nowarning line, is another, but
-   with -tool, which leaves the line out. */
-static void warn_except(Expr *e) {
-    if (!warns(2144)) return;
+static char **warnings_seen;
+static int nwarnings_seen;
+/* TLC's warning of code where it names an expression, text and where
+   the expression is: each message once, as TLC keeps the messages it
+   printed; the first, with the -nowarning line, is another, but with
+   -tool, which leaves the line out. */
+static void warn_at(int code, const char *text, Expr *e) {
+    if (!warns(code)) return;
     if (silent_errors) raise_error();   /* a try: the evaluation it falls back on warns */
     if (in_worker) worker_cannot();   /* the search prints in order */
     Buf b = {0};
     buf_puts(&b, warned || tool ? "+" : "-");
-    buf_puts(&b, "The EXCEPT was applied to non-existing fields of the value at\n");
+    buf_puts(&b, text);
     loc_text(&b, e);
-    for (int i = 0; i < nexcept_seen; i++)
-        if (!strcmp(except_seen[i], b.s)) { xfree(b.s); return; }
-    except_seen = xrealloc(except_seen, sizeof(char *) * (size_t)(nexcept_seen + 1));
-    except_seen[nexcept_seen++] = b.s;
-    if (as_error(2144)) fail("%s", b.s + 1);   /* raised as it evaluates */
-    warning(2144, b.s + 1);
+    for (int i = 0; i < nwarnings_seen; i++)
+        if (!strcmp(warnings_seen[i], b.s)) { xfree(b.s); return; }
+    warnings_seen = xrealloc(warnings_seen, sizeof(char *) * (size_t)(nwarnings_seen + 1));
+    warnings_seen[nwarnings_seen++] = b.s;
+    if (as_error(code)) fail("%s", b.s + 1);   /* raised as it evaluates */
+    warning(code, b.s + 1);
+}
+
+/* TLC's warning that an EXCEPT names a key outside the domain. */
+static void warn_except(Expr *e) {
+    warn_at(2144, "The EXCEPT was applied to non-existing fields of the value at\n", e);
+}
+
+/* TLC's warning that UNCHANGED names variable e, which the action has
+   given another value. */
+static void warn_unchanged(Expr *e) {
+    Buf b = {0};
+    buf_printf(&b, "The variable %s was changed while it is specified as UNCHANGED at\n", S(e->def->name));
+    warn_at(2143, b.s, e);
+    xfree(b.s);
 }
 
 static Def at_def;   /* lexical binding key for @ in EXCEPT */
@@ -13082,7 +13123,7 @@ static __attribute__((noinline)) Value *ev_map(Expr *e, Ctx c) {
     MapData d;
     memset(&d, 0, sizeof d);
     d.body = e->args[0];
-    for_bindings(e->bounds, e->nb, c, map_fn, &d);
+    for_bindings(e->bounds, e->nb, c, e->args[0], map_fn, &d);
     return enum_set(&d.out, NULL);
 }
 
@@ -13161,7 +13202,7 @@ static __attribute__((noinline)) Value *ev_forall(Expr *e, Ctx c) {
         if (!e->bounds[i].set)
             fail_at(e, "TLC attempted to evaluate an unbounded %s.\nMake sure that the expression is of form %s x \\in S: P(x).", op, op);
     if (nwitnesses && witnessed(e, c, e->kind == X_EXISTS)) return BOOLV(e->kind == X_EXISTS);
-    for_bindings(e->bounds, e->nb, c, e->kind == X_FORALL ? forall_fn : exists_fn, &q);
+    for_bindings(e->bounds, e->nb, c, NULL, e->kind == X_FORALL ? forall_fn : exists_fn, &q);
     return BOOLV(q.value);
 }
 
@@ -13178,9 +13219,11 @@ static __attribute__((noinline)) Value *ev_choose(Expr *e, Ctx c) {
         if (!b->tuple) {
             env = mk_binding(b->defs[0], x, env);
         } else {
-            if (!is_fcn(x) || !fcn_is_tuple(x) || x->n != b->n)
+            int fit = tuple_fits(x, b->n);
+            if (fit < 0)
                 fail_at(e, "Attempted to compute the value of an expression of form\n"
                            "CHOOSE <<x1, ... , xN>> \\in S: P, but S was not a set\nof N-tuples.");
+            if (!fit) continue;
             for (int j = 0; j < b->n; j++) env = mk_binding(b->defs[j], x->u.fcn.vals[j], env);
         }
         if (expected_bool(eval(e->args[0], (Ctx){env, c.inst}), e)) return x;
@@ -13772,7 +13815,7 @@ const char *manyan_to_string(Value *v) { return value_str(v); }
 const char *manyan_class(Value *v) { return java_class(v); }
 
 /* A record's field i as TLC keeps it before it normalizes the record, as
-   its Java sees it: as written; a state's of Trace in the order of its
+   its Java sees it: as written; a state's of CounterExample in the order of its
    variables, after _action if it has one. Stored in a state, it is
    normalized: in order. */
 size_t manyan_kept(Value *v, size_t i) {
@@ -14929,10 +14972,8 @@ NATIVE(n_tlcgetordefault) {
     return v ? v : a[1];
 }
 
-static Value *trace_value(void);
-NATIVE(n_trace) { UNUSED; effects++; return trace_value(); }
 static Value *state_record(Value **st);
-/* _JsonTrace's _TLCState(level), which -loadTrace json reads: the state at hand, whatever the level */
+/* _JsonTrace's and _TLCTrace's _TLCState, which -loadTrace reads: the state at hand */
 NATIVE(n_tlcstate) { UNUSED; return state_record(cur_state ? cur_state : NEWN(Value *, nvars + 1)); }
 
 /* -validateTrace's reading of a value of the trace, e, as the state has
@@ -15247,8 +15288,8 @@ static const struct { const char *module, *name; Native fn; const char *ret, *me
     {"TLCExt", "TLCCache", n_tlccache, J_V, "tlcEval2(" J_EVAL ")"},
     {"TLCExt", "TLCModelValue", n_tlcmodelvalue, "synchronized " J_V, "tlcModelValue(" J_V ")"},
     {"TLCExt", "TLCGetOrDefault", n_tlcgetordefault, J_V, "tlcGetOrDefault(" J_V "," J_V ")"},
-    {"TLCExt", "Trace", n_trace, "tlc2.value.impl.TupleValue", "getTrace(" J_EVAL ") throws java.io.IOException"},
     {"_JsonTrace", "_TLCState", n_tlcstate, J_V, "tlc2.module._JsonTrace.tlcState(" J_EVAL ")"},
+    {"_TLCTrace", "_TLCState", n_tlcstate, J_V, "tlc2.module._TLCTrace.tlcState(" J_EVAL ")"},
     {"_TraceValidation", "_TraceMatch", n_tracematch, J_V, "traceMatch(" J_V ")"},
     {"_TraceValidation", "_TraceState", n_tlcstate, J_V, "traceState(" J_V ")"},
     {"TLCExt", "CounterExample", n_counterexample, J_V, "error(" J_EVAL ")"},
@@ -15687,7 +15728,7 @@ static void print_filter(Buf *b, Value *s) {
    argument a, with TLC's checks: 0, or 1 if a part is outside its set and
    2 if it is not a tuple where one is needed, that part being *argno (0:
    the only one, -1: the whole argument). */
-static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *argno) {
+static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **env, int *argno) {
     int total = bounds_total(bs, nb), k = 0;
     *argno = total == 1 ? 0 : -1;
     Value **parts = &a;
@@ -15702,8 +15743,9 @@ static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Env **env, int *arg
             if (total > 1) *argno = k + 1;
             if (!set_member(part, set)) return b->tuple && total > 1 ? 3 : 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            if (!is_fcn(part) || !fcn_is_tuple(part) || part->n != b->n) return 2;
-            for (int m = 0; m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
+            int fit = tuple_fits(part, b->n);
+            if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
+            for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
     }
     return 0;
@@ -15814,18 +15856,19 @@ static int gen_exists_random(Expr *e, Ctx c, Cont *k) {
     for (int j = 0; j < total; j++) cur[j] = order_next(&o[j]);
     for (;;) {
         Env *env = c.env;
-        for (int j = 0; j < total; j++) {
+        int j = 0;
+        for (; j < total; j++) {
             Bound *b = owner[j];
             Value *v = cur[j];
             if (!b->tuple) { env = mk_binding(b->defs[slot[j]], v, env); continue; }
-            if (!is_fcn(v) || !fcn_is_tuple(v) || v->n != b->n)
-                fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
+            int fit = tuple_fits(v, b->n);
+            if (fit < 0) fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
+            if (!fit) break;
             for (int m = 0; m < b->n; m++) env = mk_binding(b->defs[m], v->u.fcn.vals[m], env);
         }
-        int r = gen(e->args[0], (Ctx){env, c.inst}, k);
+        int r = j < total ? 0 : gen(e->args[0], (Ctx){env, c.inst}, k);
         if (r || sim_kept()) return r;
-        int j = 0;
-        for (; j < total; j++) {
+        for (j = 0; j < total; j++) {
             cur[j] = order_next(&o[j]);
             if (++at[j] < o[j].size) break;
             at[j] = 0;
@@ -15920,6 +15963,10 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc) {
         if (var >= 0 && !gen_target[var]) {
             Value *v = eval(e, c);
             return gen_assign(var, v, k);
+        }
+        if (var >= 0 && !veq(gen_target[var], eval(e, c))) {   /* as TLC's processUnchangedImplVar */
+            warn_unchanged(e);
+            return 0;
         }
     }
     if (gen_emit != enabled_emit) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
@@ -16206,7 +16253,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         if (choosing()) return gen_exists_random(e, c, k);
         GenData g = {e->args[0], k};
         if (slicing && !choice_begin()) return 0;
-        int r = for_bindings(e->bounds, e->nb, c, gen_bound_fn, &g);
+        int r = for_bindings(e->bounds, e->nb, c, NULL, gen_bound_fn, &g);
         if (slicing) choice_depth--;
         return r;
     }
@@ -16214,7 +16261,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         /* As TLC: the conjunction of the body for each binding, the
            first, then the others from the last, each a choice point. */
         Ctxs l = {0};
-        for_bindings(e->bounds, e->nb, c, collect_fn, &l);
+        for_bindings(e->bounds, e->nb, c, NULL, collect_fn, &l);
         if (!l.n) return gen_cont(k);
         for (int i = 1; i < l.n; i++) k = mk_cont(e->args[0], l.v[i], k);
         return gen(e->args[0], l.v[0], k);
@@ -16537,7 +16584,7 @@ static void split_action(Expr *e, Ctx c, int name, Def *op) {
             handler = &here;
             if (sigsetjmp(here, 0)) nactions = n;
             /* past TLC's bound on a set's size, one action: TLC, out of memory, splits none */
-            else if (!(many = bindings_many(e, c, symbolic_mode ? 64 : set_bound))) for_bindings(e->bounds, e->nb, c, split_fn, &s);
+            else if (!(many = bindings_many(e, c, symbolic_mode ? 64 : set_bound))) for_bindings(e->bounds, e->nb, c, NULL, split_fn, &s);
             eval_restore(es);
             error_restore(&er);
             if (many) { add_action(e, c, name, e->args[0], op); return; }   /* located as TLC's action of each binding */
@@ -16636,7 +16683,7 @@ static uint64_t index_hash[64];
 static int impure_native(Def *d) {
     Native f = d->native;
     return (d->api && !d->api_pure) || f == n_print || f == n_printt || f == n_tlcset || f == n_randomelement || f == n_randomsubset ||
-           f == n_randomsetofsubsets || f == n_javatime || f == n_tlcget || f == n_tlcgetordefault || f == n_trace ||
+           f == n_randomsetofsubsets || f == n_javatime || f == n_tlcget || f == n_tlcgetordefault ||
            f == n_counterexample || f == n_picksuccessor || f == n_tlcdefer;
 }
 
@@ -18889,11 +18936,6 @@ static void print_error_exception(const char *cls, const char *then) {
     xfree(b.s);
 }
 
-/* While TLC rebuilds a behavior, the states it rebuilt up to the one it
-   replays from, or prints: Trace's there. */
-static Value ***trace_path;
-static int ntrace_path;
-
 static void print_trace_states(int s1, Value **s2, int action, int print) {
     int n = 0;
     for (int i = s1; i >= 0; i = states[i].parent) n++;
@@ -18902,20 +18944,15 @@ static void print_trace_states(int s1, Value **s2, int action, int print) {
     int k = n;
     for (int i = s1; i >= 0; i = states[i].parent) path[--k] = i;
     for (int i = 0; i < n; i++) st[i] = kept_state(path[i]);
-    trace_path = st;
     /* Each state as TLC rebuilds it, from the one before as rebuilt. */
-    for (int i = 0; i + 1 < n; i++) ntrace_path = i, st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
+    for (int i = 0; i + 1 < n; i++) st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
     /* The last state is printed whole, as TLC prints it. TLC prints an
        initial one as it has it, but rebuilds it to rebuild the behavior. */
     if (print) message(2121, M_ERROR, "The behavior up to this point is:\n");
-    for (int i = 0; i + 1 < n && print; i++) {
-        ntrace_path = i + 1;
+    for (int i = 0; i + 1 < n && print; i++)
         print_numbered(i + 1, state_action(path[i]), st[i], i ? st[i - 1] : NULL, st[i + 1]);
-    }
-    ntrace_path = n - 1;
     if (n > 1 || !print) st[n - 1] = rebuilt(n > 1 ? st[n - 2] : NULL, st[n - 1], s1, n - 1);
     else reprinting++, st[0] = rebuilt(NULL, st[0], s1, 0), reprinting--;   /* as TLC made it, quietly */
-    ntrace_path = n;
     int saved_alias = alias_name;
     if (n == 1 && !s2) alias_name = 0;   /* TLC prints an initial state alone as it is, not by the ALIAS */
     if (print) print_numbered(n, state_action(s1), st[n - 1], s2 && n > 1 ? st[n - 2] : NULL, s2 ? s2 : st[n - 1]);
@@ -18925,7 +18962,6 @@ static void print_trace_states(int s1, Value **s2, int action, int print) {
         /* As TLC made it from the state before, as sets it keeps as
            written; unless another has its fingerprint under a view. */
         st[n] = s2 = view_expr || nsymmetry ? s2 : replay_match;
-        ntrace_path = n + 1;
         if (print) print_numbered(n + 1, action, s2, NULL, s2);
     }
     int *acts = NEWN(int, n + 1);
@@ -18953,8 +18989,6 @@ static int trace_states(int s1, Value **s2, int action, int print) {
     int failed = 0;
     sigjmp_buf here;
     handler = &here;
-    Value ***saved_path = trace_path;
-    int saved_n = ntrace_path;
     if (!sigsetjmp(here, 0)) print_trace_states(s1, s2, action, print);
     else {
         failed = eval_failure_status();
@@ -18967,7 +19001,6 @@ static int trace_states(int s1, Value **s2, int action, int print) {
             print_exception(trace_failure_java, ": ", trace_failure.s);
         }
     }
-    trace_path = saved_path, ntrace_path = saved_n;
     eval_restore(s);
     error_restore(&e);
     return failed;
@@ -19605,6 +19638,13 @@ FRUN(fr_let) {
 }
 FRUN(fr_letdef) { return s[f->i] ? s[f->i] : (s[f->i] = RUN(f->a[0])); }
 
+/* Whether the tuple of names of f's bound fits x, as tuple_fits: 1 where
+   the bound is one name. */
+static int fast_fits(Fast *f, Value *x) {
+    Bound *b = &f->e->bounds[0];
+    return b->tuple ? tuple_fits(x, b->n) : 1;
+}
+
 /* [x \in S |-> e] of one name, as fcn_in_full makes it, its domain one
    ev_fcn computes in full: a[0] S, a[1] e, x in slot i. */
 FRUN(fr_fcn) {
@@ -19616,7 +19656,7 @@ FRUN(fr_fcn) {
     memcpy(g->u.fcn.keys, dom->u.set.elems, sizeof(Value *) * (size_t)dom->n);
     for (int j = 0; j < dom->n; j++) {
         s[f->i] = dom->u.set.elems[j];
-        if (!(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
+        if (fast_fits(f, s[f->i]) < 0 || !(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
     }
     g->made = MADE_LAMBDA;
     g->range = range && dom->n;
@@ -19630,7 +19670,9 @@ FRUN(fr_choose) {
     if (!t || !is_set(t) || user_set(t)) return NULL;
     t = enumerate(t);
     for (int j = 0; j < t->n; j++) {
-        s[f->i] = t->u.set.elems[j];
+        int fit = fast_fits(f, s[f->i] = t->u.set.elems[j]);
+        if (fit < 0) return NULL;
+        if (!fit) continue;
         Value *v = RUN(f->a[1]);
         if (!v || v->kind != V_BOOL) return NULL;
         if (v->u.i) return t->u.set.elems[j];
@@ -19651,6 +19693,9 @@ FRUN(fr_filter) {
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
         Value *x = s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
+        int fit = fast_fits(f, x);
+        if (fit < 0) return NULL;
+        if (!fit) continue;
         Value *p = RUN(f->a[1]);
         if (!p || p->kind != V_BOOL) return NULL;
         if (p->u.i) list_add(&out, x), bounded(out.n);
@@ -19679,7 +19724,7 @@ FRUN(fr_map) {   /* over any set ev_map enumerates (bound_set), as it does; a co
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
         s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
-        Value *v = RUN(f->a[1]);
+        Value *v = fast_fits(f, s[f->i]) < 0 ? NULL : RUN(f->a[1]);
         if (!v) return NULL;
         list_add(&out, v);
         bounded(out.n);
@@ -20427,9 +20472,9 @@ static FastFcn *fast_fcn(void **holder, Bound *b, int nb, Expr *body, Inst *in) 
 /* Lazy function f at a, as lambda_body finds it: compiled, where a is in
    its domain, as bind_arg finds it; NULL where the interpreter is to find
    it, or reports what it does. A function definition's, or [x \in S |-> e]
-   made where no name was bound. */
+   made where no name was bound. Not without a state: its code reads one. */
 static Value *lambda_fast(Value *f, Value *a) {
-    if (coverage >= 0 || tracking || keep_lazy) return NULL;
+    if (coverage >= 0 || tracking || keep_lazy || !cur_state) return NULL;
     Def *d = f->u.l.binder;
     Expr *e = f->u.l.expr;
     FastFcn *r = d ? (d->local == 2 ? NULL : fast_fcn(&d->fast_fcn, d->bounds, d->nb, d->body, f->u.l.inst))
@@ -20454,10 +20499,10 @@ static Value *lambda_fast(Value *f, Value *a) {
 
 /* Whether v satisfies the predicate of filter s, by its fast form: of a
    filter of one name made where no other is bound; NULL where the
-   interpreter is to find it, or reports what it does. */
+   interpreter is to find it, or reports what it does; not without a state. */
 static Value *filter_fast(Value *s, Value *v) {
     Expr *e = s->u.l.expr;
-    if (coverage >= 0 || tracking || keep_lazy || s->u.l.env || s->u.l.made_in || e->bounds[0].tuple) return NULL;
+    if (coverage >= 0 || tracking || keep_lazy || !cur_state || s->u.l.env || s->u.l.made_in || e->bounds[0].tuple) return NULL;
     FastFcn *r = fast_fcn(&e->fast_fcn, e->bounds, e->nb, e->args[0], s->u.l.inst);
     if (!r) return NULL;
     Value *frame[r->slots], *volatile p = NULL;
@@ -20901,7 +20946,7 @@ static int fast_holds(Check *c) {
                 if (k && k->run == fr_kept) k->stamp = fast_stamp, k->v = TRUEV;
             }
         }
-    }
+    } else v = NULL;   /* an error in a conjunct, past the TRUE of those before */
     eval_restore(es);
     region_close(r);
     return v && v->kind == V_BOOL && v->u.i;
@@ -21238,7 +21283,10 @@ static int gn_kept_all(GNode *g, Value **s, GCont *k) {
     for (int i = 0; i < g->n; i++) {
         int v = g->slot[i];
         if (!succ[v]) succ[v] = cur_state[v], set[m++] = v;
-        else if (!fast_eq(cur_state[v], succ[v])) goto out;
+        else if (!fast_eq(cur_state[v], succ[v])) {
+            if (warns(2143)) fg_bail();   /* the interpreter warns */
+            goto out;
+        }
     }
     fg_assigned += m;
     r = fg_cont(s, k);
@@ -22323,8 +22371,8 @@ static void jit_gen(JitOut *o, GNode *g) {
             buf_printf(b, "int set[%d], m = 0, r = 0;\n", c->n);
             for (int j = 0; j < c->n; j++) {
                 int v = c->slot[j];
-                buf_printf(b, "if (!SUCC[%d]) SUCC[%d] = (*A->cur)[%d], set[m++] = %d;\nelse if (!A->eq((*A->cur)[%d], SUCC[%d])) goto out;\n",
-                           v, v, v, v, v, v);
+                buf_printf(b, "if (!SUCC[%d]) SUCC[%d] = (*A->cur)[%d], set[m++] = %d;\nelse if (!A->eq((*A->cur)[%d], SUCC[%d])) %s;\n",
+                           v, v, v, v, v, v, warns(2143) ? "A->bail()" : "goto out");   /* the interpreter warns */
             }
             buf_printf(b, "*A->assigned += m;\nr = %s;\n*A->assigned -= m;\nout:\nwhile (m) SUCC[set[--m]] = 0;\nreturn r;\n", next);
         } else if (i == n - 1 || c->gen == gn_member) jit_gen_other(o, c, next, "k");
@@ -25618,7 +25666,6 @@ static void dump_rank(int idx) {
 
 /* A state new after prev, or initial (prev NULL). */
 static Value **dump_labeling;   /* the initial state whose label is being written */
-static int dump_successor;      /* a successor's label is being written through the ALIAS */
 static void dump_state(uint64_t fp, int initial, int depth, Value **st, Value **prev) {
     if (dump_text) { dump_write(st); return; }
     /* TLC labels a state through its ALIAS, else under -difftrace a
@@ -25629,9 +25676,7 @@ static void dump_state(uint64_t fp, int initial, int depth, Value **st, Value **
     if (initial) dump_labeling = st;
     char *shown = dot_label(st, NULL, 0);
     Value **after = diff_trace ? prev : NULL;
-    dump_successor = alias_name && !initial;
     char *label = alias_name || after ? dot_label(st, after, alias_name ? depth : 0) : shown;
-    dump_successor = 0;
     dump_labeling = NULL;
     if (initial) fprintf(dump_file, "%s\",style = filled]\n", label);
     else fprintf(dump_file, "%s\",tooltip=\"%s\"];\n", label, shown);
@@ -29810,49 +29855,6 @@ static Value *state_record(Value **st) {
     return r;
 }
 
-/* TLCExt's Trace: the behavior from an initial state to the one being
-   evaluated, the state whose successors are generated or the one being
-   checked; a simulation's, as it goes. As TLC, the states between the
-   first and the last are rebuilt from the ones before, which evaluates
-   Next again; there Trace is the behavior rebuilt so far. */
-static Value *trace_value(void) {
-    if (in_worker) worker_cannot();
-    /* TLC writes a successor's label before the state is in its trace,
-       of no worker yet: Short.MAX_VALUE indexes its workers */
-    if (dump_successor) fail("Index 32767 out of bounds for length %d", tlc_nworkers);
-    List l = {0};
-    if (trace_path) {
-        for (int i = 0; i < ntrace_path; i++) list_add(&l, (Value *)trace_path[i]);
-        if (cur_state && (!l.n || l.v[l.n - 1] != (Value *)cur_state)) list_add(&l, (Value *)cur_state);
-    } else if (simulating) {
-        for (int i = 0; i < sim_trace.n; i++) list_add(&l, (Value *)sim_trace.a[i]);
-        if (cur_state && (!l.n || l.v[l.n - 1] != (Value *)cur_state)) list_add(&l, (Value *)cur_state);
-    } else {
-        int n = 0;
-        for (int i = expanding; i >= 0; i = states[i].parent) n++;
-        int *path = NEWN(int, n);
-        for (int i = expanding, k = n; i >= 0; i = states[i].parent) path[--k] = i;
-        for (int i = 0; i < n; i++) list_add(&l, (Value *)kept_state(path[i]));
-        if (cur_state && (expanding < 0 || cur_state != expanding_state)) list_add(&l, (Value *)cur_state);
-        Value ***st = (Value ***)l.v;
-        trace_path = st;
-        for (int i = 0; i < n; i++)   /* all but the first and last, as TLC rebuilds them, and those gone */
-            if (!st[i] || (i && i + 1 < l.n)) ntrace_path = i, st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
-        trace_path = NULL;
-    }
-    /* As TLC, the last state must be complete; in an ASSUME it is a state of no variables. */
-    if (!l.n) list_add(&l, (Value *)NEWN(Value *, nvars + 1));
-    for (int i = 0; i < nvars; i++)
-        if (!((Value **)l.v[l.n - 1])[i])
-            fail("In evaluating TLCExt!Trace, the state is not completely specified yet (variable %s undefined).", S(vars[i]->name));
-    /* TLC's simulator records each state with its action, which a state
-       Init is making has none of */
-    if (simulating && gen_init) fail("Cannot invoke \"tlc2.tool.Action.getParameters()\" because \"action\" is null");
-    Value *t = mk_tuple(l.n);
-    for (int i = 0; i < l.n; i++) t->u.fcn.vals[i] = state_record((Value **)l.v[i]);
-    return t;
-}
-
 /* TLCGet("stats") of a search: its counts, and the worker evaluating it, as TLC's. */
 static Value *search_stats(void) {
     const char *names[] = {"worker", "duration", "generated", "diameter", "distinct", "initial", "queue"};
@@ -29990,12 +29992,8 @@ static int sim_printing;
 static void sim_print(States *trace) {
     sim_printing = 1;
     message(2121, M_ERROR, "The behavior up to this point is:\n");
-    trace_path = trace->a;   /* Trace in the ALIAS: the behavior to the state printed */
-    for (int i = 0; i < trace->n; i++) {
-        ntrace_path = i + 1;
+    for (int i = 0; i < trace->n; i++)
         print_numbered(i + 1, trace->act[i], trace->a[i], i ? trace->a[i - 1] : NULL, trace->a[i + (i + 1 < trace->n)]);
-    }
-    trace_path = NULL;
     sim_printing = 0;
     found_behavior(trace->a, trace->act, trace->n, 0, 0);
 }
@@ -31042,16 +31040,23 @@ static void check_theorem(Def *d, Expr *call, int name, int named) {
 
 static Value *stateless_value(Expr *e, Ctx c);
 
-/* Whether property_parts decides an IF whose guard is a constant, and
-   expands a recursive call, and how many IFs it decided, negative if the
-   recursion does not end: TLC does neither, and its tableau cannot take
-   [][A]_v under them (tlaplus#1389). */
+/* Whether property_parts decides an IF whose guard is a constant, expands
+   a recursive call, sees through a label and splits [](A /\ B), and how
+   many of them it did, negative if the recursion does not end: TLC does
+   none, and its tableau cannot take [][A]_v under them (tlaplus#1389). */
 static int deciding, decided;
 
 static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int *n) {
     Buf b = {0};
     int deep = eval_depth >= 5000 || stack_low();
     if (deep) decided = INT_MIN;
+    if (e->label && deciding && !deep) {   /* past TLC: the part itself */
+        Expr *u = NEW(Expr);
+        *u = *e;
+        u->label = NULL;
+        e = u;
+        decided++;
+    }
     switch (deep || e->label ? -1 : e->kind) {   /* TLC's split sees through no label */
     case X_BOOL:   /* as TLC, a part it finds TRUE is dropped, FALSE an error */
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
@@ -31136,6 +31141,18 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         }
         xfree(b.s);
         return;
+    case K_ALWAYS: {   /* past TLC: [](A /\ B) is []A /\ []B */
+        Expr *body = unfold(e->args[0]);
+        if (!deciding || call || body->kind != K_AND || body->label) break;
+        decided++;
+        for (int i = 0; i < body->n; i++) {
+            loc_text(&b, body->args[i]);
+            property_parts(synth(K_ALWAYS, e, 1, body->args[i], NULL), call, c, intern(b.s), out, n);
+            b.n = 0;
+        }
+        xfree(b.s);
+        return;
+    }
     case X_FORALL: {
         if (call || !bounds_constant(e)) break;
         List each = {0};
@@ -31144,7 +31161,7 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         sigjmp_buf here;
         handler = &here;
         int failed = sigsetjmp(here, 0);   /* as TLC, a set that fails is no constant: the part is whole */
-        if (!failed) for_bindings(e->bounds, e->nb, c, collect_ctx, &each);
+        if (!failed) for_bindings(e->bounds, e->nb, c, NULL, collect_ctx, &each);
         eval_restore(es);
         error_restore(&er);
         if (failed) break;
@@ -32282,7 +32299,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
             const char *text = buf_take(&why);
             cannot_handle(e, e->kind == X_FORALL ? text : NULL);
         }
-        for_bindings(e->bounds, e->nb, c, tf_bound_fn, &d);
+        for_bindings(e->bounds, e->nb, c, NULL, tf_bound_fn, &d);
         eval_restore(es);
         return d.acc ? d.acc : tf_new(d.op == TF_AND ? TF_TRUE : TF_FALSE, NULL, NULL);
     }
@@ -33357,7 +33374,7 @@ static int fairness_bound_fn(Ctx c, void *body) {
 static void collect_fairness(Expr *e, Ctx c) {
     e = unfold(e);
     if (e->kind == K_AND) { for (int i = 0; i < e->n; i++) collect_fairness(e->args[i], c); return; }
-    if (e->kind == X_FORALL) { for_bindings(e->bounds, e->nb, c, fairness_bound_fn, e->args[0]); return; }
+    if (e->kind == X_FORALL) { for_bindings(e->bounds, e->nb, c, NULL, fairness_bound_fn, e->args[0]); return; }
     if (e->kind == X_WF || e->kind == X_SF) {
         FairParts parts = fairness_parts(e);
         fairs = xrealloc(fairs, sizeof(Fair) * (size_t)(nfairs + 1));
@@ -43776,7 +43793,7 @@ static void reset_check(void) {
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(at_value); Z(keep_lazy); Z(cur_level);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(enabled_mark); Z(nowarning); Z(as_errors); Z(suppressed);
-    Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(except_seen); Z(nexcept_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
+    Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
     Z(eval_tracking); Z(effects); Z(format_msg); Z(user_file); Z(reprinting); Z(expansion_printed); Z(w_printed); Z(settling);
     Z(starting); Z(registers); Z(nregisters); Z(as_worker); Z(undos); Z(nundos); Z(level_counts); Z(progress_ms); Z(progress_generated); Z(progress_expanded); Z(progress_distinct); Z(progress_noted); Z(given_back); Z(tallies_at); Z(checking_posts); Z(sim_traces); Z(sim_seed); Z(sim_aril); Z(sim_reporting); Z(props); Z(nprops);
@@ -43800,10 +43817,10 @@ static void reset_check(void) {
     Z(intern_region_size); Z(enc_tries); Z(enc_saved); Z(enc_whole); Z(enc_last); Z(enc_last_resets);
     Z(enc_last_id); Z(add_one); Z(expanded); Z(view_trace); Z(cur_action); Z(replay_target); Z(replay_fp);
     Z(replay_found); Z(replay_match); Z(replay_checks); Z(replay_counting); Z(replay_violated); Z(dfid_outside); Z(replay_invariant); Z(replay_action); Z(replay_dumped); Z(replay_fresh); Z(replay_queued); Z(live_init_failed); Z(init_seq); Z(ninit_seq); Z(diff_trace); Z(alias_name);
-    Z(shown_record); Z(shown_state); Z(numbered_text); Z(trace_path); Z(ntrace_path); Z(trace_failure); Z(trace_failure_own); Z(trace_failure_code);
+    Z(shown_record); Z(shown_state); Z(numbered_text); Z(trace_failure); Z(trace_failure_own); Z(trace_failure_code);
     Z(trace_failure_java); Z(posts); Z(nposts); Z(possibles); Z(npossibles); Z(possible_counts); Z(possibles_before);
     Z(expanding_depth); Z(expanding_state); Z(succ); Z(succ_count); Z(violation); Z(error_check);
-    Z(error_state); Z(edge_pool); Z(edge_pool_used); Z(edge_pool_size); Z(dump_file); Z(dump_actions); Z(dump_text); Z(dump_written); Z(dump_labeling); Z(dump_successor); Z(dump_nredo); Z(dump_unclosed); Z(made_states); Z(nmade); Z(dumped_after); Z(dumped_from); Z(dump_from); Z(ranked_after);
+    Z(error_state); Z(edge_pool); Z(edge_pool_used); Z(edge_pool_size); Z(dump_file); Z(dump_actions); Z(dump_text); Z(dump_written); Z(dump_labeling); Z(dump_nredo); Z(dump_unclosed); Z(made_states); Z(nmade); Z(dumped_after); Z(dumped_from); Z(dump_from); Z(ranked_after);
     Z(dump_ranked); Z(dump_nranked); Z(picked_explored); Z(violation_fresh); Z(fingerprinting); Z(started);
     Z(empty_counter_example); Z(gen_after); Z(ngen_after); Z(seen_after);
     Z(nseen_after); Z(control); Z(batches); Z(claims); Z(results); Z(to_worker); Z(from_worker);
@@ -43821,7 +43838,7 @@ static void reset_check(void) {
     Z(cappnodes); Z(pnodes_mapped); Z(psearch); Z(product_file); Z(product_used); Z(product_size); Z(product_backed); Z(natom_files); Z(pnodes_of_own); Z(pnodes_of); Z(product_arena); Z(sccs_file); Z(live_cap); Z(nlive_cap); Z(live_cap_backed); Z(tlc_fps); Z(tlc_fps_backed); Z(step_atoms_backed);
     Z(ntlc_fps); Z(live_orders); Z(nlive_orders); Z(live_order_at); Z(order_slot); Z(order_cap); Z(order_used); Z(order_pend); Z(order_ncap); Z(steps_found);
     Z(steps_cap); Z(steps_order); Z(steps_ncap); Z(sim_edges); Z(nsim_edges); Z(fair_rest); Z(fair_rest_c);
-    Z(value_frees); Z(region_closes); Z(lambda_memo); Z(subscripts); Z(nsubscripts); Z(vmemo_at); Z(fast_slots); Z(fast_budget); Z(fast_depth); Z(fast_stamp); Z(fast_open); Z(fast_ctx); Z(fast_at);
+    Z(value_frees); Z(region_closes); Z(lambda_memo); Z(subscripts); Z(nsubscripts); Z(vmemo_at); Z(fast_slots); Z(fast_budget); Z(fast_depth); Z(fast_stamp); Z(check_same); Z(fast_open); Z(fast_ctx); Z(fast_at);
     Z(formulas); Z(nformulas); Z(fast_inst); Z(fg_assigned); Z(fg_open); Z(fg_slots); Z(fg_out); Z(fg_fps); Z(fg_nout); Z(fg_capout); Z(emit_fp); Z(emit_fp_known); Z(fg_env);
     Z(shapes); Z(nshapes); Z(capshapes); Z(exp_vals); Z(exp_ids); Z(search_ids); Z(nsearch_ids); Z(ids_arena); Z(ids_on); Z(state_memos); Z(state_memo_arena); Z(memo_state); Z(memo_epoch); Z(fg_first); Z(fg_last); Z(fg_capacts); Z(seen_first_known); Z(outside); Z(noutside); Z(capoutside); Z(outside_on); Z(outside_cur); Z(outside_h); Z(outside_epoch); Z(outside_frees); Z(step_state); Z(step_fp); Z(step_known); Z(steps_held); Z(nsteps_held); Z(capsteps_held); Z(held_epoch); Z(steps_pure); Z(subst_memos); Z(subst_memo_arena);
     Z(nfair_rest); Z(search_arena); Z(pem_off); Z(pem_blocked); Z(npem_blocked); Z(accepted); Z(naccepted);
@@ -44065,13 +44082,15 @@ static int check_model(const ManyanOptions *o) {
     int ntraces = 0;
     if (o->dump_trace) traces[ntraces++] = "json", traces[ntraces++] = o->dump_trace;
     for (const char *const *p = o->dump_traces; p && p[0] && p[1] && ntraces < 8; p += 2) {
+        /* TLC reads the format in any case */
+        const char *format = !strcasecmp(p[0], "json") ? "json" : !strcasecmp(p[0], "tla") ? "tla" : NULL;
         int again = 0;
-        for (int k = 0; k < ntraces; k += 2) again |= !strcmp(traces[k], p[0]);
-        if (again || (strcmp(p[0], "json") && strcmp(p[0], "tla"))) {
+        for (int k = 0; k < ntraces; k += 2) again |= format && !strcmp(traces[k], format);
+        if (again || !format) {
             fprintf(stderr, "manyan: -dumpTrace writes json or tla, each once, not %s\n", p[0]);
             return MANYAN_ERROR;
         }
-        traces[ntraces++] = p[0], traces[ntraces++] = p[1];
+        traces[ntraces++] = format, traces[ntraces++] = p[1];
     }
     for (int k = 1; k < ntraces; k += 2) io_files[nio_files++] = traces[k];
     int extra = ntraces / 2 + 2;   /* and -loadTrace's and -validateTrace's */
@@ -45146,7 +45165,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             }
             postconditions[npostconditions++] = pc;
         }
-        else if (strcmp(argv[i], "-dumpTrace") == 0 && i + 2 < argc) {
+        else if (!strcasecmp(argv[i], "-dumpTrace") && i + 2 < argc) {   /* as TLC, any case */
             dump_traces[ndump_traces++] = argv[++i];
             dump_traces[ndump_traces++] = argv[++i];
         }

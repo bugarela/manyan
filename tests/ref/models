@@ -130,6 +130,12 @@ DeclInst
 RedefStd
 BindVar
 FwdSelf
+TupleBinders
+RecursiveGen
+RecursiveUnfixed
+RecursiveSubset
+PrintTSet
+LazyFcn
 BookTaut
 EnabledAny
 EnabledAny U

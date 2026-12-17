@@ -17,78 +17,6 @@ open Ref
 
 variable {U : Type _} {M : Model U} {θ : Kinds}
 
-/-- `den` reads of its scope only the names `e` mentions. -/
-theorem den_agree : ∀ (e : Expr) {ρ ρ' : Scope U}, Agree ρ ρ' e → M.den ρ e = M.den ρ' e
-  | .bool _, _, _, _ | .int _, _, _, _ | .str _, _, _, _ => rfl
-  | .lambda .., _, _, _ => by rw [den, den]
-  | .name x, _, _, a => by rw [den, den, a _ .name]
-  | .op o args, _, _, a =>
-    den_op_congr_lam (a o .op) (fun g hg => a g (.arg hg .name))
-      (fun e he => have := List.sizeOf_lt_of_mem he; den_agree e fun x hx => a x (.arg he hx))
-      fun ps b hm _ =>
-        have : sizeOf b < sizeOf (Expr.lambda ps b) := by simp; omega
-        have := List.sizeOf_lt_of_mem hm
-        den_agree b ((show Agree _ _ b from fun x hx => a x (.arg hm (.lamBody hx))).append _)
-  | .bind b y s body, ρ, ρ', a => by
-    have hS := den_agree s fun x hx => a x (.bindSet hx)
-    have hB : ∀ (u : U), M.den ((y, .exp fun _ => u) :: ρ) body = M.den ((y, .exp fun _ => u) :: ρ') body :=
-      fun u => den_agree body (Agree.unders [(y, _)] fun x hx hn => a x (.bindBody (by simpa using hn) hx))
-    have hR : ∀ (F u : U), M.den ((y, .exp fun _ => u) :: ("$self", .exp fun _ => F) :: ρ) body =
-        M.den ((y, .exp fun _ => u) :: ("$self", .exp fun _ => F) :: ρ') body := fun F u =>
-      den_agree body (Agree.unders [(y, _), ("$self", _)] fun x hx hn => a x (.bindBody (by simp at hn; exact hn.1) hx))
-    cases b
-    case select => rw [den, den]; simp only [hS, hB, a _ (.select rfl)]
-    all_goals
-      by_cases hs : s = .name "$any"
-      · subst hs
-        conv => lhs; rw [den]
-        conv => rhs; rw [den]
-        simp only [hB, hS, hR]
-      · rw [den, den] <;> first | exact hs | simp only [hS, hB, hR]
-  | .record fs, ρ, ρ', a => by
-    have hF : fs.map (M.den ρ ·.2) = fs.map (M.den ρ' ·.2) := List.map_congr_left fun (fe : _root_.String × Expr) hfe =>
-      have : sizeOf fe.2 < sizeOf fe := by cases fe; simp; omega
-      have := List.sizeOf_lt_of_mem hfe
-      den_agree fe.2 fun x hx => a x (.field hfe hx)
-    rw [den, den, denFields_eq, denFields_eq, hF]
-  | .recordSet fs, ρ, ρ', a => by
-    have hF : fs.map (M.den ρ ·.2) = fs.map (M.den ρ' ·.2) := List.map_congr_left fun (fe : _root_.String × Expr) hfe =>
-      have : sizeOf fe.2 < sizeOf fe := by cases fe; simp; omega
-      have := List.sizeOf_lt_of_mem hfe
-      den_agree fe.2 fun x hx => a x (.fieldSet hfe hx)
-    rw [den, den, denFields_eq, denFields_eq, hF]
-  | .except f us, _, _, a => by
-    rw [den, den, denUpdates_eq, denUpdates_eq, den_agree f fun x hx => a x (.exceptFcn hx)]
-    congr 1; funext m; congr 1
-    refine List.map_congr_left fun q hq => ?_
-    have h1 : sizeOf q.1 < sizeOf q := by cases q; simp; omega
-    have h2 : sizeOf q.2 < sizeOf q := by cases q; simp; omega
-    have h3 := List.sizeOf_lt_of_mem hq
-    rw [List.map_congr_left fun k hk => have h4 := List.sizeOf_lt_of_mem hk
-      den_agree k fun x hx => a x (.exceptKey hq hk hx)]
-    congr 1; funext old
-    rw [den_agree q.2 ((show Agree _ _ q.2 from fun x hx => a x (.exceptVal hq hx)).cons _ _)]
-  | .letIn y ps d body, ρ, ρ', a => by
-    have hB : ∀ m : Meaning U, M.den ((y, m) :: ρ) body = M.den ((y, m) :: ρ') body := fun m =>
-      den_agree body (Agree.unders [(y, _)] fun x hx hn => a x (.letBody (by simpa using hn) hx))
-    have hD : ∀ l : Scope U, M.den (l ++ ρ) d = M.den (l ++ ρ') d := fun l =>
-      den_agree d ((show Agree _ _ d from fun x hx => a x (.letDef hx)).append l)
-    have hD0 := hD []
-    simp only [List.nil_append] at hD0
-    rw [den, den]; simp only [hB, hD, hD0]
-  | .case arms other, ρ, ρ', a => by
-    have hA := List.map_congr_left (l := arms) (f := fun q => (M.den ρ q.1, M.den ρ q.2))
-      (g := fun q => (M.den ρ' q.1, M.den ρ' q.2)) fun q hq => by
-        have h1 : sizeOf q.1 < sizeOf q := by cases q; simp; omega
-        have h2 : sizeOf q.2 < sizeOf q := by cases q; simp; omega
-        have := List.sizeOf_lt_of_mem hq
-        rw [den_agree q.1 fun x hx => a x (.guard hq hx), den_agree q.2 fun x hx => a x (.arm hq hx)]
-    cases other with
-    | none => rw [den, den, denArms_eq, denArms_eq, hA]
-    | some o => rw [den, den, denArms_eq, denArms_eq, hA, den_agree o fun x hx => a x (.other hx)]
-termination_by e => sizeOf e
-decreasing_by all_goals first | (simp_wf; omega) | (decreasing_tactic <;> omega)
-
 omit M in
 theorem mentions?_complete {x : _root_.String} {e : Expr} (h : Mentions x e) : mentions? x e = true := by
   induction h with
@@ -443,14 +371,15 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
     (hn : (defs.map (·.1)).Nodup) {S Rs : List _root_.String}
     (hr : ∀ q ∈ defs, q.1 ∉ reserved ∧ ∀ p ∈ q.2.1, p ∉ reserved ∧ p ∉ Rs) (hRs : ∀ x ∈ Rs, x ∈ defs.map (·.1))
     (hc : ∀ q ∈ defs, ((Core θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∨
-      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2) ∧
+      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∧
+        (θ.recs q.1 = true → FinSet θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)) ∧
       (∀ p ∈ opsIn q.2.1 (θ q.1), ∀ j, kindAt θ p j = false) ∧ q.1 ∉ Rs) ∨
       (q.2.1 = [] ∧ q.1 ∈ S ∧ SetE θ (opsOf defs S) Rs q.2.2 ∧ q.1 ∉ Rs) ∨
       (q.2.1 = [] ∧ q.1 ∈ S ∧ q.1 ∈ Rs ∧ ∃ y a b, q.2.2 = natRec q.1 y a b ∧ NatRecOk θ (opsOf defs S) Rs q.1 y a b) ∨
       (q.1 ∈ Rs ∧ (q.2.1 = [] → q.1 ∉ S)))
     (hm : ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧
       (q.2.1 = [] → ¬ Mentions q.1 q.2.2))
-    (hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.sets q.1 = false ∧ θ.recs q.1 = true) :
+    (hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.recs q.1 = true) :
     ∀ N {Δ'}, Built M N (M.constScope ι Γ ++ M.preludeScope) defs Δ' →
       DefsRep M ι θ (constEnv Γ ++ defsEnv defs) N Δ' (opsOf defs S) Rs := by
   intro N
@@ -545,9 +474,9 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
     rw [hl, hent0 rfl, meaningOf]; simp only [List.isEmpty_nil, ↓reduceIte, den_agree _ (agree rfl)]
   · have hne : ps.isEmpty = false := by cases ps; exact absurd rfl hps; rfl
     replace cd : OpBody θ x' (opsIn ps (θ x') ++ opsOf defs S) Rs d :=
-      cd.elim .of_core fun ⟨_, hs, c⟩ => by unfold OpBody; simpa [hs] using c
+      cd.elim .of_core fun ⟨_, hs, c, cf⟩ => by unfold OpBody; simp only [hs, ↓reduceIte]; exact ⟨c, cf⟩
     obtain ⟨G, rfl, hG⟩ : ∃ G, e = .op G ∧ ((∀ as, G as = M.den (M.bindParams ps as ++ Δ') d) ∨
-        (θ.sets x' = false ∧ θ.recs x' = true ∧ mentions? x' d = true ∧
+        (θ.recs x' = true ∧ mentions? x' d = true ∧
           ∃ T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U,
           (∀ a, M.den (M.bindParams ps a.1 ++ Δ') d a.2 = T (fun b => G b.1 b.2) a) ∧
           (∀ a v, fixedAt T N a = some v → G a.1 a.2 = v) ∧
@@ -561,7 +490,7 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
           · exact ⟨_, by rw [meaningOf, hne]; rfl, fun a v e => (M.opOf_fixed e).1⟩
           · exact hG
         have hθ := hrec _ hq hmx
-        refine ⟨G, rfl, .inr ⟨hθ.1, hθ.2, mentions?_complete hmx, M.bodyOf ρ x' ps d,
+        refine ⟨G, rfl, .inr ⟨hθ, mentions?_complete hmx, M.bodyOf ρ x' ps d,
           fun a => by rw [← den_agree _ (agree'.append (M.bindParams ps a.1))]; rfl, hf, fun j hj G' hG' => ?_⟩⟩
         let Δ'' := M.scopeOf ((x', .op fun as m => G' (as, m)) :: ρ) post
         have hb'' : Built M j (M.constScope ι Γ ++ M.preludeScope) defs Δ'' :=
@@ -604,15 +533,16 @@ structure ModOk (θ : Kinds) (Γ : List (_root_.String × Val)) (defs : List (_r
   hr : ∀ q ∈ defs, q.1 ∉ reserved ∧ ∀ p ∈ q.2.1, p ∉ reserved ∧ p ∉ Rs
   hRs : ∀ x ∈ Rs, x ∈ defs.map (·.1)
   hc : ∀ q ∈ defs, ((Core θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∨
-      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2) ∧
+      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∧
+        (θ.recs q.1 = true → FinSet θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)) ∧
       (∀ p ∈ opsIn q.2.1 (θ q.1), ∀ j, kindAt θ p j = false) ∧ q.1 ∉ Rs) ∨
     (q.2.1 = [] ∧ q.1 ∈ S ∧ SetE θ (opsOf defs S) Rs q.2.2 ∧ q.1 ∉ Rs) ∨
     (q.2.1 = [] ∧ q.1 ∈ S ∧ q.1 ∈ Rs ∧ ∃ y a b, q.2.2 = natRec q.1 y a b ∧ NatRecOk θ (opsOf defs S) Rs q.1 y a b) ∨
     (q.1 ∈ Rs ∧ (q.2.1 = [] → q.1 ∉ S))
   hm : ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧
     (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
-  /-- An operator that applies itself is no set's and is of `θ.recs`. -/
-  hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.sets q.1 = false ∧ θ.recs q.1 = true
+  /-- An operator that applies itself is of `θ.recs`. -/
+  hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.recs q.1 = true
 
 /-- The world ref makes of a module (`mkWorld_substs`). -/
 def modWorld (Γ : List (_root_.String × Val)) (defs : List (_root_.String × List _root_.String × Expr))

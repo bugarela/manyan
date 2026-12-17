@@ -33,6 +33,14 @@ unknown: a string as the sequence of its characters, which the reference does no
 {<<2, 3>>}
 FALSE
 (<<1, 2>> :> -1)
+FALSE
+TRUE
+{<<2, 3>>}
+{<<1, 2>>}
+<<2, 3>>
+unknown: a value with a part TLA⁺ leaves open (CHOOSE with no value that satisfies it)
+{<<1, 2, 3>>}
+{4}
 2
 FALSE
 FALSE

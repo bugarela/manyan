@@ -10,7 +10,8 @@ give the same outcome (exit 0 on OK, 150 on error), the same warnings and
 record-field lint messages, and all of SANY's errors. Where SANY gives none
 (it fails within), only that there is one.
 
-With --oracle, SANY must give NAME.out too; --bless writes NAME.out from it.
+With --oracle, SANY must give NAME.out too, but where a line `\\* semantics:
+WHY` says it does not; --bless writes NAME.out from it, but there.
 """
 import argparse
 import re
@@ -20,7 +21,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from spec_runner import ROOT, guarded, stage, workers
+from spec_runner import ROOT, cross_check, guarded, semantic, stage, workers
 
 TESTS = ROOT / "tests/lint"
 
@@ -103,10 +104,10 @@ def main():
         notes = []
         if oracle:
             reference, _ = run(oracle, path, True, memory)
-            if args.bless:
+            if args.bless and not semantic(path):
                 expected_path.write_text(reference)
-            elif not expected_path.exists() or reference != expected_path.read_text():
-                notes.append("oracle disagrees with " + expected_path.name + ": " + reference.replace("\n", " "))
+            elif not args.bless and expected_path.exists():
+                notes += [note + ": " + reference.replace("\n", " ") for note in cross_check(reference, expected_path.read_text(), path)]
         if not expected_path.exists():
             return path, False, ["no " + expected_path.name], ""
         actual, output = run(engine, path, False, memory)

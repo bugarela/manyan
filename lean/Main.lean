@@ -4,7 +4,7 @@ import Ref.Print
 import Ref.Spec.Written
 
 /-!
-`ref` reads lines from its input and writes one line for each.
+`manyan-sem` reads lines from its input and writes one line for each.
 
     EXPR           its value, as TLC prints values
     EXPR<TAB>VALUE `same` if EXPR equals VALUE, else `differs: ` and the value
@@ -12,7 +12,7 @@ import Ref.Spec.Written
 or `undefined: ` (TLA⁺ does not say what EXPR is), `unknown: ` (the
 reference cannot compute it) or `error: ` (it does not parse), with why.
 
-`ref model M.tla M.cfg [UNIVERSE] [TRACE]` writes the verdict of a model,
+`manyan-sem model M.tla M.cfg [UNIVERSE] [TRACE]` writes the verdict of a model,
 UNIVERSE the set of states its behaviors take, as `U` or `[x : 0..2]`,
 or `-` (or none) to enumerate them (`Ref/Gen.lean`):
 
@@ -28,26 +28,26 @@ TRACE, a behavior Manyan prints, is a line `invariant I`, `deadlock`,
 reports as a deadlock),
 `safety P` (a prefix that violates P) or `property P`, a line for each
 state (a record of the variables), and for a property's lasso a line
-`loop J`, the state (from 0) the last goes back to; `ref` adds
+`loop J`, the state (from 0) the last goes back to; `manyan-sem` adds
 `trace valid N` or `trace invalid N`, N its states.
 
-`ref print [M.tla ...]` writes each expression back as TLA⁺
+`manyan-sem print [M.tla ...]` writes each expression back as TLA⁺
 (`Ref/Print.lean`) and checks that it reads back as itself: of each line
 of its input, the writing or `error: ` and why; of each definition and
 assumption of the modules given, each that does not, and `read back N,
-K files not read`, N those with a writing, K files `ref` does not read,
+K files not read`, N those with a writing, K files `manyan-sem` does not read,
 each named on stderr with why.
 
-`ref validate M.tla M.cfg TRACE` checks a trace in ITF whose states
+`manyan-sem validate M.tla M.cfg TRACE` checks a trace in ITF whose states
 name some of the variables, as `-validateTrace` does: `states N`, then
 `behavior` if some behavior's states are as its states have them, each
 after the first a step of the next-state relation (`Ref/Validate.lean`),
 or `not a behavior K` if some behavior has its first K − 1 states and
-none its first K. `ref next M.tla M.cfg TRACE` prints, in ITF, a line
+none its first K. `manyan-sem next M.tla M.cfg TRACE` prints, in ITF, a line
 each, the states that follow the trace one step further, or the initial
 states, of a trace of no states (`Model.reachedNext_iff`).
 
-`ref trace M.tla M.cfg TRACE [UNIVERSE]` checks a behavior any checker
+`manyan-sem trace M.tla M.cfg TRACE [UNIVERSE]` checks a behavior any checker
 prints, as TLC prints it or in ITF (as Apalache, Quint and Manyan's
 `-run-dir` write it), against what TLA⁺ means. With a universe, `ENABLED` ranges over it;
 without, over the states an action enumerates:
@@ -118,7 +118,7 @@ def proofLine (s : String) : String :=
   | .error why => s!"error: {why}"
   | .ok es =>
     if !es.all (Spec.Model.core? (Spec.Model.kindsOf []) [] []) then "not proved: not of the fragment"
-    else if (line s).startsWith "undefined" || (line s).startsWith "unknown" then "not proved: ref leaves it open"
+    else if (line s).startsWith "undefined" || (line s).startsWith "unknown" then "not proved: manyan-sem leaves it open"
     else "proved"
 
 def report (v : Verdict) : String :=
@@ -206,10 +206,10 @@ def modules (dir : System.FilePath) (m : Module) (own : List Module) : IO (List 
   pure (files ++ after.filter fun n =>
     !files.any (·.name == n.name) && !libraryModules.contains n.name)
 
-/-- The module and configuration `ref` checks: `m` flattened, and each
+/-- The module and configuration `manyan-sem` checks: `m` flattened, and each
 override of a built-in, `Nat <- D`, as `D` written in its place, as TLC
 reads it (`Spec.Model.overrides`). Every command checks these, so what
-`ref model` checks is what `ref proof`'s theorems are of. -/
+`manyan-sem model` checks is what `manyan-sem proof`'s theorems are of. -/
 def checked (mods : List Module) (m : Module) (cfg : Config) : M (Module × Config) := do
   pure (Spec.Model.overrides (← flatten mods m (cfg.modSubsts.map (fun (n, x, _) => (n, x)) ++
     cfg.modConsts.map (fun (n, x, _) => (n, x)))) cfg)
@@ -219,7 +219,7 @@ def model (args : List String) : IO UInt32 := do
     | [m, c] => pure (m, c, "-", none)
     | [m, c, u] => pure (m, c, u, none)
     | [m, c, u, t] => pure (m, c, u, some t)
-    | _ => throw (IO.userError "usage: ref model M.tla M.cfg [UNIVERSE] [TRACE]")
+    | _ => throw (IO.userError "usage: manyan-sem model M.tla M.cfg [UNIVERSE] [TRACE]")
   let mText ← IO.FS.readFile mPath
   let cText ← IO.FS.readFile cPath
   let tText ← match trace with | some t => some <$> IO.FS.readFile t | none => pure none
@@ -305,7 +305,7 @@ def aliasShowsStates (md : Model) (vars : List String) (a : String) (trace : Lis
     | .error _ => pure false
 
 /-- The states of a trace TLC (or another checker) prints, and the
-state its loop goes back to, as `ref trace` reads them: under an `ALIAS`
+state its loop goes back to, as `manyan-sem trace` reads them: under an `ALIAS`
 or a `VIEW`, only where they are the states. -/
 def traceOf (md : Model) (m : Module) (cfg : Config) (text : String) : M (List State × Option Nat) := do
   let (trace, loopTo) ← match readTraceText md m.vars text with
@@ -324,7 +324,7 @@ def checkTrace (args : List String) : IO UInt32 := do
   let (mPath, cPath, tPath, univ) ← match args with
     | [m, c, t] => pure (m, c, t, none)
     | [m, c, t, u] => pure (m, c, t, some u)
-    | _ => throw (IO.userError "usage: ref trace M.tla M.cfg TRACE [UNIVERSE]")
+    | _ => throw (IO.userError "usage: manyan-sem trace M.tla M.cfg TRACE [UNIVERSE]")
   let cText ← IO.FS.readFile cPath
   let tText ← IO.FS.readFile tPath
   let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
@@ -345,9 +345,9 @@ def checkTrace (args : List String) : IO UInt32 := do
   | .error why => IO.println s!"error: {why}"
   pure 0
 
-/-- Which verdicts of `ref model` (with no universe) are theorems
+/-- Which verdicts of `manyan-sem model` (with no universe) are theorems
 (`Spec.Model.proofReport`, or of assumptions only `assumeReport`), or
-with a trace, which lines of `ref trace` (`traceProofReport`), one line
+with a trace, which lines of `manyan-sem trace` (`traceProofReport`), one line
 each. -/
 def proof (args : List String) : IO UInt32 := do
   let (cmd, args) := match args with
@@ -365,7 +365,7 @@ def proof (args : List String) : IO UInt32 := do
   let (mPath, cPath, tPath) ← match args, cmd with
     | [m, c], none => pure (m, c, none)
     | [m, c, t], _ => pure (m, c, some t)
-    | _, _ => throw (IO.userError "usage: ref proof [-validate | -next] M.tla M.cfg [TRACE], ref proof -values")
+    | _, _ => throw (IO.userError "usage: manyan-sem proof [-validate | -next] M.tla M.cfg [TRACE], manyan-sem proof -values")
   let tText ← tPath.mapM IO.FS.readFile
   let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
     | .ok (m :: own) => pure (m, own)
@@ -441,12 +441,12 @@ partial def Ref.Val.itf : Val → Lean.Json
       else Lean.Json.mkObj [("#map", .arr (g.map fun (k, x) => Lean.Json.arr #[k.itf, x.itf]).toArray)]
   | _ => .null
 
-/-- `ref validate` and `ref next`: `f` of the model of M.tla and M.cfg, its
+/-- `manyan-sem validate` and `manyan-sem next`: `f` of the model of M.tla and M.cfg, its
 variables, and the ITF trace TRACE's states. -/
 def onTrace (cmd : String) (args : List String) (f : Model → List Event → M String) : IO UInt32 := do
   let (mPath, cPath, tPath) ← match args with
     | [m, c, t] => pure (m, c, t)
-    | _ => throw (IO.userError s!"usage: ref {cmd} M.tla M.cfg TRACE")
+    | _ => throw (IO.userError s!"usage: manyan-sem {cmd} M.tla M.cfg TRACE")
   let cText ← IO.FS.readFile cPath
   let tText ← IO.FS.readFile tPath
   let (m, own) ← match parseModules (← IO.FS.readFile mPath) with
@@ -465,13 +465,13 @@ def onTrace (cmd : String) (args : List String) (f : Model → List Event → M 
   | .error why => IO.println s!"error: {why}"
   pure 0
 
-/-- `ref validate`: how many of a trace's states some behavior has. -/
+/-- `manyan-sem validate`: how many of a trace's states some behavior has. -/
 def validateTrace (args : List String) : IO UInt32 :=
   onTrace "validate" args fun md trace => do
     let k ← md.followed trace
     pure s!"states {trace.length}\n{if k == trace.length then "behavior" else s!"not a behavior {k + 1}"}"
 
-/-- `ref next`: the states that follow a trace one step further, in ITF. -/
+/-- `manyan-sem next`: the states that follow a trace one step further, in ITF. -/
 def nextStates (args : List String) : IO UInt32 :=
   onTrace "next" args fun md trace => do
     let ts ← md.reachedNext trace

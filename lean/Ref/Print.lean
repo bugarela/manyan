@@ -67,7 +67,7 @@ partial def show_ : Expr → Option Shown
         | _ => none
       if !surface x then none
       return { s := s!"SelectSeq({s'.s}, LAMBDA {x} : {(← show_ body).s})" }
-    let (bnd, body) ← bound (b == .map || b == .fcn) x s body
+    let (bnd, body) ← bound b x s body
     let body ← show_ body
     let unbounded := s matches .name "$any"
     match b with
@@ -108,17 +108,26 @@ partial def show_ : Expr → Option Shown
     let all := armText ++ (other.map fun o => s!"OTHER -> {o.s}").toList
     pure (open_ s!"CASE {" [] ".intercalate all}")
 
-/-- The names `LET y == v[j] IN ...` gives the parts of `v`, from `j` on,
-and what is left. -/
-partial def parts (v : Expr) (j : Nat) : Expr → List String × Expr
-  | e@(.letIn y [] (.op "app" [v', .int k]) rest)
-  | e@(.letIn y [] (.op "IF" [_, .op "app" [v', .int k], _]) rest) =>   -- `letPatOpen`'s
-    if v'.same v && k == j then let (ys, r) := parts v (j + 1) rest; (y :: ys, r) else ([], e)
-  | e => ([], e)
+/-- The names a tuple bound `<<y1, .., yk>>` of `v` gives in `body`
+(`bindPat b`), and what is left: read off its `LET yi == _[i] IN`s, then
+checked by writing them back. -/
+partial def pat (b : Binder) (v body : Expr) : Option (List String × Expr) :=
+  let rec names (j : Nat) : Expr → List String × Expr
+    | e@(.letIn y [] (.op "app" [_, .int k]) rest) =>
+      if k == j then let (ys, r) := names (j + 1) rest; (y :: ys, r) else ([], e)
+    | e => ([], e)
+  let inner := match b, body with
+    | .all, .op "=>" [_, e] | .ex, .op "/\\" [_, e] | .choose, .op "/\\" [_, e]
+    | .filter, .op "/\\" [_, e] => e
+    | _, e => e
+  match names 1 inner with
+  | ([], _) => none
+  | (ys, rest) =>
+    if (bindPat b (.op "<<>>" (ys.map .name)) v rest).same body then some (ys, rest) else none
 
 /-- A bound and its set, `x \in S`, `<<x, y>> \in S` or, for the parser's
 `#t` over a product, `x \in S, <<y, z>> \in T`; and the body. -/
-partial def bound (many : Bool) (x : String) (s body : Expr) : Option (String × Expr) := do
+partial def bound (b : Binder) (x : String) (s body : Expr) : Option (String × Expr) := do
   let set (s : Expr) : Option String := do
     let s ← show_ s
     pure (if s.top < 6 then s.paren else s.shut)
@@ -133,22 +142,14 @@ partial def bound (many : Bool) (x : String) (s body : Expr) : Option (String ×
     | f :: fs, e => do
       let (p, rest) ← match e with
         | .letIn y [] (.op "app" [.name "#t", .int k]) rest => if k == i then pure (y, rest) else none
-        | e => match parts (.op "app" [.name "#t", .int i]) 1 e with
-          | ([], _) => none
-          | (ys, rest) => pure (tuple ys, rest)
+        | e => do let (ys, rest) ← pat b (.op "app" [.name "#t", .int i]) e; pure (tuple ys, rest)
       let (ps, rest) ← factors (i + 1) fs rest
       pure (s!"{p} \\in {← set f}" :: ps, rest)
-  if let (true, .op "\\X" fs) := (many, s) then
+  if let (true, .op "\\X" fs) := (b == .map || b == .fcn, s) then
     if let some (ps, rest) := factors 1 fs body then
       return (", ".intercalate ps, rest)
-  -- the parser's check that `#t` is a tuple of the pattern's length (`tupleOf`)
-  let (k, body) := match body with
-    | .op "/\\" [.op "=" [.op "DOMAIN" [.name "#t"], .op ".." [.int 1, .int k]], r]
-    | .op "=>" [.op "=" [.op "DOMAIN" [.name "#t"], .op ".." [.int 1, .int k]], r] => (some k, r)
-    | b => (none, b)
-  match parts (.name "#t") 1 body with
-  | ([], _) => none
-  | (ys, rest) => if k.all (· == (ys.length : Int)) then pure (s!"{tuple ys} \\in {← set s}", rest) else none
+  let (ys, rest) ← pat b (.name "#t") body
+  pure (s!"{tuple ys} \\in {← set s}", rest)
 
 partial def call (f : String) (args : List String) : Option String :=
   -- `F( +)`: `(*` would open a comment, `(+)` is `\oplus`, as `(-)`, `(/)`, `(.)`, `(\X)` are others

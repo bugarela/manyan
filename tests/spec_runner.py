@@ -285,9 +285,13 @@ def stage(path, directory):
         shutil.copytree(files, directory, dirs_exist_ok=True)
 
 
-def options(path):
-    """The engine options a test names on a line `\\* options: -simulate ...`."""
-    found = re.search(r"^\\\* options: (.*)$", path.read_text(), flags=re.M)
+def options(path, oracle=False):
+    """The engine options a test names on a line `\\* options: -simulate ...`;
+    for TLC, those of a line `\\* oracle options: ...` if it has one, where
+    its output with the test's options is its threads' timing."""
+    text = path.read_text()
+    found = (oracle and re.search(r"^\\\* oracle options: (.*)$", text, flags=re.M)) or \
+        re.search(r"^\\\* options: (.*)$", text, flags=re.M)
     return shlex.split(found.group(1)) if found else []
 
 
@@ -320,7 +324,7 @@ def run(command, path, memory):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve()
         stage(path, directory)
-        named = options(path)
+        named = options(path, "tlc2.TLC" in command)
         config = [] if "-config" in named else ["-config", path.stem + ".cfg"]
         # The configuration is also the engine's standard input, a pipe for
         # `-config /dev/stdin`, but for a test that gives its own.
