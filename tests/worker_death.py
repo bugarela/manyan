@@ -8,9 +8,14 @@ as the system does out of memory, a few seconds in: while it expands a
 batch, or while it waits on its pipe as the search expands small levels
 alone. The check must print "a worker stopped" and exit 255 within a
 minute, with no worker left.
+
+A worker that joins (-join) and dies leaves the check to others: the last
+case kills the only one, and one that joins after it must be given states.
 """
 import os
+import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -70,16 +75,52 @@ def case(engine, model, after):
         return None
 
 
+def joined(engine):
+    model = CASES["busy"][0].replace("y < 40", "y < 20")
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
+        (Path(tmp) / "D.tla").write_text(model)
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+        s.close()
+        search = subprocess.Popen(engine + ["-coordinator", port, "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        join = engine + ["-join", f"127.0.0.1:{port}", "-workers", "2"]
+        first = subprocess.Popen(join, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(2)
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait()
+        time.sleep(1)
+        late = subprocess.Popen(join, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            out, _ = search.communicate(timeout=120)
+            _, said = late.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            for p in (search, late):
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                p.communicate()
+            return "the late worker still running ten seconds after the check"
+        served = sum(int(n) for n in re.findall(r"this worker expanded (\d+) states", said))
+        if search.returncode or "630000 distinct states found" not in out or not served:
+            return f"exit {search.returncode}, the late worker expanded {served} states: {said.strip()!r}"
+        return None
+
+
 def main():
     engine = [str(Path(sys.argv[1]).resolve())]
+    cases = {name: lambda m=model, a=after: case(engine, m, a) for name, (model, after) in CASES.items()}
+    cases["joined"] = lambda: joined(engine)
     passed = 0
-    for name, (model, after) in CASES.items():
-        failed = case(engine, model, after)
+    for name, run in cases.items():
+        failed = run()
         passed += failed is None
         if failed:
             print(f"FAIL {name}: {failed}")
-    print(f"worker death {passed:>16}/{len(CASES)}")
-    sys.exit(passed != len(CASES))
+    print(f"worker death {passed:>16}/{len(cases)}")
+    sys.exit(passed != len(cases))
 
 
 main()

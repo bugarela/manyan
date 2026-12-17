@@ -28360,8 +28360,9 @@ static int dist_level(int lo, int hi) {
                     dist_send(i, c, f, f + DIST_BATCH_STATES < hi ? f + DIST_BATCH_STATES : hi);
                 }
             }
-            if (dist_batches[b].peer == -2 || (dist_batches[b].peer == -1 && !ready)) break;
-            dist_poll(1000);
+            if (dist_batches[b].peer == -2) break;
+            dist_poll(ready ? 1000 : 0);   /* with no worker, the search expands it, greeting those that join */
+            if (dist_batches[b].peer == -1 && !ready) break;
         }
         progress();
         int status = 0;
