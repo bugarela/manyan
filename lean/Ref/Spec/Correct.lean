@@ -20,8 +20,8 @@ expressions; `IF`, `~`, `/\`, `\/`, `=>`, `<=>`, `=`, `#`, `\in` and `\notin`
 left, `subseteq_setRep`), `\subset`, `\supseteq`, `\supset`,
 `\cup`, `\cap`, `\`, `UNION`, `{...}`, `<<...>>`, `a..b`, `DOMAIN`, `f[a]`,
 `+`, `-`, `*`, `\div`, `%`, `<`, `<=`, `>`, `>=`, unary `-`; `Len`, `Head`,
-`Tail`, `\o`, `Append`, `SubSeq`, `Cardinality`, `^`, `IsFiniteSet` (`Cardinality` and
-`IsFiniteSet` of those sets too: of one not enumerated, ref answers only
+`Tail`, `\o`, `Append`, `SubSeq`, `Cardinality`, `^`, `IsFiniteSet` (`Cardinality`,
+`IsFiniteSet` and `PrintT` of those sets too: of one not enumerated, ref answers only
 that one it finds infinite is not finite, `preSet_rep`, `not_isFinite`); over a set, `\A`, `\E`, `CHOOSE`,
 `{x \in S : P}`, `{e : x \in S}` and `[x \in S |-> e]`; recursive
 functions `f[x \in S] == e` over a set ref enumerates (`recfcn_rep`: ref's
@@ -407,7 +407,7 @@ inductive Core (θ : Kinds) : List _root_.String → List _root_.String → Expr
   | subSet {O R a S} : SetE θ O R a → SetE θ O R S → Core θ O R (.op "\\subseteq" [a, S])
   | eqSet {O R o a b} : (o = "=" ∨ o = "#") → SetE θ O R a → SetE θ O R b → Core θ O R (.op o [a, b])
   | pre {O R o} {args : List Expr} : (o, args.length) ∈ preOps → (∀ a ∈ args, Core θ O R a) → Core θ O R (.op o args)
-  | preSet {O R o a} : (o = "Cardinality" ∨ o = "IsFiniteSet") → SetE θ O R a → Core θ O R (.op o [a])
+  | preSet {O R o a} : (o = "Cardinality" ∨ o = "IsFiniteSet" ∨ o = "PrintT") → SetE θ O R a → Core θ O R (.op o [a])
   | letOp {O R} {x : _root_.String} {ps : List _root_.String} {d body : Expr} : x ∉ reserved → ps ≠ [] →
       (∀ p ∈ ps, p ∉ reserved) → (∀ p ∈ ps, p ∉ R) → (∀ p ∈ opsIn ps (θ x), ∀ j, kindAt θ p j = false) →
       Core θ (opsIn ps (θ x) ++ O) R d → Core θ (x :: O) R body → Core θ O R (.letIn x ps d body)
@@ -1846,9 +1846,9 @@ theorem const_den {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' e} (hr : EnvRe
       congr 1
       exact List.map_congr_left fun a ha => const_den n hr (hargs a ha) (hk.2 a ha) m₁ m₂
     | @preSet _ _ o a ho cs =>
-      have ho1 : (o, [a].length) ∈ preOps := by rw [List.length_singleton]; rcases ho with rfl | rfl <;> decide
+      have ho1 : (o, [a].length) ∈ preOps := by rw [List.length_singleton]; rcases ho with rfl | rfl | rfl <;> decide
       obtain ⟨l1, -⟩ := hr.lookup_prelude (pre_reserved _ ho1) (pre_ne_self ho1)
-      have hst : Ctx.strictOps.contains o = true := by rcases ho with rfl | rfl <;> decide
+      have hst : Ctx.strictOps.contains o = true := by rcases ho with rfl | rfl | rfl <;> decide
       simp only [Ctx.constLevel, lookup_eq, hw, l1, hst, Bool.and_eq_true, List.all_eq_true] at hk
       have hka := hk.2 a (by simp)
       have hd := cs.denArgs hr fun g hg ps d ρ₀ h1 => by
@@ -2031,12 +2031,17 @@ theorem pre_rep {n : _root_.Nat} {o : _root_.String} {vs : List Val} {v : Val} (
       exact rep_bool true
 
 omit hw hv in
-/-- `Cardinality(S)` and `IsFiniteSet(S)` of a set expression, enumerated
-or not: of a set not enumerated, ref answers only that an infinite one is
-not finite. -/
+/-- `Cardinality(S)`, `IsFiniteSet(S)` and `PrintT(S)` of a set expression,
+enumerated or not: of a set not enumerated, ref answers only that an
+infinite one is not finite. -/
 theorem preSet_rep {K k : _root_.Nat} {o : _root_.String}
-    (ho : o = "Cardinality" ∨ o = "IsFiniteSet") {a r : Val} {A : U} (ra : SetRep M ι w K a A)
+    (ho : o = "Cardinality" ∨ o = "IsFiniteSet" ∨ o = "PrintT") {a r : Val} {A : U} (ra : SetRep M ι w K a A)
     (e : (tie Oracle.exec w k).strict o [a] = .ok r) : Rep M ι r (M.preludeOp o [A]) := by
+  by_cases hp : o = "PrintT"
+  · subst hp
+    have e' : (tie Oracle.exec w k).strict1 "PrintT" a = .ok r := by rw [← e]; unfold Ctx.strict; rfl
+    unfold Ctx.strict1 at e'; cases e'; exact rep_bool true
+  replace ho : o = "Cardinality" ∨ o = "IsFiniteSet" := ho.imp_right (·.resolve_right hp)
   rcases ra with ra | ⟨⟨L, rfl⟩, -, -, hi⟩
   · rcases ho with rfl | rfl
     · exact card_rep h hι ra e
@@ -3306,15 +3311,15 @@ theorem eval_rep {n N : _root_.Nat}
     rw [den_pre hr ho (denArgs_exp hr hargs), hm]
     exact pre_rep h hι (hlen ▸ ho) hg (hc ▸ e4)
   | @preSet _ _ o a ho cs =>
-    have ho1 : (o, [a].length) ∈ preOps := by rw [List.length_singleton]; rcases ho with rfl | rfl <;> decide
+    have ho1 : (o, [a].length) ∈ preOps := by rw [List.length_singleton]; rcases ho with rfl | rfl | rfl <;> decide
     obtain ⟨l1, -⟩ := hr.lookup_prelude (pre_reserved _ ho1) (pre_ne_self ho1)
     generalize hc : tie Oracle.exec w n = c at ih ihS ev
     have hl : c.lookup ρ o = none := by rw [← hc, lookup_eq, hw, l1]
     simp only [Ctx.eval] at ev
     have hop : c.op σ ρ o [a] = Ctx.op.strictOp c σ ρ o [a] := by
-      rcases ho with rfl | rfl <;> (unfold Ctx.op; rw [hl]; rfl)
+      rcases ho with rfl | rfl | rfl <;> (unfold Ctx.op; rw [hl]; rfl)
     rw [hop] at ev
-    obtain ⟨vs, e2, e3⟩ := strictOp_vals (by rcases ho with rfl | rfl <;> decide) ev fun b hb vb eb => by
+    obtain ⟨vs, e2, e3⟩ := strictOp_vals (by rcases ho with rfl | rfl | rfl <;> decide) ev fun b hb vb eb => by
       simp only [List.mem_singleton] at hb; subst hb; exact (ihS σ m hs ρ ρ' b vb hr cs eb).force c
     obtain ⟨va, ea, rfl⟩ := mapM_one e2
     have hd := cs.denArgs hr fun g hg ps d ρ₀ h1 => by

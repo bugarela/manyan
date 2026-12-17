@@ -85,7 +85,7 @@ theorem Core.call_inv {O R f} {args : List Expr} (ce : Core θ O R (.op f args))
   | memSet ho _ _ | eqSet ho _ _ => exact absurd (reserved_of_core (by rcases ho with rfl | rfl <;> decide)) hf
   | subSet => exact absurd (reserved_of_core (by decide)) hf
   | pre ho _ => exact absurd (pre_reserved _ ho) hf
-  | preSet ho _ => exact absurd (by rcases ho with rfl | rfl <;> decide) hf
+  | preSet ho _ => exact absurd (by rcases ho with rfl | rfl | rfl <;> decide) hf
   | prime => exact absurd (by simp [reserved]) hf
   | unchanged => exact absurd (by simp [reserved]) hf
   | boxAct | angleAct | boxSet | angleSet => exact absurd (by simp [reserved]) hf
@@ -163,10 +163,10 @@ theorem EnvRep.not_op {ι : _root_.String → U} {Δ : Env} {w : World} (hw : w.
   all_goals rw [hl] at h1; cases h1
 
 /-- The arguments of an operator no definition names but `\in`,
-`\subseteq`, `app`, `Cardinality`, `IsFiniteSet`, `[A]_` and `<<A>>_`
+`\subseteq`, `app`, `Cardinality`, `IsFiniteSet`, `PrintT`, `[A]_` and `<<A>>_`
 (`Core.act_inv`), are of the fragment. -/
 theorem Core.args_inv {O R o} {args : List Expr} (ce : Core θ O R (.op o args)) (hO : o ∉ O)
-    (hm : o ∉ ["\\in", "\\notin", "\\subseteq", "=", "#", "app", "Cardinality", "IsFiniteSet", "[A]_", "<<A>>_"]) :
+    (hm : o ∉ ["\\in", "\\notin", "\\subseteq", "=", "#", "app", "Cardinality", "IsFiniteSet", "PrintT", "[A]_", "<<A>>_"]) :
     ∀ a ∈ args, Core θ O R a := by
   cases ce with
   | op _ hargs => exact hargs
@@ -174,7 +174,7 @@ theorem Core.args_inv {O R o} {args : List Expr} (ce : Core θ O R (.op o args))
   | memSet ho' _ _ | eqSet ho' _ _ => rcases ho' with rfl | rfl <;> simp at hm
   | subSet => simp at hm
   | pre _ hargs => exact hargs
-  | preSet ho => rcases ho with rfl | rfl <;> simp at hm
+  | preSet ho => rcases ho with rfl | rfl | rfl <;> simp at hm
   | prime c => intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact c
   | unchanged c => intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact c
   | boxAct | angleAct | boxSet | angleSet | appSelf => simp at hm
@@ -202,7 +202,7 @@ theorem Core.op_known {O R o} {args : List Expr} (ce : Core θ O R (.op o args))
   | memSet ho _ _ | eqSet ho _ _ => exact .inl (by rcases ho with rfl | rfl <;> decide)
   | subSet => exact .inl (by decide)
   | pre ho _ => exact .inr (.inl ho)
-  | preSet ho _ => exact .inr (.inl (by rw [List.length_singleton]; rcases ho with rfl | rfl <;> decide))
+  | preSet ho _ => exact .inr (.inl (by rw [List.length_singleton]; rcases ho with rfl | rfl | rfl <;> decide))
   | prime _ => exact .inr (.inr (.inl rfl))
   | unchanged _ => exact .inr (.inr (.inr (.inl rfl)))
   | boxAct _ _ | boxSet _ _ => exact .inr (.inr (.inr (.inr (.inl rfl))))

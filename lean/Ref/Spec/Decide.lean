@@ -229,7 +229,7 @@ def core? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
       if opArgLike O a then (match a with | .lambda _ b => core? θ O R b | _ => true) else core? θ O R a) ||
     match args with
     | [a] => ((o == "'" || o == "UNCHANGED") && core? θ O R a) ||
-        ((o == "Cardinality" || o == "IsFiniteSet") && setE? θ O R a)
+        ((o == "Cardinality" || o == "IsFiniteSet" || o == "PrintT") && setE? θ O R a)
     | [a, b] => ((o == "\\in" || o == "\\notin") && core? θ O R a && setE? θ O R b) ||
         (o == "\\subseteq" && setE? θ O R a && setE? θ O R b) ||
         ((o == "=" || o == "#") && setE? θ O R a && setE? θ O R b) ||
@@ -368,7 +368,7 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
             rcases h with ⟨ho | ho, ha⟩ | ⟨ho, ha⟩
             · subst ho; exact .prime (ihc O R a (by simp at hn; omega) ha)
             · subst ho; exact .unchanged (ihc O R a (by simp at hn; omega) ha)
-            · exact .preSet ho (ihs O R a (by simp at hn; omega) ha)
+            · exact .preSet (by rcases ho with (h | h) | h <;> simp [h]) (ihs O R a (by simp at hn; omega) ha)
           · rename_i a b
             simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
             rcases h with (((⟨⟨ho, ha⟩, hb⟩ | ⟨⟨rfl, ha⟩, hb⟩) | ⟨⟨ho, ha⟩, hb⟩) | ⟨⟨ho, ha⟩, hb⟩) | h
