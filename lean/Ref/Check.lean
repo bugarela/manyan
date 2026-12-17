@@ -1177,7 +1177,7 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (rows : A
   let inK (v : Nat) := comp[v]! == k
   let roots := (List.range nodes.size).filter fun v => g.init.contains nodes[v]!.1 && nodes[v]!.2 == [root]
   let some (r, toK) := roots.findSome? fun r => if inK r then some (r, []) else (pathTo succ (fun _ => true) r inK).map (r, ·)
-    | unknown "no path to an accepting component: a bug in ref"
+    | unknown "no path to an accepting component: a bug in manyan-sem"
   let v0 := (toK.getLast?).getD r
   let inner := (List.range n).flatMap fun v => (edges[v]!.filter fun (u, _) => inK v && inK u).map fun (u, d) => (v, u, d)
   let needed := eventualities.filterMap fun e => (inner.find? fun (_, _, d) => !d.contains e).map fun (v, u, _) => (v, u)
@@ -1186,12 +1186,12 @@ def productSearch (c : Ctx) (g : Graph) (ns : Array Node) (root : Nat) (rows : A
   let mut cur := v0
   for (a, b) in needed do
     if cur != a then
-      let some p := pathTo succ inK cur (· == a) | unknown "a component not strongly connected: a bug in ref"
+      let some p := pathTo succ inK cur (· == a) | unknown "a component not strongly connected: a bug in manyan-sem"
       cycle := cycle ++ p
     cycle := cycle ++ [b]
     cur := b
   if cur != v0 then
-    let some p := pathTo succ inK cur (· == v0) | unknown "a component not strongly connected: a bug in ref"
+    let some p := pathTo succ inK cur (· == v0) | unknown "a component not strongly connected: a bug in manyan-sem"
     cycle := cycle ++ p
   let run := r :: toK ++ cycle.dropLast
   pure (.lasso (run.map (nodes[·]!.1)) toK.length)
@@ -1207,7 +1207,7 @@ def satisfiable (c : Ctx) (g : Graph) (f : Formula) : M (Option (List Nat × Nat
   | .lasso run j => pure (some (run, j))
   | .none find nodes edges comp block =>
     if ← checkNoneWith c g ns root find nodes edges comp block rows then pure none
-    else unknown "the tableau's search does not check: a bug in ref"
+    else unknown "the tableau's search does not check: a bug in manyan-sem"
 
 /-! ## Checking a model -/
 
@@ -1913,7 +1913,7 @@ def Model.violatedIn (md : Model) (g : Graph) (e : Expr) : M Bool := do
     let trace := run.map (g.states[·]!)
     if trace.all (fun s => s.plain md.c.w.vars && s.canonical && s.apart) && (← md.validate trace (some j) (some e) true)
     then pure true
-    else unknown "the tableau's counterexample does not check: a bug in ref"
+    else unknown "the tableau's counterexample does not check: a bug in manyan-sem"
 
 /-- The states found outside the constraints, the state each is a step
 from, if any, and their depth: the initial ones at 1, a step from a
