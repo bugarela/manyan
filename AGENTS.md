@@ -59,7 +59,8 @@ a wrong reference passes wrong checkers.
 * Docs, TLA+ Models, Tests, Examples should not break and benchmarks has no degradation before push or release or releasing a new version unless user accepts.
 * Commit message should come with a brief of test or bench results.
 * Before tagging and pushing a release, re-measure `docs/benchmark.md` at the
-  release commit (`bench/compare.py`, `make bench`) and commit the report.
+  release commit on CI (`gh workflow run bench.yml --ref <release branch>`,
+  which runs `make bench`) and commit the report it gives.
   Stop at any bench issue (a regression against the last report, a wrong or
   failing program, an engine that cannot be measured) and report it instead
   of tagging.
