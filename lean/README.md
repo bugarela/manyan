@@ -905,9 +905,10 @@ expansion fixes, and the theorems need no more of it: of each operator
 that agrees with what fewer expansions fix, the body has the value ref
 found, so one more expansion fixes it (`staged_call`, through scopes
 `DefsRep` gives to each depth, `Built`). A recursive operator is no
-set's, no operator's argument (`Kinds.recs`), and ref neither takes one
-for a constant (`constLevel`) nor enumerates states through it
-(`Gen.var`, `Gen.leaves`, `Gen.states`). An operator may take operators: a `LAMBDA` or the name
+set's, no operator's argument (`Kinds.recs`), and ref does not take one
+for a constant (`constLevel`). The states ref enumerates through one are
+all the model's: where none is, the action is FALSE, so FALSE at each
+expansion and fixed so (`states_none`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 
@@ -1164,8 +1165,7 @@ What the proofs rest on but do not cover, each checked another way:
   unknown: `1 \in (3 \cup {1})` is TRUE. So are states TLA⁺ leaves open: from
   `x = 0`, `x' = 1 \/ x' = <<>>[1]` goes to 1 and to a state TLA⁺ leaves
   open, and `x # 1` fails at the first whatever the second is. A trace
-  state the reference cannot read is unknown too, and a state set only
-  through a recursive operator (`RECURSIVE F(_)`, `Init == F(0)`). So is a recursive
+  state the reference cannot read is unknown too. So is a recursive
   function over an enumerated set some of whose values the reference
   cannot compute: `f[x \in S] == e` is `CHOOSE f : f = [x \in S |-> e]`,
   with values only where some function satisfies it, and the reference
