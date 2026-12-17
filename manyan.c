@@ -6201,6 +6201,15 @@ static Module *read_as_file(int name) {
 static Module *module_seen(int name, Module *from, int at) {
     for (Module *o = from; o; o = o->outer)
         for (int i = 0; i < o->nnested; i++) if (o->nested[i]->name == name && o->nested[i]->end < at) return o->nested[i];
+    /* one nested in a module these extend (Specifying Systems 17.5.7) */
+    for (Module *o = from; o; o = o->outer)
+        for (int i = 0; i < o->nextends; i++) {
+            Module *e = read_as_file(o->extends[i]);
+            if (!e || e == from) continue;
+            for (int j = 0; j < e->nnested; j++) if (e->nested[j]->name == name) return e->nested[j];
+            Module *deeper = e->nextends ? module_seen(name, e, e->end + 1) : NULL;
+            if (deeper && deeper->outer) return deeper;
+        }
     return read_as_file(name);
 }
 
