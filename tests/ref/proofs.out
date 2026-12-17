@@ -242,14 +242,42 @@ InstEnabled
 invariant E not proved: I!E is not of the fragment
 invariant EU not proved: I!EU is not of the fragment
 invariant EA not proved: I!EA is not of the fragment
-invariant Nested not proved: K!J!EU is not of the fragment
+invariant Nested not proved: K!E2 is not of the fragment
 invariant Try not proved: I!Try(F) is not of the fragment
 invariant Direct proved
 invariant Outer proved
 invariant EP not proved: I!EP is not of the fragment
-invariant ES not proved: I!Sub(I!Act) is not of the fragment
+invariant ES not proved: I!ES is not of the fragment
 deadlock proved
 property Fair proved
+BookInstance
+invariant BookG not proved: I!G(x, FALSE) is not of the fragment
+invariant BookC not proved: I!C is not of the fragment
+invariant BookBA not proved: I!B(I!A) is not of the fragment
+invariant Weird not proved: I!Try(LAMBDA y : x' = FALSE /\ y' = TRUE) is not of the fragment
+invariant Arg not proved: I!K(x) is not of the fragment
+invariant OwnPrime not proved: I!P(LAMBDA y : y' = TRUE) is not of the fragment
+invariant Unprimed not proved: I!Q(LAMBDA y : y' = TRUE) is not of the fragment
+invariant Both not proved: I!Try(LAMBDA y : y' = TRUE /\ y' = FALSE) is not of the fragment
+invariant FromModule not proved: I!H9 is not of the fragment
+invariant Lambda not proved: I!H3 is not of the fragment
+invariant Named not proved: I!H4 is not of the fragment
+invariant Let not proved: I!L is not of the fragment
+invariant LetIn not proved: I!L2 is not of the fragment
+deadlock proved
+property AlwaysBookG not proved: I!G(x, FALSE) is not of the fragment
+property AlwaysBookC not proved: I!C is not of the fragment
+property AlwaysBookBA not proved: I!B(I!A) is not of the fragment
+property AlwaysWeird not proved: I!Try(LAMBDA y : x' = FALSE /\ y' = TRUE) is not of the fragment
+property AlwaysArg not proved: I!K(x) is not of the fragment
+property AlwaysOwnPrime not proved: I!P(LAMBDA y : y' = TRUE) is not of the fragment
+property AlwaysUnprimed not proved: I!Q(LAMBDA y : y' = TRUE) is not of the fragment
+property AlwaysBoth not proved: I!Try(LAMBDA y : y' = TRUE /\ y' = FALSE) is not of the fragment
+property AlwaysFromModule not proved: I!H9 is not of the fragment
+property AlwaysLambda not proved: I!H3 is not of the fragment
+property AlwaysNamed not proved: I!H4 is not of the fragment
+property AlwaysLet not proved: I!L is not of the fragment
+property AlwaysLetIn not proved: I!L2 is not of the fragment
 SubsetSet
 invariant Inv proved as written
 invariant Small proved as written

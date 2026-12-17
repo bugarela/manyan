@@ -11876,10 +11876,32 @@ static Expr *substitute(Def *d, Ctx *c) {
     return NULL;
 }
 
-/* ENABLED marks the instance chain where it is evaluated. As in TLC, a
-   variable reached from there is not substituted (§6.9). */
+/* ENABLED marks the instance chain where it is evaluated. In it, a
+   variable an instance substitutes is ENABLED's own where a prime written
+   in that instance's module, its definitions expanded, reaches it
+   (Specifying Systems §17.8): the instance is on the chain of the prime
+   (prime_inst) and of the ENABLED (enabled_now). One an argument from
+   outside primes is the substitution's. */
 static Def enabled_mark;
-static int enabled_slot(Def *d);
+static Inst *prime_inst, *enabled_now;
+static int enabled_slot(Def *d, Def *inst);
+
+static int on_chain(Inst *in, Inst *chain) {
+    for (; chain; chain = chain->parent) if (chain == in) return 1;
+    return 0;
+}
+
+/* Whether variable d, substituted by instance in and primed by a prime
+   written in chain pc, is the innermost ENABLED's own. As ref, not one an
+   unnamed instance gives as it is. */
+static int enabled_owns(Inst *in, Def *d, Inst *pc) {
+    if (!enabled_now || d->kind != D_VAR || !on_chain(in, enabled_now->parent) || !on_chain(in, pc)) return 0;
+    if (!in->def->name) {
+        Expr *x = in->def->subst_expr[subst_index(in->def, d)];
+        if (x->kind == K_DECL && x->def->kind == D_VAR && x->def->name == d->name) return 0;
+    }
+    return 1;
+}
 
 /* The successor a step is checked to (next_emit), its fingerprint the
    state's: no VIEW, no symmetry. A substitution of no effect, of an
@@ -11971,14 +11993,14 @@ static Value *decl_value(Def *d, Ctx c, Expr *where);
 static Sym *root_sym(int name);
 static __attribute__((noinline)) Value *substituted_value(Def *d, Ctx c, Expr *where) {
     for (Inst *in = c.inst; in; in = in->parent) {
-        if (in->def == &enabled_mark) {   /* before a substitution: by name, as ENABLED assigns it (§6.9) */
-            if (cur_state != in->state || d->kind != D_VAR || d->var_index >= 0) continue;
-            int slot = enabled_slot(d);
+        if (in->def == &enabled_mark) continue;
+        int i = subst_index(in->def, d);
+        if (i >= 0 && enabled_now && cur_state == enabled_now->state && enabled_owns(in, d, prime_inst)) {   /* ENABLED's own (§17.8) */
+            int slot = enabled_slot(d, in->def);
             if (slot < 0 || !cur_state[slot])
                 fail_runtime(where, MANYAN_ERROR_CONFIG, "In evaluation, the identifier %s is either undefined or not an operator.", S(d->name));
             return cur_state[slot];
         }
-        int i = subst_index(in->def, d);
         if (i >= 0) {
             Expr *x = in->def->subst_expr[i];
             Ctx outer = {in->env, in->parent};
@@ -12802,7 +12824,7 @@ static __attribute__((noinline)) Value *ev_domain(Expr *e, Ctx c) {
 
 /* Evaluates e in the next state, moving it into the current state as TLC
    does so that (ENABLED A)' evaluates ENABLED A there. */
-static __attribute__((noinline)) Value *eval_primed(Expr *e, Ctx c) {
+static __attribute__((noinline)) Value *eval_primed_in(Expr *e, Ctx c) {
     Value **saved_cur = cur_state, **saved_next = next_state;
     int64_t saved_level = cur_level;
     cur_state = next_state;
@@ -12814,6 +12836,15 @@ static __attribute__((noinline)) Value *eval_primed(Expr *e, Ctx c) {
     cur_level = saved_level;
     cur_state = saved_cur;
     next_state = saved_next;
+    return v;
+}
+
+/* e', the prime written in c's chain (prime_inst). */
+static Value *eval_primed(Expr *e, Ctx c) {
+    Inst *saved = prime_inst;
+    prime_inst = c.inst;
+    Value *v = eval_primed_in(e, c);
+    prime_inst = saved;
     return v;
 }
 
@@ -15313,7 +15344,7 @@ static int rng_prime(void) {
 /* The generator enumerates the assignments an initial predicate or an
    action allows (§10.2, §10.3). Conjuncts still to be satisfied wait in a
    continuation. */
-typedef struct Cont { Expr *e; Ctx c; struct Cont *next; int unchanged; } Cont;   /* unchanged: the conjunct is UNCHANGED e; 2, put last in ENABLED */
+typedef struct Cont { Expr *e; Ctx c; struct Cont *next; int unchanged; Inst *pc; } Cont;   /* unchanged: the conjunct is UNCHANGED e; 2, put last in ENABLED; pc: the chain its UNCHANGED is written in */
 
 static int (*gen_emit)(void);   /* called with each complete assignment; nonzero stops */
 static int64_t generated;          /* states generated, as TLC counts them */
@@ -15360,8 +15391,8 @@ static int sim_kept(void);
 static int choosing(void) { return generating && gen_emit == sim_succ_emit; }
 
 static inline int gen(Expr *e, Ctx c, Cont *k);
-static int gen_unchanged(Expr *e, Ctx c, Cont *k);
-static int gen_kept(Expr *e, Ctx c, Cont *k);
+static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc);
+static int gen_kept(Expr *e, Ctx c, Cont *k, Inst *pc);
 
 static _Noreturn void not_boolean(Expr *e, Value *v);
 static int enabled_emit(void);
@@ -15370,8 +15401,8 @@ static int gen_cont(Cont *k) {
     if (!k) return gen_emit();
     int assigned = 1;
     for (int i = 0; i < nvars && assigned; i++) assigned = gen_target[i] != NULL;
-    if (k->unchanged == 2) return gen_kept(k->e, k->c, k->next);
-    if (!assigned || gen_emit == enabled_emit) return k->unchanged ? gen_unchanged(k->e, k->c, k->next) : gen(k->e, k->c, k->next);
+    if (k->unchanged == 2) return gen_kept(k->e, k->c, k->next, k->pc);
+    if (!assigned || gen_emit == enabled_emit) return k->unchanged ? gen_unchanged(k->e, k->c, k->next, k->pc) : gen(k->e, k->c, k->next);
     /* Once every variable has a value, TLC evaluates the remaining
        conjuncts as formulas, but not in ENABLED: a disjunction stops at
        its first true disjunct. */
@@ -15412,20 +15443,21 @@ static int choice_take(void) {
 
 static Cont *mk_cont(Expr *e, Ctx c, Cont *next) {
     Cont *k = NEW(Cont);
-    k->e = e; k->c = c; k->next = next;
+    k->e = e; k->c = c; k->next = next; k->pc = NULL;
     return k;
 }
 
-/* A variable reached from where ENABLED marks the chain, not through an
-   argument from outside, is bound by name, in a slot past the state's own
-   when no state variable has that name. */
-static int enabled_names[16], nenabled_names;
+/* A variable ENABLED takes as its own (enabled_owns): of each instance its
+   own slot, past the state's: $x of §17.8. */
+static struct { Def *d, *inst; } enabled_names[16];
+static int nenabled_names;
 
-static int enabled_slot(Def *d) {
-    for (int i = 0; i < nvars; i++) if (vars[i]->name == d->name) return i;
-    for (int i = 0; i < nenabled_names; i++) if (enabled_names[i] == d->name) return nvars + i;
+static int enabled_slot(Def *d, Def *inst) {
+    for (int i = 0; i < nenabled_names; i++)
+        if (enabled_names[i].d == d && enabled_names[i].inst == inst) return nvars + i;
     if (nenabled_names == 16) return -1;
-    enabled_names[nenabled_names] = d->name;
+    enabled_names[nenabled_names].d = d;
+    enabled_names[nenabled_names].inst = inst;
     return nvars + nenabled_names++;
 }
 
@@ -15439,6 +15471,7 @@ typedef struct {
     sigjmp_buf *handler;
     Arena *arena;
     Value **cur_state, **next_state, **gen_target, **enabled_seen, *at_value;
+    Inst *prime_inst, *enabled_now;
     EnabledOut *enabled_out;
     int (*gen_emit)(void);
     int64_t cur_level;
@@ -15447,7 +15480,7 @@ typedef struct {
 } EvalState;
 
 static EvalState eval_save(void) {
-    return (EvalState){handler, arena, cur_state, next_state, gen_target, enabled_seen, at_value, enabled_out, gen_emit, cur_level,
+    return (EvalState){handler, arena, cur_state, next_state, gen_target, enabled_seen, at_value, prime_inst, enabled_now, enabled_out, gen_emit, cur_level,
                        shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors,
                        reprinting, cov_at};
 }
@@ -15455,7 +15488,7 @@ static EvalState eval_save(void) {
 static void eval_restore(EvalState s) {
     handler = s.handler; arena = s.arena;
     cur_state = s.cur_state; next_state = s.next_state; gen_target = s.gen_target; enabled_seen = s.enabled_seen; at_value = s.at_value;
-    enabled_out = s.enabled_out;
+    enabled_out = s.enabled_out; prime_inst = s.prime_inst; enabled_now = s.enabled_now;
     gen_emit = s.gen_emit; cur_level = s.cur_level;
     shifted = s.shifted; gen_init = s.gen_init; nenabled_names = s.nenabled_names;
     java_depth = s.java_depth; eval_depth = s.eval_depth; keep_lazy = s.keep_lazy; fp_depth = s.fp_depth;
@@ -15691,11 +15724,13 @@ static _Noreturn void lambda_outside(Value *f, Value *a, int why, int argno, Exp
    substitutions that stand for it, as TLC's getPrimedVar and getVar;
    -1 if none. */
 static Ctx instance_ctx(Expr *e, Ctx c);
-static int assignable(Expr *lhs, Ctx c) {
+/* pc: the chain the prime is written in, NULL for that of lhs's own. */
+static int assignable(Expr *lhs, Ctx c, Inst *pc) {
     for (int prime = gen_init;;) {   /* an initial predicate has no prime */
         Def *d = lhs->def;
         if (lhs->kind == K_PRIME && !prime) {
             prime = 1;
+            if (!pc) pc = c.inst;
             lhs = lhs->args[0];
         } else if (lhs->kind == K_BOUND || (lhs->kind == K_CALL && lhs->n == 0)) {
             if (lhs->kind == K_BOUND || d->kind == D_PARAM || d->local == 2) {
@@ -15719,8 +15754,10 @@ static int assignable(Expr *lhs, Ctx c) {
             Expr *sub = NULL;
             Ctx outer = c;
             for (Inst *in = c.inst; in && !sub; in = in->parent) {
-                if (in->def == &enabled_mark) return d->kind == D_VAR ? enabled_slot(d) : -1;
+                if (in->def == &enabled_mark) continue;
                 int i = subst_index(in->def, d);
+                if (i >= 0 && gen_emit == enabled_emit && enabled_now && gen_target == enabled_now->state && enabled_owns(in, d, pc))
+                    return enabled_slot(d, in->def);
                 if (i >= 0) { sub = in->def->subst_expr[i]; outer = (Ctx){in->env, in->parent}; }
             }
             if (!sub) return d->kind == D_VAR ? d->var_index : -1;
@@ -15805,69 +15842,78 @@ static int collect_fn(Ctx c, void *data) {
 /* UNCHANGED e: each variable of e keeps its value. */
 /* Whether e' = e, comparing each variable with the value it has been
    assigned: in ENABLED, a variable of an instance by name, as TLC does. */
-static int unchanged_now(Expr *e, Ctx c) {
+static int unchanged_now(Expr *e, Ctx c, Inst *pc) {
+    if (!pc) pc = c.inst;
     if (e->kind == X_TUPLE) {
-        for (int i = 0; i < e->n; i++) if (!unchanged_now(e->args[i], c)) return 0;
+        for (int i = 0; i < e->n; i++) if (!unchanged_now(e->args[i], c, pc)) return 0;
         return 1;
     }
     if (e->kind == K_CALL && e->n == 0 && e->def->kind == D_OP && !e->def->native) {
         if (e->def->local == 2) {
             Env *b = env_find(c.env, e->def);
-            if (b) return unchanged_now(e->def->body, (Ctx){b->ctx_env, b->ctx_inst});
+            if (b) return unchanged_now(e->def->body, (Ctx){b->ctx_env, b->ctx_inst}, pc);
         } else {
-            return unchanged_now(e->def->body, (Ctx){NULL, c.inst});
+            return unchanged_now(e->def->body, (Ctx){NULL, c.inst}, pc);
         }
     }
     if (e->kind == K_DECL) {
         Expr prime = {.kind = K_PRIME, .n = 1, .args = &e};
-        int var = assignable(&prime, c);
+        int var = assignable(&prime, c, pc);
         if (var >= 0 && gen_target[var]) return veq(eval(e, c), gen_target[var]);
     }
     Value *now = eval(e, c);
-    return veq(now, eval_primed(e, c));
+    Inst *saved = prime_inst;
+    prime_inst = pc;
+    Value *then = eval_primed_in(e, c);
+    prime_inst = saved;
+    return veq(now, then);
 }
 
-static int gen_unchanged(Expr *e, Ctx c, Cont *k) {
+static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc) {
+    if (!pc) pc = c.inst;
     if (e->kind == X_TUPLE) {
         for (int i = e->n - 1; i >= 1; i--) {
             k = mk_cont(e->args[i], c, k);
             k->unchanged = 1;
+            k->pc = pc;
         }
         if (e->n == 0) return gen_cont(k);
-        return gen_unchanged(e->args[0], c, k);
+        return gen_unchanged(e->args[0], c, k, pc);
     }
     if (e->kind == K_CALL && e->n == 0 && e->def->kind == D_OP && !e->def->native) {
         if (e->def->local == 2) {
             Env *b = env_find(c.env, e->def);
-            if (b) return gen_unchanged(e->def->body, (Ctx){b->ctx_env, b->ctx_inst}, k);
+            if (b) return gen_unchanged(e->def->body, (Ctx){b->ctx_env, b->ctx_inst}, k, pc);
         } else {
-            return gen_unchanged(e->def->body, (Ctx){NULL, c.inst}, k);
+            return gen_unchanged(e->def->body, (Ctx){NULL, c.inst}, k, pc);
         }
     }
-    if (e->kind == X_LET) return gen_unchanged(e->args[0], let_env(e, c), k);
+    if (e->kind == X_LET) return gen_unchanged(e->args[0], let_env(e, c), k, pc);
     if (e->kind == K_BOUND) {   /* a parameter: of its argument */
         Env *b = env_find(c.env, e->def);
-        if (b && b->e) return gen_unchanged(b->e, (Ctx){b->ctx_env, b->ctx_inst}, k);
+        if (b && b->e) return gen_unchanged(b->e, (Ctx){b->ctx_env, b->ctx_inst}, k, pc);
     }
     if (e->kind == K_DECL) {
         /* UNCHANGED of a variable an instance substitutes: of what it is. */
         Ctx outer = c;
         Expr *sub = substitute(e->def, &outer);
-        int named = 0;   /* ENABLED binds the variable by name */
-        for (Inst *in = c.inst; in != outer.inst && !named; in = in->parent) named = in->def == &enabled_mark;
-        if (sub && sub->kind != X_OPREF && !named) return gen_unchanged(sub, outer, k);
+        int named = 0;   /* ENABLED's own (§17.8) */
+        if (sub && gen_emit == enabled_emit)
+            for (Inst *in = c.inst; in; in = in->parent)
+                if (in->def != &enabled_mark && subst_index(in->def, e->def) >= 0) { named = enabled_owns(in, e->def, pc); break; }
+        if (sub && sub->kind != X_OPREF && !named) return gen_unchanged(sub, outer, k, pc);
         Expr prime;
         memset(&prime, 0, sizeof prime);
         prime.kind = K_PRIME;
         prime.n = 1;
         prime.args = &e;
-        int var = assignable(&prime, c);
+        int var = assignable(&prime, c, pc);
         if (var >= 0 && !gen_target[var]) {
             Value *v = eval(e, c);
             return gen_assign(var, v, k);
         }
     }
-    if (gen_emit != enabled_emit) return unchanged_now(e, c) ? gen_cont(k) : 0;
+    if (gen_emit != enabled_emit) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
     /* In ENABLED, e' may read a variable not yet assigned, as in
        ENABLED UNCHANGED (x + 1), where TLC fails. The rest of the action
        goes first: what is unassigned then is free, and keeping it is a
@@ -15879,17 +15925,19 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k) {
     handler = &here;
     silent_errors = 1;
     unassigned_read = 0;
-    if (!sigsetjmp(here, 0)) now = unchanged_now(e, c);
+    if (!sigsetjmp(here, 0)) now = unchanged_now(e, c, pc);
     int deferred = now < 0 && unassigned_read;
     eval_restore(es);
     error_restore(&er);
-    if (now < 0 && !deferred) now = unchanged_now(e, c);   /* the error, raised */
+    if (now < 0 && !deferred) now = unchanged_now(e, c, pc);   /* the error, raised */
     if (now >= 0) return now ? gen_cont(k) : 0;
     Cont *last = mk_cont(e, c, NULL), *head = last, **at = &head;
     last->unchanged = 2;
+    last->pc = pc;
     for (; k; k = k->next) {   /* k, with e last */
         *at = mk_cont(k->e, k->c, last);
         (*at)->unchanged = k->unchanged;
+        (*at)->pc = k->pc;
         at = &(*at)->next;
     }
     return gen_cont(head);
@@ -15897,12 +15945,12 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k) {
 
 /* UNCHANGED e put last in ENABLED: each variable still unassigned keeps
    its value. */
-static int gen_kept(Expr *e, Ctx c, Cont *k) {
+static int gen_kept(Expr *e, Ctx c, Cont *k, Inst *pc) {
     Value **free = NEWN(Value *, nvars + 1);
     int n = 0;
     for (int i = 0; i < nvars; i++)
         if (!gen_target[i]) gen_target[i] = cur_state[i], free[n++] = (Value *)(intptr_t)i;
-    int r = unchanged_now(e, c) ? gen_cont(k) : 0;
+    int r = unchanged_now(e, c, pc) ? gen_cont(k) : 0;
     while (n--) gen_target[(intptr_t)free[n]] = NULL;
     return r;
 }
@@ -16277,12 +16325,12 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         return r;
     }
     case K_EQ: {
-        int var = assignable(e->args[0], c);
+        int var = assignable(e->args[0], c, NULL);
         if (var >= 0 && !gen_target[var]) return gen_assign(var, eval(e->args[1], c), k);
         break;
     }
     case K_IN: case K_SUBSETEQ: {   /* x' \subseteq S as x' \in SUBSET S */
-        int var = assignable(e->args[0], c);
+        int var = assignable(e->args[0], c, NULL);
         if (var < 0 || gen_target[var]) break;
         Value *s = eval(e->args[1], c);
         if (e->kind == K_SUBSETEQ) {
@@ -16314,12 +16362,12 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         return found;
     }
     case K_UNCHANGED:
-        return gen_unchanged(e->args[0], c, k);
+        return gen_unchanged(e->args[0], c, k, NULL);
     case K_CDOT:
         return gen_cdot(e, c, k);
     case X_SQACT: {
         if (gen(e->args[0], c, k)) return 1;
-        return gen_unchanged(e->args[1], c, k);
+        return gen_unchanged(e->args[1], c, k, NULL);
     }
     case X_ANGLEACT:
         if (!e->fcn) {
@@ -16332,7 +16380,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
     case K_NOT:
         /* The step of <<A>>_v changes v. */
         if (e->args[0]->kind != K_UNCHANGED) break;
-        return unchanged_now(e->args[0]->args[0], c) ? 0 : gen_cont(k);
+        return unchanged_now(e->args[0]->args[0], c, NULL) ? 0 : gen_cont(k);
     default:
         break;
     }
@@ -16364,9 +16412,12 @@ static int enabled(Expr *a, Ctx c) {
     mark->state = fresh;
     mark->parent = c.inst;
     c.inst = mark;
+    Inst *saved_now = enabled_now;
+    enabled_now = mark;
     slicing = 0;
     gen(a, c, NULL);
     slicing = saved_slicing;
+    enabled_now = saved_now;
     nenabled_names = saved_names;
     enabled_out = saved_out;
     enabled_seen = saved_seen;
@@ -26536,7 +26587,7 @@ static int cov_cont(Cov *leaf, Cont *k) {
     for (int i = 0; i < nvars && assigned; i++) assigned = gen_target[i] != NULL;
     if (!assigned || gen_emit == enabled_emit) {
         cov_at = cov_waiting(k, leaf);
-        return k->unchanged ? gen_unchanged(k->e, k->c, k->next) : gen(k->e, k->c, k->next);
+        return k->unchanged ? gen_unchanged(k->e, k->c, k->next, k->pc) : gen(k->e, k->c, k->next);
     }
     for (; k; k = k->next) {
         if (k->e->made == COV_MARK) continue;
@@ -26591,7 +26642,7 @@ static int gen_cov(Expr *e, Ctx c, Cont *k) {
     if (!n) n = p;
     else if (e->kind >= K_CALL && e->kind <= K_INSTCALL) cov_bound_args(e, c, n);
     if (e->kind == K_IN) {
-        int var = assignable(e->args[0], c);
+        int var = assignable(e->args[0], c, NULL);
         if (var >= 0 && !gen_target[var]) cov_enumerated = e->args[1];
     }
     cov_at = n;

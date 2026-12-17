@@ -76,6 +76,7 @@ OverStd
 Library
 CaseProp
 InstEnabled
+BookInstance
 SubsetSet
 EnabledInv
 FiniteSet

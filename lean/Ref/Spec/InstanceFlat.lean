@@ -42,8 +42,8 @@ def instInner (i : Instance) (n : Module) (x : String) : String :=
 def instR (i : Instance) (n : Module) (x : String) : Option String :=
   if (n.vars ++ n.consts ++ n.defs.map (·.1)).contains x then some (instInner i n x) else none
 
-theorem markEnabled_nil (ds : List String) (e : Expr) : e.markEnabled [] ds = e := by
-  unfold Expr.markEnabled; simp
+theorem instEnabled_nil (ds : List (String × List String × Expr)) (e : Expr) : e.instEnabled [] ds = e := by
+  unfold Expr.instEnabled; simp
 
 theorem filterMap_eq_map_of {α β} {f : α → Option β} {g : α → β} :
     ∀ {l : List α}, (∀ x ∈ l, f x = some (g x)) → l.filterMap f = l.map g
@@ -78,7 +78,7 @@ theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
   -- the names `ENABLED` takes as its own: none, with no `ENABLED` or each variable kept
   rw [show ∀ (P : Prop) [Decidable P] (b : List _root_.String), (¬ P → b = []) → (if P then [] else b) = [] from
     fun P _ b h => ite_eq_left_iff.2 h]
-  · simp only [List.isEmpty_nil, ite_true, markEnabled_nil, List.append_nil, List.contains_nil, Bool.false_eq_true,
+  · simp only [List.isEmpty_nil, ite_true, instEnabled_nil, List.map_map, List.append_nil, List.contains_nil, Bool.false_eq_true,
       ite_false]
     congr 1
     · refine filterMap_ite fun v hv _ => ?_

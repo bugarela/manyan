@@ -843,6 +843,14 @@ unassigned: `ENABLED UNCHANGED (x + 1)` is TRUE, and so is
 value for a variable no conjunct assigns, as `ENABLED <<x <= 1>>_y`
 needs; TLC's message there is the `WF_v(A)` one, Manyan's that `y` is
 undefined, TLC's own for `ENABLED (x <= 1 /\ y' # y)`.
+In an instance `I == INSTANCE N WITH v <- e`, TLC binds `N`'s variable `v`
+in `ENABLED` by name wherever it is primed. Manyan follows *Specifying
+Systems* §17.8: with `N`'s definitions expanded, only a prime written in
+`N` makes `v'` the `ENABLED`'s own; one an operator passed in from outside
+adds primes `e`. With `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\
+y' = 1`, `I!Try(F)` is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE),
+and the book's own `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE
+(TLC: FALSE).
 A property TLC rejects because its tableau cannot take an action ("Temporal
 formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
 ("TLC cannot handle the temporal formula") is checked when deciding its

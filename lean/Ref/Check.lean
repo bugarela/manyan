@@ -468,14 +468,6 @@ def withParts (mods : List Module) : List Module :=
         | .error _ => none
     { m with defs := m.defs ++ parts.foldl (fun out p => if out.any (·.1 == p.1) then out else out ++ [p]) [] }
 
-/-- The definitions of `defs` that `xs` name, and those they use, in turn:
-each step adds one of `defs`' names to `seen`, so `defs.length` steps do. -/
-def reachable (defs : List (String × List String × Expr)) (xs : List String) (seen : List String := [])
-    (fuel := defs.length) : List String :=
-  match xs.find? (fun x => !seen.contains x && defs.any (·.1 == x)), fuel with
-  | none, _ | _, 0 => seen
-  | some x, fuel + 1 => reachable defs (xs ++ (defs.filter (·.1 == x)).flatMap (·.2.2.uses)) (seen ++ [x]) fuel
-
 /-- The definitions an instance `i` of module `n` (flattened) adds: for each
 definition `D(q)` of `n`, `I!D(p, q)`, `n`'s names in it renamed to the
 instance's; for each constant or variable `c` of `n`, one for what it
@@ -519,16 +511,12 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
         let qs := (List.range k).map (s!"#q{·}")
         (inner v, i.params ++ qs, .op y (qs.map Expr.name))
       | _, _ => (inner v, i.params, e)
-  -- the names `N`'s variables stand for, which its `ENABLED` takes as its own,
-  -- reading the twins of its definitions (`markEnabled`)
-  let reach := reachable n.defs (n.defs.flatMap fun (_, _, e) => e.enabledActs.flatMap Expr.uses)
+  -- the names `N`'s variables stand for, whose primes its `ENABLED` binds
+  -- (`Expr.instEnabled`)
   let xs := if (n.defs.all fun (_, _, e) => e.enabledActs.isEmpty) then []
     else n.vars.filterMap fun v => if p.isEmpty && trivial v then none else some (inner v)
-  let ds := reach.map (p ++ ·)
-  let twins := if xs.isEmpty then [] else n.defs.filterMap fun (d, ps, e) =>
-    if reach.contains d then some (p ++ d ++ "^", fresh ++ ps, (e.rename f ps).twin xs ds) else none
-  substs ++ twins ++ n.defs.map fun (d, ps, e) =>
-    (p ++ d, fresh ++ ps, (e.rename f ps).markEnabled xs ds)
+  let defs := n.defs.map fun (d, ps, e) => (p ++ d, fresh ++ ps, e.rename f ps)
+  substs ++ defs.map fun (d, ps, e) => (d, ps, e.instEnabled xs defs)
 
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`

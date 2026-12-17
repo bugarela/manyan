@@ -1,0 +1,16 @@
+states 1
+init 1
+depth 1
+property AlwaysBookG holds
+property AlwaysBookC holds
+property AlwaysBookBA holds
+property AlwaysWeird holds
+property AlwaysArg holds
+property AlwaysOwnPrime holds
+property AlwaysUnprimed holds
+property AlwaysBoth holds
+property AlwaysFromModule holds
+property AlwaysLambda holds
+property AlwaysNamed holds
+property AlwaysLet holds
+property AlwaysLetIn holds

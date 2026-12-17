@@ -254,32 +254,195 @@ def Expr.unmark : Expr → Expr
   | .op "$in" (a :: _) => a
   | e => e
 
-/-- `e`'s twin, where an instance's `ENABLED` reads it (`markEnabled`):
-each name of `xs`, which stands for a variable of the instance's module,
-and of `ds`, its definitions, written with `^`. -/
-def Expr.twin (xs ds : List String) (e : Expr) : Expr :=
-  e.rename fun x => if xs.contains x || ds.contains x then some fun
-    | some args => .op (x ++ "^") args
-    | none => .name (x ++ "^")
-  else none
+/-! ### An instance's `ENABLED`
 
-/-- `e`, a definition of an instance, with each `ENABLED A`, `WF_v(A)` and
-`SF_v(A)` marked `$in(A, <<<<x^, x>>, ...>>, T)`, `T` the twin of `A` (of
-`<<A>>_v`). `xs` are the names the instance gives its module's variables
-and `ds` its definitions. As Specifying Systems has `I!(ENABLED A)`
-(§17.8), the variables `A` names, through the definitions it uses, are
-`ENABLED`'s own: in `T` each `x` is `x^`, which `ENABLED` takes as a
-variable valued `x` (`enabledAt`); an expression passed in as an argument
-is not `A`'s and keeps `x`. One an inner instance marked keeps its marks. -/
-def Expr.markEnabled (xs ds : List String) (e : Expr) : Expr :=
-  let tup := Expr.op "<<>>" (xs.map fun x => .op "<<>>" [.name (x ++ "^"), .name x])
-  let mark (a t : Expr) : Expr := match a with
-    | .op "$in" _ => a
-    | a => .op "$in" [a, tup, t.twin xs ds]
-  if xs.isEmpty then e else e.rename fun
-    | "ENABLED" => some fun | some [a] => .op "ENABLED" [mark a a] | args => .op "ENABLED" (args.getD [])
-    | "WF_" => some fun | some [v, a] => .op "WF_" [v, mark a (.op "<<A>>_" [a, v])] | args => .op "WF_" (args.getD [])
-    | "SF_" => some fun | some [v, a] => .op "SF_" [v, mark a (.op "<<A>>_" [a, v])] | args => .op "SF_" (args.getD [])
-    | _ => none
+*Specifying Systems* (§17.5.3, §17.5.5, §17.8) defines `I!D` from `D`
+with `N`'s definitions expanded, β-reduced: in each `ENABLED A`, `WF_v(A)`
+and `SF_v(A)` of it, innermost first, each *primed* occurrence of a
+variable `x` of `N` becomes a new symbol `$x` that `ENABLED` binds; then
+each other occurrence becomes what the instance substitutes. A prime an
+operator argument from outside the instance adds is not `N`'s: `A(x)` with
+`A` a parameter keeps `x` the substitution, as `I!B == LAMBDA d : ENABLED d`
+keeps `d` (§17.8's examples). The functions below compute that after
+flattening has renamed `N`'s names (`instanceDefs`); a `$x` is a variable
+`x^j`, `j` this `ENABLED`'s, valued the substitution in the current state. -/
+
+/-- `e` with each child expression `g` gives. -/
+def Expr.mapKids {m : Type → Type} [Monad m] (g : Expr → m Expr) : Expr → m Expr
+  | .op o args => .op o <$> args.mapM g
+  | .bind b x s body => do pure (.bind b x (← g s) (← g body))
+  | .lambda ps body => .lambda ps <$> g body
+  | .record fs => .record <$> fs.mapM fun (k, v) => do pure (k, ← g v)
+  | .recordSet fs => .recordSet <$> fs.mapM fun (k, v) => do pure (k, ← g v)
+  | .except f us => do
+    pure (.except (← g f) (← us.mapM fun (ks, v) => do pure (← ks.mapM g, ← g v)))
+  | .letIn x ps d body => do pure (.letIn x ps (← g d) (← g body))
+  | .case arms o => do
+    pure (.case (← arms.mapM fun (p, v) => do pure (← g p, ← g v)) (← o.mapM g))
+  | e => pure e
+
+/-- `e` with `x` renamed `y` where it is free. -/
+def Expr.renameTo (x y : String) (e : Expr) : Expr :=
+  e.rename fun z => if z == x then some fun | none => .name y | some args => .op y args else none
+
+/-- `e` with each name it binds `x` written `x#t`, so an expression
+substituted into it, which has no such name free, is captured by none. -/
+def Expr.apart (t : String) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let x' (x : String) := x ++ "#" ++ t
+    match e with
+    | .bind b x s body => .bind b (x' x) (s.apart t n) ((body.apart t n).renameTo x (x' x))
+    | .lambda ps body => .lambda (ps.map x') (ps.foldl (fun b p => b.renameTo p (x' p)) (body.apart t n))
+    | .letIn x ps d body =>
+      .letIn (x' x) (ps.map x') (ps.foldl (fun b p => b.renameTo p (x' p)) ((d.apart t n).renameTo x (x' x)))
+        ((body.apart t n).renameTo x (x' x))
+    | e => Id.run (e.mapKids (m := Id) (pure <| Expr.apart t n ·))
+
+/-- `e` with each name of `σ` replaced by its expression: an operator
+parameter applied, `(LAMBDA q : b)(a)`, β-reduced, the lambda's names put
+apart as `t`. -/
+def Expr.substAll (σ : List (String × Expr)) (t : String) (e : Expr) : Expr :=
+  e.rename fun x => (σ.lookup x).map fun v => fun
+    | none => v
+    | some args => match v with
+      | .lambda qs b => if qs.length != args.length then .op "an operator argument of the wrong arity" []
+        else (b.apart (t ++ "l") 10000).rename fun y => ((qs.zip args).lookup y).map
+          fun a => fun | none => a | some _ => .op "an operator argument of the wrong arity" []
+      | .name d => .op d args
+      | _ => .op "an operator argument of the wrong arity" []
+
+/-- The names `e` applies to arguments. -/
+def Expr.applies (e : Expr) : List String :=
+  match e with
+  | .op o args => (if args.isEmpty then [] else [o]) ++ args.flatMap fun a => a.applies
+  | .bind _ _ S body => S.applies ++ body.applies
+  | .lambda _ body => body.applies
+  | .record fs | .recordSet fs => fs.flatMap (·.2.applies)
+  | .except f us => f.applies ++ us.flatMap fun u => u.1.flatMap (fun k => k.applies) ++ u.2.applies
+  | .letIn _ _ d body => d.applies ++ body.applies
+  | .case arms other => arms.flatMap (fun pa => pa.1.applies ++ pa.2.applies) ++
+      (other.attach.map fun ⟨o, _⟩ => o.applies).getD []
+  | _ => []
+termination_by sizeOf e
+decreasing_by expr_dec
+
+/-- The operators that prime what they are applied to, or bind a primed
+variable, or are temporal. -/
+def primingOps : List String :=
+  ["'", "UNCHANGED", "[A]_", "<<A>>_", "ENABLED", "WF_", "SF_", "\\cdot", "$in", "[]", "<>", "~>", "-+->",
+   "\\EE", "\\AA"]
+
+/-- Of a definition with parameters `ps`, whether its body `e` alone may
+make what it is passed or `xs` primed: it names a variable of `xs`, an
+operator of `primingOps`, or applies an operator parameter. -/
+def primesHere (xs ps : List String) (e : Expr) : Bool :=
+  e.uses.any (fun x => xs.contains x || primingOps.contains x) || e.applies.any ps.contains
+
+/-- The definitions of `defs` that reach, through those they use, one
+`pick` picks. -/
+def reaching (defs : List (String × List String × Expr)) (pick : List String → Expr → Bool) : List String :=
+  (List.range (defs.length + 1)).foldl (fun acc _ =>
+    defs.filterMap fun (d, ps, e) => if pick ps e || e.uses.any acc.contains then some d else none) []
+
+/-- The marker an expansion leaves where it cannot go on: `ref` answers
+`unknown` where it is evaluated. -/
+def cannotExpand (why : String) : Expr := .op s!"an instance's ENABLED over {why}" []
+
+/-- One pass: each call `want` picks of a definition of `defs` replaced
+by its body, the arguments substituted, its names put apart as `t`. -/
+def Expr.expandOnce (defs : List (String × List String × Expr)) (want : String → List Expr → Bool)
+    (t : String) (e : Expr) : Expr :=
+  e.rename fun x => match defs.find? (·.1 == x) with
+    | none => none
+    | some (_, ps, body) => some fun
+      | none => if ps.isEmpty && want x [] then body.apart t 10000 else .name x
+      | some args =>
+        if !want x args || ps.length != args.length then .op x args
+        else (body.apart t 10000).substAll (ps.zip args) t
+
+/-- `e` expanded until no call `want` picks is left: `cannotExpand` where
+that does not end in `fuel` passes, a recursive operator's. `k` numbers
+the passes, so each puts its names apart. -/
+def Expr.expand (defs : List (String × List String × Expr)) (want : String → List Expr → Bool)
+    (letWant : List String → Expr → Expr → Bool) : Nat → Expr → StateM Nat Expr
+  | 0, _ => pure (cannotExpand "a recursive operator")
+  | fuel + 1, e => do
+    let k ← modifyGet fun k => (k, k + 1)
+    let e' := e.expandOnce defs want s!"x{k}"
+    -- a LET's definition that primes: written in where it is used
+    let e' := unlet letWant s!"y{k}" 10000 e'
+    if e'.same e then pure e else Expr.expand defs want letWant fuel e'
+where
+  unlet (letWant : List String → Expr → Expr → Bool) (t : String) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match e with
+    | .letIn x ps d body =>
+      let d := unlet letWant t n d
+      let body := unlet letWant t n body
+      if !letWant ps d body then .letIn x ps d body
+      else if d.uses.contains x then cannotExpand "a recursive LET"
+      else (body.apart t 10000).substAll [(x, if ps.isEmpty then d else .lambda ps d)] t
+    | e => Id.run (e.mapKids (m := Id) (pure <| unlet letWant t n ·))
+
+/-- In the twin `e` of an `ENABLED`, each variable of `xs` where a prime
+reaches it, as `UNCHANGED` and `[A]_v`'s `v` do, written `x^j`. -/
+def Expr.primedTo (xs : List String) (j : String) : Bool → Nat → Expr → Expr
+  | _, 0, e => e
+  | pr, n + 1, e => match e with
+    | .name x => if pr && xs.contains x then .name (x ++ "^" ++ j) else e
+    | .op "'" [a] => .op "'" [a.primedTo xs j true n]
+    | .op "UNCHANGED" [a] => .op "UNCHANGED" [a.primedTo xs j true n]
+    | .op "[A]_" [a, v] => .op "[A]_" [a.primedTo xs j pr n, v.primedTo xs j true n]
+    | .op "<<A>>_" [a, v] => .op "<<A>>_" [a.primedTo xs j pr n, v.primedTo xs j true n]
+    | .op o args => if pr && xs.contains o then .op (o ++ "^" ++ j) (args.map (·.primedTo xs j pr n))
+      else .op o (args.map (·.primedTo xs j pr n))
+    | e => Id.run (e.mapKids (m := Id) (pure <| Expr.primedTo xs j pr n ·))
+
+/-- Each `ENABLED A`, `WF_v(A)` and `SF_v(A)` of `e`, innermost first,
+marked `$in(A, <<<<x^j, x>>, ...>>, T)` (of `WF_v`, its `<<A>>_v`): `T`
+the action expanded (`defs`, those of `impure`), each `x` of `xs` a prime
+reaches written `x^j`. One an inner instance marked keeps its marks and
+gains this instance's. -/
+def Expr.markAt (xs : List String) (defs : List (String × List String × Expr)) (impure : List String) :
+    Nat → Expr → StateM Nat Expr
+  | 0, e => pure e
+  | n + 1, e => do
+    let mark (a : Expr) : StateM Nat Expr := do
+      let (a, tup, t) := match a with
+        | .op "$in" [a, .op "<<>>" tup, t] => (a, tup, t)
+        | _ => (a, [], a)
+      let t ← t.expand defs (fun x _ => impure.contains x)
+        (fun ps d _ => primesHere xs ps d || d.uses.any impure.contains) 64
+      let t ← t.markAt xs defs impure n
+      let j ← modifyGet fun k => (k, k + 1)
+      let j := toString j
+      let tup := tup.map (·.primedTo xs j false n) ++ xs.map fun x => .op "<<>>" [.name (x ++ "^" ++ j), .name x]
+      pure (.op "$in" [a, .op "<<>>" tup, t.primedTo xs j false n])
+    match e with
+    | .op "ENABLED" [a] => do pure (.op "ENABLED" [← mark a])
+    | .op "WF_" [v, a] | .op "SF_" [v, a] => do
+      let o := match e with | .op o _ => o | _ => ""
+      match a with
+      | .op "$in" [a', tup, t] => pure (.op o [v, ← mark (.op "$in" [a', tup, t])])
+      | _ => do
+        let m ← mark (.op "<<A>>_" [a, v])
+        pure (.op o [v, match m with | .op "$in" (_ :: r) => .op "$in" (a :: r) | m => m])
+    | e => e.mapKids (Expr.markAt xs defs impure n)
+
+/-- `e`, a definition of an instance whose module's variables are named
+`xs` in it and whose definitions are `defs`, as Specifying Systems has
+it (above): each call of a definition that reaches an `ENABLED`, or that
+is passed one, expanded, then each `ENABLED` marked (`markAt`). -/
+def Expr.instEnabled (xs : List String) (defs : List (String × List String × Expr)) (e : Expr) : Expr :=
+  if xs.isEmpty then e else
+  let en := reaching defs fun _ e => !e.enabledActs.isEmpty || e.uses.contains "$in"
+  let impure := reaching defs (primesHere xs)
+  let carries (a : Expr) := !a.enabledActs.isEmpty || a.uses.any fun y => en.contains y || y == "$in"
+  let want (x : String) (args : List Expr) := en.contains x || impure.contains x && args.any carries
+  -- a LET's definition that primes, of a body with an `ENABLED`, is expanded too
+  let letWant (ps : List String) (d body : Expr) :=
+    carries d || !body.enabledActs.isEmpty && (primesHere xs ps d || d.uses.any impure.contains)
+  (do e.expand defs want letWant 64 >>= Expr.markAt xs defs impure 10000).run' 0
 
 end Ref

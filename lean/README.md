@@ -102,15 +102,18 @@ substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
 module's operator `N` uses is `unknown` where the instancing module
 defines or declares one of that name, which `I!D` would take for it
 (`InstStd`). But an `ENABLED`,
-`WF_v` or `SF_v` of `N` takes `N`'s variables as its own, as
-Specifying Systems (§17.8) has `I!(ENABLED A)`: in `A`, through the
-definitions it uses, `v` is `e` and `v'` a next value apart from those of
-the instancing module's variables; an expression passed in as an
-argument, from outside the instance or from `N` outside the `ENABLED`,
-keeps `v <- e` (`markEnabled`, `enabledAt`: `ENABLED` reads a twin of
-`A`; `InstEnabled`, `tlc/test57`). Over a universe, whose states give no
-such values, it is `unknown`; where `INSTANCE N` gives `v` itself, `v'` is
-the instancing module's. The configuration's
+`WF_v` or `SF_v` of `N` is as Specifying Systems (§17.5.3, §17.8) has
+`I!(ENABLED A)`: `N`'s definitions expanded, each *primed* occurrence of
+`v` in `A` (under `'`, `UNCHANGED`, or `[A]_v`'s `v`) is a next value
+apart from those of the instancing module's variables, and each other
+occurrence is `e`. An argument written in `N` is expanded into the
+`ENABLED`; a prime an operator passed in from outside adds is not `N`'s, so
+`I!Try(F)`, `Try(A(_)) == ENABLED A(v)`, is `ENABLED F(e)`
+(`Expr.instEnabled`, `enabledAt`; `BookInstance`, `InstEnabled`). TLC
+takes `v` by name instead: it finds §17.8's `I!C` FALSE. A recursive
+operator or LET the expansion reaches is `unknown`. Over a universe,
+whose states give no such values, it is `unknown`; where `INSTANCE N`
+gives `v` itself, `v'` is the instancing module's. The configuration's
 `D <- [N] E` and `D = [N] e` replace the definition `D` of `N` alone, as
 TLC does, though TLC leaves `D` as it is where an instance in a `LET`
 names it (`LET M == INSTANCE N IN M!D`, not `M!E` of an `E` that uses
@@ -936,7 +939,9 @@ allows, in every model.
 `enabledAt_marked`: `ENABLED A` where an instance `I == INSTANCE N WITH
 x <- e` marks `A`, its twin `T` of the fragment, is *Specifying Systems*'
 `I!(ENABLED A)` (§17.8): some next state, of any values, `T` allows from
-the current state with each `x^` valued `e` there (`atomIn`, which reads
+the current state with each `x^j` valued `e` there. That `T` is §17.8's
+expansion is `Expr.instEnabled`'s construction, checked against the
+book's examples (`BookInstance`), not proved (`atomIn`, which reads
 an atom so and otherwise as `semIn`). `WF_v(A)` of a marked `A` has its
 mark only under `ENABLED`: its `<<A>>_v` is `A`'s own (`Expr.unmark`).
 
