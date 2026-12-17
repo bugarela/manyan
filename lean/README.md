@@ -983,7 +983,8 @@ Not proved there yet:
   universe, nor an instance's `ENABLED` in an invariant (`atomIn` reads
   only a property's atoms).
 - `[x \in S |-> e]` over a set kept unevaluated, which keeps its
-  environment (over `S1 \X ... \X Sn` of the fragment it is: `Core.fcnX`,
+  environment, but applied where it is written or under `DOMAIN`
+  (`Core.appMap`, `SetE.domMap`, `e` mentioning no `$self`) (over `S1 \X ... \X Sn` of the fragment it is: `Core.fcnX`,
   `manyan-sem` answering `unknown` for a product too large to enumerate); an operator passed to an operator
   that itself takes one (its kinds `θ`, which `kindsOf` guesses from the
   bodies, must be first-order: a `LAMBDA` or a name with no operator

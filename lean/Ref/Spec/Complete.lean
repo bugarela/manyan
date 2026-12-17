@@ -89,7 +89,7 @@ theorem Core.call_inv {O R f} {args : List Expr} (ce : Core θ O R (.op f args))
   | prime => exact absurd (by simp [reserved]) hf
   | unchanged => exact absurd (by simp [reserved]) hf
   | boxAct | angleAct | boxSet | angleSet => exact absurd (by simp [reserved]) hf
-  | appSelf => exact absurd (reserved_of_core (by decide)) hf
+  | appSelf | appMap => exact absurd (reserved_of_core (by decide)) hf
 
 /-- An element of a set ref has is one of its values. -/
 theorem rep_elem (h : M.Axioms) {ι : _root_.String → U} {vs : List Val} {A z : U} (r : Rep M ι (.set vs) A)
@@ -177,7 +177,7 @@ theorem Core.args_inv {O R o} {args : List Expr} (ce : Core θ O R (.op o args))
   | preSet ho => rcases ho with rfl | rfl | rfl <;> simp at hm
   | prime c => intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact c
   | unchanged c => intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact c
-  | boxAct | angleAct | boxSet | angleSet | appSelf => simp at hm
+  | boxAct | angleAct | boxSet | angleSet | appSelf | appMap => simp at hm
 
 /-- `[A]_v` and `<<A>>_v`: `A` of the fragment, `v` too or one of `Nat`,
 `Int` and `STRING`. -/
@@ -189,7 +189,7 @@ theorem Core.act_inv {O R o} {a v : Expr} (ce : Core θ O R (.op o [a, v])) (hO 
   | memSet ho' | eqSet ho' => rcases ho with rfl | rfl <;> exact absurd ho' (by decide)
   | pre ho' _ => rcases ho with rfl | rfl <;> exact absurd ho' (by simp only [List.length_cons, List.length_nil]; decide)
   | call ho' _ => exact absurd ho' hO
-  | subSet | appSelf => simp at ho
+  | subSet | appSelf | appMap => simp at ho
   | boxAct ca cv | angleAct ca cv => exact ⟨ca, .inl cv⟩
   | boxSet ca hx | angleSet ca hx => exact ⟨ca, .inr ⟨_, hx, rfl⟩⟩
 
@@ -207,7 +207,7 @@ theorem Core.op_known {O R o} {args : List Expr} (ce : Core θ O R (.op o args))
   | unchanged _ => exact .inr (.inr (.inr (.inl rfl)))
   | boxAct _ _ | boxSet _ _ => exact .inr (.inr (.inr (.inr (.inl rfl))))
   | angleAct _ _ | angleSet _ _ => exact .inr (.inr (.inr (.inr (.inr rfl))))
-  | appSelf => exact .inl (by decide)
+  | appSelf | appMap => exact .inl (by decide)
 
 /-- `a \in S`: `a` of the fragment, `S` of its sets. -/
 theorem Core.set_inv {O R o} {a S : Expr} (ce : Core θ O R (.op o [a, S])) (hO : o ∉ O) (ho : o = "\\in") :
@@ -218,7 +218,7 @@ theorem Core.set_inv {O R o} {a S : Expr} (ce : Core θ O R (.op o [a, S])) (hO 
   | memSet _ ca cs => exact ⟨ca, cs⟩
   | pre _ hargs => exact ⟨hargs a (by simp), .core (hargs S (by simp))⟩
   | eqSet ho' => rcases ho' with rfl | rfl <;> exact absurd ho (by decide)
-  | subSet | boxAct | angleAct | boxSet | angleSet | appSelf => exact absurd ho (by decide)
+  | subSet | boxAct | angleAct | boxSet | angleSet | appSelf | appMap => exact absurd ho (by decide)
 
 /-- `a \subseteq S`: `a` and `S` of the fragment's sets. -/
 theorem Core.sub_inv {O R o} {a S : Expr} (ce : Core θ O R (.op o [a, S])) (hO : o ∉ O) (ho : o = "\\subseteq") :
@@ -229,7 +229,7 @@ theorem Core.sub_inv {O R o} {a S : Expr} (ce : Core θ O R (.op o [a, S])) (hO 
   | subSet ca cs => exact ⟨ca, cs⟩
   | pre _ hargs => exact ⟨.core (hargs a (by simp)), .core (hargs S (by simp))⟩
   | memSet ho' | eqSet ho' => rcases ho' with rfl | rfl <;> exact absurd ho (by decide)
-  | boxAct | angleAct | boxSet | angleSet | appSelf => exact absurd ho (by decide)
+  | boxAct | angleAct | boxSet | angleSet | appSelf | appMap => exact absurd ho (by decide)
 
 /-- `a = b` and `a # b`: both of the fragment, or both of its sets. -/
 theorem Core.eq_inv {O R o} {a b : Expr} (ce : Core θ O R (.op o [a, b])) (hO : o ∉ O) (ho : o = "=" ∨ o = "#") :
@@ -240,7 +240,7 @@ theorem Core.eq_inv {O R o} {a b : Expr} (ce : Core θ O R (.op o [a, b])) (hO :
   | eqSet _ ca cb => exact .inr ⟨ca, cb⟩
   | pre ho' _ => rcases ho with rfl | rfl <;> exact absurd ho' (by simp only [List.length_cons, List.length_nil]; decide)
   | memSet ho' => rcases ho with rfl | rfl <;> rcases ho' with h | h <;> exact absurd h (by decide)
-  | subSet | boxAct | angleAct | boxSet | angleSet | appSelf => rcases ho with h | h <;> exact absurd h (by decide)
+  | subSet | boxAct | angleAct | boxSet | angleSet | appSelf | appMap => rcases ho with h | h <;> exact absurd h (by decide)
 
 section
 variable (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι) {Δ : Env} {Δ' : Scope U}
@@ -412,7 +412,7 @@ theorem var_M_set {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Sc
         (rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg)
     | ite => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | recordSet | filter => simp [Gen.var] at hg
-    | unionMap | unionEnum => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
+    | unionMap | unionEnum | domMap => rw [viaOp (reserved_of_core (by decide)) (by decide) (by decide)] at hg; cases hg
     | prime => rw [viaOp (by simp [reserved]) (by decide) (by decide)] at hg; cases hg
     | letIn | letSet | letOp => simp [Gen.var] at hg
     | @call _ _ f args _ hargs hlam hka hfR =>
@@ -572,6 +572,7 @@ theorem target_M_set {n} {s : Option State} {m : _root_.String → U} : ∀ fuel
     | recordSet | filter => simp [Gen.target] at hg
     | unionMap h1 h2 c1 c2 => unfold Gen.target at hg; exact viaVar (.unionMap h1 h2 c1 c2) hg
     | unionEnum cbs => unfold Gen.target at hg; exact viaVar (.unionEnum cbs) hg
+    | domMap h1 h2 c1 c2 => unfold Gen.target at hg; exact viaVar (.domMap h1 h2 c1 c2) hg
     | letIn hx hR cd cb =>
       simp only [Gen.target, List.isEmpty_nil, ↓reduceIte] at hg
       rw [den]; exact target_M_set fuel _ x (by omega) (.expr hx hR cd hr hr) cb hg

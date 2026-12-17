@@ -333,7 +333,7 @@ InstConst
 invariant Small proved
 PropOut
 deadlock proved as written
-property Square not proved: [i \in Nat |-> i * i] is not of the fragment
+property Square proved as written
 property Bit proved as written
 DefWhy
 not proved: the definition Msg, of CHOOSE v : v \notin Nat is not of the fragment
@@ -428,6 +428,12 @@ assumption 2 proved as written
 assumption 3 proved as written
 assumption 4 proved as written
 PrintTSet
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
+assumption 5 proved as written
+LazyFcn
 assumption 1 proved as written
 assumption 2 proved as written
 assumption 3 proved as written

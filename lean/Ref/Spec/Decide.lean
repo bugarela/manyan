@@ -236,6 +236,8 @@ def core? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
         ((o == "[A]_" || o == "<<A>>_") && core? θ O R a && (core? θ O R b || builtinSet b)) ||
         match a with
         | .name f => o == "app" && decide (f ∈ O) && decide (f ∈ R) && core? θ O R b
+        | .bind .fcn y s body => o == "app" && !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s &&
+            core? θ O R body && !mentions? "$self" body && core? θ O R b
         | _ => false
     | _ => false
   | .bind b y s body => !decide (y ∈ reserved) && !decide (y ∈ R) &&
@@ -298,9 +300,12 @@ def setE? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
       if opArgLike O a then (match a with | .lambda _ b => core? θ O R b | _ => true) else core? θ O R a) ||
     match args with
     | [a] => (o == "SUBSET" || o == "Seq" || o == "'") && setE? θ O R a ||
-        o == "UNION" && match a with
+        o == "UNION" && (match a with
           | .bind .map y s b => !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s && setE? θ O R b
           | .op "{}" bs => bs.attach.all fun ⟨b, _⟩ => setE? θ O R b
+          | _ => false) ||
+        o == "DOMAIN" && match a with
+          | .bind .fcn y s b => !decide (y ∈ reserved) && !decide (y ∈ R) && setE? θ O R s && core? θ O R b
           | _ => false
     | [a, b] => (o == "->" && setE? θ O R a && setE? θ O R b) ||
         (decide (o ∈ ["\\cup", "\\cap", "\\"]) && setE? θ O R a && setE? θ O R b)
@@ -390,6 +395,11 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
                 simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
                 obtain ⟨⟨⟨rfl, hfO⟩, hf⟩, hb⟩ := h
                 exact .appSelf hfO hf (ihc O R b (by simp at hn; omega) hb)
+              · rename_i y s' body'
+                simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', decide_eq_false_iff_not] at h
+                obtain ⟨⟨⟨⟨⟨⟨rfl, hy⟩, hyR⟩, hs⟩, hb'⟩, hm⟩, hb⟩ := h
+                exact .appMap hy hyR (ihs O R s' (by simp at hn; omega) hs) (ihc O R body' (by simp at hn; omega) hb')
+                  (fun h' => by rw [mentions?_complete h'] at hm; cases hm) (ihc O R b (by simp at hn; omega) hb)
               · cases h
           · cases h
       | bind b y s body =>
@@ -520,7 +530,7 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
       · split at h
         · rename_i a
           simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          rcases h with ⟨(ho | ho) | ho, ha⟩ | ⟨rfl, h⟩
+          rcases h with (⟨(ho | ho) | ho, ha⟩ | ⟨rfl, h⟩) | ⟨rfl, h⟩
           · subst ho; exact .subset (ihs O R a (by simp at hn; omega) ha)
           · subst ho; exact .seq (ihs O R a (by simp at hn; omega) ha)
           · subst ho; exact .prime (ihs O R a (by simp at hn; omega) ha)
@@ -532,6 +542,12 @@ theorem fragment?_sound_n : ∀ n, (∀ O R (e : Expr), sizeOf e < n → core? �
             · rename_i bs
               simp only [List.all_eq_true, List.mem_attach, true_implies, Subtype.forall] at h
               exact .unionEnum fun b hm => ihs O R b (by have := List.sizeOf_lt_of_mem hm; simp at hn; omega) (h b hm)
+            · cases h
+          · split at h
+            · rename_i y s b
+              simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
+              obtain ⟨⟨⟨h1, h2⟩, hs⟩, hb⟩ := h
+              exact .domMap h1 h2 (ihs O R s (by simp at hn; omega) hs) (hc O R b (by simp at hn; omega) hb)
             · cases h
         · rename_i a b
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
