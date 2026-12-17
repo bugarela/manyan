@@ -17620,10 +17620,16 @@ static void *region(const char *name, size_t bytes, int share) {
 }
 
 /* The run's files and directory, gone as the check ends. */
-static void leave_run(void) {
+static char *checkpoint_path, *checkpoint_tmp;
+
+/* The run's files removed, but the last checkpoint of a check that failed
+   (out of memory, a checkpoint not written), to go on from. */
+static void leave_run(int failed) {
     while (nrun_files) {
         char *path = run_files[--nrun_files];
-        unlink(path);
+        if (failed && checkpoint_path && !strcmp(path, checkpoint_path) && !access(path, F_OK))
+            fprintf(stderr, "manyan: -recover %s goes on from the last checkpoint\n", run_path);
+        else unlink(path);
         xfree(path);
     }
     xfree(run_files);
@@ -17726,6 +17732,7 @@ static void fp_insert(int idx) {
    their fingerprints, as TLC rebuilds its from its trace file. */
 static int queue_only, gone_states;
 static size_t gone_low, gone_high;   /* the store's bytes let go: to gone_low, and of the workers' half to gone_high */
+static int recovered_states;   /* a checkpoint's, its workers' half after the search's: in no order */
 
 static Value **decode_state(int idx) {
     Value **st = NEWN(Value *, nvars);
@@ -28859,8 +28866,6 @@ static FILE *checkpoint_open(const char *path, int writing, int gzip) {
 /* An offset in region r as the checkpoint has it, the workers' half after the search's. */
 static uint64_t checkpoint_off(const Buf *r, size_t off) { return nworkers > 1 && off >= r->cap ? off - r->cap + r->n : off; }
 
-static char *checkpoint_path, *checkpoint_tmp;
-
 static void checkpoint_write(int next) {
     if (!checkpoint_path) checkpoint_path = run_file(checkpoint_gzip ? "checkpoint.gz" : "checkpoint"), checkpoint_tmp = run_file("checkpoint.tmp");
     char *path = checkpoint_path, *tmp = checkpoint_tmp;
@@ -28905,7 +28910,7 @@ static void checkpoint_write(int next) {
    still to expand of its two halves, a megabyte or more at a time. */
 static void let_go(int next) {
     if (!queue_only || next <= gone_states) return;
-    size_t low = nworkers <= 1 && next < nstates ? state_off(next) : store.n, high = nworkers > 1 ? atomic_load(&control->encoded) : 0;
+    size_t low = nworkers > 1 || next >= nstates ? store.n : next < recovered_states ? gone_low : state_off(next), high = nworkers > 1 ? atomic_load(&control->encoded) : 0;
     for (int s = next; nworkers > 1 && s < nstates; s++) {   /* the workers' are in no order */
         size_t off = state_off(s);
         if (off < store.cap) low = off < low ? off : low;
@@ -29015,7 +29020,7 @@ static int recover(void) {
     xfree(path);
     live_clean = h.live_clean, live_watched = h.live_watched;
     max_depth = h.max_depth, generated = h.generated, initials = h.initials, growth = h.growth, rng = h.rng, rng_aril = h.rng_aril;
-    gone_states = h.gone_states;
+    gone_states = h.gone_states, recovered_states = nstates;
     printf("Recovery completed. %d states examined. %d states on queue.\n", nstates, nstates - h.expanded);
     fflush(stdout);
     return h.expanded;
@@ -43755,7 +43760,7 @@ static void reset_check(void) {
     Z(cdot_from); Z(cdot_emit); Z(enabled_out); Z(enabled_seen); Z(actions); Z(nactions); Z(index_hash);
     Z(memos); Z(nmemos); Z(capmemos); Z(vmemos); Z(vmemo_arena); Z(unfingerprintable); Z(decoded_ids); Z(ndecoded_ids);
     Z(decoding_ids); Z(states); Z(level_at); Z(nlevels); Z(caplevels); Z(state_edges); Z(capedges);
-    Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
+    Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
     Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits);
@@ -44659,7 +44664,7 @@ int manyan_check(const ManyanOptions *o) {
     }
     quit = NULL;
     if (te_write) te_generate();
-    leave_run();
+    leave_run(status == MANYAN_ERROR);
     tool_message(2186, "Finished in %lldms at (%s)\n", (long long)run_ms(), now_text());
     fflush(stdout);
     return status;
