@@ -27325,6 +27325,7 @@ static Claim *claims;
 static char **results;   /* each worker's region */
 static int (*to_worker)[2], (*from_worker)[2];
 static pid_t *worker_pids;
+static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches; 0 in a worker */
 static int workers_running, forked_fp_gen;
 static double growth = 1;      /* successors per state expanded, on the last level: at most its new states */
 static size_t max_claims, results_size;
@@ -27506,12 +27507,19 @@ static void settle(Claim *c) {
     atomic_store(&c->owner, owner(ok ? SETTLED : FAILED));
 }
 
+/* A worker that died, killed or out of memory, ends the search as one that
+   stops, where it would wait for it forever; in a worker, nothing. */
+static void workers_alive(void) {
+    for (int i = 0; i < nforked; i++)
+        if (waitpid(worker_pids[i], NULL, WNOHANG)) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
+}
+
 /* Settles claim c if the state being expanded is earlier than its owner. */
 static void own(Claim *c) {
     uint64_t o = atomic_load(&c->owner);
     for (;;) {
         if (o >> 2 >= owner(CLAIMED) >> 2) return;   /* an earlier state's, or this one's */
-        if ((o & 3) == WRITING) o = atomic_load(&c->owner);
+        if ((o & 3) == WRITING) workers_alive(), o = atomic_load(&c->owner);
         else if (atomic_compare_exchange_weak(&c->owner, &o, owner(CLAIMED))) break;
     }
     settle(c);
@@ -27556,7 +27564,7 @@ static int worker_emit(void) {
             for (int i = 0; made && coverage >= 0 && !gen_init && i < nvars; i++) cov_hll_add(cov_hll + 1024 * i, tlc_fp(succ[i]));
             if (made || nsymmetry || view_expr) own(c);
             int st;   /* coverage counts a step to a state the search expands as its own once, by the search */
-            while (coverage >= 0 && ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING)) sched_yield();
+            while (coverage >= 0 && ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING)) sched_yield(), workers_alive();
             if (coverage >= 0 && st == FAILED) { w_clean = 0; return 1; }
             f.seen = CLAIM - (int)(c - claims);
         }
@@ -27762,7 +27770,6 @@ static _Noreturn void worker_main(int id) {
     _exit(0);
 }
 
-static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches */
 static int forked_jit;   /* jit_loads when they were forked: they run the code loaded before */
 
 static void start_workers(int n) {
@@ -27775,6 +27782,7 @@ static void start_workers(int n) {
         pid_t pid = fork();
         if (pid < 0) { fputs("manyan: cannot start workers\n", stderr); stop(MANYAN_ERROR); }
         if (pid == 0) {
+            nforked = 0;
             for (int j = 0; j < i; j++) { close(to_worker[j][1]); close(from_worker[j][0]); }
             close(to_worker[i][1]);
             close(from_worker[i][0]);
@@ -27804,7 +27812,7 @@ static int mergeable(const Found *f, int nfound) {
         if (f[k].seen > CLAIM) continue;
         Claim *c = &claims[CLAIM - f[k].seen];
         int st;
-        while ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING) sched_yield();
+        while ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING) sched_yield(), workers_alive();
         if (st != SETTLED) return 0;
     }
     return 1;
@@ -27876,6 +27884,7 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
     atomic_store(&control->next, 0);
     for (int b = 0; b < control->nbatches; b++) atomic_store(&batches[b].done, 0);
     fflush(stdout);
+    workers_alive();   /* a dead one's pipe would end the search by SIGPIPE */
     for (int i = 0; i < nforked; i++)
         if (write(to_worker[i][1], "x", 1) != 1) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
     w_id = nworkers - 1;
@@ -27926,7 +27935,7 @@ static int steal_batch(void) {
 static int merge_level(int lo, int hi) {
     for (int b = 0; b < control->nbatches; b++) {
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
         progress();
         /* A batch given back has no results: the search expands it. */
         const char *p = batches[b].worker < 0 ? NULL : results[batches[b].worker] + batches[b].off;
@@ -27962,7 +27971,7 @@ static int merge_init(int lo, int hi) {
     int per = control->per;
     for (int b = 0; b < control->nbatches; b++) {
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
         int first = lo + b * per, end = first + per < hi ? first + per : hi;
         if (batches[b].worker < 0) return first;
         const char *p = results[batches[b].worker] + batches[b].off;
@@ -27982,7 +27991,7 @@ static int merge_init(int lo, int hi) {
 static int merge_atoms(void) {
     for (int b = 0; b < control->nbatches; b++)
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
     return 0;
 }
 

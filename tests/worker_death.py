@@ -1,0 +1,85 @@
+"""A worker that dies ends the check: the search reports it and exits, as
+for one that stops, instead of waiting for it forever.
+
+usage: worker_death.py MANYAN
+
+Each case checks a model with workers and kills one of them with SIGKILL,
+as the system does out of memory, a few seconds in: while it expands a
+batch, or while it waits on its pipe as the search expands small levels
+alone. The check must print "a worker stopped" and exit 255 within a
+minute, with no worker left.
+"""
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+CASES = {   # a model, and the seconds before a worker is killed
+    # levels of 30000 states, each state slow: the workers are busy
+    "busy": ("""---- MODULE D ----
+EXTENDS Naturals
+VARIABLE x, y
+Init == x \\in 1..30000 /\\ y = 0
+Next == y < 40 /\\ y' = y + 1 /\\ x' = x /\\ \\A i \\in 1..2000 : i * x # 0
+====
+""", 3),
+    # levels of 30000 states, then of one slow state (the search's alone, the
+    # workers waiting), then of 30000 again
+    "idle": ("""---- MODULE D ----
+EXTENDS Naturals
+VARIABLE x, y
+Init == x \\in 1..30000 /\\ y = 0
+Next == /\\ y < 30 /\\ y' = y + 1
+        /\\ x' \\in IF y = 5 THEN {0} ELSE IF y = 12 THEN 1..30000 ELSE {x}
+        /\\ IF x = 0 THEN \\A i \\in 1..1500000 : i # 0 ELSE \\A i \\in 1..300 : i * x # 0
+====
+""", 5),
+}
+
+
+def children(pid):
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
+    return [int(p) for p in out.split()]
+
+
+def case(engine, model, after):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "D.tla").write_text(model)
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        p = subprocess.Popen(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+        time.sleep(after)
+        kids = children(p.pid)
+        if not kids:
+            p.kill()
+            p.communicate()
+            return "no workers"
+        os.kill(kids[0], signal.SIGKILL)
+        try:
+            _, err = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            return "still running a minute after"
+        left = children(p.pid)
+        if p.returncode != 255 or "a worker stopped" not in err or left:
+            return f"exit {p.returncode}, {err.strip()!r}, workers left {left}"
+        return None
+
+
+def main():
+    engine = [str(Path(sys.argv[1]).resolve())]
+    passed = 0
+    for name, (model, after) in CASES.items():
+        failed = case(engine, model, after)
+        passed += failed is None
+        if failed:
+            print(f"FAIL {name}: {failed}")
+    print(f"worker death {passed:>16}/{len(CASES)}")
+    sys.exit(passed != len(CASES))
+
+
+main()
