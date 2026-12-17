@@ -27843,6 +27843,7 @@ static void merge_found(int parent, const Found *f, int nfound) {
         if (found <= CLAIM) {
             /* New this level: merged already, or added by the search itself. */
             Claim *c = &claims[CLAIM - found];
+            if (c->merged <= 0 && npicked_explored && picked_seen(c->key)) continue;   /* the search marked it explored meanwhile */
             if ((found = c->merged - 1) < 0 && (found = fp_find(c->key)) < 0) {
                 int depth = parent < 0 ? 1 : state_depth(parent) + 1;
                 found = add_record(c->loc, c->key, parent, f[k].action, depth);
@@ -28320,7 +28321,7 @@ static int dist_merge(int first, int end, const Buf *r) {
             uint32_t len = dist_get32(&p);
             const char *bytes = p;
             p += len;
-            if (fp_find(fp) >= 0) continue;   /* an earlier batch's */
+            if (fp_find(fp) >= 0 || (npicked_explored && picked_seen(fp))) continue;   /* an earlier batch's, or seen as PickSuccessor marked it */
             dist_verify(bytes, fp, depth);
             add_record(store_put(bytes, len), fp, idx, action, depth);
             if (depth > max_depth) max_depth = depth;

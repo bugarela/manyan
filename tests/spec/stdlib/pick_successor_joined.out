@@ -1,0 +1,6 @@
+Finished computing initial states: 300 distinct states generated.
+Extend behavior of length 1 with a "Next" step [<Action line 7, col 12 to line 7, col 50 of module pick_successor_joined>]? (Yes/no/explored/states/diff):
+Model checking completed. No error has been found.
+302 states generated, 301 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 1.
+exit 0
