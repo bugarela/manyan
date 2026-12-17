@@ -253,8 +253,8 @@ def prelude : List (_root_.String × List _root_.String × Expr) := [
   ("Tail", ["s"], .case [(.op "#" [.name "s", .op "<<>>" []],
     .bind .fcn "i" (.op ".." [.int 1, .op "-" [.op "Len" [.name "s"], .int 1]])
       (.op "app" [.name "s", .op "+" [.name "i", .int 1]]))] none),
-  ("SubSeq", ["s", "m", "n"], .bind .fcn "i" (.op ".." [.int 1, .op "-" [.op "+" [.int 1, .name "n"], .name "m"]])
-    (.op "app" [.name "s", .op "-" [.op "+" [.name "i", .name "m"], .int 1]])),
+  ("SubSeq", ["s", "m", "n"], .bind .fcn "i" (.op ".." [.int 1, .op "+" [.int 1, .op "-" [.name "n", .name "m"]]])
+    (.op "app" [.name "s", .op "+" [.name "i", .op "-" [.name "m", .int 1]]])),
   ("SelectSeq", ["s", "Test"], .letIn "F" []
     (.bind .recfcn "i" (.op ".." [.int 0, .op "Len" [.name "s"]]) (.letIn "F" [] (.name "$self")
       (.op "IF" [.op "=" [.name "i", .int 0], .op "<<>>" [],

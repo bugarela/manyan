@@ -23,8 +23,8 @@ def tail (M : Model U) (A : U) : U :=
 
 /-- `SubSeq(s, m, n)`, as Sequences defines it. -/
 def subseq (M : Model U) (S A B : U) : U :=
-  M.Fcn (M.intvl (M.ofInt 1) (M.subint (M.addint (M.ofInt 1) B) A))
-    fun k => M.fapply S (M.subint (M.addint k A) (M.ofInt 1))
+  M.Fcn (M.intvl (M.ofInt 1) (M.addint (M.ofInt 1) (M.subint B A)))
+    fun k => M.fapply S (M.addint k (M.subint A (M.ofInt 1)))
 
 /-- `i + 1` to the `i`-th element of `l`. -/
 def seqGraph (M : Model U) (l : List U) : List (U × U) :=
@@ -314,12 +314,12 @@ theorem subseq_seqOf {S : U} {m n : _root_.Int} {l : List U} (hl : l.length = (1
     (f : ∀ i (hi : i < l.length), M.fapply S (M.ofInt (i + m)) = l[i]) :
     M.subseq S (M.ofInt m) (M.ofInt n) = M.seqOf l := by
   unfold subseq seqOf
-  have hd : M.intvl (M.ofInt 1) (M.ofInt (1 + n - m)) = M.intvl M.one (M.ofInt l.length) :=
+  have hd : M.intvl (M.ofInt 1) (M.ofInt (1 + (n - m))) = M.intvl M.one (M.ofInt l.length) :=
     ext h fun z => by rw [one_eq h, holds_mem_intvl h, holds_mem_intvl h]; exact exists_congr fun r => and_congr_right fun _ => by omega
-  rw [addint_ofInt h, subint_ofInt h, hd]
+  rw [subint_ofInt h, addint_ofInt h, hd]
   apply Fcn_congr h
   intro k hk
   obtain ⟨i, hi, rfl⟩ := (holds_mem_seqDom h).1 hk
-  rw [addint_ofInt h, subint_ofInt h, lookup_seq h hi, show ((i : _root_.Int) + 1 + m - 1) = i + m by omega, f i hi]
+  rw [subint_ofInt h, addint_ofInt h, lookup_seq h hi, show ((i : _root_.Int) + 1 + (m - 1)) = i + m by omega, f i hi]
 
 end Ref.Spec.Model

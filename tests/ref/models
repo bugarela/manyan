@@ -134,3 +134,10 @@ BookTaut
 EnabledAny
 EnabledAny U
 TwoBox
+SsExtendsNotFirst
+SsLocalConstant
+SsLocalExtends
+SsStringEscape
+SsSubmoduleTwice
+SsPrecConflict
+ProofSteps

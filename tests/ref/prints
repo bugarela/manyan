@@ -30,3 +30,16 @@ SUBSET S \cup T
 SUBSET (S \cup T)
 DOMAIN f \cup g
 CASE (\E x \in {1} : x = 1) -> 2 [] OTHER -> 3
+a + b % c
+a = b = c
+a => b => c
+P \/ Q /\ R
+A \cup B \cap C
+a \div b * c
+a .. b .. c
+a ^ b ^ c
+a + b - c
+(a + b) - c
+a - b - c
+a @@ b @@ c
+S \X T \subseteq A

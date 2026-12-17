@@ -105,8 +105,12 @@ where
     | [] => none
   str : List Char → List Char → Nat → Nat → Array Token → Except String (Array Token)
   | '"' :: cs, acc, col, start, out => go cs (col + 1) (push out (.str (String.ofList acc.reverse)) start)
-  | '\\' :: e :: cs, acc, col, start, out =>
-    let d := match e with | 'n' => '\n' | 't' => '\t' | 'r' => '\r' | c => c
+  | '\\' :: e :: cs, acc, col, start, out => do
+    -- the only escapes (Specifying Systems 16.1.10)
+    let d ← match e with
+      | 'n' => pure '\n' | 't' => pure '\t' | 'r' => pure '\r' | 'f' => pure '\x0c'
+      | '"' => pure '"' | '\\' => pure '\\'
+      | c => throw s!"\\{c} in a string, which is none of \\\" \\\\ \\t \\n \\f \\r"
     str cs (d :: acc) (col + 2) start out
   | c :: cs, acc, col, start, out => str cs (c :: acc) (col + 1) start out
   | [], _, _, _, _ => throw "a string without its closing quote"
@@ -118,23 +122,51 @@ where
   | _ :: cs, n, col, out => comment cs n (col + 1) out
   | [], _, _, _ => throw "a comment without its closing *)"
 
-/-- Infix operators and their precedence; all associate to the left. -/
-def infixes : List (String × Nat) :=
-  [("=>", 1), ("<=>", 2), ("~>", 2), ("/\\", 3), ("\\/", 3),
-   ("=", 5), ("#", 5), ("<", 5), (">", 5), ("<=", 5), (">=", 5),
-   ("\\in", 5), ("\\notin", 5), ("\\subseteq", 5), ("\\subset", 5), ("\\supseteq", 5), ("\\supset", 5),
-   ("@@", 6), (":>", 7), ("\\cup", 8), ("\\cap", 8), ("\\", 8), ("..", 9),
-   ("+", 10), ("-", 10), ("%", 10), ("\\X", 10), ("*", 13), ("\\div", 13), ("\\o", 13), ("^", 14),
-   -- operators a module may define, at TLA⁺'s precedence
-   (":=", 5), ("::=", 5), ("\\prec", 5), ("\\succ", 5), ("\\preceq", 5), ("\\succeq", 5), ("\\sim", 5),
-   ("\\simeq", 5), ("\\approx", 5), ("\\cong", 5), ("\\asymp", 5), ("\\doteq", 5), ("\\propto", 5),
-   ("\\sqsubseteq", 5), ("\\sqsupseteq", 5), ("\\sqsubset", 5), ("\\sqsupset", 5), ("\\ll", 5), ("\\gg", 5),
-   ("<:", 7), ("$$", 9), ("??", 9), ("##", 9), ("\\sqcup", 9), ("\\sqcap", 9), ("\\uplus", 9), ("\\wr", 9),
-   ("++", 10), ("%%", 10), ("||", 10), ("\\oplus", 10), ("\\ominus", 11),
-   ("**", 13), ("//", 13), ("&&", 13), ("\\otimes", 13), ("\\oslash", 13),
-   ("\\odot", 13), ("\\star", 13), ("\\bullet", 13), ("\\bigcirc", 13), ("\\cdot", 5), ("^^", 14),
-   ("-+->", 2), ("-|", 5), ("|-", 5), ("|=", 5), ("=|", 5), ("...", 9), ("!!", 9), ("$", 9), ("|", 10),
-   ("--", 11), ("/", 13), ("&", 13)]
+/-- Infix operators, each with its precedence range and whether it
+associates to the left (*Specifying Systems* Table 6): two whose ranges
+overlap are not written next to each other without parentheses, unless
+they are one operator that associates. -/
+def infixRanges : List (String × Nat × Nat × Bool) :=
+  [("=>", 1, 1, false), ("<=>", 2, 2, false), ("~>", 2, 2, false), ("-+->", 2, 2, false),
+   ("/\\", 3, 3, true), ("\\/", 3, 3, true),
+   ("=", 5, 5, false), ("#", 5, 5, false), ("<", 5, 5, false), (">", 5, 5, false), ("<=", 5, 5, false),
+   (">=", 5, 5, false), ("\\in", 5, 5, false), ("\\notin", 5, 5, false), ("\\subseteq", 5, 5, false),
+   ("\\subset", 5, 5, false), ("\\supseteq", 5, 5, false), ("\\supset", 5, 5, false),
+   (":=", 5, 5, false), ("::=", 5, 5, false), ("\\prec", 5, 5, false), ("\\succ", 5, 5, false),
+   ("\\preceq", 5, 5, false), ("\\succeq", 5, 5, false), ("\\sim", 5, 5, false), ("\\simeq", 5, 5, false),
+   ("\\approx", 5, 5, false), ("\\cong", 5, 5, false), ("\\asymp", 5, 5, false), ("\\doteq", 5, 5, false),
+   ("\\propto", 5, 5, false), ("\\sqsubseteq", 5, 5, false), ("\\sqsupseteq", 5, 5, false),
+   ("\\sqsubset", 5, 5, false), ("\\sqsupset", 5, 5, false), ("\\ll", 5, 5, false), ("\\gg", 5, 5, false),
+   ("-|", 5, 5, false), ("|-", 5, 5, false), ("|=", 5, 5, false), ("=|", 5, 5, false), ("\\cdot", 5, 14, true),
+   ("@@", 6, 6, true), (":>", 7, 7, false), ("<:", 7, 7, false),
+   ("\\cup", 8, 8, true), ("\\cap", 8, 8, true), ("\\", 8, 8, false),
+   ("..", 9, 9, false), ("...", 9, 9, false), ("!!", 9, 13, false), ("##", 9, 13, true), ("$", 9, 13, true),
+   ("$$", 9, 13, true), ("??", 9, 13, true), ("\\sqcap", 9, 13, true), ("\\sqcup", 9, 13, true),
+   ("\\uplus", 9, 13, true), ("\\wr", 9, 14, false),
+   ("+", 10, 10, true), ("++", 10, 10, true), ("\\oplus", 10, 10, true), ("%", 10, 11, false),
+   ("%%", 10, 11, true), ("|", 10, 11, true), ("||", 10, 11, true), ("\\X", 10, 13, true),
+   ("-", 11, 11, true), ("--", 11, 11, true), ("\\ominus", 11, 11, true),
+   ("*", 13, 13, true), ("**", 13, 13, true), ("/", 13, 13, false), ("//", 13, 13, false),
+   ("\\div", 13, 13, false), ("\\o", 13, 13, true), ("&", 13, 13, true), ("&&", 13, 13, true),
+   ("\\otimes", 13, 13, true), ("\\oslash", 13, 13, false), ("\\odot", 13, 13, true),
+   ("\\star", 13, 13, true), ("\\bullet", 13, 13, true), ("\\bigcirc", 13, 13, true),
+   ("^", 14, 14, false), ("^^", 14, 14, false)]
+
+/-- Infix operators and the bottom of their precedence range, which
+orders two whose ranges do not overlap. -/
+def infixes : List (String × Nat) := infixRanges.map fun (o, lo, _) => (o, lo)
+
+/-- The top of `o`'s precedence range, and whether it associates. -/
+def infixTop (o : String) : Nat × Bool :=
+  match infixRanges.lookup o with
+  | some (_, hi, a) => (hi, a)
+  | none => (0, false)
+
+/-- Whether `a o b o' c` needs parentheses to say which applies first. -/
+def conflicts (o o' : String) : Bool :=
+  match infixRanges.lookup o, infixRanges.lookup o' with
+  | some (l, h, a), some (l', h', _) => l ≤ h' && l' ≤ h && !(o == o' && a)
+  | _, _ => false
 
 /-- `name(params) == INSTANCE module WITH x <- e, ...`, `name` empty for
 an unnamed one. -/
@@ -474,9 +506,10 @@ def subName : String → Expr
   | x => .name x
 
 mutual
-partial def expr (min : Nat := 0) : P Expr := do
+partial def expr (min : Nat := 0) (left : Option String := none) : P Expr := do
   let mut lhs ← primary
   let mut product := false   -- lhs is a \X this loop made, not (A \X B)
+  let mut left := left       -- the infix operator just before lhs's last operand
   repeat
     let found := match ← peek with
       | .sym o => (infixes.lookup o).map (o, ·)
@@ -484,8 +517,13 @@ partial def expr (min : Nat := 0) : P Expr := do
     let some (o, prec) := found | break
     if prec < min then break
     if o == "-" && (← peek 1) == .sym "." then break   -- -. a == e, a definition after this one
+    -- a proof's step, <1>2 or <*>, after a theorem's statement: no expression has < then >
+    if o == "<" && (← peek 2) == .sym ">" && ((← peek 1) matches .num _ || (← peek 1) == .sym "*" || (← peek 1) == .sym "+") then break
+    if let some l := left then
+      if conflicts l o then throw s!"{l} and {o} without parentheses, whose precedence ranges overlap"
     let _ ← next
-    let rhs ← expr (prec + 1)
+    let rhs ← expr (prec + 1) o
+    left := some o
     lhs := match o, lhs, product with
       | "\\X", .op "\\X" fs, true => .op "\\X" (fs ++ [rhs])  -- A \X B \X C has three factors
       | _, _, _ => .op o [lhs, rhs]
@@ -1010,12 +1048,18 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
   let mut assumed : List (Nat × Expr) := []   -- each assumption, after how many definitions
   let mut inner := []
   let mut scope := scope
+  let mut begun := false   -- a unit read: EXTENDS is no longer first (17.5.1)
   repeat
-    match ← peek with
+    let t ← peek
+    if t == .id "EXTENDS" && begun then throw s!"EXTENDS in {m.name} after its first statement"
+    begun := begun || !(t == .id "EXTENDS" || t == .sym "----" && (← peek 1) != .id "MODULE")
+    match t with
     | .sym "====" | .sym "end" => break
     | .sym "----" =>
       if (← peek 1) == .id "MODULE" then
         let (n, ns) ← moduleP scope (m.name ++ "/")
+        let short := (n.name.splitOn "/").getLast!
+        if inner.any (·.name == n.name) then throw s!"two modules {short} in {m.name}"
         modify fun s => { s with module := m.name }
         if ← isSym "====" then let _ ← next
         -- it, and those inside it, have what this module has before it
@@ -1071,6 +1115,9 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         let _ ← next
     | .id "LOCAL" =>
       let _ ← next
+      if let .id k ← peek then   -- only a definition or instance is LOCAL (11.1.1)
+        if ["CONSTANT", "CONSTANTS", "VARIABLE", "VARIABLES", "EXTENDS"].contains k then
+          throw s!"LOCAL {k}: only a definition or an instance is local"
       if ← isId "INSTANCE" then   -- seen in this module only
         m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true, after := m.defs.length }] }
       -- as SANY: an operator a RECURSIVE that is not LOCAL declares is not LOCAL

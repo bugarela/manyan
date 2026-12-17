@@ -483,3 +483,18 @@ property P proved as written
 TwoBox
 invariant Inv proved as written
 deadlock proved as written
+SsExtendsNotFirst
+error: EXTENDS in SsExtendsNotFirst after its first statement
+SsLocalConstant
+error: LOCAL CONSTANT: only a definition or an instance is local
+SsLocalExtends
+error: LOCAL EXTENDS: only a definition or an instance is local
+SsStringEscape
+error: \q in a string, which is none of \" \\ \t \n \f \r
+SsSubmoduleTwice
+error: two modules S in SsSubmoduleTwice
+SsPrecConflict
+error: % and % without parentheses, whose precedence ranges overlap
+ProofSteps
+invariant Inv proved as written
+deadlock proved as written

@@ -218,8 +218,11 @@ partial def op (o : String) (args : List Expr) : Option Shown := do
     if let some p := infixes.lookup o then do
       let x ← show_ a
       let y ← show_ b
-      let x : Shown := if x.top < p || x.absorb ≤ p then { s := x.paren } else x
-      let y : Shown := if y.top ≤ p then { s := y.paren } else y
+      -- an operand bare where its operator's range is above all of o's, or it is o and o associates
+      let (hi, assoc) := infixTop o
+      let same := assoc && match a with | .op o' [_, _] => o' == o | _ => false
+      let x : Shown := if (x.top ≤ hi && !same) || x.absorb ≤ p then { s := x.paren } else x
+      let y : Shown := if y.top ≤ hi then { s := y.paren } else y
       pure { s := s!"{x.s} {o} {y.s}", top := p, absorb := y.absorb }
     else pure { s := ← call o [← items [a, b]] }
   | o, args => pure { s := ← call o [← items args] }

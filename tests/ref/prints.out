@@ -30,3 +30,16 @@ SUBSET S \cup T
 SUBSET S \cup T
 DOMAIN f \cup g
 CASE (\E x \in {1} : x = 1) -> 2 [] OTHER -> 3
+error: + and % without parentheses, whose precedence ranges overlap
+error: = and = without parentheses, whose precedence ranges overlap
+error: => and => without parentheses, whose precedence ranges overlap
+error: \/ and /\ without parentheses, whose precedence ranges overlap
+error: \cup and \cap without parentheses, whose precedence ranges overlap
+error: \div and * without parentheses, whose precedence ranges overlap
+error: .. and .. without parentheses, whose precedence ranges overlap
+error: ^ and ^ without parentheses, whose precedence ranges overlap
+a + b - c
+(a + b) - c
+a - b - c
+a @@ b @@ c
+S \X T \subseteq A
