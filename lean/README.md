@@ -904,9 +904,13 @@ it is unspecified. So each call manyan-sem evaluates is one that finite
 expansion fixes, and the theorems need no more of it: of each operator
 that agrees with what fewer expansions fix, the body has the value manyan-sem
 found, so one more expansion fixes it (`staged_call`, through scopes
-`DefsRep` gives to each depth, `Built`). A recursive operator is no
-set's, no operator's argument (`Kinds.recs`), and manyan-sem does not take one
-for a constant (`constLevel`). The states manyan-sem enumerates through one are
+`DefsRep` gives to each depth, `Built`). A recursive operator is a set
+only where its body is `Core`, `SUBSET` of `Core`, `IF` of two such, or
+a call of one (`FinSet`): the value manyan-sem finds, enumerated or `SUBSET` of
+one kept unevaluated, pins the set in every scope, so each expansion
+means the same (`finSet_pinned`, `staged_pinned`). It is no operator's
+argument (`Kinds.recs`), and manyan-sem does not take one for a constant
+(`constLevel`). The states manyan-sem enumerates through one are
 all the model's: where none is, the action is FALSE, so FALSE at each
 expansion and fixed so (`states_none`). Open: of
 `R(n) == {x \in Nat : x = n \/ x \in R(n + 1)}`, no finite expansion

@@ -132,3 +132,4 @@ FwdSelf
 TupleBinders
 RecursiveGen
 RecursiveUnfixed
+RecursiveSubset

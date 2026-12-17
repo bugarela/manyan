@@ -443,14 +443,15 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
     (hn : (defs.map (·.1)).Nodup) {S Rs : List _root_.String}
     (hr : ∀ q ∈ defs, q.1 ∉ reserved ∧ ∀ p ∈ q.2.1, p ∉ reserved ∧ p ∉ Rs) (hRs : ∀ x ∈ Rs, x ∈ defs.map (·.1))
     (hc : ∀ q ∈ defs, ((Core θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∨
-      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2) ∧
+      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∧
+        (θ.recs q.1 = true → FinSet θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)) ∧
       (∀ p ∈ opsIn q.2.1 (θ q.1), ∀ j, kindAt θ p j = false) ∧ q.1 ∉ Rs) ∨
       (q.2.1 = [] ∧ q.1 ∈ S ∧ SetE θ (opsOf defs S) Rs q.2.2 ∧ q.1 ∉ Rs) ∨
       (q.2.1 = [] ∧ q.1 ∈ S ∧ q.1 ∈ Rs ∧ ∃ y a b, q.2.2 = natRec q.1 y a b ∧ NatRecOk θ (opsOf defs S) Rs q.1 y a b) ∨
       (q.1 ∈ Rs ∧ (q.2.1 = [] → q.1 ∉ S)))
     (hm : ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧
       (q.2.1 = [] → ¬ Mentions q.1 q.2.2))
-    (hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.sets q.1 = false ∧ θ.recs q.1 = true) :
+    (hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.recs q.1 = true) :
     ∀ N {Δ'}, Built M N (M.constScope ι Γ ++ M.preludeScope) defs Δ' →
       DefsRep M ι θ (constEnv Γ ++ defsEnv defs) N Δ' (opsOf defs S) Rs := by
   intro N
@@ -545,9 +546,9 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
     rw [hl, hent0 rfl, meaningOf]; simp only [List.isEmpty_nil, ↓reduceIte, den_agree _ (agree rfl)]
   · have hne : ps.isEmpty = false := by cases ps; exact absurd rfl hps; rfl
     replace cd : OpBody θ x' (opsIn ps (θ x') ++ opsOf defs S) Rs d :=
-      cd.elim .of_core fun ⟨_, hs, c⟩ => by unfold OpBody; simpa [hs] using c
+      cd.elim .of_core fun ⟨_, hs, c, cf⟩ => by unfold OpBody; simp only [hs, ↓reduceIte]; exact ⟨c, cf⟩
     obtain ⟨G, rfl, hG⟩ : ∃ G, e = .op G ∧ ((∀ as, G as = M.den (M.bindParams ps as ++ Δ') d) ∨
-        (θ.sets x' = false ∧ θ.recs x' = true ∧ mentions? x' d = true ∧
+        (θ.recs x' = true ∧ mentions? x' d = true ∧
           ∃ T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U,
           (∀ a, M.den (M.bindParams ps a.1 ++ Δ') d a.2 = T (fun b => G b.1 b.2) a) ∧
           (∀ a v, fixedAt T N a = some v → G a.1 a.2 = v) ∧
@@ -561,7 +562,7 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
           · exact ⟨_, by rw [meaningOf, hne]; rfl, fun a v e => (M.opOf_fixed e).1⟩
           · exact hG
         have hθ := hrec _ hq hmx
-        refine ⟨G, rfl, .inr ⟨hθ.1, hθ.2, mentions?_complete hmx, M.bodyOf ρ x' ps d,
+        refine ⟨G, rfl, .inr ⟨hθ, mentions?_complete hmx, M.bodyOf ρ x' ps d,
           fun a => by rw [← den_agree _ (agree'.append (M.bindParams ps a.1))]; rfl, hf, fun j hj G' hG' => ?_⟩⟩
         let Δ'' := M.scopeOf ((x', .op fun as m => G' (as, m)) :: ρ) post
         have hb'' : Built M j (M.constScope ι Γ ++ M.preludeScope) defs Δ'' :=
@@ -604,15 +605,16 @@ structure ModOk (θ : Kinds) (Γ : List (_root_.String × Val)) (defs : List (_r
   hr : ∀ q ∈ defs, q.1 ∉ reserved ∧ ∀ p ∈ q.2.1, p ∉ reserved ∧ p ∉ Rs
   hRs : ∀ x ∈ Rs, x ∈ defs.map (·.1)
   hc : ∀ q ∈ defs, ((Core θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∨
-      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2) ∧
+      q.2.1 ≠ [] ∧ θ.sets q.1 = true ∧ SetE θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ∧
+        (θ.recs q.1 = true → FinSet θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)) ∧
       (∀ p ∈ opsIn q.2.1 (θ q.1), ∀ j, kindAt θ p j = false) ∧ q.1 ∉ Rs) ∨
     (q.2.1 = [] ∧ q.1 ∈ S ∧ SetE θ (opsOf defs S) Rs q.2.2 ∧ q.1 ∉ Rs) ∨
     (q.2.1 = [] ∧ q.1 ∈ S ∧ q.1 ∈ Rs ∧ ∃ y a b, q.2.2 = natRec q.1 y a b ∧ NatRecOk θ (opsOf defs S) Rs q.1 y a b) ∨
     (q.1 ∈ Rs ∧ (q.2.1 = [] → q.1 ∉ S))
   hm : ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧
     (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
-  /-- An operator that applies itself is no set's and is of `θ.recs`. -/
-  hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.sets q.1 = false ∧ θ.recs q.1 = true
+  /-- An operator that applies itself is of `θ.recs`. -/
+  hrec : ∀ q ∈ defs, Mentions q.1 q.2.2 → θ.recs q.1 = true
 
 /-- The world ref makes of a module (`mkWorld_substs`). -/
 def modWorld (Γ : List (_root_.String × Val)) (defs : List (_root_.String × List _root_.String × Expr))

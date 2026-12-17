@@ -584,6 +584,50 @@ theorem core?_sound {O R : List _root_.String} {e : Expr} (h : core? θ O R e = 
 theorem setE?_sound {O R : List _root_.String} {e : Expr} (h : setE? θ O R e = true) : SetE θ O R e :=
   (fragment?_sound_n _).2 O R e (Nat.lt_succ_self _) h
 
+/-- Whether `e` is of `FinSet θ O R`. -/
+def finSet? (θ : Kinds) (O R : List _root_.String) : Expr → Bool
+  | .op o args => core? θ O R (.op o args) ||
+    (θ.sets o && θ.recs o && decide (o ∈ O) && !decide (o ∈ R) && kindsFit? θ O R o args &&
+      args.attach.all fun ⟨a, _⟩ =>
+        if opArgLike O a then (match a with | .lambda _ b => core? θ O R b | _ => true) else core? θ O R a) ||
+    match args with
+    | [a] => o == "SUBSET" && core? θ O R a
+    | [p, a, b] => o == "IF" && core? θ O R p && finSet? θ O R a && finSet? θ O R b
+    | _ => false
+  | e => core? θ O R e
+termination_by e => sizeOf e
+decreasing_by all_goals (simp_wf; omega)
+
+theorem finSet?_sound {O R : List _root_.String} : ∀ {e : Expr}, finSet? θ O R e = true → FinSet θ O R e
+  | .op o args, h => by
+    unfold finSet? at h
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, List.all_eq_true,
+      List.mem_attach, true_implies, Subtype.forall] at h
+    rcases h with (h | ⟨⟨⟨⟨⟨hs, hrc⟩, hO⟩, hoR⟩, hkf⟩, ha⟩) | h
+    · exact .core (core?_sound h)
+    · refine .call (by simpa using hO) (fun a hm hl => ?_) (fun a hm qs b e => ?_) (kindsFit?_sound hkf) hoR hs hrc
+      · have := ha a hm
+        simp only [hl, Bool.false_eq_true, ↓reduceIte] at this
+        exact core?_sound this
+      · subst e
+        have := ha _ hm
+        simp only [opArgLike, ↓reduceIte] at this
+        exact core?_sound this
+    · match hargs : args, h with
+      | [a], h =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨rfl, ha⟩ := h
+        exact .subset (core?_sound ha)
+      | [p, a, b], h =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨⟨rfl, hp⟩, ha⟩, hb⟩ := h
+        exact .ite (core?_sound hp) (finSet?_sound ha) (finSet?_sound hb)
+      | [], h | [_, _], h | _ :: _ :: _ :: _ :: _, h => simp at h
+  | .bool _, h | .int _, h | .str _, h | .name _, h | .bind .., h | .lambda .., h | .record _, h | .recordSet _, h
+  | .except .., h | .letIn .., h | .case .., h => .core (core?_sound (by unfold finSet? at h; exact h))
+termination_by e => sizeOf e
+decreasing_by all_goals (simp_wf; subst hargs; simp; omega)
+
 /-- Whether each definition mentions none made after it nor itself. -/
 def laterOk? : List (_root_.String × List _root_.String × Expr) → Bool
   | [] => true
@@ -680,7 +724,8 @@ theorem valsOk?_apart {R : List _root_.String} {ρ : Env} (h : valsOk? R ρ = tr
 def defOk? (θ : Kinds) (defs : List (_root_.String × List _root_.String × Expr))
     (S Rs : List _root_.String) (q : _root_.String × List _root_.String × Expr) : Bool :=
   ((core? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 ||
-      !q.2.1.isEmpty && θ.sets q.1 && setE? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2) &&
+      !q.2.1.isEmpty && θ.sets q.1 && setE? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2 &&
+        (!θ.recs q.1 || finSet? θ (opsIn q.2.1 (θ q.1) ++ opsOf defs S) Rs q.2.2)) &&
       (opsIn q.2.1 (θ q.1)).all (firstOrder? θ) && !decide (q.1 ∈ Rs)) ||
     (q.2.1.isEmpty && decide (q.1 ∈ S) && setE? θ (opsOf defs S) Rs q.2.2 && !decide (q.1 ∈ Rs)) ||
     (q.2.1.isEmpty && decide (q.1 ∈ S) && decide (q.1 ∈ Rs) && natRecOk? θ (opsOf defs S) Rs q.1 q.2.2) ||
@@ -697,7 +742,7 @@ def modOk? (θ : Kinds) (Γ : List (_root_.String × Val)) (defs : List (_root_.
   Rs.all (fun x => decide (x ∈ defs.map (·.1))) &&
   defs.all (defOk? θ defs S Rs) &&
   laterOk? defs &&
-  defs.all (fun q => !mentions? q.1 q.2.2 || !θ.sets q.1 && θ.recs q.1)
+  defs.all (fun q => !mentions? q.1 q.2.2 || θ.recs q.1)
 
 theorem modOk?_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (h : modOk? θ Γ defs vars S Rs = true) : ModOk θ Γ defs vars S Rs := by
@@ -709,9 +754,9 @@ theorem modOk?_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.Str
     fun q hq hx => ((hrec q hq).resolve_left (by rw [mentions?_complete hx]; decide))⟩
   rcases hc q hq with ((⟨⟨h1, hfo⟩, h2⟩ | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩) | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩) | ⟨h1, h2⟩
   · refine .inl ⟨?_, fun p hp => firstOrder?_sound (hfo p hp), h2⟩
-    rcases h1 with h1 | ⟨⟨hps, hs⟩, h1⟩
+    rcases h1 with h1 | ⟨⟨⟨hps, hs⟩, h1⟩, hf⟩
     · exact .inl (core?_sound h1)
-    · exact .inr ⟨by simpa using hps, hs, setE?_sound h1⟩
+    · exact .inr ⟨by simpa using hps, hs, setE?_sound h1, fun hrc => finSet?_sound (hf.resolve_left (by simp [hrc]))⟩
   · exact .inr (.inl ⟨h1, h2, setE?_sound h3, h4⟩)
   · exact .inr (.inr (.inl ⟨h1, h2, h3, natRecOk?_sound h4⟩))
   · exact .inr (.inr (.inr ⟨h1, fun h0 => h2.resolve_left (by simp [h0])⟩))
@@ -1214,13 +1259,15 @@ def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds 
   let ks := fixpoint params (all.foldl (· + ·.2.1.length) 1) []
   let θ : Kinds := { params := fun x => (ks.lookup x).getD [] }
   let O := opsOf defs (setsOf θ defs).1
+  let recs := fun x => defs.any fun q => q.1 == x && !q.2.1.isEmpty && mentions? x q.2.2
   let sets (Ss : List _root_.String) := (defs.filter fun
     | (x, ps@(_ :: _), d) =>
-      let θ := { θ with sets := (· ∈ Ss) }
-      !mentions? x d && !core? θ (opsIn ps (θ x) ++ O) [] d && setE? θ (opsIn ps (θ x) ++ O) [] d
+      let θ := { θ with sets := (· ∈ Ss), recs }
+      (!mentions? x d || finSet? θ (opsIn ps (θ x) ++ O) [] d) && !core? θ (opsIn ps (θ x) ++ O) [] d &&
+        setE? θ (opsIn ps (θ x) ++ O) [] d
     | _ => false).map (·.1)
   let Ss := fixpoint sets (defs.length + 1) []
-  { θ with sets := (· ∈ Ss), recs := fun x => defs.any fun q => q.1 == x && !q.2.1.isEmpty && mentions? x q.2.2 }
+  { θ with sets := (· ∈ Ss), recs }
 
 universe u in
 /-- Where `ref model` finds an assumption of a module TRUE or FALSE, of

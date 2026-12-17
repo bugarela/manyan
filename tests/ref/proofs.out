@@ -422,3 +422,8 @@ invariant Inv proved as written
 deadlock proved as written
 RecursiveUnfixed
 assumption 1 not proved: R(n + 1) is not of the fragment
+RecursiveSubset
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
