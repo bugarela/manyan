@@ -21890,6 +21890,7 @@ static int jit_known(Fast *f) {
     for (int i = 0; i < f->n; i++) if (!f->a[i] && (r != fr_case || i % 2)) return 0;   /* of a compilation given up; a CASE's OTHER has none */
     if (jit_intk(r) || jit_apply_kind(r) || r == fr_dot || r == fr_dot_slot || r == fr_kept_var) return 1;
     if (r == fr_intop) return f->i == '<' || f->i == 'l' || f->i == '>' || f->i == 'g' || f->i == '+' || f->i == '-' || f->i == '*';
+    if ((r == fr_choose || r == fr_filter) && f->e->bounds[0].tuple) return 0;   /* fast_fits leaves out what does not fit */
     return r == fr_const || r == fr_var || r == fr_slot || r == fr_and || r == fr_or || r == fr_not || r == fr_implies ||
            r == fr_equiv || r == fr_eq || r == fr_eq_atom || r == fr_if || r == fr_in || r == fr_in_const ||
            r == fr_forall || r == fr_exists || r == fr_except || r == fr_indomain || r == fr_tuple || r == fr_record ||

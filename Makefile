@@ -161,6 +161,10 @@ test-python: manyan $(LIB)
 
 # The oracle must agree with every expected output, but where a test's
 # semantics line says it is wrong (docs/standards/output.md, 2).
+# The suite with -jit, each check compiled as it starts: the same reports.
+test-jit: manyan
+	MANYAN_JIT_AFTER=0 python3 tests/spec_runner.py "./manyan -jit" --strict
+
 test-spec-oracle: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/spec_runner.py ./manyan --strict --oracle "$(TLC)"
 
