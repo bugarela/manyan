@@ -904,14 +904,17 @@ def op (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :=
         match σ.nxt with
         | some t => c.ev (.mk t none false) ρ (.op "ENABLED" [e])
         | none => undef "ENABLED primed where there is no next state"
-      else match c.w.states with
-      | some ts =>
-        -- an instance's `ENABLED` primes its own variables, which the universe has not
-        if e.marked then unknown "ENABLED of an instance over a universe" else
-        .bool <$> anyOf (ts.map fun t => c.ev (.mk σ.cur (some t) false) ρ e >>= asBool)
-      | none => match c.w.enabled with
+      else
+      -- TRUE where a state of the universe allows `A`; else as `A` allows any
+      -- state (`w.enabled`), which one outside the universe may (§16.2.3).
+      -- An instance's `ENABLED` primes its own variables, which the universe has not.
+      let any : M Val := match c.w.enabled with
         | some f => .bool <$> f σ.cur ρ e
         | none => unknown "ENABLED without a universe of states"
+      match c.w.states with
+      | some ts => if e.marked then any else do
+        if ← anyOf (ts.map fun t => c.ev (.mk σ.cur (some t) false) ρ e >>= asBool) then pure (.bool true) else any
+      | none => any
     | "[]" | "<>" => unknown "a temporal formula where a value is needed"
     | _ => strictOp
   | none, [a, v] => match o with

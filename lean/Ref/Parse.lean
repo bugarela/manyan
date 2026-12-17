@@ -64,7 +64,15 @@ where
     else if c.isAlphanum || c == '_' then
       let w := all.takeWhile fun d => d.isAlphanum || d == '_'
       let t := if w.all Char.isDigit then .num (String.ofList w).toNat! else .id (String.ofList w)
-      go (all.drop w.length) (col + w.length) (push out t col)
+      -- a decimal, 3.14 (16.1.11): a real number, which `ref` does not have
+      match all.drop w.length with
+      | '.' :: d :: _ =>
+        if w.all Char.isDigit && d.isDigit then
+          let f := (all.drop (w.length + 1)).takeWhile Char.isDigit
+          let x := String.ofList (w ++ '.' :: f)
+          go (all.drop (w.length + 1 + f.length)) (col + x.length) (push out (.id s!"the real number {x}") col)
+        else go (all.drop w.length) (col + w.length) (push out t col)
+      | _ => go (all.drop w.length) (col + w.length) (push out t col)
     else if c == '"' then str cs [] (col + 1) col out
     else if c == '-' && all.take 4 == ['-', '-', '-', '-'] then
       let n := (all.takeWhile (· == '-')).length
@@ -241,20 +249,45 @@ def letPat (p v body : Expr) : Expr :=
   | .name x => .letIn x [] v body
   | _ => body
 
-/-- A quantifier over each bound in turn; `<<x, y>> \in S` binds a tuple
+/-- Whether `v` is a tuple pattern `p` matches: of its length
+(Specifying Systems 16.1.1: `\A <<x, y>> \in S : P` is
+`\A x, y : <<x, y>> \in S => P`). Of a value no function, TLA⁺ does
+not say. -/
+def tupleOf (p v : Expr) : Expr :=
+  match p with
+  | .op "<<>>" xs => .op "=" [.op "DOMAIN" [v], .op ".." [.int 1, .int xs.length]]
+  | _ => .bool true
+
+/-- `letPat`, but of a `v` that `p` does not match, each part the value
+`CHOOSE <<x, y>> : v = <<x, y>>` has, of which TLA⁺ says nothing
+(16.1.6, 16.1.7: `{e : <<x, y>> \in S}`, `[<<x, y>> \in S |-> e]`). -/
+def letPatOpen (p v body : Expr) : Expr :=
+  match p with
+  | .op "<<>>" xs => xs.zipIdx.foldr (fun (x, i) e => match x with
+      | .name x => .letIn x [] (.op "IF" [tupleOf p v, .op "app" [v, .int (i + 1)],
+          .bind .choose "#o" (.op "{}" []) (.bool true)]) e
+      | _ => e) body
+  | _ => letPat p v body
+
+/-- A quantifier over each bound in turn; `<<x, y>> \in S` binds a pair
 of `S` and gives `x` and `y` its parts. -/
 def nest (b : Binder) (bounds : List (Expr × Expr)) (body : Expr) : Expr :=
   bounds.foldr (fun (p, s) e => match p with
     | .name x => .bind b x s e
-    | _ => .bind b "#t" s (letPat p (.name "#t") e)) body
+    | _ =>
+      let t := Expr.name "#t"
+      .bind b "#t" s (.op (if b == .all then "=>" else "/\\") [tupleOf p t, letPat p t e])) body
 
 /-- One name over the bounds' product, and the body that names their
-parts: `{e : x \in S, y \in T}` is `{e : #t \in S \X T}`. -/
-def product : List (Expr × Expr) → Expr → String × Expr × Expr
+parts: `{e : x \in S, y \in T}` is `{e : #t \in S \X T}`. Of a filter
+`{<<x, y>> \in S : P}`, the pairs of `S`; otherwise a part of a value no
+pattern matches is open (`letPatOpen`). -/
+def product (b : Binder) : List (Expr × Expr) → Expr → String × Expr × Expr
   | [(.name x, s)], body => (x, s, body)
-  | [(p, s)], body => ("#t", s, letPat p (.name "#t") body)
+  | [(p, s)], body => ("#t", s, if b == .filter then .op "/\\" [tupleOf p (.name "#t"), letPat p (.name "#t") body]
+      else letPatOpen p (.name "#t") body)
   | bounds, body => ("#t", .op "\\X" (bounds.map (·.2)),
-      bounds.zipIdx.foldr (fun ((p, _), i) e => letPat p (.op "app" [.name "#t", .int (i + 1)]) e) body)
+      bounds.zipIdx.foldr (fun ((p, _), i) e => letPatOpen p (.op "app" [.name "#t", .int (i + 1)]) e) body)
 
 /-! ### Subexpressions
 
@@ -285,7 +318,7 @@ partial def lower : Expr → Expr
   | .op "$bind" (.str k :: .op "$groups" gs :: body :: rest) =>
     let bs := (groupsOf gs).flatMap fun (ps, s) => ps.map (·, lower s)
     let body := lower body
-    let over (b : Binder) (body : Expr) := let (x, s, e) := product bs body; Expr.bind b x s e
+    let over (b : Binder) (body : Expr) := let (x, s, e) := product b bs body; Expr.bind b x s e
     match k, rest with
     | "all", _ => nest .all bs body
     | "ex", _ => nest .ex bs body

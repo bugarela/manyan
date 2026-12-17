@@ -1,0 +1,34 @@
+states 4
+init 4
+depth 1
+property T1 holds
+property T2 holds
+property T3 holds
+property T4 holds
+property T5 holds
+property T6 holds
+property T7 holds
+property T8 holds
+property T9 holds
+property T10 holds
+property T11 holds
+property T12 holds
+property T13 holds
+property T14 holds
+property T15 holds
+property T16 holds
+property T17 holds
+property T18 holds
+property T19 holds
+property T20 holds
+property T21 holds
+property T22 holds
+property T23 holds
+property N7 violated
+property N9 violated
+property N1 violated
+property N2 violated
+property N3 violated
+property N4 violated
+property N5 violated
+property N6 violated

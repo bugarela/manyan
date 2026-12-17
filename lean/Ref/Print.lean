@@ -117,7 +117,8 @@ partial def show_ : Expr → Option Shown
 /-- The names `LET y == v[j] IN ...` gives the parts of `v`, from `j` on,
 and what is left. -/
 partial def parts (v : Expr) (j : Nat) : Expr → List String × Expr
-  | e@(.letIn y [] (.op "app" [v', .int k]) rest) =>
+  | e@(.letIn y [] (.op "app" [v', .int k]) rest)
+  | e@(.letIn y [] (.op "IF" [_, .op "app" [v', .int k], _]) rest) =>   -- `letPatOpen`'s
     if v'.same v && k == j then let (ys, r) := parts v (j + 1) rest; (y :: ys, r) else ([], e)
   | e => ([], e)
 
@@ -146,9 +147,14 @@ partial def bound (many : Bool) (x : String) (s body : Expr) : Option (String ×
   if let (true, .op "\\X" fs) := (many, s) then
     if let some (ps, rest) := factors 1 fs body then
       return (", ".intercalate ps, rest)
+  -- the parser's check that `#t` is a tuple of the pattern's length (`tupleOf`)
+  let (k, body) := match body with
+    | .op "/\\" [.op "=" [.op "DOMAIN" [.name "#t"], .op ".." [.int 1, .int k]], r]
+    | .op "=>" [.op "=" [.op "DOMAIN" [.name "#t"], .op ".." [.int 1, .int k]], r] => (some k, r)
+    | b => (none, b)
   match parts (.name "#t") 1 body with
   | ([], _) => none
-  | (ys, rest) => pure (s!"{tuple ys} \\in {← set s}", rest)
+  | (ys, rest) => if k.all (· == (ys.length : Int)) then pure (s!"{tuple ys} \\in {← set s}", rest) else none
 
 partial def call (f : String) (args : List String) : Option String :=
   -- `F( +)`: `(*` would open a comment, `(+)` is `\oplus`, as `(-)`, `(/)`, `(.)`, `(\X)` are others

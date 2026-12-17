@@ -442,3 +442,44 @@ BindVar
 undefined: x, which F binds where BindVar has it already
 FwdSelf
 error: F used before it is defined
+BookTaut
+deadlock proved as written
+property T1 proved as written
+property T2 proved as written
+property T3 proved as written
+property T4 proved as written
+property T5 proved as written
+property T6 proved as written
+property T7 proved as written
+property T8 proved as written
+property T9 proved as written
+property T10 proved as written
+property T11 proved as written
+property T12 proved as written
+property T13 proved as written
+property T14 proved as written
+property T15 proved as written
+property T16 proved as written
+property T17 proved as written
+property T18 proved as written
+property T19 proved as written
+property T20 proved as written
+property T21 proved as written
+property T22 proved as written
+property T23 proved as written
+property N7 proved as written
+property N9 proved as written
+property N1 proved as written
+property N2 proved as written
+property N3 proved as written
+property N4 proved as written
+property N5 proved as written
+property N6 proved as written
+EnabledAny
+invariant E1 proved as written
+invariant E7 proved as written
+deadlock proved as written
+property P proved as written
+TwoBox
+invariant Inv proved as written
+deadlock proved as written

@@ -851,6 +851,13 @@ adds primes `e`. With `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\
 y' = 1`, `I!Try(F)` is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE),
 and the book's own `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE
 (TLC: FALSE).
+Where *Specifying Systems* gives a value TLC does not, Manyan follows
+TLC for now. `a \div b` with `b < 0` is TLC's floor, `7 \div (-2) = -4`;
+the book defines `\div` by a `CHOOSE` with no value for `b <= 0`, so
+every such quotient is one value no one knows, and `(7 \div (-2)) =
+(1 \div (-2))` is TRUE there, FALSE here. A string is a tuple of
+characters (§16.1.10), but `DOMAIN "ab"` and `"ab"[1]` fail, and so does
+`Seq({}) = {<<>>}`, comparing `Seq` of a set with an enumerated one.
 A property TLC rejects because its tableau cannot take an action ("Temporal
 formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
 ("TLC cannot handle the temporal formula") is checked when deciding its

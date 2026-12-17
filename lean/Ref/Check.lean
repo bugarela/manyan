@@ -1624,15 +1624,25 @@ def mkModel (m : Module) (cfg : Config) (univ : Option Expr) : M Model := do
     | some u => do (← asSet (← c0.ev .empty [] u)).mapM (asState m.vars)
     | none => pure []
   let w := { w with states := univ.map fun _ => states }
-  let w := if univ.isSome then w else { w with enabled := some (enabledAt (world .exec w)) }
+  -- over a universe too: ENABLED A FALSE of its states need not be of every state
+  let w := { w with enabled := some (enabledAt (world .exec { w with states := none })) }
   let c := modelCtx w
   let vars := Expr.op "<<>>" (m.vars.map .name)
   let (init, box, next, fairness) ← match cfg.spec, cfg.init, cfg.next with
     | some s, _, _ => do
       let parts := (← toLtl c [] true (.name s)).conjuncts
       let box := parts.filterMap Ltl.boxPart
-      let nexts := box.filterMap fun (e, ρ) => match e with | .op "[A]_" [a, _] => some (a, ρ) | _ => none
-      pure (parts.filterMap Ltl.initPart, box, nexts.head?,
+      let nexts := box.filterMap fun (e, ρ) => match e with | .op "[A]_" [a, v] => some (a, v, ρ) | _ => none
+      -- [A]_v /\ [B]_v is [A /\ B]_v (Specifying Systems 8.2): its steps are the
+      -- next-state action's, which deadlock reads
+      let next := match nexts with
+        | [] => none
+        | [(a, _, ρ)] => some (a, ρ)
+        | (a, v, ρ) :: rest =>
+          if rest.all fun (_, v', ρ') => v'.same v && ρ'.isEmpty && ρ.isEmpty then
+            some (rest.foldl (fun e (b, _, _) => Expr.op "/\\" [e, b]) a, ρ)
+          else some (.op "a next-state action of [][A]_v /\\ [][B]_w, two subscripts" [], ρ)
+      pure (parts.filterMap Ltl.initPart, box, next,
             parts.filter fun p => (Ltl.initPart p).isNone && (Ltl.boxPart p).isNone)
     | none, some i, some n =>
       pure ([Ltl.atom (.name i, []) true], [(Expr.op "[A]_" [.name n, vars], ([] : Env))], some (Expr.name n, ([] : Env)), [])

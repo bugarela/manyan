@@ -1888,13 +1888,14 @@ def opB (k : Nat) (σ : St) (ρ : Env) (o : String) (args : List Expr) : M Val :
         match σ.nxt with
         | some t => c.ev (.mk t none false) ρ (.op "ENABLED" [e])
         | none => undef "ENABLED primed where there is no next state"
-      else match c.w.states with
-      | some ts =>
-        if e.marked then unknown "ENABLED of an instance over a universe" else
-        .bool <$> anyOfL (ts.map fun t _ => c.ev (.mk σ.cur (some t) false) ρ e >>= asBool)
-      | none => match c.w.enabled with
+      else
+      let any : M Val := match c.w.enabled with
         | some f => .bool <$> f σ.cur ρ e
         | none => unknown "ENABLED without a universe of states"
+      match c.w.states with
+      | some ts => if e.marked then any else do
+        if ← anyOfL (ts.map fun t _ => c.ev (.mk σ.cur (some t) false) ρ e >>= asBool) then pure (.bool true) else any
+      | none => any
     | "[]" | "<>" => unknown "a temporal formula where a value is needed"
     | _ => c.strictF k σ ρ o args
   | [a, v] => match o with

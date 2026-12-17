@@ -168,6 +168,11 @@ partial def uses (dirs : List System.FilePath) (own : List String) (m : Module) 
   let mut seen := seen
   for x in m.extends_ ++ m.instances.map (·.module) do
     if seen.any (·.name == x) then continue
+    -- one nested in a module `m` extends (Specifying Systems 17.5.7)
+    if let some n := seen.find? (fun n => n.name.endsWith ("/" ++ x) &&
+        m.extends_.contains ((n.name.splitOn "/").headD "")) then
+      seen := seen ++ [{ n with name := x }]
+      continue
     -- a file beside, else one of SANY's own, else a file in the library
     let dirs := if libraryModules.contains x then dirs.take 1 else dirs
     let path ← dirs.findM? fun d => (d / (x ++ ".tla")).pathExists

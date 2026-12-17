@@ -130,3 +130,7 @@ DeclInst
 RedefStd
 BindVar
 FwdSelf
+BookTaut
+EnabledAny
+EnabledAny U
+TwoBox
