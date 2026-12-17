@@ -71,6 +71,66 @@ theorem solution_fixed {G : α → β} (hG : ∀ as, G as = T G as) :
 
 variable {U : Type u} (M : Model U)
 
+/-- Where expanding definitions a finite number of times computes a
+value, `knotFn` has it. -/
+theorem knotFn_fixed {mean : Scope U → Scope U} {n : _root_.Nat} {a} {v : U}
+    (h : fixedAt (M.knotBody mean) n a = some v) : M.knotFn mean a = v := by
+  unfold knotFn
+  split
+  · next hs => exact solution_fixed (Classical.choose_spec hs) h
+  · have hex : ∃ n v, fixedAt (M.knotBody mean) n a = some v := ⟨n, v, h⟩
+    unfold fixedOp; rw [dif_pos hex]
+    exact fixedAt_eq (Classical.choose_spec (Classical.choose_spec hex)) h
+
+/-- One operator's body, of `knot`'s function read at its name. -/
+theorem knotBody_opMean {ρ : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr}
+    (G : _root_.Nat × List (Arg U) × Moment U → U) (b : List (Arg U) × Moment U) :
+    M.knotBody (M.opMean ρ x ps d) G (0, b.1, b.2) = M.bodyOf ρ x ps d (fun c => G (0, c.1, c.2)) b := by
+  simp [knotBody, opMean, knotKinds, readOff, readOffAt, Meaning.isOp, Meaning.at, bodyOf]
+
+/-- What expanding one operator fixes, expanding it as `knot` does fixes. -/
+theorem fixedAt_opMean {ρ : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr} :
+    ∀ {n : _root_.Nat} {b : List (Arg U) × Moment U} {w : U}, fixedAt (M.bodyOf ρ x ps d) n b = some w →
+      fixedAt (M.knotBody (M.opMean ρ x ps d)) n (0, b.1, b.2) = some w
+  | 0, _, _, h => by simp [fixedAt] at h
+  | n + 1, b, w, h => fixedAt_of fun G hG => by
+    rw [knotBody_opMean]
+    exact fixedAt_spec h _ fun c u hc => hG _ _ (fixedAt_opMean hc)
+
+/-- `knotFn` reads of `mean` only whether each name is an operator and
+the meanings where the names are read off a function, not the names. -/
+theorem knotFn_congr {mean mean' : Scope U → Scope U} (hk : (knotKinds mean).map (·.2) = (knotKinds mean').map (·.2))
+    (h : ∀ G, (mean (readOff (knotKinds mean) G)).map (·.2) = (mean' (readOff (knotKinds mean') G)).map (·.2)) :
+    M.knotFn mean = M.knotFn mean' := by
+  have hb : M.knotBody mean = M.knotBody mean' := funext fun G => funext fun a => by
+    unfold knotBody
+    have e := congrArg (·[a.1]?) (h G)
+    simp only [List.getElem?_map] at e
+    rw [show ((mean (readOff (knotKinds mean) G))[a.1]?).map (·.2.at a.2) =
+        (((mean (readOff (knotKinds mean) G))[a.1]?).map (·.2)).map (·.at a.2) by simp [Option.map_map, Function.comp_def],
+      e]
+    simp [Option.map_map, Function.comp_def]
+  unfold knotFn; rw [hb]
+
+/-- Operators mean alike where their bodies do, wherever each is applied
+to itself, under each binding of their parameters. -/
+theorem opOf_ext {F T : Scope U} {x x' : _root_.String} {ps : List _root_.String} {d d' : Expr}
+    (hc : ∀ (G : List (Arg U) → Exp U) as,
+      M.den (M.bindParams ps as ++ (x', .op G) :: F) d' = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) :
+    M.opOf F x' ps d' = M.opOf T x ps d := by
+  have e := M.knotFn_congr (mean := M.opMean F x' ps d') (mean' := M.opMean T x ps d) rfl fun G => by
+    simp only [opMean, knotKinds, readOff, readOffAt, List.map_cons, List.map_nil, Meaning.isOp, ite_true,
+      List.append_assoc, List.singleton_append]
+    exact congrArg (fun f => [Meaning.op f]) (funext fun as => hc _ _)
+  unfold opOf; rw [e]
+
+/-- An operator means alike above scopes where its body does, wherever
+it is applied to itself. -/
+theorem opOf_congr {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr}
+    (hc : ∀ (l : Scope U) (G : List (Arg U) → Exp U), M.den (l ++ (x, .op G) :: ρ) d = M.den (l ++ (x, .op G) :: ρ') d) :
+    M.opOf ρ x ps d = M.opOf ρ' x ps d :=
+  M.opOf_ext fun G as => hc _ G
+
 /-- Where expanding `x(ps) == d` a finite number of times computes a
 value of arguments `as` at moment `m`, the operator `opOf` gives has
 it, and satisfies the definition there. -/
@@ -78,16 +138,7 @@ theorem opOf_fixed {ρ : Scope U} {x : _root_.String} {ps : List _root_.String} 
     {as : List (Arg U)} {m : Moment U} {v : U} (h : fixedAt (M.bodyOf ρ x ps d) n (as, m) = some v) :
     M.opOf ρ x ps d as m = v ∧ M.den (M.bindParams ps as ++ (x, .op (M.opOf ρ x ps d)) :: ρ) d m = v := by
   have val : ∀ {n bs w}, fixedAt (M.bodyOf ρ x ps d) n bs = some w → M.opOf ρ x ps d bs.1 bs.2 = w :=
-    fun {n bs w} hw => by
-    unfold opOf
-    split
-    · next hs =>
-      exact solution_fixed (T := M.bodyOf ρ x ps d) (G := fun a => Classical.choose hs a.1 a.2)
-        (fun a => congrFun (Classical.choose_spec hs a.1) a.2) hw
-    · have hex : ∃ n v, fixedAt (M.bodyOf ρ x ps d) n bs = some v := ⟨n, w, hw⟩
-      show M.fixedOp _ (bs.1, bs.2) = w
-      unfold fixedOp; rw [dif_pos hex]
-      exact fixedAt_eq (Classical.choose_spec (Classical.choose_spec hex)) hw
+    fun hw => M.knotFn_fixed (M.fixedAt_opMean hw)
   refine ⟨val h, ?_⟩
   cases n with
   | zero => simp [fixedAt] at h

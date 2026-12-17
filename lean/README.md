@@ -953,7 +953,16 @@ expansion and fixed so (`states_none`). Open: of
 fixes `R(0)`, yet TLC and `manyan-sem model` find `3 \in R(0)`, and the guide
 leaves its precise definition unpublished. Until that is settled, `manyan-sem
 model` keeps TLC's answer and `manyan-sem proof` does not prove it
-(`tests/ref/RecursiveUnfixed`). An operator may take operators: a `LAMBDA` or the name
+(`tests/ref/RecursiveUnfixed`). Definitions may apply each other
+(`RECURSIVE` declaring more than one): `Den.lean` cuts a module's
+definitions and instances into runs, each as short as it can be with no
+unit mentioning a definition of a later run (`runsBy`); a run none of
+whose units mentions its own definitions means what they do in turn,
+one that does what they give together (`knot`, one operator its run of
+one, `opOf`). `sem` and `modSem` both read modules so. The theorems are
+of modules whose runs are each one unit (`scopeRec_flat`, `defined_seq`;
+`laterOk?`, `unitsLater?`): definitions that apply each other are not
+yet proved (`tlc/test202`, `tlc/test203`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 

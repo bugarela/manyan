@@ -204,30 +204,13 @@ theorem scopeOf_relF {S : _root_.String → Prop} (hS : ¬ S "SelectSeq") :
     have hden : ∀ l : Scope U, M.den (l ++ ρ) d = M.den (l ++ ρ') d := fun l =>
       den_agreeF hS d (AgreeF.unders l fun y _ _ => (h y).imp id fun ⟨h1, h2, h3⟩ => ⟨h1, h2, h3, hna y h1⟩)
     have hm : M.meaningOf ρ x ps d = M.meaningOf ρ' x ps d := by
-      unfold meaningOf opOf
+      unfold meaningOf
       split
       · simpa using hden []
-      · have hP : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
-            (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d) := by
-          funext G
-          simp only [show ∀ as, M.bindParams ps as ++ (x, .op G) :: ρ = (M.bindParams ps as ++ [(x, .op G)]) ++ ρ
-            from fun _ => by simp, show ∀ as, M.bindParams ps as ++ (x, .op G) :: ρ' =
-              (M.bindParams ps as ++ [(x, .op G)]) ++ ρ' from fun _ => by simp, hden]
-        have hc : ∀ {P Q : (List (Arg U) → Exp U) → Prop} (e : P = Q) (h1 : ∃ G, P G) (h2 : ∃ G, Q G),
-            Classical.choose h1 = Classical.choose h2 := by
-          intro P Q e h1 h2; subst e; rfl
-        have hfb : M.bodyOf ρ x ps d = M.bodyOf ρ' x ps d := funext fun G => funext fun a => by
-          unfold bodyOf
-          have := hden (M.bindParams ps a.1 ++ [(x, .op fun as m => G (as, m))])
-          simp only [List.append_assoc, List.singleton_append] at this; rw [this]
-        congr 1
-        by_cases h1 : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d
-        · have h2 : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d :=
-            hP ▸ h1
-          rw [dif_pos h1, dif_pos h2]; exact hc hP h1 h2
-        · have h2 : ¬ ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d :=
-            fun h => h1 (hP ▸ h)
-          rw [dif_neg h1, dif_neg h2, hfb]
+      · congr 1
+        exact M.opOf_ext fun G as => by
+          have := hden (M.bindParams ps as ++ [(x, .op G)])
+          simp only [List.append_assoc, List.singleton_append] at this; exact this
     rw [hm]
     exact h.cons x _
 

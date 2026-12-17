@@ -567,6 +567,47 @@ theorem hasDef?_sound {l : List (_root_.String × List _root_.String × Expr)} {
   exact this ▸ hq'
 
 omit M in
+/-- Whether unit `u` mentions `y`, as `unitMentions` asks. -/
+def unitMentions? (mods : List Module) (k : _root_.Nat) (y : _root_.String) :
+    (_root_.String × List _root_.String × Expr) ⊕ Instance → Bool
+  | .inl q => mentions? y q.2.2
+  | .inr i => match mods.find? (·.name == i.module) with
+    | none => false
+    | some N => (declared mods k N).any fun c => mentions? y (instEs i c)
+
+omit M in
+/-- Whether no unit mentions a definition after it. -/
+def unitsLater? (mods : List Module) (k : _root_.Nat) :
+    List ((_root_.String × List _root_.String × Expr) ⊕ Instance) → Bool
+  | [] => true
+  | u :: post => (post.flatMap unitNames).all (fun y => !unitMentions? mods k y u) && unitsLater? mods k post
+
+omit M in
+theorem unitsLater?_sound {mods : List Module} {k : _root_.Nat} :
+    ∀ {us : List ((_root_.String × List _root_.String × Expr) ⊕ Instance)}, unitsLater? mods k us = true →
+    ∀ pre u post, us = pre ++ u :: post → ∀ y ∈ post.flatMap unitNames, ¬ unitMentions mods k y u
+  | [], _, pre, _, _, e => by cases pre <;> cases e
+  | u' :: us, h, pre, u, post, e => by
+    simp only [unitsLater?, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+    cases pre with
+    | nil =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj e
+      intro y hy hm
+      have h1 := h.1 y hy
+      revert h1 hm
+      rcases u' with q | i
+      · exact fun hm h1 => by simp [unitMentions?, mentions?_complete hm] at h1
+      · simp only [unitMentions, unitMentions?]
+        cases List.find? (fun x => x.name == i.module) mods with
+        | none => exact fun hm _ => hm
+        | some N =>
+          exact fun ⟨c, hc, hm⟩ h1 => by
+            have := List.any_eq_false.1 h1 c hc
+            rw [instEs, mentions?_complete hm] at this
+            exact this rfl
+    | cons _ pre => cases e; exact unitsLater?_sound h.2 pre u post rfl
+
+omit M in
 /-- Whether `ref`'s flattening `fm` of `m`, in the order `D`, is as
 `flatten_instances` takes it, for `e` and constants `Γ`. -/
 def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_root_.String × List _root_.String × Expr))
@@ -579,7 +620,8 @@ def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_ro
     | none => true) &&
   m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) && m.instances.all (·.after ≤ m.defs.length) &&
   unitsOk? mods k bad m Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
-  D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterOk? W && laterOk? D && avoids? bad e
+  D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterOk? W && laterOk? D && unitsLater? mods k (units m) &&
+  avoids? bad e
 
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, with
 the bindings `P` above, is its meaning in the definitions `ref` flattens
@@ -592,30 +634,39 @@ theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _
       M.preludeScope)) e = M.den (P ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) e := by
   simp only [flatOk?, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true',
     decide_eq_false_iff_not, and_assoc] at h
-  obtain ⟨hext, hmc, ha, hu, hnw, hnd, hD1, hD2, hlw, hlf, he⟩ := h
+  obtain ⟨hext, hmc, ha, hu, hnw, hnd, hD1, hD2, hlw, hlf, hfw, he⟩ := h
   have hpe : ∀ x ∈ m.extends_, ∀ n, mods.find? (·.name == x) = some n → Plain mods k n := fun x hx n hf => by
     have := hext x hx; simp only [hf, Bool.and_eq_true] at this; exact plain?_sound this.1
   have hse : ∀ x ∈ m.extends_, ∀ n, mods.find? (·.name == x) = some n →
       Scoped mods ((extFlat mods k m).map (·.1)) k n := fun x hx n hf => by
     have := hext x hx; simp only [hf, Bool.and_eq_true] at this; exact scoped?_sound this.2
-  have hag := flatten_agree (M := M) (κ := M.constScope ι Γ) (fun z => (m.instances.flatMap (instSubsts mods k)).contains z = true) hfl hpe hse hmc
-    (fun i hi => by simpa using ha i hi) (fun pre u post eu => ?_) hnw D
+  have hu' : ∀ pre u post, units m = pre ++ u :: post → M.UnitOk mods k
+      (fun z => (m.instances.flatMap (instSubsts mods k)).contains z = true) m
+      (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ pre.flatMap (unitDefs mods k m))) u :=
+    fun pre u post eu => by
+      refine unitOk?_sound ?_ (unitsOk?_at hu pre u post eu)
+      refine List.Nodup.sublist ?_ hnw
+      rw [eu, List.flatMap_append, List.flatMap_cons, List.map_append, List.map_append, List.map_append]
+      exact List.Sublist.append_left (List.sublist_append_left _ _) _
+  have hag := flatten_agree (M := M) (κ := M.constScope ι Γ) _ hfl hpe hse hmc
+    (fun i hi => by simpa using ha i hi) hu' hnw D
     (fun q => ⟨fun h => hasDef?_sound (hD1 q h), fun h => hasDef?_sound (hD2 q h)⟩) hnd (laterOk?_sound hlw)
     (laterOk?_sound hlf)
-  · rw [List.append_assoc (List.map _ _)]
-    exact den_agree e (Agree.append (fun y hy => hag y (avoids?_sound he y hy)) P)
-  refine unitOk?_sound ?_ (unitsOk?_at hu pre u post eu)
-  refine List.Nodup.sublist ?_ hnw
-  rw [eu, List.flatMap_append, List.flatMap_cons, List.map_append, List.map_append, List.map_append]
-  exact List.Sublist.append_left (List.sublist_append_left _ _) _
+  rw [M.defined_seq (unitsFlat_units hpe hu' (laterOk?_sound hlw) (unitsLater?_sound hfw)), List.append_assoc (List.map _ _)]
+  exact den_agree e (Agree.append (fun y hy => hag y (avoids?_sound he y hy)) P)
 
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, `modSem`'s,
 is its meaning in the definitions `ref` flattens `m` to, in the order `D`. -/
 theorem flatOk?_sound {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _root_.String → U}
     {Γ : List (_root_.String × Val)} {e : Expr} (hfl : flattenParts mods m [] (k + 1) = .ok fm)
     {D : List (_root_.String × List _root_.String × Expr)} (h : flatOk? mods k m fm D (Γ.map (·.1)) e = true) :
-    M.modSem mods (k + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e :=
-  flatOk?_in hfl h []
+    M.modSem mods (k + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e := by
+  have hlf : Later D := by
+    simp only [flatOk?, Bool.and_eq_true] at h
+    exact laterOk?_sound h.1.1.2
+  unfold modSem sem
+  rw [scopeRec_flat hlf]
+  exact flatOk?_in hfl h []
 
 end Ref.Spec.Model
 

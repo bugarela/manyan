@@ -12,30 +12,6 @@ open Ref
 
 variable {U : Type _} {M : Model U}
 
-/-- The names `den` may look up in `e`: its names and operators, an
-operator's parameters, `SelectSeq` of a `SelectSeq`, and those of what it
-is made of. -/
-inductive Mentions (x : _root_.String) : Expr → Prop
-  | name : Mentions x (.name x)
-  | op {args : List Expr} : Mentions x (.op x args)
-  | arg {o : _root_.String} {args : List Expr} {a : Expr} : a ∈ args → Mentions x a → Mentions x (.op o args)
-  | bindSet {b y s body} : Mentions x s → Mentions x (.bind b y s body)
-  | bindBody {b y s body} : x ≠ y → Mentions x body → Mentions x (.bind b y s body)
-  | select {y s body} : x = "SelectSeq" → Mentions x (.bind .select y s body)
-  | param {y ps d body} : x ∈ ps → Mentions x (.letIn y ps d body)
-  | letDef {y ps d body} : Mentions x d → Mentions x (.letIn y ps d body)
-  | letBody {y ps d body} : x ≠ y → Mentions x body → Mentions x (.letIn y ps d body)
-  | field {fs : List (_root_.String × Expr)} {fe} : fe ∈ fs → Mentions x fe.2 → Mentions x (.record fs)
-  | fieldSet {fs : List (_root_.String × Expr)} {fe} : fe ∈ fs → Mentions x fe.2 → Mentions x (.recordSet fs)
-  | exceptFcn {f us} : Mentions x f → Mentions x (.except f us)
-  | exceptKey {f} {us : List (List Expr × Expr)} {q k} : q ∈ us → k ∈ q.1 → Mentions x k → Mentions x (.except f us)
-  | exceptVal {f} {us : List (List Expr × Expr)} {q} : q ∈ us → Mentions x q.2 → Mentions x (.except f us)
-  | guard {arms : List (Expr × Expr)} {other a} : a ∈ arms → Mentions x a.1 → Mentions x (.case arms other)
-  | arm {arms : List (Expr × Expr)} {other a} : a ∈ arms → Mentions x a.2 → Mentions x (.case arms other)
-  | other {arms o} : Mentions x o → Mentions x (.case arms (some o))
-  | lamParam {ps e} : x ∈ ps → Mentions x (.lambda ps e)
-  | lamBody {ps e} : Mentions x e → Mentions x (.lambda ps e)
-
 /-- Scopes that look up alike the names `e` mentions. -/
 def Agree (ρ ρ' : Scope U) (e : Expr) : Prop := ∀ x, Mentions x e → ρ.lookup x = ρ'.lookup x
 

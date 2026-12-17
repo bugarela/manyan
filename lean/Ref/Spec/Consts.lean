@@ -145,6 +145,7 @@ theorem worldVal?_sound (hM : M.Axioms) {ι : _root_.String → U} (hι : M.Fres
     (hwd : ∀ x, w.defs.lookup x = (modWorld Γ defs vars).defs.lookup x) (hwv : w.vars = vars) {n : _root_.Nat}
     {d : Expr} {v : Val} (h : worldVal? θ (opsOf defs S) Rs w n d = some v) (m : Moment U) :
     M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) d m = M.ofVal ι v := by
+  rw [← mo.sem_eq]
   unfold worldVal? at h
   split at h
   · next hc =>

@@ -185,14 +185,8 @@ theorem meaningOf_rename {r : _root_.String → Option _root_.String} {F T : Sco
         M.den (M.bindParams ps as ++ (x', .op G) :: F) (d.rename (renamer (extR r x x')) ps) =
         M.den (M.bindParams ps as ++ (x, .op G) :: T) d := fun G as =>
       den_rename hc d ((h.consRen (.op G) hx hx').push _ (hp.mono fun y hy => keys_zip hy)) hp.1 hU hI
-    have hP : (fun G : List (Arg U) → Exp U => ∀ as, G as =
-          M.den (M.bindParams ps as ++ (x', .op G) :: F) (d.rename (renamer (extR r x x')) ps)) =
-        (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
-      funext G; simp only [key]
-    have hb : M.bodyOf F x' ps (d.rename (renamer (extR r x x')) ps) = M.bodyOf T x ps d :=
-      funext fun G => funext fun a => by unfold bodyOf; rw [key]
-    unfold meaningOf opOf
-    rw [hP, hb]
+    unfold meaningOf
+    rw [M.opOf_ext key]
     simp only [List.isEmpty_iff, hp0, ite_false]
 
 /-- `r`, and each of `defs` renamed by `g`. -/
@@ -457,9 +451,9 @@ noncomputable def instEntries (mods : List Module) (n : _root_.Nat) (i : Instanc
   let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
     (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
   let pre := if i.name.isEmpty then "" else i.name ++ "!"
-  let names := (((M.defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
+  let names := (((M.definedSeq mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
   names.reverse.map (fun x => (pre ++ x, M.withParams i.params ρ fun ρ' =>
-    (((M.defined mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default)))
+    (((M.definedSeq mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default)))
 
 omit M in
 theorem lookup_prefix {α} {p z : _root_.String} {f : _root_.String → α} :
@@ -499,9 +493,9 @@ theorem instEntries_lookup {mods : List Module} {n : _root_.Nat} {i : Instance} 
       (M.scopeOf (M.σN mods n i N ρ) (flatPlain mods n N)).lookup x := by
   have hflags := (defined_plain (M := M) (σ := M.σN mods n i N []) hN).1
   have hnames := (defined_plain (M := M) (σ := M.σN mods n i N []) hN).2
-  have hfilt : ∀ σ : Scope U, (M.defined mods n N σ).filter (·.1) = M.defined mods n N σ := fun σ =>
+  have hfilt : ∀ σ : Scope U, (M.definedSeq mods n N σ).filter (·.1) = M.definedSeq mods n N σ := fun σ =>
     List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) (σ := σ) hN).1 q hq
-  have hmem : x ∈ ((((M.defined mods n N (M.σN mods n i N [])).filter (·.1)).map (·.2.1)).eraseDups).reverse := by
+  have hmem : x ∈ ((((M.definedSeq mods n N (M.σN mods n i N [])).filter (·.1)).map (·.2.1)).eraseDups).reverse := by
     rw [List.mem_reverse, List.mem_eraseDups, hfilt]; exact (hnames x).2 hx
   have hfl := flat_lookup (M := M) (σ := M.σN mods n i N ρ) hN hs hnd (fun _ h => h) (fun _ _ => rfl) (fun _ _ => rfl) x hx
   unfold instEntries instPre
@@ -509,7 +503,7 @@ theorem instEntries_lookup {mods : List Module} {n : _root_.Nat} {i : Instance} 
   simp only [σN] at hmem hfilt
   rw [lookup_prefix hmem]
   simp only [withParams, List.isEmpty_nil, ite_true, hfilt]
-  have hk : x ∈ ((M.defined mods n N (M.σN mods n i N ρ)).map (·.2)).map (·.1) := by
+  have hk : x ∈ ((M.definedSeq mods n N (M.σN mods n i N ρ)).map (·.2)).map (·.1) := by
     rw [List.map_map]; exact ((defined_plain (M := M) (σ := M.σN mods n i N ρ) hN).2 x).2 hx
   obtain ⟨μ, hμ⟩ := lookup_some_of_mem hk
   rw [hfl]

@@ -1,4 +1,4 @@
-import Ref.Spec.Den
+import Ref.Spec.Runs
 
 /-!
 # What a module means, its instances too
@@ -48,31 +48,54 @@ noncomputable def withParams (ps : List _root_.String) (ρ : Scope U) (mean : Sc
     | .op f => f (as.drop ps.length)
     | .exp e => e
 
+omit M in
+/-- What the modules `m` extends export, the first first, `g e` what
+module `e` defines. -/
+def extWith (mods : List Module) (g : Module → List (Bool × _root_.String × Meaning U)) (m : Module) : Scope U :=
+  m.extends_.foldl (fun ρ x => match mods.find? (·.name == x) with
+    | some e => ρ ++ ((g e).filter (·.1)).map (·.2)
+    | none => ρ) []
+
+omit M in
+/-- The definition a unit makes, which a unit before it may mention only
+where `RECURSIVE` declares it. -/
+def unitNames : (_root_.String × List _root_.String × Expr) ⊕ Instance → List _root_.String
+  | .inl q => [q.1]
+  | .inr _ => []
+
+omit M in
+/-- The names a unit mentions: a definition's, or what an instance
+substitutes for the constants and variables of its module. -/
+def unitMentions (mods : List Module) (n : _root_.Nat) (y : _root_.String) :
+    (_root_.String × List _root_.String × Expr) ⊕ Instance → Prop
+  | .inl q => Mentions y q.2.2
+  | .inr i => match mods.find? (·.name == i.module) with
+    | none => False
+    | some N => ∃ c ∈ declared mods n N, Mentions y ((i.substs.lookup c).getD (.name c))
+
 /-- What module `m` of `mods` defines where `σ` gives its constants and
 variables their meanings: each name with its meaning, the latest first,
-and whether `m` exports it. `n` bounds how deep modules nest. -/
+and whether `m` exports it. Its units go run by run (`runFold`): a
+definition mentions itself, and what is between, where `RECURSIVE`
+declares it; an instance mentions what its substitutions do. `n` bounds
+how deep modules nest. -/
 noncomputable def defined (mods : List Module) : _root_.Nat → Module → Scope U → List (Bool × _root_.String × Meaning U)
   | 0, _, _ => []
   | n + 1, m, σ =>
-    let ext : Scope U := m.extends_.foldl (fun ρ x => match mods.find? (·.name == x) with
-      | some e => ρ ++ ((defined mods n e σ).filter (·.1)).map (·.2)
-      | none => ρ) []
-    (units m).foldl (fun out u =>
-      let ρ := out.map (·.2) ++ ext ++ σ
-      match u with
-      | .inl (x, ps, d) =>
-        (!m.locals.contains x, x, if ps.isEmpty then .exp (M.den ρ d) else .op (M.opOf ρ x ps d)) :: out
-      | .inr i => match mods.find? (·.name == i.module) with
-        | none => out
-        | some N =>
-          let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
-            (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
-          let pre := if i.name.isEmpty then "" else i.name ++ "!"
-          let names := (((defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
-          let seen := out.map (·.2.1) ++ ext.map (·.1)
-          (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>
-            (((defined mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default))) ++ out)
-      [] ++ ext.map ((true, ·))
+    let ext : Scope U := extWith mods (fun e => defined mods n e σ) m
+    M.runFold unitNames (unitMentions mods n)
+      (fun seen ρ u => match u with
+        | .inl (x, ps, d) => [(!m.locals.contains x, x, M.plainMeaning ρ ps d)]
+        | .inr i => match mods.find? (·.name == i.module) with
+          | none => []
+          | some N =>
+            let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
+              (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+            let pre := if i.name.isEmpty then "" else i.name ++ "!"
+            let names := (((defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
+            (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>
+              (((defined mods n N (σN ρ')).filter (·.1)).map (·.2)).lookup x |>.getD (.exp fun _ => M.default))))
+      (ext.map (·.1)) (ext ++ σ) (units m) ++ ext.map ((true, ·))
 
 /-- The meaning of `e` in module `m` of `mods`, its constants given by
 `κ` (the configuration's values): `sem`'s, of the module as written. -/
@@ -105,10 +128,12 @@ theorem fold_inl {α β γ δ : Type _} {F : List (α × β) → (γ ⊕ δ) →
 `sem`'s, of its definitions as written. -/
 theorem modSem_plain {mods : List Module} {n : _root_.Nat} {m : Module} (hi : m.instances = []) (he : m.extends_ = [])
     (κ : Scope U) (e : Expr) : M.modSem mods (n + 1) m κ e = M.sem κ m.defs e := by
-  unfold modSem sem scopeOf
-  simp only [defined, he, List.foldl_nil, List.map_nil, List.append_nil, units_plain hi, List.append_assoc]
-  congr 1
-  exact fold_inl _ (fun out q => by obtain ⟨x, ps, d⟩ := q; rfl) m.defs []
+  unfold modSem sem scopeRec
+  simp only [defined, extWith, he, List.foldl_nil, List.map_nil, List.append_nil, List.nil_append, units_plain hi,
+    List.map_append, List.append_assoc]
+  congr 2
+  refine M.runFold_map Sum.inl (fun _ => rfl) (fun _ _ => rfl) (fun _ _ ρ q => ?_) [] [] _ m.defs
+  obtain ⟨x, ps, d⟩ := q; rfl
 
 end Model
 end Ref.Spec

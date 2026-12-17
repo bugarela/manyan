@@ -313,25 +313,152 @@ noncomputable def bodyOf (ρ : Scope U) (x : _root_.String) (ps : List _root_.St
     (G : List (Arg U) × Moment U → U) (a : List (Arg U) × Moment U) : U :=
   M.den (M.bindParams ps a.1 ++ (x, .op fun as m => G (as, m)) :: ρ) d a.2
 
+end Model
+
+/-- A meaning's value at arguments and a moment: an expression's ignores
+the arguments. -/
+def Meaning.at {U : Type u} : Meaning U → List (Arg U) × Moment U → U
+  | .exp e, (_, m) => e m
+  | .op f, (as, m) => f as m
+
+def Meaning.isOp {U : Type u} : Meaning U → Bool
+  | .exp _ => false
+  | .op _ => true
+
+namespace Model
+variable {U : Type u} (M : Model U)
+
+/-- The names `den` may look up in `e`: its names and operators, an
+operator's parameters, `SelectSeq` of a `SelectSeq`, and those of what it
+is made of. -/
+inductive Mentions (x : _root_.String) : Expr → Prop
+  | name : Mentions x (.name x)
+  | op {args : List Expr} : Mentions x (.op x args)
+  | arg {o : _root_.String} {args : List Expr} {a : Expr} : a ∈ args → Mentions x a → Mentions x (.op o args)
+  | bindSet {b y s body} : Mentions x s → Mentions x (.bind b y s body)
+  | bindBody {b y s body} : x ≠ y → Mentions x body → Mentions x (.bind b y s body)
+  | select {y s body} : x = "SelectSeq" → Mentions x (.bind .select y s body)
+  | param {y ps d body} : x ∈ ps → Mentions x (.letIn y ps d body)
+  | letDef {y ps d body} : Mentions x d → Mentions x (.letIn y ps d body)
+  | letBody {y ps d body} : x ≠ y → Mentions x body → Mentions x (.letIn y ps d body)
+  | field {fs : List (_root_.String × Expr)} {fe} : fe ∈ fs → Mentions x fe.2 → Mentions x (.record fs)
+  | fieldSet {fs : List (_root_.String × Expr)} {fe} : fe ∈ fs → Mentions x fe.2 → Mentions x (.recordSet fs)
+  | exceptFcn {f us} : Mentions x f → Mentions x (.except f us)
+  | exceptKey {f} {us : List (List Expr × Expr)} {q k} : q ∈ us → k ∈ q.1 → Mentions x k → Mentions x (.except f us)
+  | exceptVal {f} {us : List (List Expr × Expr)} {q} : q ∈ us → Mentions x q.2 → Mentions x (.except f us)
+  | guard {arms : List (Expr × Expr)} {other a} : a ∈ arms → Mentions x a.1 → Mentions x (.case arms other)
+  | arm {arms : List (Expr × Expr)} {other a} : a ∈ arms → Mentions x a.2 → Mentions x (.case arms other)
+  | other {arms o} : Mentions x o → Mentions x (.case arms (some o))
+  | lamParam {ps e} : x ∈ ps → Mentions x (.lambda ps e)
+  | lamBody {ps e} : Mentions x e → Mentions x (.lambda ps e)
+
+/-- Names read off one function `G` of position, arguments and moment,
+the `i`th of `kinds` at `i`: an operator where `kinds` says so, else an
+expression. -/
+def readOffAt (G : _root_.Nat × List (Arg U) × Moment U → U) : _root_.Nat → List (_root_.String × Bool) → Scope U
+  | _, [] => []
+  | i, (x, op) :: ks => (x, if op then .op fun as m => G (i, as, m) else .exp fun m => G (i, [], m)) :: readOffAt G (i + 1) ks
+
+/-- `readOffAt` from the first. -/
+def readOff (kinds : List (_root_.String × Bool)) (G : _root_.Nat × List (Arg U) × Moment U → U) : Scope U :=
+  readOffAt G 0 kinds
+
+/-- Of definitions that may apply each other, `mean ρ` their meanings
+where `ρ` gives theirs: the names and whether each is an operator. -/
+def knotKinds (mean : Scope U → Scope U) : List (_root_.String × Bool) :=
+  (mean []).map fun (x, μ) => (x, μ.isOp)
+
+/-- The values `mean` gives where its names' values are read off `G`, by
+position. -/
+noncomputable def knotBody (mean : Scope U → Scope U) (G : _root_.Nat × List (Arg U) × Moment U → U)
+    (a : _root_.Nat × List (Arg U) × Moment U) : U :=
+  (((mean (readOff (knotKinds mean) G))[a.1]?).map (·.2.at a.2)).getD M.default
+
+/-- Their values, read off one function: one with the values `mean`
+gives back where there is one, else what expanding the definitions a
+finite number of times fixes (`fixedOp`): "the expected meaning when you
+expect them to be meaningful—namely, when the value can be computed by
+expanding the definition a finite number of times" (Lamport, TLA⁺
+Version 2: A Preliminary Guide, §2). Elsewhere it is unspecified. -/
+noncomputable def knotFn (mean : Scope U → Scope U) : _root_.Nat × List (Arg U) × Moment U → U :=
+  open Classical in
+  if h : ∃ G, ∀ a, G a = M.knotBody mean G a then Classical.choose h else M.fixedOp (M.knotBody mean)
+
+/-- Definitions that may apply each other, as `RECURSIVE` lets them (TLA⁺
+2), `mean ρ` their meanings where `ρ` gives theirs: their meanings, read
+off `knotFn`. -/
+noncomputable def knot (mean : Scope U → Scope U) : Scope U :=
+  readOff (knotKinds mean) (M.knotFn mean)
+
+/-- The meaning of operator `x(ps) == d` above scope `ρ`, where `ρr` gives
+`x`'s. -/
+noncomputable def opMean (ρ : Scope U) (x : _root_.String) (ps : List _root_.String) (d : Expr) (ρr : Scope U) :
+    Scope U :=
+  [(x, .op fun as => M.den (M.bindParams ps as ++ ρr ++ ρ) d)]
+
 /-- The operator `x(ps) == d` defines above the scope `ρ`, where `d` may
-apply `x` itself, as `RECURSIVE` lets it (TLA⁺ 2; TLAPS has no recursive
-operators). Of arguments at a moment where expanding the definition a
-finite number of times computes a value (`fixedAt`), that value: "the
-expected meaning when you expect them to be meaningful—namely, when the
-value can be computed by expanding the definition a finite number of
-times" (Lamport, TLA⁺ Version 2: A Preliminary Guide, §2). Elsewhere it
-is unspecified: an operator that satisfies the definition there too,
-where one does (`opOf_fixed`: it has those values), else `default`. A
-`d` that does not apply `x` has one, the one `d` gives. -/
+apply `x` itself: `knot` of the one definition. -/
 noncomputable def opOf (ρ : Scope U) (x : _root_.String) (ps : List _root_.String) (d : Expr) :
     List (Arg U) → Exp U :=
-  open Classical in
-  if h : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d then
-    Classical.choose h
-  else fun as m => M.fixedOp (M.bodyOf ρ x ps d) (as, m)
+  fun as m => M.knotFn (M.opMean ρ x ps d) (0, as, m)
 
-/-- Definitions `x(ps) == d` above scope `ρ`, each in the scope of those
-before it: an expression if it has no parameters, else an operator. -/
+/-- The meaning of `x(ps) == d` above scope `ρ`, where `d` does not apply
+`x`: an expression if it has no parameters, else an operator. -/
+noncomputable def plainMeaning (ρ : Scope U) (ps : List _root_.String) (d : Expr) : Meaning U :=
+  if ps.isEmpty then .exp (M.den ρ d) else .op fun as => M.den (M.bindParams ps as ++ ρ) d
+
+/-- Of units `post` after `g`, how many go with `g` so that none before
+the cut mentions (`ment`) a definition (`defNames`) after it. -/
+noncomputable def cutBy {τ : Type v} (defNames : τ → List _root_.String) (ment : _root_.String → τ → Prop)
+    (g post : List τ) : _root_.Nat :=
+  ((List.range (post.length + 1)).find? fun k => @decide
+    (∀ u ∈ g ++ post.take k, ∀ y ∈ (post.drop k).flatMap defNames, ¬ ment y u) (Classical.propDecidable _)).getD
+    post.length
+
+/-- Units cut into runs, each as short as it can be with no unit
+mentioning a definition of a later run. TLA⁺ lets a unit mention a
+definition after it only where `RECURSIVE` declares that one, so a run
+of more than one is definitions that apply each other and what is
+between them. -/
+noncomputable def runsBy {τ : Type v} (defNames : τ → List _root_.String) (ment : _root_.String → τ → Prop) :
+    List τ → List (List τ)
+  | [] => []
+  | u :: post => (u :: post.take (cutBy defNames ment [u] post)) :: runsBy defNames ment (post.drop (cutBy defNames ment [u] post))
+termination_by l => l.length
+decreasing_by simp; omega
+
+/-- What run `g` of units defines above `out` (the latest first, each
+name with whether it is exported) and scope `base`: `entries seen ρ u`
+what unit `u` defines in scope `ρ`, `seen` the names before it. A run
+none of whose units mentions one of its definitions means what its
+units do in turn; one that does, as `RECURSIVE` lets it, what they do
+together (`knot`). -/
+noncomputable def runStep {τ : Type v} (defNames : τ → List _root_.String) (ment : _root_.String → τ → Prop)
+    (entries : List _root_.String → Scope U → τ → List (Bool × _root_.String × Meaning U))
+    (seen0 : List _root_.String) (base : Scope U) (out : List (Bool × _root_.String × Meaning U)) (g : List τ) :
+    List (Bool × _root_.String × Meaning U) :=
+  let mean (ρr : Scope U) : List (Bool × _root_.String × Meaning U) :=
+    g.foldl (fun acc u =>
+      entries (acc.map (·.2.1) ++ out.map (·.2.1) ++ seen0) (ρr ++ acc.map (·.2) ++ out.map (·.2) ++ base) u ++ acc) []
+  @ite _ (∃ u ∈ g, ∃ y ∈ g.flatMap defNames, ment y u) (Classical.propDecidable _)
+    ((mean []).zipWith (fun e p => (e.1, p)) (M.knot fun ρr => (mean ρr).map (·.2)))
+    (mean []) ++ out
+
+/-- What units define above scope `base`, run by run (`runsBy`, `runStep`). -/
+noncomputable def runFold {τ : Type v} (defNames : τ → List _root_.String) (ment : _root_.String → τ → Prop)
+    (entries : List _root_.String → Scope U → τ → List (Bool × _root_.String × Meaning U))
+    (seen0 : List _root_.String) (base : Scope U) (units : List τ) : List (Bool × _root_.String × Meaning U) :=
+  (runsBy defNames ment units).foldl (M.runStep defNames ment entries seen0 base) []
+
+/-- Definitions `x(ps) == d` above scope `ρ`, run by run (`runFold`). -/
+noncomputable def scopeRec (ρ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) : Scope U :=
+  (M.runFold (fun q : _root_.String × List _root_.String × Expr => [q.1]) (fun y q => Mentions y q.2.2)
+    (fun _ ρ q => [(true, q.1, M.plainMeaning ρ q.2.1 q.2.2)])
+    [] ρ defs).map (·.2) ++ ρ
+
+/-- Definitions above scope `ρ`, each in the scope of those before it, an
+operator as `opOf` gives it: `scopeRec` where no definition mentions one
+after it (`scopeRec_flat`). -/
 noncomputable def scopeOf (ρ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) : Scope U :=
   defs.foldl (fun ρ (x, ps, d) => (x, if ps.isEmpty then .exp (M.den ρ d) else .op (M.opOf ρ x ps d)) :: ρ) ρ
 
@@ -344,7 +471,7 @@ noncomputable def preludeScope : Scope U :=
 it makes them, its constants' values `κ` (as a model gives them) and the
 prelude's operators beneath them. -/
 noncomputable def sem (κ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) (e : Expr) : Exp U :=
-  M.den (M.scopeOf (κ ++ M.preludeScope) defs) e
+  M.den (M.scopeRec (κ ++ M.preludeScope) defs) e
 
 end Model
 end Ref.Spec

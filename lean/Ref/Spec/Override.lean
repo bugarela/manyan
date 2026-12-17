@@ -109,13 +109,8 @@ theorem meaningOf_ext {F T : Scope U} {x : _root_.String} {ps : List _root_.Stri
   · subst hp
     unfold meaningOf
     simp only [List.isEmpty_nil, ite_true, k0 rfl]
-  · have hP : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: F) d') =
-        (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: T) d) := by
-      funext G; simp only [k1]
-    have hT : M.bodyOf F x ps d' = M.bodyOf T x ps d := funext fun G => funext fun a => by
-      unfold bodyOf; rw [k1]
-    unfold meaningOf opOf
-    rw [hP, hT]
+  · unfold meaningOf
+    rw [M.opOf_ext k1]
     simp only [List.isEmpty_iff, hp, ite_false]
 
 /-- The parts of `q`, renamed `x` to `y` where `ref` read it, mean in `F`

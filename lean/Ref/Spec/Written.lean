@@ -87,10 +87,9 @@ theorem written_sem {U : Type _} {M : Model U} {ι : _root_.String → U} {val :
     (hval : ∀ d v, val d = some v → ∀ m, M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) d m = M.ofVal ι v)
     (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
     (hcs : writtenConsts? val (Γ.map (·.1)) Ns O D = some (vs, D'))
-    (h : es.all (writtenOk? mods m fm D' ((Γ ++ vs).map (·.1)) O) = true)
-:
+    (hl : Later D) (h : es.all (writtenOk? mods m fm D' ((Γ ++ vs).map (·.1)) O) = true) :
     ∀ e ∈ es, M.modSem mods (mods.length + 1) m (M.constScope ι (Γ ++ vs)) e = M.sem (M.constScope ι Γ) D e :=
-  fun e he => written_in hval hfl hcs (List.all_eq_true.1 h e he) []
+  fun e he => by unfold sem; rw [scopeRec_flat hl]; exact written_in hval hfl hcs (List.all_eq_true.1 h e he) []
 
 universe u in
 /-- `worldVal?` is right of the definitions `ref` checks, where the
@@ -176,7 +175,7 @@ theorem written_invariant_holds {mods : List Module} {m₀ fm m : Module} {cfg :
       ∀ k, M.holds (M.modSem mods (mods.length + 1) m₀
         (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e ⟨b k, b k, false⟩) := by
   intro V M hM ι hι b hi hs k
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   rw [key e (.head _)]
   exact model_invariant_holds h3 hsub hw hmd hord hok hspec h hxe hinv hx V M hM ι hι b ((written_init hm).1 hi)
@@ -216,7 +215,7 @@ theorem written_invariant_violated {mods : List Module} {m₀ fm m : Module} {cf
         (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e (M.moment ι (p k) (p k))) := by
   obtain ⟨e, hxe, k, p, hp⟩ := model_invariant_violated h3 hsub hw hmd hord hok hspec h hinv
   refine ⟨e, hxe, k, p, fun V M hM ι hι => ?_⟩
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (hwr e hxe)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm (hwr e hxe)
   rw [written_sys fun e' he' => key e' (.tail _ he'), key e (.head _)]
   exact hp V M hM ι hι
 
@@ -252,7 +251,7 @@ theorem written_deadlock_reached {mods : List Module} {m₀ fm m : Module} {cfg 
           ⟨(M.moment ι (p k) (p k)).cur, m', false⟩) := by
   obtain ⟨a, ha, k, p, hp⟩ := model_deadlock_reached h3 hsub hw hmd hord hok hspec hnext h
   refine ⟨a, ha, k, p, fun V M hM ι hι => ?_⟩
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (hwr a ha)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm (hwr a ha)
   rw [written_sys fun e' he' => key e' (.tail _ he'), key a.1 (.head _)]
   exact hp V M hM ι hι
 
@@ -286,7 +285,7 @@ theorem written_deadlock_free {mods : List Module} {m₀ fm m : Module} {cfg : C
       ∀ k, ∃ m' : _root_.String → V, (∀ x ∉ m.vars, m' x = M.default) ∧
         M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a.1 ⟨b k, m', false⟩) := by
   intro V M hM ι hι b hi hs k
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (hwr a hna)
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm (hwr a hna)
   have hm : ∀ e' ∈ modelExprs md, _ := fun e' he' => key e' (.tail _ he')
   simp only [key a.1 (.head _)]
   exact model_deadlock_free h3 hsub hw hmd hord hok hspec hnext hdl h hd hna V M hM ι hι b ((written_init hm).1 hi)
@@ -320,13 +319,13 @@ theorem writtenAtom_eq {U : Type _} {M : Model U} {ι : _root_.String → U} {va
     {Γ vs : List (_root_.String × Val)} {Ns : List _root_.String} {O : List (_root_.String × _root_.String)}
     (hval : ∀ d v, val d = some v → ∀ m, M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) d m = M.ofVal ι v)
     (hfl : flattenParts mods m [] (mods.length + 1) = .ok fm)
-    (hcs : writtenConsts? val (Γ.map (·.1)) Ns O D = some (vs, D'))
+    (hcs : writtenConsts? val (Γ.map (·.1)) Ns O D = some (vs, D')) (hl : Later D)
 {e : Expr}
     (h : (atomExprs e).all (writtenOk? mods m fm D' ((Γ ++ vs).map (·.1)) O) = true) (ρ : Env) :
     writtenAtom M ι (M.constScope ι (Γ ++ vs)) mods m ρ e = atomIn M ι (M.constScope ι Γ) D ρ e := by
   have hin : ∀ e' ∈ atomExprs e, ∀ ρ, writtenIn M ι (M.constScope ι (Γ ++ vs)) mods m ρ e' =
-      semIn M ι (M.constScope ι Γ) D ρ e' := fun e' he' ρ =>
-    written_in hval hfl hcs (List.all_eq_true.1 h e' he') _
+      semIn M ι (M.constScope ι Γ) D ρ e' := fun e' he' ρ => by
+    unfold semIn; rw [scopeRec_flat hl]; exact written_in hval hfl hcs (List.all_eq_true.1 h e' he') _
   by_cases hE : ∃ y, e = .op "ENABLED" [y]
   · obtain ⟨y, rfl⟩ := hE
     rw [writtenAtom.eq_1, atomIn.eq_1]
@@ -385,7 +384,7 @@ theorem written_property_holds {mods : List Module} {m₀ fm m : Module} {cfg : 
         ((∀ g ∈ md.fairness, g.Sat (evalAtoms md.atom) run) → TSat md.c [] e 0 run) := by
   obtain ⟨e, he, hp⟩ := model_property_holds h3 hsub hw hmd hord hok hspec h hx
   refine ⟨e, he, fun V M hM ι hι b hi hs => ?_⟩
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwm
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwm
   exact hp V M hM ι hι b ((written_init key).1 hi) fun i => (written_step key).1 (hs i)
 
 universe u in
@@ -421,10 +420,10 @@ theorem written_property_holds_model {mods : List Module} {m₀ fm m : Module} {
         M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
   obtain ⟨e, f, hxe, hf, hn⟩ := model_property_holds_model h3 hsub hw hmd hord hok hspec h hx
   refine ⟨e, f, hxe, hf, fun ha V M hM ι hι b hi hs hsat => ?_⟩
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwm
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwm
   refine hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι b ((written_init key).1 hi)
     (fun i => (written_step key).1 (hs i)) ((Ltl.sat_congr _ (ha.imp fun a h k pos => ?_)).1 hsat)
-  rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs h.2.2]
+  rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm h.2.2]
 
 universe u in
 /-- `model_property_violated_model` of the module as written: where `ref
@@ -463,10 +462,10 @@ theorem written_property_violated_model {mods : List Module} {m₀ fm m : Module
         M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 ⟨s, t, false⟩) ↔ pos = true) b) := by
   obtain ⟨e, f, hxe, hf, trace, j, hj, hn⟩ := model_property_violated_model h3 hsub hw hmd hcon hacon hord hok hspec h hx
   refine ⟨e, f, hxe, hf, trace, j, hj, fun ha V M hM ι hι => ?_⟩
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwm
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwm
   obtain ⟨h1, h2, hsat⟩ := hn (ha.imp fun _ h => ⟨h.1, h.2.1⟩) V M hM ι hι
   exact ⟨(written_init key).2 h1, fun i => (written_step key).2 (h2 i),
-    (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs h.2.2])).2 hsat⟩
+    (Ltl.sat_congr _ (ha.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm h.2.2])).2 hsat⟩
 
 universe u in
 /-- `model_assume_holds` of the module as written: where ref evaluates an
@@ -490,7 +489,7 @@ theorem written_assume_holds {mods : List Module} {m₀ fm m : Module} {cfg : Co
     ∀ (V : Type u) (M : Model V), M.Axioms → ∀ ι : _root_.String → V, M.Fresh ι →
       (M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a (M.moment ι [] [])) ↔ b = true) := by
   intro V M hM ι hι
-  rw [written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (es := [a]) (by simpa using hwa) a (.head _)]
+  rw [written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm (es := [a]) (by simpa using hwa) a (.head _)]
   exact model_assume_holds h3 hsub hw hord hok ha ev V M hM ι hι
 
 universe u in
@@ -517,7 +516,7 @@ theorem written_trace_behaves {mods : List Module} {m₀ fm m : Module} {cfg : C
       ∃ s0, trace.head? = some s0 ∧ (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init s0 ∧
         ∀ i (hi : i + 1 < trace.length), (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[i] trace[i + 1] := by
   intro V M hM ι hι
-  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr)]
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr)]
   exact model_trace_behaves h3 hsub hw hmd hord hok hspec htr h V M hM ι hι
 
 universe u in
@@ -546,7 +545,7 @@ theorem written_trace_wrong {mods : List Module} {m₀ fm m : Module} {cfg : Con
           (∀ i (hi : i + 2 < k), (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[i] trace[i + 1]) ∧
           ¬ (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step trace[k - 2] trace[k - 1]) := by
   intro V M hM ι hι
-  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr)]
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr)]
   exact model_trace_wrong h3 hsub hw hmd hord hok hspec htr h V M hM ι hι
 
 universe u in
@@ -575,7 +574,7 @@ theorem written_trace_invariant {mods : List Module} {m₀ fm m : Module} {cfg :
       ∀ i (hi : i < trace.length), (∀ k, r = some k → i + 1 ≤ k) →
         (M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) e (M.moment ι trace[i] trace[i])) ↔ r ≠ some (i + 1)) := by
   intro V M hM ι hι
-  rw [written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwe e (.head _)]
+  rw [written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwe e (.head _)]
   exact model_trace_invariant h3 hsub hw hmd hord hok hspec htr hinv h V M hM ι hι
 
 universe u in
@@ -603,7 +602,7 @@ theorem written_trace_lasso {mods : List Module} {m₀ fm m : Module} {cfg : Con
       (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).init (lasso trace j hj 0) ∧
       ((∀ i, (writtenSys M ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs) mods m₀ md).step (lasso trace j hj i) (lasso trace j hj (i + 1))) ↔ b = true) := by
   intro V M hM ι hι
-  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr)]
+  rw [written_sys (written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr)]
   exact model_trace_lasso h3 hsub hw hmd hord hok hspec htr h hj hl V M hM ι hι
 
 universe u in
@@ -632,7 +631,7 @@ theorem written_trace_sat {mods : List Module} {m₀ fm m : Module} {cfg : Confi
       (f.Sat (fun a s t pos => M.holds (writtenAtom M ι (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) mods m₀ a.2 a.1 (M.moment ι s t)) ↔ pos = true)
         (lasso trace j hj) ↔ b = true) := by
   intro V M hM ι hι
-  exact (Ltl.sat_congr f (hwf.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs h])).trans
+  exact (Ltl.sat_congr f (hwf.imp fun a h k pos => by rw [writtenAtom_eq (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm h])).trans
     (model_trace_sat h3 hsub hw hmd hord hok hspec htr hj hf h V M hM ι hι)
 
 universe u in
@@ -663,7 +662,7 @@ theorem written_validate_follows {mods : List Module} {m₀ fm m : Module} {cfg 
         ∀ i ≤ k, ∃ e, trace[i]? = some e ∧
           ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
   intro k hk V M hM ι hι
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   rw [written_sys hm]
@@ -698,7 +697,7 @@ theorem written_validate_none {mods : List Module} {m₀ fm m : Module} {cfg : C
           ∃ a, md.next = some (a, []) ∧ M.holds (M.modSem mods (mods.length + 1) m₀ (M.constScope ι (constsOf w.defs (substDefs cfg.allSubsts m.defs ++ m.defs).length ++ vs)) a ⟨x i, x (i + 1), false⟩)) →
         (∀ i ≤ k, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) → k < c := by
   intro V M hM ι hι k hk x hx0 hxs hxt
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   refine model_validate_none h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι k hk x
@@ -734,7 +733,7 @@ theorem written_next_follows {mods : List Module} {m₀ fm m : Module} {cfg : Co
         ∀ i < trace.length, ∀ e, trace[i]? = some e →
           ∀ q ∈ e, ∃ u, (p i).lookup q.1 = some u ∧ M.ofVal ι u = M.ofVal ι q.2 := by
   intro t ht V M hM ι hι
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   rw [written_sys hm]
@@ -770,7 +769,7 @@ theorem written_next_all {mods : List Module} {m₀ fm m : Module} {cfg : Config
         (∀ i < trace.length, ∀ e, trace[i]? = some e → ∀ q ∈ e, x i q.1 = M.ofVal ι q.2) →
         ∃ t ∈ ts, x trace.length = fun y => ((t.lookup y).map (M.ofVal ι)).getD M.default := by
   intro V M hM ι hι x hx0 hxs hxt
-  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs hwr
+  have key := written_sem (written_val h3 hsub hw hord hok hM hι) hfl hcs (modOk?_sound hok).hm hwr
   have hm : ∀ e ∈ modelExprs md, _ := fun e he => key e (List.mem_append_right _ he)
   have ha : ∀ a, md.next = some (a, []) → _ := fun a h => key a (List.mem_append_left _ (by simp [h]))
   refine model_next_all h3 hsub hw hmd hord hok hspec hact hev h V M hM ι hι x

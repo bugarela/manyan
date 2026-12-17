@@ -1,4 +1,4 @@
-import Ref.Spec.Rename
+import Ref.Spec.Sequential
 
 /-!
 # The order of a module's definitions
@@ -13,9 +13,6 @@ namespace Ref.Spec.Model
 open Ref
 variable {U : Type _} {M : Model U}
 
-/-- Each definition mentions none made after it, nor itself unless an operator. -/
-def Later (defs : List (_root_.String × List _root_.String × Expr)) : Prop :=
-  ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
 
 /-- A definition means alike in scopes that agree on what else it mentions. -/
 theorem meaningOf_congr_but {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr}
@@ -34,13 +31,8 @@ theorem meaningOf_congr_but {ρ ρ' : Scope U} {x : _root_.String} {ps : List _r
         split
         · rfl
         · next hne => exact h y hy (by simpa using hne)
-    have hb : M.bodyOf ρ x ps d = M.bodyOf ρ' x ps d := by
-      funext G a; unfold bodyOf; rw [hc]
-    have key : (fun G : List (Arg U) → Exp U => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d) =
-        (fun G => ∀ as, G as = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d) := by
-      funext G; simp only [hc]
-    unfold meaningOf opOf
-    rw [key, hb]
+    unfold meaningOf
+    rw [M.opOf_congr fun l G => hc l (.op G)]
     simp only [List.isEmpty_iff, hp, if_false]
 
 omit M in
@@ -154,6 +146,6 @@ theorem scopeOf_reorder {ρ0 : Scope U} {defs defs' : List (_root_.String × Lis
 theorem sem_reorder {κ : Scope U} {defs defs' : List (_root_.String × List _root_.String × Expr)}
     (hn : (defs.map (·.1)).Nodup) (hn' : (defs'.map (·.1)).Nodup) (hp : ∀ q, q ∈ defs ↔ q ∈ defs')
     (hl : Later defs) (hl' : Later defs') (e : Expr) : M.sem κ defs e = M.sem κ defs' e :=
-  den_agree e fun y _ => scopeOf_reorder hn hn' hp hl hl' y
+  by unfold sem; rw [scopeRec_flat hl, scopeRec_flat hl']; exact den_agree e fun y _ => scopeOf_reorder hn hn' hp hl hl' y
 
 end Ref.Spec.Model

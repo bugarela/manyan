@@ -1,4 +1,5 @@
 import Ref.Spec.Correct
+import Ref.Spec.Runs
 import Ref.Check
 
 /-!
@@ -49,6 +50,21 @@ theorem mentions?_complete {x : _root_.String} {e : Expr} (h : Mentions x e) : m
   | lamParam hx => unfold mentions?; simp [hx]
   | lamBody _ ih => unfold mentions?; simp [ih]
 
+/-- An operator that does not apply itself means its body. -/
+theorem opOf_plain {ρ : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr} (hx : ¬ Mentions x d) :
+    M.opOf ρ x ps d = fun as => M.den (M.bindParams ps as ++ ρ) d := by
+  have hc : ∀ G, M.opMean ρ x ps d (readOff (knotKinds (M.opMean ρ x ps d)) G) = M.opMean ρ x ps d [] := fun G => by
+    unfold opMean
+    refine congrArg (fun f => [(x, Meaning.op f)]) (funext fun as => ?_)
+    rw [List.append_nil, List.append_assoc]
+    exact den_agree _ (Agree.append (fun y hy => by
+      have : (y == x) = false := by rw [beq_eq_false_iff_ne]; rintro rfl; exact hx hy
+      simp [readOff, readOffAt, knotKinds, List.lookup, this]) _)
+  funext as m
+  unfold opOf
+  rw [M.knotFn_const hc]
+  simp [opMean, List.lookup, Meaning.at]
+
 /-- A definition's meaning in scope `ρ`. -/
 noncomputable def meaningOf (M : Model U) (ρ : Scope U) (x : _root_.String) (ps : List _root_.String) (d : Expr) :
     Meaning U :=
@@ -57,6 +73,53 @@ noncomputable def meaningOf (M : Model U) (ρ : Scope U) (x : _root_.String) (ps
 theorem scopeOf_cons (ρ : Scope U) (x : _root_.String) (ps : List _root_.String) (d : Expr)
     (defs : List (_root_.String × List _root_.String × Expr)) :
     M.scopeOf ρ ((x, ps, d) :: defs) = M.scopeOf ((x, M.meaningOf ρ x ps d) :: ρ) defs := rfl
+
+/-- Where no definition mentions one after it, nor one without parameters
+itself, `scopeRec` (what `sem` reads) is `scopeOf`. -/
+theorem scopeRec_flat {ρ : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
+    (h : ∀ pre q post, defs = pre ++ q :: post →
+      (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)) :
+    M.scopeRec ρ defs = M.scopeOf ρ defs := by
+  have hself : ∀ q ∈ defs, q.2.1 = [] → ¬ Mentions q.1 q.2.2 := fun q hq => by
+    obtain ⟨pre, post, e⟩ := List.mem_iff_append.1 hq
+    exact (h pre q post e).2
+  unfold scopeRec runFold
+  rw [runsBy_flat defs fun pre q post e y hy => (h pre q post e).1 y (by simpa using hy)]
+  suffices key : ∀ (l : List (_root_.String × List _root_.String × Expr)) (out : List (Bool × _root_.String × Meaning U)),
+      (∀ q ∈ l, q.2.1 = [] → ¬ Mentions q.1 q.2.2) →
+      ((l.map ([·])).foldl (M.runStep (fun q : _root_.String × List _root_.String × Expr => [q.1])
+        (fun y q => Mentions y q.2.2) (fun _ ρ q => [(true, q.1, M.plainMeaning ρ q.2.1 q.2.2)]) [] ρ) out).map (·.2) ++ ρ =
+        M.scopeOf (out.map (·.2) ++ ρ) l from key defs [] hself
+  intro l
+  induction l with
+  | nil => intro out _; rfl
+  | cons q l ih =>
+    intro out hs
+    obtain ⟨x, ps, d⟩ := q
+    rw [List.map_cons, List.foldl_cons, scopeOf_cons, ih _ (fun q hq => hs q (.tail _ hq))]
+    congr 1
+    unfold runStep
+    simp only [List.foldl_cons, List.foldl_nil, List.map_nil, List.append_nil, List.nil_append,
+      List.flatMap_cons, List.flatMap_nil, List.mem_singleton, exists_eq_left, List.map_append]
+    by_cases hm : Mentions x d
+    · have hne : ps.isEmpty = false := by
+        cases ps with
+        | nil => exact absurd hm (hs _ (.head _) rfl)
+        | cons => rfl
+      rw [ite_pos ⟨_, List.mem_singleton_self _, x, by simp, hm⟩]
+      have hF : (fun ρr => List.map (fun x => x.snd) [(true, x, M.plainMeaning (ρr ++ out.map (·.2) ++ ρ) ps d)]) =
+          M.opMean (out.map (·.2) ++ ρ) x ps d :=
+        funext fun ρr => by simp [plainMeaning, opMean, hne, List.append_assoc]
+      rw [hF]
+      simp [knot, readOff, readOffAt, knotKinds, opMean, Meaning.isOp, meaningOf, hne]
+      rfl
+    · rw [ite_neg (by
+        rintro ⟨u, hu, y, hy, h'⟩
+        simp only [List.mem_singleton, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hu hy
+        subst hu hy; exact hm h')]
+      simp only [meaningOf, plainMeaning, M.opOf_plain hm, List.map_cons, List.map_nil, List.cons_append,
+        List.nil_append]
+
 
 theorem scopeOf_append (ρ : Scope U) (pre post : List (_root_.String × List _root_.String × Expr)) :
     M.scopeOf ρ (pre ++ post) = M.scopeOf (M.scopeOf ρ pre) post := by
@@ -500,17 +563,16 @@ theorem defsRep_built {ι : _root_.String → U} {Γ : List (_root_.String × Va
           rw [scopeOf_lookup fun h => hlater y h hy]
         rw [← den_agree _ (ag.append (M.bindParams ps a.1))]; rfl
       · -- an operator that does not apply itself satisfies its definition
-        have hex : ∃ G : List (Arg U) → Exp U, ∀ as, G as = M.den (M.bindParams ps as ++ (x', .op G) :: ρ) d :=
-          ⟨fun as => M.den (M.bindParams ps as ++ ρ) d, fun as => den_agree _ (Agree.append (fun y hy => by
-            have : (y == x') = false := by rw [beq_eq_false_iff_ne]; rintro rfl; exact hmx hy
-            simp only [List.lookup, this]) _)⟩
-        have he : e = .op (Classical.choose hex) := by
+        have he : e = .op (M.opOf ρ x' ps d) := by
           rcases hent with rfl | ⟨-, hm', -⟩
-          · rw [meaningOf, hne]; simp only [Bool.false_eq_true, ↓reduceIte, opOf, dif_pos hex]
+          · rw [meaningOf, hne]; rfl
           · exact absurd hm' hmx
         subst he
         exact ⟨_, rfl, .inl fun as => by
-          rw [← den_agree _ (agree'.append (M.bindParams ps as))]; exact Classical.choose_spec hex as⟩
+          rw [← den_agree _ (agree'.append (M.bindParams ps as)), M.opOf_plain hmx]
+          exact den_agree _ (Agree.append (fun y hy => by
+            have : (y == x') = false := by rw [beq_eq_false_iff_ne]; rintro rfl; exact hmx hy
+            simp only [List.lookup, this]) _)⟩
     refine .inr (.inr (.inr (.inl ⟨ps, d, G, by rw [defsEnv_some hn hq, hne]; rfl,
       hl, hG, hps, fun p hp => ((hr _ hq).2 p hp).1,
       fun p hp => ((hr _ hq).2 p hp).2, hfo, cd, ?_⟩)))
@@ -595,6 +657,6 @@ theorem module_sound (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι
     {e : Expr} (ce : Core θ (opsOf defs S) Rs e) {n : _root_.Nat} {v : Val}
     (ev : Ref.sem Oracle.exec (modWorld Γ defs vars) n (.mk s t false) [] e = .ok v) :
     Rep M ι v (M.sem (M.constScope ι Γ) defs e (M.moment ι s (t.getD s))) :=
-  sem_sound h hι (w := modWorld Γ defs vars) mo.hv (mo.defsRep hw) hs ht ce ev
+  (by unfold sem; rw [scopeRec_flat mo.hm]; exact sem_sound h hι (w := modWorld Γ defs vars) mo.hv (mo.defsRep hw) hs ht ce ev)
 
 end Ref.Spec.Model
