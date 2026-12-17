@@ -42,11 +42,18 @@ GInit == x \\in 1..3000 /\\ y = 0 /\\ w = 0 /\\ z = {}
 GNext == \\/ w = 0 /\\ w' = 1 /\\ UNCHANGED <<x, y, z>>
          \\/ w = 1 /\\ w' = 2 /\\ y' \\in 1..100 /\\ UNCHANGED <<x, z>>
          \\/ w = 2 /\\ y < 103 /\\ y' = y + 3 /\\ UNCHANGED <<x, w, z>>
+\\* what the checkpoint keeps beside the states: TLCSet's registers, and
+\\* whether a _POSSIBLE predicate was witnessed, here only before it
+CInit == Init /\\ TLCSet(1, 0)
+CNext == Next /\\ TLCSet(1, TLCGet(1) + 1)
+Early == x + y + w < 2
+Post == PrintT(<<"expansions", TLCGet(1)>>)
 ====
 """
 CONFIGS = {"invariant": "INIT Init\nNEXT Next\nINVARIANT Inv\n", "deadlock": "INIT Init\nNEXT Next\n",
            "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n",
-           "given": "INIT GInit\nNEXT GNext\n"}
+           "given": "INIT GInit\nNEXT GNext\n",
+           "counted": "INIT CInit\nNEXT CNext\n_POSSIBLE Early\nPOSTCONDITION Post\n"}
 EVERY = ["-checkpoint", "0.000001"]   # each 256 states and level
 COORD = ["-coordinator", "PORT"]
 CASES = [  # the config, the options checkpointing, the checkpoint killed after, the options recovering
@@ -57,6 +64,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("deadlock", EVERY + ["-metadir", "meta"], 40, ["-metadir", "meta", "-workers", "4"]),
     ("given", EVERY + ["-workers", "4"], 2, ["-metadir", "meta"]),   # one process recovers the workers' store
     ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
+    ("counted", EVERY, 40, []),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
     ("invariant", EVERY + COORD, 40, COORD),

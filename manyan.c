@@ -28901,6 +28901,15 @@ static void checkpoint_write(int next) {
         for (int i = 0; ntemporal_props && i < nstates; i++)
             ok &= fwrite(&state_edges[i].nedges, sizeof(int), 1, f) == 1 && fwrite(state_edges[i].edges, sizeof(int), 2 * (size_t)state_edges[i].nedges, f) == 2 * (size_t)state_edges[i].nedges;
         if (ntemporal_props) ok &= fwrite(gen_after, sizeof(int64_t), (size_t)next, f) == (size_t)next;
+        ok &= fwrite(possible_counts, sizeof(int64_t), (size_t)npossibles, f) == (size_t)npossibles;
+        ok &= fwrite(&nregisters, sizeof(int), 1, f) == 1;   /* each TLC worker's TLCSet registers */
+        for (int w = 0; w < nregisters; w++) {
+            ok &= fwrite(&registers[w].n, sizeof(int), 1, f) == 1;
+            for (int i = 0; i < registers[w].n; i++) {
+                Register *r = &registers[w].r[i];
+                ok &= fwrite(&r->key, sizeof r->key, 1, f) == 1 && fwrite(&r->val.n, sizeof r->val.n, 1, f) == 1 && fwrite(r->val.s, 1, r->val.n, f) == r->val.n;
+            }
+        }
         ok &= (checkpoint_gzip ? pclose(f) : fclose(f)) == 0;
     }
     if (!ok || rename(tmp, path)) { fprintf(stderr, "manyan: cannot write %s\n", path); stop(MANYAN_ERROR); }
@@ -29021,11 +29030,31 @@ static int recover(void) {
         }
         checkpoint_read(f, gen_after, sizeof(int64_t) * (size_t)h.expanded, path);
     }
+    checkpoint_read(f, possible_counts, sizeof(int64_t) * (size_t)npossibles, path);
+    int nregs;   /* a worker the checkpoint has not has the first's, as Init sets them all */
+    checkpoint_read(f, &nregs, sizeof nregs, path);
+    for (int w = 0; w < nregs; w++) {
+        int n;
+        checkpoint_read(f, &n, sizeof n, path);
+        for (int i = 0; i < n; i++) {
+            int64_t key;
+            size_t len;
+            checkpoint_read(f, &key, sizeof key, path), checkpoint_read(f, &len, sizeof len, path);
+            char *v = xmalloc(len);
+            checkpoint_read(f, v, len, path);
+            for (int to = 0; to < tlc_nworkers; to++) {
+                if (to != w && (w || to < nregs)) continue;
+                Buf *b = register_in(registers_of(to), key, 1);
+                b->n = 0, buf_add(b, v, len);
+            }
+            xfree(v);
+        }
+    }
     if (gzip ? pclose(f) : fclose(f)) checkpoint_bad(path, "it is damaged");
     xfree(path);
     live_clean = h.live_clean, live_watched = h.live_watched;
     max_depth = h.max_depth, generated = h.generated, initials = h.initials, growth = h.growth, rng = h.rng, rng_aril = h.rng_aril;
-    gone_states = h.gone_states, recovered_states = nstates;
+    gone_states = h.gone_states, recovered_states = nstates, expanded = h.expanded;
     printf("Recovery completed. %d states examined. %d states on queue.\n", nstates, nstates - h.expanded);
     fflush(stdout);
     return h.expanded;
