@@ -374,8 +374,8 @@ extended (`NoExt`), and traces with a wrong initial state, step, loop or
 `-difftrace` state. `make mutants-sem` builds `manyan-sem` with a plausible bug
 in each of its parts and checks that some case catches each one.
 
-`make test-sem` also runs `manyan-sem trace` on the 446 traces TLC prints in
-`tests/spec`: 406 are behaviors. The rest are `unknown` where TLC
+`make test-sem` also runs `manyan-sem trace` on the 508 traces TLC prints in
+`tests/spec`: 469 are behaviors. The rest are `unknown` where TLC
 prints an `ALIAS` or `VIEW` in place of states or uses what `manyan-sem` does
 not compute (`TLCGet`, `Trace`), or `undefined` where TLC itself
 reports an error at that state. Four
@@ -387,14 +387,15 @@ It runs `manyan-sem model` on the models `tests/spec` checks, too, whose options
 leave the verdict alone: the distinct states and depth a test expects,
 or the invariant, deadlock or property it finds violated, at the length
 of its trace, or an assumption false, or, where the configuration names
-no behavior, that the assumptions hold (`tests/ref_model_spec.py`). 448
-agree, and three differ, each for a reason the script gives: TLC drops
+no behavior, that the assumptions hold (`tests/ref_model_spec.py`). 529
+agree, and five differ, each for a reason the script gives: TLC drops
 an initial predicate `TRUE` and finds no state where TLA⁺ has the empty
-one, and counts a level of initial states its constraint drops. The rest are
+one, counts a level of initial states its constraint drops, and runs out
+of memory printing a behavior. The rest are
 answers `manyan-sem` cannot give, or tests without a verdict. And it asks `manyan-sem`
 for the values `tests/spec` prints with `ASSUME PrintT(e)`
 (`tests/ref_values_spec.py`), alone or, where it needs the module's
-definitions, in the module: 97 are the value `manyan-sem` computes. That found
+definitions, in the module: 133 are the value `manyan-sem` computes. That found
 `(A \X B) \X C` read as `A \X B \X C`, and that TLC's `BagIn(2, 2 :> -1)`
 is `FALSE`, where `Bags` defines it `TRUE` for that function, not a bag.
 
