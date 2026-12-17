@@ -27008,7 +27008,7 @@ static Value *search_config(void) {
     char seed[24];
     snprintf(seed, sizeof seed, "%lld", (long long)draw_seed);
     const char *names[] = {"mode", "deadlock", "worker", "seed", "traces", "depth", "aril", "sched"};
-    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(dist_remote ? dist_workers : nworkers),
+    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(dist_remote ? dist_workers : tlc_nworkers),
                      mk_str(intern(seed)), mk_int(sim_traces_max), mk_int(sim_depth), mk_str(intern("0")),
                      mk_str(intern("random"))};
     return mk_record(simulating ? 8 : 4, names, vals);
@@ -28180,7 +28180,7 @@ static void dist_handle(int i, char type, const char *p, size_t n) {
         dist_u32(&w->out, (uint32_t)dist_argc - 1);
         for (int k = 1; k < dist_argc; k++) {   /* -workers auto as this machine resolves it */
             char n[16];
-            const char *a = strcmp(dist_argv[k - 1], "-workers") ? dist_argv[k] : (snprintf(n, sizeof n, "%d", nworkers), n);
+            const char *a = strcmp(dist_argv[k - 1], "-workers") ? dist_argv[k] : (snprintf(n, sizeof n, "%d", tlc_nworkers), n);
             dist_bytes(&w->out, a, strlen(a));
         }
         buf_add(&w->out, dist_files.s, dist_files.n);
