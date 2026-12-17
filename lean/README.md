@@ -908,7 +908,12 @@ found, so one more expansion fixes it (`staged_call`, through scopes
 set's, no operator's argument (`Kinds.recs`), and ref does not take one
 for a constant (`constLevel`). The states ref enumerates through one are
 all the model's: where none is, the action is FALSE, so FALSE at each
-expansion and fixed so (`states_none`). An operator may take operators: a `LAMBDA` or the name
+expansion and fixed so (`states_none`). Open: of
+`R(n) == {x \in Nat : x = n \/ x \in R(n + 1)}`, no finite expansion
+fixes `R(0)`, yet TLC and `ref model` find `3 \in R(0)`, and the guide
+leaves its precise definition unpublished. Until that is settled, `ref
+model` keeps TLC's answer and `ref proof` does not prove it
+(`tests/ref/RecursiveUnfixed`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 
