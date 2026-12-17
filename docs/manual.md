@@ -536,7 +536,9 @@ modules and configuration the coordinator read, the files in its folder
 the model read as it loaded, and its options, and loads them as the
 coordinator did (it must be the same version, on a machine of the same
 byte order). A worker that loads the model otherwise, as one whose
-environment `IOEnv` reads differs, leaves with a warning. Workers may
+environment `IOEnv` reads differs, leaves with a warning. A state whose
+step runs a program or reads or writes a file is expanded by the
+coordinator, on its machine, as one process would. Workers may
 join or leave at any time; the batches a worker held when it left are
 sent to others. As the check ends, each worker says on standard error
 how many states it expanded. The coordinator checkpoints (`-checkpoint`)

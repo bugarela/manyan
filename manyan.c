@@ -13809,6 +13809,7 @@ static const char *io_files[8];   /* the files -dumpTrace writes */
 static int nio_files;
 
 void manyan_io(ManyanCall *call, const char *path) {
+    if (dist_frozen) worker_cannot();   /* the files and programs are the search's machine's */
     int named = 0;
     for (int i = 0; path && i < nio_files; i++) named |= !strcmp(path, io_files[i]);
     if (!allow_io && !named) manyan_throw(call, "Manyan runs programs, and reads and writes the environment and files, only with -allow-io");
