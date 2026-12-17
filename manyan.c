@@ -27923,6 +27923,7 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
 static int expand_level(int lo, int hi) {
     double g = growth > 1 ? growth : 1;
     int part = (double)max_claims / (4 * g) < hi - lo ? (int)((double)max_claims / (4 * g)) : hi - lo;
+    if (part < 1) part = 1;   /* a state of more successors than claims: those that do not fit are given back */
     for (int at = lo; at < hi;) {
         int end = hi - at > part ? at + part : hi;
         size_t want = (size_t)(4 * (end - at) * g), n = 4096;
