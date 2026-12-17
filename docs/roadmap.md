@@ -4,17 +4,17 @@ Manyan aims to be the TLC people run every day. It should give the answers
 TLA⁺ means and the output people know from TLC, start instantly, need
 nothing installed, and be easy to embed. Past that, it can check what TLC
 cannot: TLA⁺ that TLC leaves out, and properties that are not TLA⁺-shaped,
-opt-in, on the same core. And with `ref` it can prove what no finite model
+opt-in, on the same core. And with `manyan-sem` it can prove what no finite model
 shows: a TLAPS alternative, shipped with each release.
 
 The goals come in order. A later goal never costs an earlier one.
 
 ## The oracles
 
-What a specification means is decided by `ref`, the reference semantics
+What a specification means is decided by `manyan-sem`, the reference semantics
 of TLA⁺ in Lean 4 (`lean/`, [reference.md](reference.md)), not by TLC or
 Apalache. A verdict, a count of states or a counterexample is right when
-`ref` says so; `ref` answers `unknown` rather than guess, and its proofs
+`manyan-sem` says so; `manyan-sem` answers `unknown` rather than guess, and its proofs
 are what make it worth trusting.
 
 What Manyan prints is decided by its [Output
@@ -24,13 +24,13 @@ and tools that read TLC read Manyan, and may change where TLC's is wrong
 or unclear.
 
 TLC and Apalache are cross-checks and guides. Running them on the same
-specifications finds where Manyan, `ref` or they are wrong; a difference
+specifications finds where Manyan, `manyan-sem` or they are wrong; a difference
 is settled against TLA⁺'s semantics, and one that stays is written down.
 
 ## 1. Right, and known where it differs from TLC
 
 Every other goal relies on people trusting a result from Manyan as much as one
-from TLC. Its answers are checked against `ref`; its output against TLC
+from TLC. Its answers are checked against `manyan-sem`; its output against TLC
 until the output specification, then against that.
 
 - Run the specs of [tlaplus/Examples](https://github.com/tlaplus/Examples)
@@ -69,7 +69,7 @@ until the output specification, then against that.
   prints the behavior's first states.
 - Check Manyan against the semantics of TLA⁺, not only TLC: `make
   fuzz-prove` asks TLAPS to prove the value Manyan prints, `make
-  fuzz-ref` compares it with `lean/`, a reference semantics in Lean 4,
+  fuzz-sem` compares it with `lean/`, a reference semantics in Lean 4,
   and `make fuzz-model` Manyan's verdicts, counts and traces; `lean/`
   proves that its computable oracle agrees with the classical one, and
   that its evaluator respects `=` for values with nothing kept
@@ -98,7 +98,7 @@ until the output specification, then against that.
   `\A`, `\E` and `CHOOSE` over them, denotations by kind (`Den`);
   `Frag.good`, by induction on a level, a depth and the expression, and
   `Frag.twins`)
-  (`make fuzz-ref` tests them with twins of each expression written
+  (`make fuzz-sem` tests them with twins of each expression written
   otherwise).
 - Model more of Manyan's algorithms in `tests/tla`, such as symmetry, and
   fuzz what the models cannot reach. The parallel search, the slicing of
@@ -168,10 +168,10 @@ until the output specification, then against that.
 
 Everything here is opt-in, by an option or a module of Manyan's own, and
 never changes what a spec TLC can check prints. Each needs an oracle as
-`ref` is for goal 1: another tool, a proof, or a spec TLC checks that means
+`manyan-sem` is for goal 1: another tool, a proof, or a spec TLC checks that means
 the same.
 
-A checker for any checker: `ref`, from `lean/`, checks a counterexample
+A checker for any checker: `manyan-sem`, from `lean/`, checks a counterexample
 TLC, Apalache, Quint or Manyan prints against what TLA⁺ means, and finds
 a small model's verdict, with proofs ([reference.md](reference.md)).
 Left: a proof that the tableau decides temporal properties, and one
@@ -221,16 +221,16 @@ The core's API (goal 3) is where they meet: a language compiles to states,
 actions and the properties the core checks, as tanny's models of Rust and
 TypeScript code already do through `manyan.h`.
 
-## 5. Proofs, by `ref`
+## 5. Proofs, by `manyan-sem`
 
-`ref` grows from a reference into a prover: an alternative to TLAPS,
-written and checked in Lean 4, in each Manyan release as `ref` is now. A
+`manyan-sem` grows from a reference into a prover: an alternative to TLAPS,
+written and checked in Lean 4, in each Manyan release as `manyan-sem` is now. A
 model check covers one finite configuration; a proof covers every one:
 any number of processes, any quorums, logs and counters over `Nat`.
 
 What exists: `lean/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, and
 proves it consistent (`Spec/Models.lean`); lemmas of every model of it
-are proved there already (`Peano`, `Arith`, `Tuples`, `Card`). `ref proof`
+are proved there already (`Peano`, `Arith`, `Tuples`, `Card`). `manyan-sem proof`
 says a finite verdict holds in every model of those axioms, for that
 configuration only. So the prover and the checkers agree on what an
 obligation means from the start. Manyan parses and resolves proof syntax
@@ -243,7 +243,7 @@ In order:
    can be tested against `tlapm` as Manyan's output is tested against
    TLC.
 2. **Counterexamples to obligations on finite instances.** Find a false
-   step before spending hours proving it. `ref` says precisely when an
+   step before spending hours proving it. `manyan-sem` says precisely when an
    obligation is false in some model, and its concrete models give the
    witnesses. Neither TLC nor TLAPS does this well today.
 3. **Obligations as Lean theorems.** Each stated over `Spec.Model`, with
@@ -257,15 +257,15 @@ In order:
 5. **Temporal rules.** TLA1, TLA2, INV1, WF1, SF1 and the lattice rule as
    theorems of the spec (Lentil's are worth borrowing), so liveness is
    proved for every model, not checked on one.
-6. **Shipped.** `ref prove M.tla` beside `ref model` and `ref trace`, in
-   each release's `ref` archive, its proofs built by the release.
+6. **Shipped.** `manyan-sem prove M.tla` beside `manyan-sem model` and `manyan-sem trace`, in
+   each release's `manyan-sem` archive, its proofs built by the release.
 
 Oracle: tlapm, on the proofs of tlaplus/Examples and TLAPS's library. A
-proof `ref` accepts and tlapm rejects, or the reverse, is settled against
+proof `manyan-sem` accepts and tlapm rejects, or the reverse, is settled against
 the logic, as a difference with TLC is. What a proof rests on is Lean's
 kernel, its three axioms and the trusted spec; nothing else.
 
-`ref` stays its own binary: the core keeps its one C file and no
+`manyan-sem` stays its own binary: the core keeps its one C file and no
 dependencies. Provers are not rebuilt (Zenon, LS4, Isabelle); where Lean's
 tactics fall short, a solver's answer is checked, not trusted.
 
@@ -300,7 +300,7 @@ tactics fall short, a solver's answer is checked, not trusted.
    sixteenth of the memory (goal 2).
 
 4. **The reference semantics, every answer a theorem.** Each answer
-   of `ref` (`ref model`, `ref trace`, `ref validate`, a value) proved
+   of `manyan-sem` (`manyan-sem model`, `manyan-sem trace`, `manyan-sem validate`, a value) proved
    TLA⁺'s meaning in every model of TLAPS's axioms, or saying it is not.
    What is left is listed in [lean/README.md](../lean/README.md)
    ("Checked, not proved"). In order of risk to a verdict:
@@ -379,7 +379,7 @@ Worth exploring, in order:
 3. **Exact output and trace replay.** Match one-worker distinct and
    generated counts and the same counterexample trace, recording parent
    indices on the device and replaying the failing path on the CPU, with
-   `ref` and TLC as cross-checks.
+   `manyan-sem` and TLC as cross-checks.
 
 Linking a GPU SDK into the core binary breaks the one C file, no
 dependencies rule. A GPU backend belongs behind an opt-in flag that emits
@@ -439,7 +439,7 @@ opt-in options, never changing what a check without them prints.
 
 - The core language in one C file and one header, and the operators TLC
   computes in Java in another pair, on the core's API; no dependencies.
-- A verdict is TLA⁺'s, as `ref` decides it; TLC and Apalache are checked
+- A verdict is TLA⁺'s, as `manyan-sem` decides it; TLC and Apalache are checked
   against it too, and where they differ the manual says so.
 - How a result is printed is the output specification's (TLC's until it
   exists). It changes deliberately, by a new version, never by accident.

@@ -1,4 +1,4 @@
-"""Each mutant is ref with a plausible bug; tests/ref must catch each.
+"""Each mutant is manyan-sem with a plausible bug; tests/ref must catch each.
 
 A mutant is a change to lean/; it is built, and survives if every case
 of tests/ref/cases and tests/ref/models still prints what it should, and
@@ -12,7 +12,7 @@ import os, pathlib, re, subprocess, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 L = str(root / 'lean')
 T = str(root / 'tests' / 'ref')
-R = L + '/.lake/build/bin/ref'
+R = L + '/.lake/build/bin/manyan-sem'
 
 MUTANTS = [
     ("SF read as WF", 'Ref/Check.lean',
@@ -309,7 +309,7 @@ for name, f, a, b in MUTANTS:
         mutant = src
         for x, y in zip(a, b): mutant = mutant.replace(x, y)
         open(p, 'w').write(mutant)
-        r = subprocess.run(['lake', 'build', 'ref', 'Ref.Audit'], cwd=L, capture_output=True, text=True)
+        r = subprocess.run(['lake', 'build', 'manyan-sem', 'Ref.Audit'], cwd=L, capture_output=True, text=True)
         if r.returncode != 0:
             # a theorem that no longer holds is a catch; an error in the mutated file, a bad mutant
             errors = re.findall(r'^error: (\S+?\.lean):', r.stdout + r.stderr, re.M)
@@ -321,6 +321,6 @@ for name, f, a, b in MUTANTS:
         print(f'{name}: ' + (', '.join(bad) if bad else 'SURVIVED'), flush=True)
     finally:
         open(p, 'w').write(src)
-subprocess.run(['lake', 'build', 'ref', 'Ref.Audit'], cwd=L, capture_output=True)
+subprocess.run(['lake', 'build', 'manyan-sem', 'Ref.Audit'], cwd=L, capture_output=True)
 print(f'{len(MUTANTS) - survived}/{len(MUTANTS)} mutants caught')
 sys.exit(1 if survived else 0)

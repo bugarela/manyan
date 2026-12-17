@@ -1,3 +1,11 @@
+Unreleased:
+
+- `ref`, the reference semantics in `lean/`, is now `manyan-sem`: the
+  binary (`lean/.lake/build/bin/manyan-sem`), the release archives
+  (`manyan-sem-X.Y.Z-OS.tar.gz`) and the make targets (`test-sem`,
+  `proofs-sem`, `mutants-sem`, `fuzz-sem`). `tests/fuzz.py` takes `sem`
+  and `--sem`. Breaking.
+
 2026-12-17 0.29.3:
 
 - Tuple binders mean what Specifying Systems 16.1 defines. `\A`, `\E`,

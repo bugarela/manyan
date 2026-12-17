@@ -162,7 +162,7 @@ for it, the first of:
 So a file `Counter.tla` beside the spec is read before a module
 `Counter` after the spec in its file. Every binding (C, Python, Rust,
 JavaScript, whose files are a directory in memory) finds modules so, and
-so does `lean/`'s `ref` (`tests/ref/scope`).
+so does `lean/`'s `manyan-sem` (`tests/ref/scope`).
 
 ## Model configuration
 
@@ -639,7 +639,7 @@ make fuzz-check        # tests/spec models checked with random options, by Manya
 make fuzz-live         # random temporal properties under fairness, by Manyan and by TLC
 make fuzz-workers      # random models past the workers' thresholds, with one worker and four
 make fuzz-prove        # random expressions: TLAPS proves Manyan's value, or proves it wrong (downloads TLAPS)
-make fuzz-ref          # random expressions, Manyan's value against lean/'s semantics of TLA⁺ (needs Lean 4)
+make fuzz-sem          # random expressions, Manyan's value against lean/'s semantics of TLA⁺ (needs Lean 4)
 make fuzz-model        # random models, Manyan's verdict, counts and traces against lean/'s
 make fuzz-model-simulate  # the same with -simulate: each error found is one, by a behavior of the spec
 make fuzz-model-symbolic  # the same, typed for Apalache, with -symbolic and a random -length
@@ -713,7 +713,7 @@ TLC can be wrong too, so two fuzzers check Manyan against the semantics
 of TLA⁺ instead. `make fuzz-prove` takes the value Manyan prints for a
 random expression `e`, `v`, and asks TLAPS to prove `e = v`, and
 otherwise `e # v`: a proof of that is a value TLA⁺ says is wrong.
-What TLAPS proves neither way is left out. `make fuzz-ref` asks
+What TLAPS proves neither way is left out. `make fuzz-sem` asks
 `lean/`, a reference semantics in Lean 4, whether `e` equals `v`; it
 leaves out what TLA⁺ leaves unspecified, as `<<>>[1]` or `1 = "a"`, and
 what it cannot compute, as a quantifier over `Nat`. Where the semantics
@@ -776,7 +776,7 @@ Not supported, by decision, each for the reason given:
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say, where TLC evaluates `S` first and reports
-  its error. Manyan stops at the empty set, as `ref` decides.
+  its error. Manyan stops at the empty set, as `manyan-sem` decides.
 - TLC's check of a temporal property under `SYMMETRY` or a `VIEW`: from
   a state its graph keeps one step to each state kept, the first its
   table holds, so where a violation takes another step to it, TLC misses

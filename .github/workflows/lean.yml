@@ -1,6 +1,6 @@
 # The reference semantics in lean/: each change checks its proofs, runs
-# ref trace on tests/ref and on the traces TLC prints in tests/spec, and
-# keeps the ref binary for Linux and macOS as an artifact.
+# manyan-sem trace on tests/ref and on the traces TLC prints in tests/spec, and
+# keeps the manyan-sem binary for Linux and macOS as an artifact.
 name: lean
 
 on:
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  ref:
+  sem:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -23,8 +23,8 @@ jobs:
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: make test-ref
+      - run: make test-sem
       - uses: actions/upload-artifact@v4
         with:
-          name: ref-${{ matrix.os }}
-          path: lean/.lake/build/bin/ref
+          name: manyan-sem-${{ matrix.os }}
+          path: lean/.lake/build/bin/manyan-sem

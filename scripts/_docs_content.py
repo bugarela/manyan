@@ -77,7 +77,7 @@ MD_PAGES = [
      "What Manyan leaves out of TLC by decision, and why.",
      "manual.md", "Limitations"),
     ("reference/standard", "The Manyan TLA⁺ Standard", "Reference", "reference",
-     "The language Manyan accepts and the results it must produce: what a specification means, with ref deciding and TLC 1.8.0 a cross-check.",
+     "The language Manyan accepts and the results it must produce: what a specification means, with manyan-sem deciding and TLC 1.8.0 a cross-check.",
      "standards/tla2.md", None),
     ("reference/output", "The Manyan Output Specification", "Reference", "reference",
      "What Manyan prints for each outcome of each mode, and its exit statuses: TLC's output at first, changed only by a new version.",

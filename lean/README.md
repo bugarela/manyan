@@ -35,7 +35,7 @@ the precedence table needs (`Ref/Print.lean`), and checks that the
 parser reads the writing back as the same expression. The parser is
 `partial`, which Lean does not reason about, so that round trip is
 checked, not proved: `make test-sem` reads back the 10990 definitions of
-the specs in `tests/`, `tests/fuzz.py ref` writes back each random
+the specs in `tests/`, `tests/fuzz.py sem` writes back each random
 expression (2000 runs, none read back otherwise), and `tests/ref/prints`
 pins the precedence cases neither reaches. `make mutants-sem` plants a
 bug in each rule of the printer, and `prints` or the specs catch each.

@@ -28,7 +28,7 @@ state, a trace and a lasso, the counts, and the exit status.
 
 What a specification means, and so which verdict, which states and which
 counterexample, is not decided here: it is the [Standard](tla2.md)'s, and
-`ref`'s ([reference.md](../reference.md)). This Specification says how
+`manyan-sem`'s ([reference.md](../reference.md)). This Specification says how
 they are written. "Standard §N" below is a section of the Standard.
 
 Version 0.1 is what TLC 1.8.0 (tla2tools, commit ee917f6) prints for
