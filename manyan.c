@@ -690,6 +690,7 @@ static int as_worker;   /* expanding a state, as a worker of TLC: the search is 
 static int exit_requested;   /* TLCSet("exit", TRUE) */
 static const char *dist_port;   /* -coordinator PORT: workers on other machines may join the search */
 static int dist_remote;         /* this process is such a worker (-join) */
+static int dist_workers;        /* there, the coordinator's -workers, which TLCGet("config").worker gives */
 static int dist_frozen;         /* and expands states: a string it has not is the search's to make */
 static long long inv_first, inv_next;   /* the names of -inv's expressions: see inv_name */
 static _Noreturn void worker_cannot(void);
@@ -27003,7 +27004,7 @@ static Value *search_config(void) {
     char seed[24];
     snprintf(seed, sizeof seed, "%lld", (long long)draw_seed);
     const char *names[] = {"mode", "deadlock", "worker", "seed", "traces", "depth", "aril", "sched"};
-    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(nworkers),
+    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(dist_remote ? dist_workers : nworkers),
                      mk_str(intern(seed)), mk_int(sim_traces_max), mk_int(sim_depth), mk_str(intern("0")),
                      mk_str(intern("random"))};
     return mk_record(simulating ? 8 : 4, names, vals);
@@ -28170,7 +28171,11 @@ static void dist_handle(int i, char type, const char *p, size_t n) {
         size_t at = dist_begin(&w->out, DIST_SPEC);
         dist_u64(&w->out, (uint64_t)inv_first);
         dist_u32(&w->out, (uint32_t)dist_argc - 1);
-        for (int k = 1; k < dist_argc; k++) dist_bytes(&w->out, dist_argv[k], strlen(dist_argv[k]));
+        for (int k = 1; k < dist_argc; k++) {   /* -workers auto as this machine resolves it */
+            char n[16];
+            const char *a = strcmp(dist_argv[k - 1], "-workers") ? dist_argv[k] : (snprintf(n, sizeof n, "%d", nworkers), n);
+            dist_bytes(&w->out, a, strlen(a));
+        }
         buf_add(&w->out, dist_files.s, dist_files.n);
         dist_end(&w->out, at);
     } else if (type == DIST_READY) {
@@ -28638,7 +28643,7 @@ static int dist_join(int argc, char **argv) {
         else if (parsed) {
             if (o.config) o.config = last_slash(o.config) ? last_slash(o.config) + 1 : o.config;
             o.spec = last_slash(o.spec) ? last_slash(o.spec) + 1 : o.spec;
-            o.workers = 1;
+            dist_workers = o.workers, o.workers = 1;
             o.dump = o.user_file = o.metadir = o.run_dir = o.recover = NULL;
             o.checkpoint = 0;
             o.coverage_given = 0;
