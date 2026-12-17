@@ -13,7 +13,6 @@ checkpoint keeps their order; its levels are wide enough for workers.
 import contextlib
 import os
 import re
-import resource
 import shlex
 import signal
 import socket
@@ -113,6 +112,7 @@ def unwritten(command, directory):
     """The run directory a check leaves as it fails to write a checkpoint,
     files limited in size, as a full disk would: the last one it wrote."""
     def limit():
+        import resource
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)   # a write past the limit fails instead
         resource.setrlimit(resource.RLIMIT_FSIZE, (200000, 200000))
     p = subprocess.run(command, cwd=directory, capture_output=True, text=True, preexec_fn=limit)
@@ -143,6 +143,9 @@ def main():
     cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1]]
     if len(cases) < len(CASES):
         print(f"recover: {len(CASES) - len(cases)} cases with -coordinator left out: this build cannot fork")
+    if not hasattr(signal, "SIGXFSZ"):   # Windows limits no file's size
+        cases = [c for c in cases if c[2] is not None]
+        print("recover: the case of a checkpoint not written left out: no file size limit here")
     passed = 0
     for config, checkpointing, last, recovering in cases:
         with tempfile.TemporaryDirectory() as tmp:
