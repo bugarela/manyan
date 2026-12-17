@@ -404,10 +404,12 @@ theorem scopeOf_overConsts {ι : _root_.String → U} {val : Expr → Option Val
 
 omit M in
 /-- The configuration's substitutions `Ns` and overrides `O`, each as a
-constant of the value `val` finds: `substConsts?`, then `overConsts?`. -/
+constant of the value `val` finds: `substConsts?`, then `overConsts?`;
+of definitions none of which mentions a later one (`laterOk?`). -/
 def writtenConsts? (val : Expr → Option Val) (Γ Ns : List _root_.String) (O : List (_root_.String × _root_.String))
     (D : List (_root_.String × List _root_.String × Expr)) :
     Option (List (_root_.String × Val) × List (_root_.String × List _root_.String × Expr)) :=
+  if !laterOk? D then none else
   match substConsts? val Γ Ns D with
   | some (vs, D') => (overConsts? val (Γ ++ vs.map (·.1)) [] O D').map fun (vo, D'') => (vs ++ vo, D'')
   | none => none
@@ -423,6 +425,8 @@ theorem scopeOf_writtenConsts {ι : _root_.String → U} {val : Expr → Option 
       (M.scopeOf (M.constScope ι (Γ ++ vs) ++ M.preludeScope) D').lookup z) := by
   unfold writtenConsts? at h
   split at h
+  · cases h
+  split at h
   · next vs1 D1 hsc =>
     obtain ⟨⟨vo, D2⟩, hr, he⟩ := Option.map_eq_some_iff.1 h
     simp only [Prod.mk.injEq] at he
@@ -433,6 +437,14 @@ theorem scopeOf_writtenConsts {ι : _root_.String → U} {val : Expr → Option 
     rw [List.append_assoc] at ho
     exact fun z hz => ho z (by simp) hz
   · cases h
+
+omit M in
+theorem writtenConsts?_later {val : Expr → Option Val} {Γ Ns : List _root_.String} {O : List (_root_.String × _root_.String)}
+    {D : List (_root_.String × List _root_.String × Expr)} {r} (h : writtenConsts? val Γ Ns O D = some r) : Later D := by
+  unfold writtenConsts? at h
+  split at h
+  · cases h
+  · next hl => exact laterOk?_sound (by simpa using hl)
 
 omit M in
 /-- `flatOk?` of `e`, which names none of the overridden operators. -/

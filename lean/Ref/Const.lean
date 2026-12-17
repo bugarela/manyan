@@ -62,7 +62,7 @@ theorem tie_const (O : Oracle) (w : World) : ∀ n m ρ e, (tie O w n).constLeve
           | op ps d ρ' =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
             simp only [h.1.1, bne_self_eq_false, Bool.false_eq_true, ite_false]
-            exact ih m _ d h.2 σ1 σ2
+            exact ih m _ d h.1.2 σ1 σ2
           | _ => simp at h
         | none =>
           rw [hx] at h

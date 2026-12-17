@@ -959,10 +959,18 @@ definitions and instances into runs, each as short as it can be with no
 unit mentioning a definition of a later run (`runsBy`); a run none of
 whose units mentions its own definitions means what they do in turn,
 one that does what they give together (`knot`, one operator its run of
-one, `opOf`). `sem` and `modSem` both read modules so. The theorems are
-of modules whose runs are each one unit (`scopeRec_flat`, `defined_seq`;
-`laterOk?`, `unitsLater?`): definitions that apply each other are not
-yet proved (`tlc/test202`, `tlc/test203`). An operator may take operators: a `LAMBDA` or the name
+one, `opOf`). `sem` and `modSem` both read modules so. The theorems of a
+module's own definitions take runs as `sem` does: each from a definition
+to one at or after it that it mentions is of operators each applying
+itself through the others (`spanOk?`, `cyclic?`; `built_scopeRec`), a
+run's operators the one function `knot` fixes (`tests/ref/MutualRecursive`,
+`LetRecursive`). Such an operator manyan-sem does not take for a
+constant (`constLevel`): what it means is fixed where expanding it ends,
+which reading it alone does not show. Read as written, through `EXTENDS`
+and `INSTANCE`, the theorems are of modules whose runs are each one unit
+(`scopeRec_flat`, `defined_seq`; `laterOk?`, `unitsLater?`), and recursive
+functions that apply each other are not of the fragment (`tlc/test202`,
+`tlc/test203`). An operator may take operators: a `LAMBDA` or the name
 of one with no operator parameter, where the operator's parameter is
 one (`OpArg`).
 

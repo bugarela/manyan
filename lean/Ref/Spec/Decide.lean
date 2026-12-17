@@ -644,6 +644,75 @@ theorem finSet?_sound {O R : List _root_.String} : ∀ {e : Expr}, finSet? θ O 
 termination_by e => sizeOf e
 decreasing_by all_goals (simp_wf; subst hargs; simp; omega)
 
+/-- Of the definitions `seen` (reversed) and `rest` after the one of body
+`body`: whether, where `body` mentions one, each from it to that one is an
+operator `ok` takes. -/
+def spanFrom (ok : _root_.String → Bool) (body : Expr) :
+    List (_root_.String × List _root_.String × Expr) → List (_root_.String × List _root_.String × Expr) → Bool
+  | _, [] => true
+  | seen, r :: rest => (!mentions? r.1 body || (r :: seen).all fun p => !p.2.1.isEmpty && ok p.1) &&
+      spanFrom ok body (r :: seen) rest
+
+/-- Whether each definition from one that mentions a definition at or
+after it to that definition is an operator `ok` takes: definitions that
+apply each other, as `RECURSIVE` lets them. -/
+def spanOk? (ok : _root_.String → Bool) : List (_root_.String × List _root_.String × Expr) → Bool
+  | [] => true
+  | q :: post => spanFrom ok q.2.2 [] (q :: post) && spanOk? ok post
+
+theorem spanFrom_sound {ok : _root_.String → Bool} {body : Expr} :
+    ∀ {seen l : List (_root_.String × List _root_.String × Expr)}, spanFrom ok body seen l = true →
+      ∀ k (hk : k < l.length), Mentions l[k].1 body →
+        (∀ p ∈ seen, p.2.1 ≠ [] ∧ ok p.1 = true) ∧ ∀ k' (hk' : k' ≤ k), (l[k']'(by omega)).2.1 ≠ [] ∧
+          ok (l[k']'(by omega)).1 = true
+  | _, [], _, k, hk, _ => by simp at hk
+  | seen, r :: rest, h, k, hk, hm => by
+    simp only [spanFrom, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true,
+      List.isEmpty_eq_false_iff] at h
+    cases k with
+    | zero =>
+      have hall := h.1.resolve_left (by simp only [List.getElem_cons_zero] at hm; rw [mentions?_complete hm]; decide)
+      refine ⟨fun p hp => hall p (.tail _ hp), fun k' hk' => ?_⟩
+      obtain rfl : k' = 0 := by omega
+      exact hall r (.head _)
+    | succ k =>
+      obtain ⟨hs, hr⟩ := spanFrom_sound h.2 k (by simpa using hk) (by simpa using hm)
+      refine ⟨fun p hp => hs p (.tail _ hp), fun k' hk' => ?_⟩
+      cases k' with
+      | zero => exact hs r (.head _)
+      | succ k' => exact hr k' (by omega)
+
+theorem spanOk?_sound {ok : _root_.String → Bool} :
+    ∀ {l : List (_root_.String × List _root_.String × Expr)}, spanOk? ok l = true →
+      ∀ i j (hj : j < l.length) (hij : i ≤ j), (∃ y ∈ [l[j].1], Mentions y (l[i]'(by omega)).2.2) →
+        ∀ k (hk : k ≤ j), i ≤ k → (l[k]'(by omega)).2.1 ≠ [] ∧ ok (l[k]'(by omega)).1 = true
+  | [], _, _, j, hj, _, _, _, _, _ => by simp at hj
+  | q :: post, h, i, j, hj, hij, hm, k, hk, hik => by
+    simp only [spanOk?, Bool.and_eq_true] at h
+    obtain ⟨y, hy, hm⟩ := hm
+    rw [List.mem_singleton] at hy; subst hy
+    cases i with
+    | zero => exact (spanFrom_sound h.1 j hj hm).2 k hk
+    | succ i =>
+      obtain ⟨j, rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by omega⟩
+      obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
+      exact spanOk?_sound h.2 i j (by simpa using hj) (by omega) ⟨_, List.mem_singleton_self _, by simpa using hm⟩ k
+        (by omega) (by omega)
+
+/-- Of `seen` (reversed) and `rest` after a definition of body `body`, the
+names from it to each it mentions. -/
+def spanNamesFrom (body : Expr) :
+    List (_root_.String × List _root_.String × Expr) → List (_root_.String × List _root_.String × Expr) →
+      List _root_.String
+  | _, [] => []
+  | seen, r :: rest => (if mentions? r.1 body then (r :: seen).map (·.1) else []) ++ spanNamesFrom body (r :: seen) rest
+
+/-- The names of definitions from one that mentions a definition at or
+after it to that definition: those `spanOk?` asks to be of `θ.recs`. -/
+def spanNames : List (_root_.String × List _root_.String × Expr) → List _root_.String
+  | [] => []
+  | q :: post => spanNamesFrom q.2.2 [] (q :: post) ++ spanNames post
+
 /-- Whether each definition mentions none made after it nor itself. -/
 def laterOk? : List (_root_.String × List _root_.String × Expr) → Bool
   | [] => true
@@ -757,17 +826,18 @@ def modOk? (θ : Kinds) (Γ : List (_root_.String × Val)) (defs : List (_root_.
   defs.all (fun q => !decide (q.1 ∈ reserved) && q.2.1.all fun p => !decide (p ∈ reserved) && !decide (p ∈ Rs)) &&
   Rs.all (fun x => decide (x ∈ defs.map (·.1))) &&
   defs.all (defOk? θ defs S Rs) &&
-  laterOk? defs &&
-  defs.all (fun q => !mentions? q.1 q.2.2 || θ.recs q.1)
+  spanOk? (fun x => θ.recs x && cyclic? (constEnv Γ ++ defsEnv defs) x) defs
 
 theorem modOk?_sound {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (h : modOk? θ Γ defs vars S Rs = true) : ModOk θ Γ defs vars S Rs := by
   simp only [modOk?, defOk?, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hv, hΓ⟩, hn⟩, hr⟩, hRs⟩, hc⟩, hm⟩, hrec⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨hv, hΓ⟩, hn⟩, hr⟩, hRs⟩, hc⟩, hm⟩ := h
   refine ⟨hv, fun p hp => ⟨(hΓ p hp).1.1.1, (hΓ p hp).1.1.2, groundCanon?_sound (hΓ p hp).1.2⟩, fun p hp => (hΓ p hp).2, hn,
-    fun q hq => ⟨(hr q hq).1, fun p hp => (hr q hq).2 p hp⟩, hRs, fun q hq => ?_, laterOk?_sound hm,
-    fun q hq hx => ((hrec q hq).resolve_left (by rw [mentions?_complete hx]; decide))⟩
+    fun q hq => ⟨(hr q hq).1, fun p hp => (hr q hq).2 p hp⟩, hRs, fun q hq => ?_,
+    fun g hg hrun q hq => (runsBy_span _ _ (fun q => q.2.1 ≠ [] ∧
+      (θ.recs q.1 && cyclic? (constEnv Γ ++ defsEnv defs) q.1) = true) defs (spanOk?_sound hm) g hg hrun q hq).imp_right
+        Bool.and_eq_true_iff.1⟩
   rcases hc q hq with ((⟨⟨h1, hfo⟩, h2⟩ | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩) | ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩) | ⟨h1, h2⟩
   · refine .inl ⟨?_, fun p hp => firstOrder?_sound (hfo p hp), h2⟩
     rcases h1 with h1 | ⟨⟨⟨hps, hs⟩, h1⟩, hf⟩
@@ -1201,14 +1271,16 @@ theorem model_property_violated_model {m : Module} {cfg : Config} (h3 : cfg.rows
     ⟨valsOk?_sound h1, valsOk?_apart h1, propAtomOk?_sound h2⟩) V M hM ι hι ((modOk?_sound hok).wf hM hι)⟩
 
 /-- An order of `defs` putting each after those it mentions, where one
-does: a guess `laterOk?` confirms. -/
+does, but operators that apply each other (`cyclic?`), which it keeps
+together: a guess `modOk?` confirms. -/
 def topo (defs : List (_root_.String × List _root_.String × Expr)) : List _root_.String := Id.run do
   let names := defs.map (·.1)
+  let env := defsEnv defs
   let mut placed : List _root_.String := []
   let mut rest := defs
   for _ in [0:defs.length] do
-    match rest.find? (fun q => names.all fun y => placed.contains y || (y == q.1 && !q.2.1.isEmpty) ||
-        !mentions? y q.2.2) with
+    match rest.find? (fun q => names.all fun y => placed.contains y || !mentions? y q.2.2 ||
+        (!q.2.1.isEmpty && (y == q.1 || reaches env q.1 32 [y]))) with
     | some q =>
       placed := placed ++ [q.1]
       rest := rest.filter (·.1 != q.1)
@@ -1275,7 +1347,8 @@ def kindsOf (defs : List (_root_.String × List _root_.String × Expr)) : Kinds 
   let ks := fixpoint params (all.foldl (· + ·.2.1.length) 1) []
   let θ : Kinds := { params := fun x => (ks.lookup x).getD [] }
   let O := opsOf defs (setsOf θ defs).1
-  let recs := fun x => defs.any fun q => q.1 == x && !q.2.1.isEmpty && mentions? x q.2.2
+  let spans := spanNames defs
+  let recs := fun x => defs.any (fun q => q.1 == x && !q.2.1.isEmpty) && spans.contains x
   let sets (Ss : List _root_.String) := (defs.filter fun
     | (x, ps@(_ :: _), d) =>
       let θ := { θ with sets := (· ∈ Ss), recs }
@@ -1842,11 +1915,17 @@ def fragmentWhy (m : Module) (cfg : Config) (w : World) (md : Option Ref.Model) 
   match (defs.map (·.1)).find? (fun x => (defs.filter (·.1 == x)).length > 1) with
   | some x => s!"{x}, defined twice"
   | none =>
+  -- as `spanOk?`: from a definition to one at or after it that it mentions, operators applying each other
+  let ok := fun x => θ.recs x && cyclic? (constEnv Γ ++ defsEnv defs) x
   let rec later : List (_root_.String × List _root_.String × Expr) → Option _root_.String
     | [] => none
-    | q :: post => match (post.map (·.1)).find? (mentions? · q.2.2) with
-      | some y => some s!"{q.1}, which mentions {y} defined after it"
-      | none => if q.2.1.isEmpty && mentions? q.1 q.2.2 then some s!"{q.1}, which mentions itself" else later post
+    | q :: post =>
+      let l := q :: post
+      match (List.range l.length).find? (fun k => mentions? (l.getD k q).1 q.2.2 &&
+          !((l.take (k + 1)).all fun p => !p.2.1.isEmpty && ok p.1)) with
+      | some 0 => some s!"{q.1}, which mentions itself"
+      | some k => some s!"{q.1}, which mentions {(l.getD k q).1} defined after it"
+      | none => later post
   match later defs with
   | some why => why
   | none =>

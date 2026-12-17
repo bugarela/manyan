@@ -180,7 +180,11 @@ assumption 1 proved
 assumption 2 proved
 assumption 3 proved
 LetRecursive
-not proved: Parity, which mentions ev$LetRecursive$2 defined after it is not of the fragment
+assumption 1 proved
+assumption 2 proved
+assumption 3 proved
+assumption 4 not proved: Op(v) is not of the fragment
+assumption 5 proved
 CfgNames
 not proved: an operator the configuration defines by rows is not of the fragment
 Deep
@@ -543,3 +547,6 @@ SsLetBox
 undefined: P in SsLetBox: [] of an action, which is not a temporal formula (17.2)
 SsWfPrimed
 undefined: Spec in SsWfPrimed: WF_ of an action as subscript (17.2)
+MutualRecursive
+invariant Inv proved
+deadlock proved

@@ -482,6 +482,56 @@ decreasing_by
     | (have := List.sizeOf_lt_of_mem ‹_ ∈ us›; cases q; simp at *; omega)
     | (have := List.sizeOf_lt_of_mem ‹_ ∈ arms›; cases a; simp at *; omega)
 
+/-- The names `e` has, bound or not: all `mentions?` finds, and more. -/
+def namesIn : Expr → List String
+  | .bool _ | .int _ | .str _ => []
+  | .lambda ps e => ps ++ namesIn e
+  | .name y => [y]
+  | .op o args => o :: args.attach.flatMap fun ⟨a, _⟩ => namesIn a
+  | .bind _ y s body => y :: "SelectSeq" :: namesIn s ++ namesIn body
+  | .letIn y ps d body => y :: ps ++ namesIn d ++ namesIn body
+  | .record fs => fs.attach.flatMap fun ⟨fe, _⟩ => namesIn fe.2
+  | .recordSet fs => fs.attach.flatMap fun ⟨fe, _⟩ => namesIn fe.2
+  | .except f us => namesIn f ++
+      us.attach.flatMap fun ⟨q, _⟩ => (q.1.attach.flatMap fun ⟨k, _⟩ => namesIn k) ++ namesIn q.2
+  | .case arms other => (arms.attach.flatMap fun ⟨a, _⟩ => namesIn a.1 ++ namesIn a.2) ++
+      match other with
+      | some o => namesIn o
+      | none => []
+termination_by e => sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ args›; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ fs›; cases fe; simp at *; omega)
+    | (have h1 := List.sizeOf_lt_of_mem ‹_ ∈ us›; have h2 := List.sizeOf_lt_of_mem ‹_ ∈ q.1›; cases q;
+       simp at *; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ us›; cases q; simp at *; omega)
+    | (have := List.sizeOf_lt_of_mem ‹_ ∈ arms›; cases a; simp at *; omega)
+
+/-- Whether `o` is among the names `ys`, or those the definitions in `ρ`
+of them have, expanding at most `n` deep. -/
+def reaches (ρ : Env) (o : String) : Nat → List String → Bool
+  | 0, _ => false
+  | n + 1, ys => ys.contains o || reaches ρ o n (ys.flatMap fun y => match ρ.lookup y with
+      | some (.op _ d _) | some (.expr d _) => namesIn d
+      | _ => []).eraseDups
+
+/-- Whether `o`, an operator of `ρ`, applies itself, through others too:
+a recursive operator's, of definitions that may apply each other. -/
+def cyclic? (ρ : Env) (o : String) : Bool := match ρ.lookup o with
+  | some (.op _ d _) => reaches ρ o 32 (namesIn d)
+  | _ => false
+
+theorem reaches_congr {ρ₁ ρ₂ : Env} (hl : ∀ x, ρ₁.lookup x = ρ₂.lookup x) (o : String) :
+    ∀ n ys, reaches ρ₁ o n ys = reaches ρ₂ o n ys
+  | 0, _ => rfl
+  | n + 1, ys => by simp only [reaches, hl, reaches_congr hl o n]
+
+theorem cyclic?_congr {ρ₁ ρ₂ : Env} (hl : ∀ x, ρ₁.lookup x = ρ₂.lookup x) : cyclic? ρ₁ = cyclic? ρ₂ := by
+  funext o; simp only [cyclic?, hl, reaches_congr hl]
+
 namespace Ctx
 variable (c : Ctx)
 
@@ -869,9 +919,9 @@ def constLevel : Nat → Env → Expr → Bool
     | some (.op ..) => false
   | n + 1, ρ, .op o args => match c.lookup ρ o with
     -- not a recursive operator's, which TLA⁺ fixes only where expanding
-    -- it ends (`Ref.Spec.Model.opOf`)
+    -- it ends (`Ref.Spec.Model.knot`)
     | some (.op ps d ρ') => ps.length == args.length && !mentions? o d &&
-        constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ') d
+        constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ') d && !cyclic? c.w.defs o
     | some _ => false
     | none => (o == "IF" || strictOps.contains o) && args.all (constLevel n ρ)
   | _ + 1, _, _ => false

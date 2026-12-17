@@ -296,13 +296,13 @@ theorem var_M {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Scope 
           all_goals first | exact absurd hJ hfR | (rw [← hl] at h1; cases h1)
           obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
             (by simpa using hlen)
-          rcases e with e | ⟨-, -, -, T, hc, hf, hvs⟩
+          rcases e with e | ⟨-, -, i, T, H, hc, hf, hvs⟩
           · rw [e]
             exact var_M fuel _ x (by omega) r1 (cd.core hfs) hg mo
           · -- recursive: of each operator `fuel` expansions fix, the body names `x`
             obtain ⟨N', rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
             rw [hc]
-            refine hf (_, mo) _ (fixedAt_of fun G' hG' => ?_)
+            refine hf (i, _, mo) _ (fixedAt_of fun G' hG' => ?_)
             obtain ⟨_, r', e'⟩ := hvs N' (by omega) G' hG'
             rw [← e' mo]
             exact var_M fuel _ x (by omega) r' (cd.core hfs) hg mo
@@ -430,12 +430,12 @@ theorem var_M_set {n} {s : Option State} : ∀ fuel {N O R} {ρ : Env} {ρ' : Sc
           all_goals first | exact absurd hJ hfR | (rw [← hl] at h1; cases h1)
           obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
             (by simpa using hlen)
-          rcases e with e | ⟨-, -, -, T, hc, hf, hvs⟩
+          rcases e with e | ⟨-, -, i, T, H, hc, hf, hvs⟩
           · rw [e]
             exact var_M_set fuel _ x (by omega) r1 cd.setE hg mo
           · obtain ⟨N', rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
             rw [hc]
-            refine hf (_, mo) _ (fixedAt_of fun G' hG' => ?_)
+            refine hf (i, _, mo) _ (fixedAt_of fun G' hG' => ?_)
             obtain ⟨_, r', e'⟩ := hvs N' (by omega) G' hG'
             rw [← e' mo]
             exact var_M_set fuel _ x (by omega) r' cd.setE hg mo
@@ -709,13 +709,13 @@ theorem leaves_val {n} {s : Option State} : ∀ fuel (ρ : Env) (v : Expr) (xs :
           all_goals first | exact absurd hJ hfR | (rw [hlk] at h1; cases h1)
           obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
             (by simpa using hlen)
-          rcases e with e | ⟨-, -, -, T, hc, hf, hvs⟩
+          rcases e with e | ⟨-, -, i, T, H, hc, hf, hvs⟩
           · rw [e]
             exact hφ (by omega) r1 (cd.core hfs) mo
           · -- recursive: the body's value is `φ` whatever the operator's meaning
             obtain ⟨N', rfl⟩ : ∃ N', N = N' + 1 := ⟨N - 1, by omega⟩
             rw [hc]
-            refine hf (_, mo) _ (fixedAt_of fun G' hG' => ?_)
+            refine hf (i, _, mo) _ (fixedAt_of fun G' hG' => ?_)
             obtain ⟨_, r', e'⟩ := hvs N' (by omega) G' hG'
             rw [← e' mo]
             exact hφ (by omega) r' (cd.core hfs) mo
@@ -897,7 +897,7 @@ theorem states_none (n : _root_.Nat) (s : Option State) (hs : ∀ s0, s = some s
           all_goals first | exact absurd hJ hfR | (rw [← hl'] at h1; cases h1)
           obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
             (by simpa using hlen)
-          rcases e with e | ⟨-, -, -, T, hc, hf, hvs⟩
+          rcases e with e | ⟨-, -, i, T, H, hc, hf, hvs⟩
           · rw [e]
             exact states_none n s hs m fuel t _ body ts (by omega) r1 (cd.core hfs) ho hp hg hno
           · -- recursive: FALSE whatever the operator's meaning, so fixed FALSE
@@ -1842,7 +1842,7 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
       ∃ u ∈ ts, StateOk M ι vars u ∧ m' = fun x => ((u.lookup x).map (M.ofVal ι)).getD M.default) := by
   subst hwv
   have hr0 : EnvRep M ι θ w.defs w n (opsOf defs S) Rs []
-      (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+      (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
     .nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)
   -- a state the model's constraints allow, ref's allow
   have inM : ∀ {s0 : Option State} {t : State} {b}, StateOk M ι w.vars t →
@@ -1880,14 +1880,14 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
   have hg := candidates_gen hu hcs
   rw [hc] at hg
   obtain ⟨hA2, cA, hhA⟩ : md.initAtom.2 = [] ∧ Core θ (opsOf defs S) Rs md.initAtom.1 ∧
-      M.holds (M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) md.initAtom.1 (mom M ι none m)) := by
+      M.holds (M.den (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) md.initAtom.1 (mom M ι none m)) := by
     unfold Model.initAtom
     split
     next a hfd =>
       have hmem := List.mem_of_find?_eq_some hfd
       obtain ⟨e', pos, he', ce'⟩ := hi _ hmem
       cases he'
-      exact ⟨rfl, ce', by rw [← mo.sem_eq]; exact (hI e' true hmem).2 rfl⟩
+      exact ⟨rfl, ce', (hI e' true hmem).2 rfl⟩
     next => exact ⟨rfl, .bool true, (holds_of_rep (ι := ι) (rep_bool true)).2 rfl⟩
   rw [hA2] at hg
   obtain ⟨u, hu', hok, hbu⟩ :=
@@ -1924,7 +1924,7 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
   have hg := candidates_gen hu hcs
   rw [hc] at hg
   obtain ⟨hA2, cA, hhA⟩ : md.stepAtom.2 = [] ∧ Core θ (opsOf defs S) Rs md.stepAtom.1 ∧
-      M.holds (M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) md.stepAtom.1
+      M.holds (M.den (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) md.stepAtom.1
         (mom M ι (some s) m')) := by
     unfold Model.stepAtom
     cases hbx : md.box with
@@ -1936,7 +1936,7 @@ theorem reached {Γ : List (_root_.String × Val)} {defs : List (_root_.String �
       obtain ⟨a1, a2⟩ := a
       simp only at ha2
       subst ha2
-      rw [← mo.sem_eq]; exact hB a1 hmem
+      exact hB a1 hmem
   rw [hA2] at hg
   obtain ⟨u, hu', hok', hbu⟩ :=
     genStates_M hM hι rfl mo.hv (s := some s) (fun _ e => by cases e; exact hok) hm (Nat.le_refl _)
@@ -2085,7 +2085,7 @@ theorem run_ok {Γ : List (_root_.String × Val)} {defs : List (_root_.String ×
     ∀ i ≤ k, StateOk M ι vars (p i) := by
   subst hwv
   have hr0 : EnvRep M ι θ w.defs w n (opsOf defs S) Rs []
-      (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+      (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
     .nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)
   intro i
   induction i with
@@ -2149,7 +2149,7 @@ theorem deadlock_reached {Γ : List (_root_.String × Val)} {defs : List (_root_
   simp only at hρ cn
   subst hρ
   have hr0 : EnvRep M ι θ w.defs w n (opsOf defs S) Rs []
-      (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+      (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
     .nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)
   rw [← hpk] at hmv
   unfold Model.moves at hmv
@@ -2158,7 +2158,7 @@ theorem deadlock_reached {Γ : List (_root_.String × Val)} {defs : List (_root_
   rw [hc] at hg
   obtain ⟨u, hu', hoku, hbu⟩ :=
     genStates_M hM hι rfl mo.hv (s := some (p k)) (fun _ e => by cases e; exact ok k (Nat.le_refl _)) hm'
-      (Nat.le_refl _) (.nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)) cn (by rw [← mo.sem_eq]; exact hh) hg
+      (Nat.le_refl _) (.nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)) cn hh hg
   have ha := anyM_ok hany
   simp only [Bool.false_eq_true, ↓reduceIte] at ha
   have hf := ha u hu'
@@ -2235,9 +2235,9 @@ theorem sem_enabled {Γ : List (_root_.String × Val)} {defs : List (_root_.Stri
     semIn M ι (M.constScope ι Γ) defs ρ (.op "ENABLED" [a]) m =
       M.ofProp (∃ t, M.holds (semIn M ι (M.constScope ι Γ) defs ρ a { cur := m.cur, nxt := t })) := by
   have hr0 : EnvRep M ι θ (modWorld Γ defs vars).defs
-      (modWorld Γ defs vars) 0 (opsOf defs S) Rs [] (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+      (modWorld Γ defs vars) 0 (opsOf defs S) Rs [] (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
     .nil (mo.defsRep hΓw)
-  simp only [mo.semIn_eq]
+  unfold semIn
   rw [den, ((envRep_vals hr0 hρ).lookup_op (show "ENABLED" ∈ reserved by simp [reserved]) (by decide)
     (by decide)).2]
   rfl
@@ -2284,10 +2284,10 @@ theorem enabled_iff {Γ : List (_root_.String × Val)} {defs : List (_root_.Stri
     simp only [Bool.false_eq_true, iff_false, not_exists]
     intro t ht
     have hr0 : EnvRep M ι θ w.defs w n (opsOf defs S) Rs []
-        (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+        (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
       .nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)
     obtain ⟨u, hu, hok, hx⟩ := genStates_vars hM hι rfl mo.hv (s := some s) (m := t)
-      (fun _ e => by cases e; exact hs) (Nat.le_refl _) (envRep_vals (.nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)) hρ) ce (by rw [← mo.semIn_eq]; exact ht) hus
+      (fun _ e => by cases e; exact hs) (Nat.le_refl _) (envRep_vals (.nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)) hρ) ce ht hus
     rw [genStates_any hus] at hts
     cases hts
     have hf := anyOf_false hany _ (List.mem_map_of_mem hu)
@@ -2303,7 +2303,7 @@ theorem enabled_iff {Γ : List (_root_.String × Val)} {defs : List (_root_.Stri
     obtain ⟨q, hq, hqt⟩ := anyOf_true hany
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hq
     have hr0 : EnvRep M ι θ w.defs w n (opsOf defs S) Rs []
-        (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) :=
+        (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) :=
       .nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)
     have hok : StateOk M ι w.vars u := genStates_ok hM hι rfl mo.hv (s := some s) (fun _ e => by cases e; exact hs)
       (envRep_vals hr0 hρ) ce hts u hu
@@ -2401,7 +2401,7 @@ theorem atomE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String
       (tie Oracle.exec w n).ev (.mk s t false) ρ e = .ok (.bool b) →
       semIn M ι (M.constScope ι Γ) defs ρ e μ = if b then M.TRUE else M.FALSE := by
   have hr : ∀ {ρ : Env}, ValsIn M ι Rs ρ → ∀ N, EnvRep M ι θ w.defs w N (opsOf defs S) Rs ρ
-      (M.constScope ι (vals ρ) ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) defs) := fun hρ N =>
+      (M.constScope ι (vals ρ) ++ M.scopeRec (M.constScope ι Γ ++ M.preludeScope) defs) := fun hρ N =>
     envRep_vals (.nil ((mo.defsRep hΓw).congr fun x => (hwd x).symm)) hρ
   -- `ev` at depth `m + 1` is `eval` at `m`: an operator applied there
   have step : ∀ {ρ n o args b}, (tie Oracle.exec w n).ev (.mk s t false) ρ (.op o args) = .ok (.bool b) →
@@ -2478,7 +2478,7 @@ theorem atomE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String
         · cases ef; rfl
       subst hva
       have ia := ih hρ ea'
-      simp only [mo.semIn_eq] at ia ⊢
+      unfold semIn at ia ⊢
       rw [den_coreOp ho l2]
       simp only [List.map, ia]
       cases canon_bool hv
@@ -2518,7 +2518,7 @@ theorem atomE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String
       rw [forced efc] at ec'
       have ia := iha hρ ea'
       have ic := ihc hρ ec'
-      simp only [mo.semIn_eq] at ia ic ⊢
+      unfold semIn at ia ic ⊢
       rw [den_coreOp ho l2]
       simp only [List.map, ia, ic]
       cases canon_bool hv
@@ -2537,9 +2537,9 @@ theorem atomE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     rw [e1] at ev
     obtain ⟨r, ec, rfl⟩ := bool_map_ok ev
     cases canon_bool hv
-    simp only [mo.semIn_eq]
+    unfold semIn
     rw [den_coreOp ho' l2]
-    simp only [← mo.semIn_eq]; exact connective_rep ho (side a (iha hρ)) (side c (ihc hρ)) ec
+    exact connective_rep ho (side a (iha hρ)) (side c (ihc hρ)) ec
   | @quant q x s body hq hx hxR cs _ ih =>
     intro ρ hρ n b ev
     cases n with
@@ -2583,23 +2583,23 @@ theorem atomE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String
     have hU : ∀ {b'}, (tie Oracle.exec w m).unchanged (.mk s t false) ρ v = .ok b' →
         M.eq (M.prime (semIn M ι (M.constScope ι Γ) defs ρ v) μ) (semIn M ι (M.constScope ι Γ) defs ρ v μ) =
           if b' then M.TRUE else M.FALSE :=
-      by simp only [mo.semIn_eq]; exact unchanged_sub hM hι (w := w) rfl (by rw [hwv]; exact mo.hv) hsm (hr hρ m) (Nat.le_refl _) cv
+      unchanged_sub hM hι (w := w) rfl (by rw [hwv]; exact mo.hv) hsm (hr hρ m) (Nat.le_refl _) cv
     rcases ho with rfl | rfl
     · obtain ⟨l1, l2⟩ := (hr hρ m).lookup_op (show "[A]_" ∈ reserved by simp [reserved]) (by decide) (by decide)
       have hl : (tie Oracle.exec w m).lookup ρ "[A]_" = none := by rw [lookup_eq, l1]
       rw [op_boxAct _ hl] at ev
       obtain ⟨r, ec, rfl⟩ := bool_map_ok ev
       cases canon_bool hv
-      simp only [mo.semIn_eq]
-      rw [den, l2]; simp only [denList, List.map, ← mo.semIn_eq]
+      unfold semIn
+      rw [den, l2]
       exact connective_rep (o := "\\/") (.inr (.inl rfl)) (side a (iha hρ)) (fun _ eu => hU eu) ec
     · obtain ⟨l1, l2⟩ := (hr hρ m).lookup_op (show "<<A>>_" ∈ reserved by simp [reserved]) (by decide) (by decide)
       have hl : (tie Oracle.exec w m).lookup ρ "<<A>>_" = none := by rw [lookup_eq, l1]
       rw [op_angleAct _ hl] at ev
       obtain ⟨r, ec, rfl⟩ := bool_map_ok ev
       cases canon_bool hv
-      simp only [mo.semIn_eq]
-      rw [den, l2]; simp only [denList, List.map, ← mo.semIn_eq]
+      unfold semIn
+      rw [den, l2]
       refine connective_rep (o := "/\\") (.inl rfl) (side a (iha hρ)) (fun b' eb' => ?_) ec
       rcases eu : (tie Oracle.exec w m).unchanged (.mk s t false) ρ v with _ | b0
       · rw [eu] at eb'; cases eb'
@@ -2844,7 +2844,7 @@ theorem propAtom_holds {Γ : List (_root_.String × Val)} {defs : List (_root_.S
       have hn : (M.constScope ι (vals ρ)).lookup y = none := lookup_of_not_mem fun h => by
         simp only [constScope, List.map_map, Function.comp_def] at h
         exact vals_not_mem hρy h
-      simp only [mo.semIn_eq]
+      unfold semIn
       rw [den, List.lookup_append, hn, Option.none_or, hl']
       exact Iff.of_eq (congrArg M.holds (by rw [den_agree _ ag]; rfl))
 
@@ -2896,9 +2896,9 @@ theorem invE_den {Γ : List (_root_.String × Val)} {defs : List (_root_.String 
       have ev'' : (tie Oracle.exec w m).ev (.mk s t false) [] d = .ok v := by
         simpa [Ctx.eval, hlk] using ev'
       cases canon_bool hv.symm
-      rw [mo.sem_eq]
+      unfold Model.sem
       rw [den, hl', den_agree _ ag]
-      have := hden ae ev''; rw [mo.sem_eq] at this; exact this
+      exact hden ae ev''
 
 universe u in
 /-- Where ref finds an invariant, of the fragment or of `ENABLED`, TRUE or

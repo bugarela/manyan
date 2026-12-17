@@ -123,18 +123,6 @@ noncomputable def atomIn (M : Model U) (ι : _root_.String → U) (κ : Scope U)
     | none => semIn M ι κ defs ρ e
   | _ => semIn M ι κ defs ρ e
 
-/-- Of a module of the fragment, `sem` and `semIn` read its definitions
-one by one (`scopeRec_flat`). -/
-theorem ModOk.sem_eq {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
-    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) (κ : Scope U) (e : Expr) :
-    M.sem κ defs e = M.den (M.scopeOf (κ ++ M.preludeScope) defs) e := by
-  unfold sem; rw [scopeRec_flat mo.hm]
-
-theorem ModOk.semIn_eq {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
-    {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) (ι : _root_.String → U) (κ : Scope U) (ρ : Env) (e : Expr) :
-    semIn M ι κ defs ρ e = M.den (M.constScope ι (vals ρ) ++ M.scopeOf (κ ++ M.preludeScope) defs) e := by
-  unfold semIn; rw [scopeRec_flat mo.hm]
-
 theorem envRep_vals {ι : _root_.String → U} {Δ : Env} {Δ' : Scope U}
     {w : World} {N : _root_.Nat} {O R : List _root_.String} (h0 : EnvRep M ι θ Δ w N O R [] Δ') :
     ∀ {ρ : Env}, ValsIn M ι R ρ → EnvRep M ι θ Δ w N O R ρ (M.constScope ι (vals ρ) ++ Δ')
@@ -154,7 +142,6 @@ theorem fragment_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh
     (ev : (tie Oracle.exec w n).ev σ ρ e = .ok v) :
     Rep M ι v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
-  unfold semIn; rw [scopeRec_flat mo.hm]
   exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs
     (envRep_vals (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) ce ev
 
@@ -168,7 +155,6 @@ theorem fragment_set_rep_in (h : M.Axioms) {ι : _root_.String → U} (hι : M.F
     (ev : (tie Oracle.exec w n).ev σ ρ e = .ok v) :
     SetRep M ι w n v (semIn M ι (M.constScope ι Γ) defs ρ e m) := by
   subst hwv
-  unfold semIn; rw [scopeRec_flat mo.hm]
   exact ev_set_sound h hι (w := w) rfl mo.hv (N := n) hs
     (envRep_vals (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) hρ) (Nat.le_refl _) cs ev
 
@@ -194,7 +180,6 @@ theorem fragment_rep (h : M.Axioms) {ι : _root_.String → U} (hι : M.Fresh ι
     (ev : (tie Oracle.exec w n).ev σ [] e = .ok v) :
     Rep M ι v (M.sem (M.constScope ι Γ) defs e m) := by
   subst hwv
-  unfold sem; rw [scopeRec_flat mo.hm]
   exact ev_sound h hι (w := w) rfl mo.hv (N := n) hs (.nil ((mo.defsRep hw).congr fun x => (hwd x).symm)) (Nat.le_refl _) ce ev
 
 /-- Where ref finds an expression of the fragment TRUE or FALSE at a

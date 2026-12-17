@@ -552,12 +552,13 @@ def DefsRep (M : Model U) (ι : _root_.String → U) (θ : Kinds) (Δ : Env) (N 
     (∃ d, Δ.lookup x = some (.expr d []) ∧ Δ'.lookup x = some (.exp (M.den Δ' d)) ∧ Core θ OD RD d ∧ x ∉ RD) ∨
     (∃ ps d G, Δ.lookup x = some (.op ps d []) ∧ Δ'.lookup x = some (.op G) ∧
       ((∀ as, G as = M.den (M.bindParams ps as ++ Δ') d) ∨
-        (θ.recs x = true ∧ mentions? x d = true ∧
-          ∃ T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U,
-          (∀ a, M.den (M.bindParams ps a.1 ++ Δ') d a.2 = T (fun b => G b.1 b.2) a) ∧
-          (∀ a v, fixedAt T N a = some v → G a.1 a.2 = v) ∧
-          ∀ j, j < N → ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T j a = some v → G' a = v) →
-            ∃ Δ'', DefsRep M ι θ Δ j Δ'' OD RD ∧ ∀ a, M.den (M.bindParams ps a.1 ++ Δ'') d a.2 = T G' a)) ∧
+        ((θ.recs x = true ∧ cyclic? Δ x = true) ∧
+          ∃ (i : _root_.Nat) (T : (_root_.Nat × List (Arg U) × Moment U → U) → _root_.Nat × List (Arg U) × Moment U → U) (H : _root_.Nat × List (Arg U) × Moment U → U),
+          (∀ a, G a.1 a.2 = H (i, a)) ∧
+          (∀ a, M.den (M.bindParams ps a.1 ++ Δ') d a.2 = T H (i, a)) ∧
+          (∀ b v, fixedAt T N b = some v → H b = v) ∧
+          ∀ j, j < N → ∀ H' : _root_.Nat × List (Arg U) × Moment U → U, (∀ b v, fixedAt T j b = some v → H' b = v) →
+            ∃ Δ'', DefsRep M ι θ Δ j Δ'' OD RD ∧ ∀ a, M.den (M.bindParams ps a.1 ++ Δ'') d a.2 = T H' (i, a))) ∧
       ps ≠ [] ∧
       (∀ p ∈ ps, p ∉ reserved) ∧ (∀ p ∈ ps, p ∉ RD) ∧ (∀ p ∈ opsIn ps (θ x), ∀ j, kindAt θ p j = false) ∧
       OpBody θ x (opsIn ps (θ x) ++ OD) RD d ∧ x ∈ OD) ∨
@@ -579,8 +580,8 @@ theorem DefsRep.mono {N N' : _root_.Nat} {Δ' : Scope U} {OD RD : List _root_.St
   · exact .inl h0
   · exact .inr (.inl h0)
   · exact .inr (.inr (.inl h0))
-  · refine .inr (.inr (.inr (.inl ⟨ps, d, G, h1, h2, hG.imp id fun ⟨hr, hm, T, hT, hf, hv⟩ =>
-      ⟨hr, hm, T, hT, fun a v e => hf a v (fixedAt_le hN e), fun j hj => hv j (by omega)⟩, rest⟩)))
+  · refine .inr (.inr (.inr (.inl ⟨ps, d, G, h1, h2, hG.imp id fun ⟨hr, i, T, H, hG, hT, hf, hv⟩ =>
+      ⟨hr, i, T, H, hG, hT, fun b v e => hf b v (fixedAt_le hN e), fun j hj => hv j (by omega)⟩, rest⟩)))
   · exact .inr (.inr (.inr (.inr (.inl h0))))
   · exact .inr (.inr (.inr (.inr (.inr (.inl h0)))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr h0)))))
@@ -598,8 +599,8 @@ theorem DefsRep.congr {Δ₁ Δ₂ : Env} (hl : ∀ x, Δ₁.lookup x = Δ₂.lo
     · exact .inl h0
     · exact .inr (.inl h0)
     · exact .inr (.inr (.inl h0))
-    · refine .inr (.inr (.inr (.inl ⟨ps, d, G, h1, h2, hG.imp id fun ⟨hr, hm, T, hT, hf, hv⟩ =>
-        ⟨hr, hm, T, hT, hf, fun j hj G' hG' => ?_⟩, rest⟩)))
+    · refine .inr (.inr (.inr (.inl ⟨ps, d, G, h1, h2, hG.imp id fun ⟨hr, i, T, H, hG, hT, hf, hv⟩ =>
+        ⟨⟨hr.1, cyclic?_congr hl ▸ hr.2⟩, i, T, H, hG, hT, hf, fun j hj G' hG' => ?_⟩, rest⟩)))
       obtain ⟨Δ'', hD'', e⟩ := hv j hj G' hG'
       exact ⟨Δ'', DefsRep.congr hl hD'', e⟩
     · exact .inr (.inr (.inr (.inr (.inl h0))))
@@ -630,18 +631,19 @@ def OpMeans (M : Model U) (ι : _root_.String → U) (θ : Kinds) (Δ : Env) (N 
     (ps : List _root_.String) (ks : List Bool) (d : Expr) (ρ₀ : Env) (ρ₀' : Scope U) (O₀ R₀ : List _root_.String)
     (G : List (Arg U) → Exp U) : Prop :=
   (∀ as, Fits ks as → G as = M.den (M.bindParams ps as ++ ρ₀') d) ∨
-    (ρ₀ = [] ∧ θ.recs x = true ∧ mentions? x d = true ∧
-      ∃ T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U,
-      (∀ a, M.den (M.bindParams ps a.1 ++ ρ₀') d a.2 = T (fun b => G b.1 b.2) a) ∧
-      (∀ a v, fixedAt T N a = some v → G a.1 a.2 = v) ∧
-      ∀ j, j < N → ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T j a = some v → G' a = v) →
-        ∃ Δ'', DefsRep M ι θ Δ j Δ'' O₀ R₀ ∧ ∀ a, M.den (M.bindParams ps a.1 ++ Δ'') d a.2 = T G' a)
+    (ρ₀ = [] ∧ (θ.recs x = true ∧ cyclic? Δ x = true) ∧
+      ∃ (i : _root_.Nat) (T : (_root_.Nat × List (Arg U) × Moment U → U) → _root_.Nat × List (Arg U) × Moment U → U) (H : _root_.Nat × List (Arg U) × Moment U → U),
+      (∀ a, G a.1 a.2 = H (i, a)) ∧
+      (∀ a, M.den (M.bindParams ps a.1 ++ ρ₀') d a.2 = T H (i, a)) ∧
+      (∀ b v, fixedAt T N b = some v → H b = v) ∧
+      ∀ j, j < N → ∀ H' : _root_.Nat × List (Arg U) × Moment U → U, (∀ b v, fixedAt T j b = some v → H' b = v) →
+        ∃ Δ'', DefsRep M ι θ Δ j Δ'' O₀ R₀ ∧ ∀ a, M.den (M.bindParams ps a.1 ++ Δ'') d a.2 = T H' (i, a))
 
 omit h in
 theorem OpMeans.mono {N N' x ps ks d ρ₀ ρ₀' O₀ R₀} {G : List (Arg U) → Exp U}
     (hm : OpMeans M ι θ Δ N x ps ks d ρ₀ ρ₀' O₀ R₀ G) (hN : N' ≤ N) : OpMeans M ι θ Δ N' x ps ks d ρ₀ ρ₀' O₀ R₀ G :=
-  hm.imp id fun ⟨h0, hr, hx, T, hT, hf, hv⟩ =>
-    ⟨h0, hr, hx, T, hT, fun a v e => hf a v (fixedAt_le hN e), fun j hj => hv j (by omega)⟩
+  hm.imp id fun ⟨h0, hr, i, T, H, hG, hT, hf, hv⟩ =>
+    ⟨h0, hr, i, T, H, hG, hT, fun b v e => hf b v (fixedAt_le hN e), fun j hj => hv j (by omega)⟩
 
 /-- Names bound as ref binds them, each to what it stands for: a value to
 its element, an expression (a definition, `LET x == d`) to its meaning
@@ -1730,7 +1732,7 @@ theorem EnvRep.zipCall {O' w n N} {O R O₀ R₀ : List _root_.String} {ρ ρ₀
           exact .setExpr hp0 hpR0 (.name hgr hgN hgR) hr ih
         · rw [arg_name_op hw h1 hps', denArgs_cons_name_op h2, bindParams_cons_op]
           -- `g` is no recursive operator (`OpArgOk`), so it satisfies its definition
-          have hG'' := hG'.resolve_right fun ⟨_, hc, _⟩ => by rw [hgc] at hc; cases hc
+          have hG'' := hG'.resolve_right fun ⟨_, ⟨hc, _⟩, _⟩ => by rw [hgc] at hc; cases hc
           refine .op hp0 hps' hp' hpR' (ks := []) (fun j => by simp [hfoP j]) (by simp [opsIn_nil])
             (.inl ?_) ?_ r1 ih
           · intro as hf
@@ -1762,22 +1764,22 @@ theorem EnvRep.callBound {O' w n N O R o} {args : List Expr} {ρ : Env} {ρ' : S
     (hl : ps.length = args.length) :
     ∃ O₁ R₁ σ', OpBody θ o O₁ R₁ d ∧ EnvRep M ι θ Δ w N O₁ R₁ (ps.zip (args.map ((tie O' w n).arg ρ)) ++ ρ₀) σ' ∧
       (M.den ρ' (.op o args) = M.den σ' d ∨
-        (ρ₀ = [] ∧ θ.recs o = true ∧ mentions? o d = true ∧
-          ∃ T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U,
-          (∀ m, M.den ρ' (.op o args) m = G (M.denArgs ρ' args) m) ∧
-          (∀ a v, fixedAt T N a = some v → G a.1 a.2 = v) ∧
-          ∀ j, j < N → ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T j a = some v → G' a = v) →
+        (ρ₀ = [] ∧ (θ.recs o = true ∧ cyclic? Δ o = true) ∧
+          ∃ (i : _root_.Nat) (T : (_root_.Nat × List (Arg U) × Moment U → U) → _root_.Nat × List (Arg U) × Moment U → U) (H : _root_.Nat × List (Arg U) × Moment U → U),
+          (∀ m, M.den ρ' (.op o args) m = H (i, M.denArgs ρ' args, m)) ∧
+          (∀ b v, fixedAt T N b = some v → H b = v) ∧
+          ∀ j, j < N → ∀ H' : _root_.Nat × List (Arg U) × Moment U → U, (∀ b v, fixedAt T j b = some v → H' b = v) →
             ∃ σ'', EnvRep M ι θ Δ w j O₁ R₁ (ps.zip (args.map ((tie O' w n).arg ρ)) ++ ρ₀) σ'' ∧
-              ∀ m, M.den σ'' d m = T G' (M.denArgs ρ' args, m))) := by
+              ∀ m, M.den σ'' d m = T H' (i, M.denArgs ρ' args, m))) := by
   obtain ⟨O₀, R₀, ks, ρ₀', -, hp, hpR, hks, hfo, hG, cd, r0⟩ := hb
   have hk' : ∀ j a, args[j]? = some a → opArgLike O a = true → ks.getD j false = true ∧ OpArgOk θ R a :=
     fun j a h1 h2 => by rw [hks j]; exact hk j a h1 h2
   refine ⟨_, _, _, cd, hr.zipCall hw r0 ps ks args hl hp hpR hfo hargs hlam hk', ?_⟩
-  rcases hG with hG | ⟨rfl, hrc, hm, T, hT, hf, hv⟩
+  rcases hG with hG | ⟨rfl, hrc, i, T, H, hGH, hT, hf, hv⟩
   · refine .inl ?_
     rw [den, h2]
     exact hG _ (fits_denArgs hr ks args hargs fun j a h1 h2 => (hk' j a h1 h2).1)
-  · refine .inr ⟨rfl, hrc, hm, T, fun m => by rw [den, h2], hf, fun j hj G' hG' => ?_⟩
+  · refine .inr ⟨rfl, hrc, i, T, H, fun m => by rw [den, h2]; exact hGH (_, m), hf, fun j hj G' hG' => ?_⟩
     obtain ⟨Δ'', hD, e⟩ := hv j hj G' hG'
     exact ⟨_, (hr.mono (Nat.le_of_lt hj)).zipCall hw (.nil hD) ps ks args hl hp hpR hfo hargs hlam hk',
       fun m => e (M.denArgs ρ' args, m)⟩
@@ -1896,12 +1898,12 @@ theorem const_den {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' e} (hr : EnvRe
       · simp [Ctx.constLevel, lookup_eq, hw, h1] at hk
       · simp [Ctx.constLevel, lookup_eq, hw, h1] at hk
       · simp only [Ctx.constLevel, lookup_eq, hw, h1, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hk
-        obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := k) hw hargs hlam hka h2 hb hk.1.1
-        rcases e with e | ⟨-, -, hm, -⟩
+        obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := k) hw hargs hlam hka h2 hb hk.1.1.1
+        rcases e with e | ⟨-, ⟨-, hc⟩, -⟩
         · rw [e]
-          exact const_den n r1 (cd.core hos) hk.2 m₁ m₂
+          exact const_den n r1 (cd.core hos) hk.1.2 m₁ m₂
         · -- a recursive operator's call is not of constant level
-          rw [hm] at hk; cases hk.1.2
+          rw [tie_w, hw, hc] at hk; cases hk.2
     | prime =>
       obtain ⟨l1, -⟩ := hr.lookup_op (show "'" ∈ reserved by simp [reserved]) (by decide) (by decide)
       simp [Ctx.constLevel, lookup_eq, hw, l1, Ctx.strictOps] at hk
@@ -2089,11 +2091,11 @@ theorem const_den_set {k : _root_.Nat} (n : _root_.Nat) {N O R ρ ρ' S} (hr : E
     · simp [Ctx.constLevel, lookup_eq, hw, h1] at hk
     · simp [Ctx.constLevel, lookup_eq, hw, h1] at hk
     · simp only [Ctx.constLevel, lookup_eq, hw, h1, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hk
-      obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := k) hw hargs hlam hka h2 hb hk.1.1
-      rcases e with e | ⟨-, -, hm, -⟩
+      obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := k) hw hargs hlam hka h2 hb hk.1.1.1
+      rcases e with e | ⟨-, ⟨-, hc⟩, -⟩
       · rw [e]
-        exact const_den_set n r1 cd.setE hk.2 m₁ m₂
-      · rw [hm] at hk; cases hk.1.2
+        exact const_den_set n r1 cd.setE hk.1.2 m₁ m₂
+      · rw [tie_w, hw, hc] at hk; cases hk.2
 termination_by (n, 1)
 end
 
@@ -2646,17 +2648,17 @@ theorem staged_call {n N : _root_.Nat}
       (tie Oracle.exec w n).ev σ ρ e = .ok v → Rep M ι v (M.den ρ' e m))
     (hN : n < N) {σ : St} {m : Moment U} (hs : StRep M ι σ m) {env : Env} {O₁ R₁ : List _root_.String} {d : Expr}
     (cd : Core θ O₁ R₁ d) {v : Val} (ev : (tie Oracle.exec w n).ev σ env d = .ok v)
-    {T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U} {G : List (Arg U) → Exp U}
-    {as : List (Arg U)} {call : Exp U} (hcall : ∀ m, call m = G as m)
-    (hf : ∀ a v, fixedAt T N a = some v → G a.1 a.2 = v)
-    (hvs : ∀ j, j < N → ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T j a = some v → G' a = v) →
-      ∃ σ'', EnvRep M ι θ Δ w j O₁ R₁ env σ'' ∧ ∀ m, M.den σ'' d m = T G' (as, m)) :
+    {i : _root_.Nat} {T : (_root_.Nat × List (Arg U) × Moment U → U) → _root_.Nat × List (Arg U) × Moment U → U} {H : _root_.Nat × List (Arg U) × Moment U → U}
+    {as : List (Arg U)} {call : Exp U} (hcall : ∀ m, call m = H (i, as, m))
+    (hf : ∀ b v, fixedAt T N b = some v → H b = v)
+    (hvs : ∀ j, j < N → ∀ H' : _root_.Nat × List (Arg U) × Moment U → U, (∀ b v, fixedAt T j b = some v → H' b = v) →
+      ∃ σ'', EnvRep M ι θ Δ w j O₁ R₁ env σ'' ∧ ∀ m, M.den σ'' d m = T H' (i, as, m)) :
     Rep M ι v (call m) := by
-  have each : ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T n a = some v → G' a = v) →
-      Rep M ι v (T G' (as, m)) := fun G' hG' => by
+  have each : ∀ G' : _root_.Nat × List (Arg U) × Moment U → U, (∀ a v, fixedAt T n a = some v → G' a = v) →
+      Rep M ι v (T G' (i, as, m)) := fun G' hG' => by
     obtain ⟨σ'', r'', e''⟩ := hvs n hN G' hG'
     rw [← e'' m]; exact ihAny n (Nat.le_refl _) σ m hs _ _ d v r'' cd ev
-  have hfix : fixedAt T (n + 1) (as, m) = some (M.ofVal ι v) := fixedAt_of fun G' hG' => (each G' hG').2.2
+  have hfix : fixedAt T (n + 1) (i, as, m) = some (M.ofVal ι v) := fixedAt_of fun G' hG' => (each G' hG').2.2
   have r := each (fun a => (fixedAt T n a).getD M.default) fun a w hw => by simp [hw]
   rw [hcall m, hf _ _ (fixedAt_le hN hfix)]
   exact ⟨r.1, r.2.1, rfl⟩
@@ -3075,7 +3077,7 @@ theorem eval_rep {n N : _root_.Nat}
       obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
         (by simpa using hlen)
       subst hc
-      rcases e with e | ⟨-, -, -, T, hG, hf, hv⟩
+      rcases e with e | ⟨-, -, i, T, H, hG, hf, hv⟩
       · rw [e]
         exact ih σ m hs _ _ d v r1 (cd.core hos) ev
       · exact staged_call ihAny hN hs (cd.core hos) ev hG hf hv
@@ -3671,18 +3673,18 @@ theorem staged_pinned {n N : _root_.Nat}
       (tie Oracle.exec w n).ev σ ρ e = .ok v → Pinned M ι v (M.den ρ' e m))
     (hN : n < N) {σ : St} {m : Moment U} (hs : StRep M ι σ m) {env : Env} {O₁ R₁ : List _root_.String} {d : Expr}
     (cd : FinSet θ O₁ R₁ d) {v : Val} (ev : (tie Oracle.exec w n).ev σ env d = .ok v)
-    {T : (List (Arg U) × Moment U → U) → List (Arg U) × Moment U → U} {G : List (Arg U) → Exp U}
-    {as : List (Arg U)} {call : Exp U} (hcall : ∀ m, call m = G as m)
-    (hf : ∀ a v, fixedAt T N a = some v → G a.1 a.2 = v)
-    (hvs : ∀ j, j < N → ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T j a = some v → G' a = v) →
-      ∃ σ'', EnvRep M ι θ Δ w j O₁ R₁ env σ'' ∧ ∀ m, M.den σ'' d m = T G' (as, m)) :
+    {i : _root_.Nat} {T : (_root_.Nat × List (Arg U) × Moment U → U) → _root_.Nat × List (Arg U) × Moment U → U} {H : _root_.Nat × List (Arg U) × Moment U → U}
+    {as : List (Arg U)} {call : Exp U} (hcall : ∀ m, call m = H (i, as, m))
+    (hf : ∀ b v, fixedAt T N b = some v → H b = v)
+    (hvs : ∀ j, j < N → ∀ H' : _root_.Nat × List (Arg U) × Moment U → U, (∀ b v, fixedAt T j b = some v → H' b = v) →
+      ∃ σ'', EnvRep M ι θ Δ w j O₁ R₁ env σ'' ∧ ∀ m, M.den σ'' d m = T H' (i, as, m)) :
     Pinned M ι v (call m) := by
-  have each : ∀ G' : List (Arg U) × Moment U → U, (∀ a v, fixedAt T n a = some v → G' a = v) →
-      Pinned M ι v (T G' (as, m)) := fun G' hG' => by
+  have each : ∀ G' : _root_.Nat × List (Arg U) × Moment U → U, (∀ a v, fixedAt T n a = some v → G' a = v) →
+      Pinned M ι v (T G' (i, as, m)) := fun G' hG' => by
     obtain ⟨σ'', r'', e''⟩ := hvs n hN G' hG'
     rw [← e'' m]; exact ihP n (Nat.le_refl _) σ m hs _ _ d v r'' cd ev
   have p₀ := each (fun a => (fixedAt T n a).getD M.default) fun a w hw => by simp [hw]
-  have hfix : fixedAt T (n + 1) (as, m) = some (T (fun a => (fixedAt T n a).getD M.default) (as, m)) :=
+  have hfix : fixedAt T (n + 1) (i, as, m) = some (T (fun a => (fixedAt T n a).getD M.default) (i, as, m)) :=
     fixedAt_of fun G' hG' => (each G' hG').eq p₀
   rw [hcall m, hf _ _ (fixedAt_le hN hfix)]
   exact p₀
@@ -3783,7 +3785,7 @@ theorem finSet_pinned : ∀ (n : _root_.Nat), SoundBelow M ι θ Δ w (n + 1) �
         obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
           (by simpa using hlen)
         subst hc
-        rcases e with e | ⟨-, -, -, T, hG, hf, hv⟩
+        rcases e with e | ⟨-, -, i, T, H, hG, hf, hv⟩
         · rw [e]; exact ihP N (by omega) σ m hs _ _ d v₀ r1 (cd.fin hso hrc) e1
         · exact staged_pinned h hw ihP (by omega) hs (cd.fin hso hrc) e1 hG hf hv
 
@@ -4128,7 +4130,7 @@ theorem eval_set_rep {n N : _root_.Nat}
       obtain ⟨_, _, _, cd, r1, e⟩ := hr.callBound (O' := Oracle.exec) (n := n) hw hargs hlam hka h2 hb
         (by simpa using hlen)
       subst hc
-      rcases e with e | ⟨-, hrc, -, T, hG, hf, hvs⟩
+      rcases e with e | ⟨-, hrc, i, T, H, hG, hf, hvs⟩
       · rw [e]
         exact ihS (K + 1) (by omega) hKN sb σ m hs _ _ d v r1 cd.setE ev
       · cases hso : θ.sets o
@@ -4139,7 +4141,7 @@ theorem eval_set_rep {n N : _root_.Nat}
             · obtain rfl : j = n := by omega
               exact ihAny
           exact (staged_pinned h hw (fun N' hN' {O R} σ m hs ρ ρ' e v hr cf ev => finSet_pinned h hι hw hv n sb' hs hr hN' cf ev)
-            hN hs (cd.fin hso hrc) ev hG hf hvs).setRep h hι
+            hN hs (cd.fin hso hrc.1) ev hG hf hvs).setRep h hι
 /-- Where ref's evaluator gives a value of an expression of the fragment,
 with its names bound to values, every model of TLAPS's axioms gives the
 expression that value; of a set expression, the set. By induction on
