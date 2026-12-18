@@ -33,6 +33,40 @@
     out what does not fit, as interpreted. The compiler it runs holds no
     worker's pipe, so a check no longer waits for it to end.
 - `-dumpTrace` and its format in any case, as TLC reads them.
+- From an audit of *Specifying Systems* against Manyan and `manyan-sem`
+  (its cases in `tests/spec/book`):
+  - `ENABLED` in an instance means what 17.8 defines: `I!D` is `D` with
+    `N`'s definitions expanded, and a primed variable of `N` is the
+    `ENABLED`'s own only where `N` writes the prime. A prime an operator
+    passed in from outside adds is not `N`'s, and an argument written in
+    `N` that reaches an `ENABLED` through an operator is. TLC takes the
+    variable by name and differs on both (`tlc/test57`).
+  - `INSTANCE S`, where `S` is a submodule of a module `EXTENDS` brings,
+    finds it (17.5.7), as TLC does.
+- `manyan-sem` checks what the book forbids, as SANY does, and answers
+  for no such module: two operators whose precedence ranges overlap
+  (Table 6), prefix ones too (`ENABLED A \cup B`, `[] A = B`); a string
+  escape other than `\" \\ \t \n \f \r`; `EXTENDS` after a module's
+  first statement; `LOCAL` on anything but a definition or an instance;
+  two submodules of one name; a module without its `====`; `@` bound;
+  an `INSTANCE` that substitutes what `N` does not declare, twice, or
+  leaves one with no name in scope, or substitutes for a nonconstant
+  `N`'s constant an expression that is not constant, or for its
+  variable one that is primed (17.5.5); and a definition not
+  level-correct (17.2): a prime of an action, `[]` or `<>` of an action
+  but in `[][A]_v` and `<><<A>>_v`, a primed `WF`/`SF` subscript, an
+  action and a temporal formula under one operator. `make test-sem`
+  reads SANY's 14457 parser cases (`tests/ref_sany.py`); those it reads
+  otherwise are listed with why (`tests/ref/sany_differs`): Unicode,
+  proofs, `A * -B`, which the book allows and SANY does not
+  ([tlaplus#893](https://github.com/tlaplus/tlaplus/issues/893)).
+- `manyan-sem`: `ENABLED` is over all states (16.2.3); a deadlock is
+  checked against each `[][A]_v` of the specification (8.2); a decimal
+  number is unknown, not a guess. Where it rejects a module TLC checks,
+  `<>(1 * x' = 2)` (`<>` of an action, which TLC's Naturals hides by a
+  `*` that uses neither operand), and where Manyan keeps TLC's values
+  over the book's (`\div` by a negative, strings as tuples, `Seq({})`),
+  the manual says so.
 - `make test-jit` checks `tests/spec` with `-jit` loaded at once, and
   `make test-worker-death` how a check with workers ends.
 
