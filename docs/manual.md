@@ -490,7 +490,8 @@ expanding a state, a worker sets and reads its own; Init, `ASSUME` and the
 postconditions set all of them and read worker 0's, which is Manyan's; and
 `TLCGet("all")` and `"all:named"` give each register's value in each of
 the N workers. What a worker set expanding a state that Manyan expands
-again is undone first, so each expansion counts once. In a worker,
+again is undone first, so each expansion counts once; an invariant that
+sets a register Manyan checks itself, as each state's is checked once. In a worker,
 `TLCGet("distinct")`, `"queue"`, `"diameter"`, `"generated"` and
 `"stats"` give the counts as its level began, as TLC's workers read counts
 the others change, and `TLCGet("stats").worker` is the worker's number.

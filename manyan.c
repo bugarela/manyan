@@ -14207,6 +14207,7 @@ typedef struct { int64_t key; Buf val; int had; } Undo;
 static Undo *undos;
 static int nundos;
 static void register_set(Value *k, Value *v) {
+    if (settling) worker_cannot();   /* a successor's invariant, which another may check too: the search's to set */
     int64_t key = register_id(k);
     Registers *rs = own_registers();
     if (in_worker) {
