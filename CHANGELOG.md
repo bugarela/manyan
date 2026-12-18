@@ -31,6 +31,22 @@ manyan-027 (an error in a bound after an empty one) stays as decided in
 0.30.0: `\A a \in {}, b \in S : P` is `TRUE` whatever `S` is, as its
 definition says and `manyan-sem` decides; the manual lists it.
 
+The findings filed against the other checkers, 148 of them, run against
+Manyan and TLC: Manyan's output is now TLC's on each, but where the
+finding shows TLC wrong or the behavior is decided. That found:
+
+- An action property that fails to evaluate on a value TLC cannot
+  fingerprint has TLC's fingerprint stack trace, from the property
+  evaluated again on the step, not the innermost expression alone.
+- A temporal property's predicate that fails on an initial state is
+  evaluated again on the other initial states as TLC replays them, the
+  error of the last reported.
+- A function constructor applied in an action, `[i \in S |-> e][a]`,
+  with `e` no action, is applied as a value as TLC applies it: an `a`
+  outside `S` is reported without a location.
+- A labeled conjunct of a property is located from its label, as SANY
+  locates it.
+
 2026-12-18 0.30.0:
 
 - `ref`, the reference semantics in `lean/`, is now `manyan-sem`: the

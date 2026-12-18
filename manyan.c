@@ -16470,10 +16470,15 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
            value there (tlaplus#1532). */
         Value *key, *dom, *f = apply_parts(e, c, !gen_init, gen_what(), &key, &dom);
         Ctx at = c;
-        Expr *body = !f ? fcndef_bind(e->args[0]->def, dom, key, &at, e->args[0])
-                   : f->kind == V_LAMBDA && !f->n && made_here(f) ? lambda_bind(f, key, &at, e->args[0]) : NULL;
+        /* Past Init, TLC binds the argument only where the body is an
+           action; else it applies the function, as a value. */
+        int lazy = !f || (f->kind == V_LAMBDA && !f->n && made_here(f));
+        Expr *of = !f ? e->args[0]->def->body : !lazy ? NULL : f->u.l.binder ? f->u.l.binder->body : f->u.l.expr->args[0];
+        Ctx in = !f ? (Ctx){fcndef_env(e->args[0]->def, c), c.inst} : lazy ? (Ctx){f->u.l.env, f->u.l.inst} : c;
+        if (lazy && !gen_init && level_in(of, in) < 2) lazy = 0;   /* in its context, as TLC's Specs.getLevel */
+        Expr *body = !lazy ? NULL : !f ? fcndef_bind(e->args[0]->def, dom, key, &at, e->args[0]) : lambda_bind(f, key, &at, e->args[0]);
         if (!body) {
-            Value *v = fcn_apply(f, key, e);
+            Value *v = f ? fcn_apply(f, key, e) : fcndef_apply(e->args[0]->def, dom, key, c);
             if (v->kind != V_BOOL) fail_at(e, "In computing %s, TLC expected a boolean expression,\nbut didn't find one.", gen_what());
             return v->u.i ? gen_cont(k) : 0;
         }
@@ -18566,6 +18571,7 @@ static uint64_t *replay_fps;
 static void live_init_lits(void);
 static void live_init(Value **st);
 static void eval_init_lits(Value **st);
+static uint64_t live_init_fp;   /* the initial state whose properties failed first to evaluate */
 static int live_init_failed;   /* an error in a property on an initial state: its exit status */
 static Value ***init_seq;      /* -continue with properties: the initial states generated, in order, as TLC replays them */
 static int ninit_seq;
@@ -18622,7 +18628,9 @@ static int replay_emit(void) {
         error_restore(&er);
     }
     if (replay_checks) {
-        if (ntemporal_props && !live_init_failed) eval_init_lits(gen_target);   /* reported */
+        /* reported; after an error there, TLC's replay checks each state
+           but the one that failed */
+        if (ntemporal_props && (!live_init_failed || fingerprint(gen_target, cur_level + 1) != live_init_fp)) eval_init_lits(gen_target);
         /* reported again, as -continue reports it; a property failing on an
            initial state fails again on it first */
         if (keep_going && !live_init_failed) check_initial(gen_target);
@@ -18753,6 +18761,26 @@ static int replay_error(Value **from) {
     keep_lazy = saved_lazy;
     handler = saved;
     return failed;
+}
+
+/* An action property c that failed to evaluate on the step from `from`
+   to `to`, evaluated there again, as TLC does to report where: its call
+   stack. */
+static void replay_action_check(Check *c, Value **from, Value **to) {
+    sigjmp_buf here, *saved = handler;
+    int saved_lazy = keep_lazy, was = tracking;
+    const EvalFn *fns = eval_fns;
+    handler = &here;
+    keep_lazy = 0;
+    tracking = 1;
+    for (int i = 0; i <= K_WHILE; i++) eval_tracking[i] = eval_tracked;
+    eval_fns = eval_tracking;
+    nframes = 0;
+    if (!sigsetjmp(here, 0)) check_actions(c, 1, from, to);
+    tracking = was;
+    eval_fns = fns;
+    keep_lazy = saved_lazy;
+    handler = saved;
 }
 
 static int diff_trace;   /* -difftrace */
@@ -29803,6 +29831,7 @@ static int search(void) {
                 failed = print_trace(expanding, error_state, cur_action);
                 if (keep_going) print_next_failure(expanding, error_state, cur_action, status);
             }
+            if (nfp) replay_action_check(error_check, decode_state(expanding), error_state);
             print_unfingerprinted(fps, nfp);
             print_counts(nstates - expanded - violation_fresh);
             return failed ? failed : error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
@@ -31412,7 +31441,7 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
     }
     case K_AND:
         for (int i = 0; i < e->n; i++) {
-            loc_text(&b, e->args[i]);
+            loc_text(&b, e->args[i]->label ? label_span(e->args[i]) : e->args[i]);   /* as SANY, from the label */
             property_parts(e->args[i], call, c, intern(b.s), out, n);
             b.n = 0;
         }
@@ -34593,6 +34622,7 @@ static void live_init(Value **st) {
     if (sigsetjmp(here, 0)) {
         live_init_failed = error_status;
         eval_restore(saved);
+        live_init_fp = fingerprint(st, 1);
         if (error_module != 1) print_initial_error(st);   /* as for Init: not for a standard module's operator */
         else print_general_error();
         for (int i = 0; i < ninit_seq - 1; i++) check_initial(init_seq[i]);   /* st the last */
