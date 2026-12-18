@@ -575,7 +575,7 @@ theorem unitsFlat_plain {mods : List Module} : ∀ {n : _root_.Nat} {m : Module}
       · have e' := congrArg (List.filterMap Sum.getLeft?) e
         rw [units_getLeft, List.filterMap_append, List.filterMap_cons, Sum.getLeft?_inl] at e'
         rw [flatMap_unitNames] at hy
-        exact (hd _ q _ e').1 y hy
+        exact fun h => (hd _ q _ e').1 y hy h.1
       · simp [unitMentions, hi i (units_inr (by rw [e]; simp))]
     · obtain ⟨pre, post, e⟩ := List.mem_iff_append.1 (units_inl hq)
       exact (hd pre q post e).2

@@ -42,6 +42,40 @@ termination_by l => l.length
 decreasing_by simp; omega
 
 omit M in
+/-- Relations alike on units of `l` and the names they make cut alike. -/
+theorem cutBy_congr {τ : Type v} {d : τ → List _root_.String} {m m' : _root_.String → τ → Prop} {l : List τ}
+    (h : ∀ u ∈ l, ∀ y ∈ l.flatMap d, (m y u ↔ m' y u)) {g post : List τ} (hg : ∀ u ∈ g, u ∈ l)
+    (hp : ∀ u ∈ post, u ∈ l) : cutBy d m g post = cutBy d m' g post := by
+  unfold cutBy
+  have e : ∀ k, (∀ u ∈ g ++ post.take k, ∀ y ∈ (post.drop k).flatMap d, ¬ m y u) =
+      (∀ u ∈ g ++ post.take k, ∀ y ∈ (post.drop k).flatMap d, ¬ m' y u) := fun k => by
+    refine propext (forall_congr' fun u => forall_congr' fun hu => forall_congr' fun y => forall_congr' fun hy =>
+      not_congr (h u ?_ y ?_))
+    · rcases List.mem_append.1 hu with hu | hu
+      · exact hg u hu
+      · exact hp u (List.mem_of_mem_take hu)
+    · obtain ⟨v, hv, hy⟩ := List.mem_flatMap.1 hy
+      exact List.mem_flatMap.2 ⟨v, hp v (List.mem_of_mem_drop hv), hy⟩
+  congr 2
+  funext k
+  rw [e k]
+
+omit M in
+/-- Relations alike on units of `l` and the names they make run `l` alike. -/
+theorem runsBy_congr {τ : Type v} {d : τ → List _root_.String} {m m' : _root_.String → τ → Prop} :
+    ∀ (l : List τ), (∀ u ∈ l, ∀ y ∈ l.flatMap d, (m y u ↔ m' y u)) → runsBy d m l = runsBy d m' l
+  | [], _ => by simp [runsBy]
+  | u :: post, h => by
+    have hc : cutBy d m [u] post = cutBy d m' [u] post :=
+      cutBy_congr h (fun v hv => by simp at hv; simp [hv]) (fun v hv => .tail _ hv)
+    rw [runsBy, runsBy, hc, runsBy_congr (post.drop _) fun v hv y hy => h v
+      (.tail _ (List.mem_of_mem_drop hv)) y (by
+        obtain ⟨w, hw, hy⟩ := List.mem_flatMap.1 hy
+        exact List.mem_flatMap.2 ⟨w, .tail _ (List.mem_of_mem_drop hw), hy⟩)]
+termination_by l => l.length
+decreasing_by simp; omega
+
+omit M in
 theorem ite_pos {P : Prop} (h : P) {α : Sort _} {a b : α} : @ite α P (Classical.propDecidable P) a b = a := by
   simp [h]
 
@@ -203,6 +237,31 @@ theorem runsBy_flatten {τ : Type v} (d : τ → List _root_.String) (m : _root_
     simp
 termination_by l => l.length
 decreasing_by simp; omega
+
+/-- Relations alike on units of `l` and the names they make fold `l` alike. -/
+theorem runFold_congr {τ : Type v} {d : τ → List _root_.String} {m m' : _root_.String → τ → Prop}
+    (E : List _root_.String → Scope U → τ → List (Bool × _root_.String × Meaning U)) (s0 : List _root_.String)
+    (base : Scope U) {l : List τ} (h : ∀ u ∈ l, ∀ y ∈ l.flatMap d, (m y u ↔ m' y u)) :
+    M.runFold d m E s0 base l = M.runFold d m' E s0 base l := by
+  unfold runFold
+  rw [runsBy_congr l h]
+  have hs : ∀ g ∈ runsBy d m' l, ∀ u ∈ g, u ∈ l := fun g hg u hu => by
+    rw [← runsBy_flatten d m' l]; exact List.mem_flatten.2 ⟨g, hg, hu⟩
+  generalize runsBy d m' l = rs at hs
+  suffices key : ∀ out, rs.foldl (M.runStep d m E s0 base) out = rs.foldl (M.runStep d m' E s0 base) out from key []
+  induction rs with
+  | nil => intro; rfl
+  | cons g rs ih =>
+    intro out
+    specialize ih (fun g' hg' => hs g' (.tail _ hg'))
+    have hc : (∃ u ∈ g, ∃ y ∈ g.flatMap d, m y u) = (∃ u ∈ g, ∃ y ∈ g.flatMap d, m' y u) :=
+      propext (exists_congr fun u => and_congr_right fun hu => exists_congr fun y => and_congr_right fun hy =>
+        h u (hs g (.head _) u hu) y (by
+          obtain ⟨w, hw, hy⟩ := List.mem_flatMap.1 hy
+          exact List.mem_flatMap.2 ⟨w, hs g (.head _) w hw, hy⟩))
+    have hg : M.runStep d m E s0 base out g = M.runStep d m' E s0 base out g := by
+      unfold runStep; dsimp only; rw [hc]
+    rw [List.foldl_cons, List.foldl_cons, hg, ih]
 
 omit M in
 /-- A run mentions nothing of the runs after it. -/

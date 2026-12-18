@@ -570,7 +570,7 @@ omit M in
 /-- Whether unit `u` mentions `y`, as `unitMentions` asks. -/
 def unitMentions? (mods : List Module) (k : _root_.Nat) (y : _root_.String) :
     (_root_.String × List _root_.String × Expr) ⊕ Instance → Bool
-  | .inl q => mentions? y q.2.2
+  | .inl q => mentions? y q.2.2 && !q.2.1.contains y
   | .inr i => match mods.find? (·.name == i.module) with
     | none => false
     | some N => (declared mods k N).any fun c => mentions? y (instEs i c)
@@ -596,7 +596,7 @@ theorem unitsLater?_sound {mods : List Module} {k : _root_.Nat} :
       have h1 := h.1 y hy
       revert h1 hm
       rcases u' with q | i
-      · exact fun hm h1 => by simp [unitMentions?, mentions?_complete hm] at h1
+      · exact fun hm h1 => by simp [unitMentions?, mentions?_complete hm.1, hm.2] at h1
       · simp only [unitMentions, unitMentions?]
         cases List.find? (fun x => x.name == i.module) mods with
         | none => exact fun hm _ => hm

@@ -77,7 +77,7 @@ theorem written_in {U : Type _} {M : Model U} {ι : _root_.String → U} {val : 
       M.constScope ι (Γ ++ vs) ++ M.preludeScope)) e = M.den (P ++ M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) e := by
   have hs := scopeOf_writtenConsts hval hcs
   simp only [writtenOk?, Bool.and_eq_true] at h
-  rw [flatOk?_in hfl h.1 P]
+  rw [flatOk?_in hfl h.1.2 P, ← scopeOf_unapart h.1.1]
   refine den_agree e fun y hy => ?_
   rw [List.lookup_append, List.lookup_append, hs y fun h' => avoids?_sound h.2 y hy (by simpa using h')]
 

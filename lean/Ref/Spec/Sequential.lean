@@ -105,12 +105,12 @@ theorem defined_seq {mods : List Module} : ∀ {n : _root_.Nat} {m : Module}, Un
     generalize extWith mods (fun e => M.definedSeq mods n e σ) m = E
     rcases u with ⟨x, ps, d⟩ | i
     · have hc : (∃ u ∈ [(Sum.inl (x, ps, d) : (_root_.String × List _root_.String × Expr) ⊕ Instance)],
-          ∃ y ∈ List.flatMap unitNames [Sum.inl (x, ps, d)], unitMentions mods n y u) ↔ Mentions x d := by
+          ∃ y ∈ List.flatMap unitNames [Sum.inl (x, ps, d)], unitMentions mods n y u) ↔ Uses x (x, ps, d) := by
         simp [unitNames, unitMentions]
-      by_cases hm : Mentions x d
+      by_cases hm : Uses x (x, ps, d)
       · have hne : ps.isEmpty = false := by
           cases ps with
-          | nil => exact absurd hm (hself _ hu rfl)
+          | nil => exact absurd hm.1 (hself _ hu rfl)
           | cons => rfl
         rw [ite_pos (hc.2 hm)]
         have hF : (fun ρr => List.map (fun x => x.snd) [(!m.locals.contains x, x,
@@ -122,7 +122,11 @@ theorem defined_seq {mods : List Module} : ∀ {n : _root_.Nat} {m : Module}, Un
         simp [knot, readOff, readOffAt, knotKinds, opMean, Meaning.isOp, hne, List.append_assoc]
         rfl
       · rw [ite_neg (mt hc.1 hm)]
-        simp [plainMeaning, M.opOf_plain hm, List.append_assoc]
+        have hp : ¬ Mentions x d ∨ x ∈ ps := by
+          rcases Classical.em (x ∈ ps) with hp | hp
+          · exact .inr hp
+          · exact .inl fun h' => hm ⟨h', hp⟩
+        simp [plainMeaning, M.opOf_plain hp, List.append_assoc]
     · rw [ite_neg (by simp [unitNames])]
       simp only []
       cases hN : List.find? (fun x => x.name == i.module) mods with

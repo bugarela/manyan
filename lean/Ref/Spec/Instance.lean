@@ -68,7 +68,7 @@ omit M in
 substitutes for the constants and variables of its module. -/
 def unitMentions (mods : List Module) (n : _root_.Nat) (y : _root_.String) :
     (_root_.String × List _root_.String × Expr) ⊕ Instance → Prop
-  | .inl q => Mentions y q.2.2
+  | .inl q => Uses y q
   | .inr i => match mods.find? (·.name == i.module) with
     | none => False
     | some N => ∃ c ∈ declared mods n N, Mentions y ((i.substs.lookup c).getD (.name c))

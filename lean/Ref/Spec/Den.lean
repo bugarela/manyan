@@ -354,6 +354,11 @@ inductive Mentions (x : _root_.String) : Expr → Prop
   | lamParam {ps e} : x ∈ ps → Mentions x (.lambda ps e)
   | lamBody {ps e} : Mentions x e → Mentions x (.lambda ps e)
 
+/-- Whether `x(ps) == d` uses the name `y`: `d` mentions it, and it is
+not one of the parameters `ps`, which `d` binds. -/
+def Uses (y : _root_.String) (q : _root_.String × List _root_.String × Expr) : Prop :=
+  Mentions y q.2.2 ∧ y ∉ q.2.1
+
 /-- Names read off one function `G` of position, arguments and moment,
 the `i`th of `kinds` at `i`: an operator where `kinds` says so, else an
 expression. -/
@@ -454,7 +459,7 @@ noncomputable def runFold {τ : Type v} (defNames : τ → List _root_.String) (
 
 /-- Definitions `x(ps) == d` above scope `ρ`, run by run (`runFold`). -/
 noncomputable def scopeRec (ρ : Scope U) (defs : List (_root_.String × List _root_.String × Expr)) : Scope U :=
-  (M.runFold (fun q : _root_.String × List _root_.String × Expr => [q.1]) (fun y q => Mentions y q.2.2)
+  (M.runFold (fun q : _root_.String × List _root_.String × Expr => [q.1]) Uses
     (fun _ ρ q => [(true, q.1, M.plainMeaning ρ q.2.1 q.2.2)])
     [] ρ defs).map (·.2) ++ ρ
 
