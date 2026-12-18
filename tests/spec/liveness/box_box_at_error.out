@@ -1,0 +1,45 @@
+Finished computing initial states: 1 distinct state generated.
+Error: TLC threw an unexpected exception.
+This was probably caused by an error in the spec or model.
+See the User Output or TLC Console for clues to what happened.
+The exception was a java.lang.RuntimeException
+: Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Next line 9, col 9 to line 9, col 28 of module box_box_at_error>
+x = 1
+
+State 3: <Next line 9, col 9 to line 9, col 28 of module box_box_at_error>
+x = 2
+
+Error: Temporal property Prop was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Next line 9, col 9 to line 9, col 28 of module box_box_at_error>
+x = 1
+
+State 3: <Next line 9, col 9 to line 9, col 28 of module box_box_at_error>
+x = 2
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 9, column 9 to line 9, column 28 in box_box_at_error
+1. Line 9, column 14 to line 9, column 28 in box_box_at_error
+2. Line 9, column 14 to line 9, column 21 in box_box_at_error
+
+Reason:
+Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 75

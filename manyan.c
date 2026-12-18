@@ -29694,6 +29694,9 @@ static int search(void) {
         memcpy(fps, fp_trace, sizeof(Expr *) * (size_t)nfp);
         fp_depth = 0;
         live_first();
+        /* TLC's temporal checks stop at a finite counterexample in the
+           states expanded before, as [][]P false on one, before the error */
+        if (expanding >= 0 && ntemporal_props && live_cut_in(expanding)) return cut_reported(MANYAN_VIOLATION_SAFETY);
         if (expanding < 0 && dump_labeling && error_java && !strcmp(error_java, "java.lang.OutOfMemoryError")) {
             message(1002, M_ERROR, "Out Of Memory. There are probably too many initial states.\n");
             dump_unflushed();
@@ -29848,6 +29851,9 @@ static int search(void) {
             print_trace(expanding, NULL, 0);
         }
         if (deadlocked) rebuild_for_posts(expanding, NULL, 0, 1);
+        /* It adds the state to its temporal checks, which may stop at a
+           finite counterexample there, as [][]P false on it: printed. */
+        if (!keep_going && ntemporal_props) note_expanded(expanding), live_cut_in(expanding + 1);
         ErrorState first = error_save();
         /* With -continue TLC replays the step, its properties on the state
            first: an error there it reports, then the first again. */
