@@ -108,7 +108,11 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   `TLCGet("all")`; `RandomElement` is drawn by workers);
   `TLCGet("config").worker` was the processes used (D-10); `-jit`
   compiled a tuple bound that `fast_fits` leaves out (D-40) and its compiler
-  held the worker pipes (D-41).
+  held the worker pipes (D-41); a level after one state of many successors
+  sized the claim table by their product, up to 4 GB (D-9); a worker whose
+  results were full wrote Init slice headers past them (D-5) and, with
+  `-coverage`, exited for want of room for its counts (D-6). Reproduce D-5
+  and D-6 with `make test-claims`' build (`RESULTS_LOG2`), not Windows.
 - Open from the first run, for the maintainer: no timeout or keepalive for a
   joined worker that stops answering (D-12); `-simulate -depth 0`, a negative
   depth and `num=-2` differ from TLC (D-48, D-49), and `-depth -1` prints the
@@ -116,9 +120,7 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   when a step cannot be replayed differs between memory and `-metadir`
   (D-23). Found while confirming: with forked workers an initial state's
   invariant sets one worker's `TLCSet` register, where TLC's main thread
-  (and a build that cannot fork) sets every worker's; the search, expanding
-  levels too small for workers alone, keeps about 5 MB per slow state's
-  evaluation until the check ends (0.29.3 too).
+  (and a build that cannot fork) sets every worker's.
 
 ### Suggested Starting Points
 
