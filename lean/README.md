@@ -928,7 +928,12 @@ are taken in an order the checker is given in which each mentions only
 those before it, as `manyan-sem`'s flattening may put an instance's definitions
 first, and names apart a parameter named as a definition (`Ign(P(_))`
 beside `P == ...` takes `P#`, `Module.paramsApart`: a bound name means
-the same by any name); a configuration's constant may override a definition; and a
+the same by any name, `meaningOf_apart`, `Ref/Spec/Params.lean`). A
+definition uses the names its body mentions but its own parameters
+(`Uses`, `Ref/Spec/Den.lean`), so Graphs' `Path(G)` does not use a
+later `G == ...`; an operator applied to fewer arguments than it takes,
+which SANY rejects, means `default` at the parameters left
+(`bindParams`); a configuration's constant may override a definition; and a
 definition the fragment does not read, as a specification's temporal
 formula or an operator nothing applies, is opaque. An operator may apply itself (`RECURSIVE`): TLAPS
 has no recursive operators, and `Ref/Spec/Den.lean` reads one as
@@ -1123,7 +1128,8 @@ What the proofs rest on but do not cover, each checked another way:
   SequencesExt have), whose operators are the prelude's
   (`flatten_extends`, `Ref/Spec/Flatten.lean`), and the order the
   checker takes definitions in to keep it (`sem_reorder`,
-  `Ref/Spec/Order.lean`); renaming, the step an instance takes, keeps
+  `Ref/Spec/Order.lean`), with the parameters it names apart named back
+  (`scopeOf_unapart`, `Ref/Spec/Params.lean`); renaming, the step an instance takes, keeps
   an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). So
   is flattening a module that extends only such modules, with instances among its definitions,
   `I == INSTANCE N WITH c <- e` or `INSTANCE N WITH c <- e`
