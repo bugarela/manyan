@@ -10,7 +10,9 @@ written, its meaning `modSem`'s, where `asWritten` holds: each
 substitution of the configuration, `N <- D`, is a constant, `N` of `D`'s
 value (`substConsts?`), and so is each override `Nat <- NatOverride`
 (`overConsts?`), and `flatOk?` holds of each expression the model is of
-(`writtenOk?`).
+(`writtenOk?`). `manyan-sem proof` gives them the modules with each
+name of a part of a definition, `D!1` (Specifying Systems §17.3),
+defined as that part (`withParts`).
 -/
 
 namespace Ref.Spec.Model

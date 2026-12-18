@@ -375,22 +375,25 @@ def proof (args : List String) : IO UInt32 := do
   match parseConfig (← IO.FS.readFile cPath) with
   | .error why => IO.println s!"error: {why}"
   | .ok cfg => IO.println <| answer do
-    let m₀ := m
+    -- the modules as written, each §17.3 name `D!p` defined as the part it selects
+    let (m₀, mods₀) := match withParts (m :: mods) with
+      | m' :: mods' => (m', mods')
+      | [] => (m, mods)
     let cfg₀ := cfg
     let (m, cfg) ← checked mods m cfg
     -- the overrides `checked` wrote in place, `Nat <- NatOverride`
     let O := cfg₀.substs.filter (!cfg.substs.contains ·)
     let w ← mkWorld m cfg
     "\n".intercalate <$> if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then
-      pure (Spec.Model.assumeReport m cfg w (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O)) else do
+      pure (Spec.Model.assumeReport m cfg w (Spec.Model.asWritten mods₀ m₀ (cfg.allSubsts.map (·.1)) O)) else do
     let md ← mkModel m cfg none
     match tText with
-    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O))
+    | none => pure (Spec.Model.proofReport m cfg w md (Spec.Model.asWritten mods₀ m₀ (cfg.allSubsts.map (·.1)) O))
     | some t =>
       if let some cmd := cmd then pure (Spec.Model.onTraceProofReport cmd m cfg w md (← readEvents md m.vars t)
-        (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O)) else
+        (Spec.Model.asWritten mods₀ m₀ (cfg.allSubsts.map (·.1)) O)) else
       let (trace, loopTo) ← traceOf md m cfg t
-      pure (Spec.Model.traceProofReport m cfg w md trace loopTo (Spec.Model.asWritten mods m₀ (cfg.allSubsts.map (·.1)) O))
+      pure (Spec.Model.traceProofReport m cfg w md trace loopTo (Spec.Model.asWritten mods₀ m₀ (cfg.allSubsts.map (·.1)) O))
   pure 0
 
 

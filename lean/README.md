@@ -1111,21 +1111,25 @@ What the proofs rest on but do not cover, each checked another way:
 - Reading modules: finding each module's file (`uses`, `Main.lean`) is
   `partial`. The theorems are of the module flattened into one
   (`flattenParts`, `Ref/Check.lean`). What a module means as written,
-  its `EXTENDS` and `INSTANCE`s too, is `modSem`
+  its `EXTENDS` and `INSTANCE`s too, and each name of a part of a
+  definition, `D!1` or `D!lab` (Specifying Systems §17.3), as the
+  definition of that part (`withParts`, `select`, `Ref/Check.lean`,
+  `Ref/Parse.lean`: read as the parser is, not proved), is `modSem`
   (`Ref/Spec/Instance.lean`: an instance substitutes meanings, so primes
   and `ENABLED` in it are as Specifying Systems §17.8 has them).
   Flattening is proved to keep that meaning for a module that, with
-  each it extends, has no `INSTANCE` and no `LOCAL` definition
+  each it extends, has no `LOCAL` definition and no `INSTANCE` but of
+  a standard module (`LOCAL INSTANCE Naturals`, as Bags and
+  SequencesExt have), whose operators are the prelude's
   (`flatten_extends`, `Ref/Spec/Flatten.lean`), and the order the
   checker takes definitions in to keep it (`sem_reorder`,
   `Ref/Spec/Order.lean`); renaming, the step an instance takes, keeps
   an expression's meaning (`den_rename`, `Ref/Spec/Rename.lean`). So
-  is flattening a module that extends only modules with no instance
-  and no `LOCAL` definition, with instances among its definitions,
+  is flattening a module that extends only such modules, with instances among its definitions,
   `I == INSTANCE N WITH c <- e` or `INSTANCE N WITH c <- e`
   (`flatten_instances`,
   `Ref/Spec/Instances.lean`), where each `N`, with each module it
-  extends, has no instance and no `LOCAL` definition, `N` has no
+  extends, is such a module, `N` has no
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
   of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, its constants are of arity 0
   and each `e` is not an operator, and a variable an instance without
@@ -1159,7 +1163,8 @@ What the proofs rest on but do not cover, each checked another way:
   `Ref/Spec/Written.lean`); elsewhere its theorems are of the
   flattened module. Flattening other instances (with
   parameters, of modules that instantiate, operator constants,
-  `ENABLED` where a variable is substituted), a module that extends one with instances, and `LOCAL`
+  `ENABLED` where a variable is substituted), a module that extends one
+  with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:
   `tests/ref` and the specs of `tests/spec` check it, and mutants of it
   are caught.
