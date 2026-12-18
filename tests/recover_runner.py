@@ -7,7 +7,7 @@ Each case checks MODEL with checkpoints (-checkpoint), is killed after
 one, and goes on from it (-recover), with the options of each
 side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
-(-coordinator, two joining for each run). The model's strings are made as it is checked, so the
+(-coordinator, two joining for each run), and what it counted (-coverage). The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 """
 import contextlib
@@ -64,6 +64,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("given", EVERY + ["-workers", "4"], 2, ["-metadir", "meta"]),   # one process recovers the workers' store
     ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
     ("counted", EVERY, 40, []),
+    ("deadlock", EVERY + ["-coverage", "1"], 40, ["-coverage", "1"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
     ("invariant", EVERY + COORD, 40, COORD),
@@ -151,9 +152,10 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
-            def check(options):   # each its own trace spec
+            def check(options):   # each its own trace spec and time
                 with joined(engine + options + ["R"]) as command:
-                    return re.sub(r"_TTrace_\d+", "_TTrace_N", subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout)
+                    out = subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout
+                    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "TIME", re.sub(r"_TTrace_\d+", "_TTrace_N", out))
             extra = [] if config == "invariant" else ["-deadlock"]
             want = [l for l in check(extra + recovering).splitlines() if not l.startswith("Finished computing initial")]
             command = engine + extra + checkpointing + ["R"]

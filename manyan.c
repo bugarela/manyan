@@ -28922,6 +28922,13 @@ static void checkpoint_write(int next) {
                 ok &= fwrite(&r->key, sizeof r->key, 1, f) == 1 && fwrite(&r->val.n, sizeof r->val.n, 1, f) == 1 && fwrite(r->val.s, 1, r->val.n, f) == r->val.n;
             }
         }
+        int64_t ncounted = coverage >= 0 ? ncov : -1;   /* -coverage's counts */
+        ok &= fwrite(&ncounted, sizeof ncounted, 1, f) == 1;
+        if (coverage >= 0) {
+            ok &= fwrite(&cov_reached, sizeof cov_reached, 1, f) == 1 && fwrite(cov_hll, 1, 1024 * (size_t)nvars, f) == 1024 * (size_t)nvars;
+            for (int64_t i = 0; i < ncov; i++)
+                ok &= fwrite(&cov_all[i]->count, sizeof(int64_t), 1, f) == 1 && fwrite(&cov_all[i]->cost, sizeof(int64_t), 1, f) == 1;
+        }
         ok &= (checkpoint_gzip ? pclose(f) : fclose(f)) == 0;
     }
     if (!ok || rename(tmp, path)) { fprintf(stderr, "manyan: cannot write %s\n", path); stop(MANYAN_ERROR); }
@@ -29061,6 +29068,20 @@ static int recover(void) {
             }
             xfree(v);
         }
+    }
+    int64_t ncounted;   /* kept if this check counts as the checkpointed one did */
+    checkpoint_read(f, &ncounted, sizeof ncounted, path);
+    if (ncounted >= 0) {
+        int keep = coverage >= 0 && ncounted == ncov;
+        int64_t reached, at[2];
+        unsigned char *hll = xmalloc(1024 * (size_t)nvars);
+        checkpoint_read(f, &reached, sizeof reached, path), checkpoint_read(f, hll, 1024 * (size_t)nvars, path);
+        if (keep) cov_reached = reached, memcpy(cov_hll, hll, 1024 * (size_t)nvars);
+        for (int64_t i = 0; i < ncounted; i++) {
+            checkpoint_read(f, at, sizeof at, path);
+            if (keep) cov_all[i]->count = at[0], cov_all[i]->cost = at[1];
+        }
+        xfree(hll);
     }
     if (gzip ? pclose(f) : fclose(f)) checkpoint_bad(path, "it is damaged");
     xfree(path);
