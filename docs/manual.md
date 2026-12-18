@@ -956,6 +956,13 @@ Known gaps, not decisions, each to be closed:
   `SUBSET (1..7)` of such a state by its 128 elements, where TLC prints
   it as written (Standard §7.6). A trace and a counterexample rebuild
   their states as TLC does, and print as TLC.
+- A property `\A x \in S : P` is checked part by part, for each `x`,
+  where `S` is constant. TLC splits it wherever `S` evaluates with no
+  state, which a variable inside a function it has not built yet does not
+  stop: of `Variant("T", v)`, Apalache's `[t \in {"T"} |-> v]`, it takes
+  `DOMAIN` with no state. Manyan splits where `S` has no variable. A part
+  that is `FALSE` is then TLC's `The spec is trivially false`, where
+  Manyan reports the property violated by the initial state.
 - Four of tlaplus/Examples print other output than TLC, for the reasons
   the [full benchmark](fullbench.md) gives.
 - `-symbolic` and `-typecheck`: what Apalache does that they do not is in
