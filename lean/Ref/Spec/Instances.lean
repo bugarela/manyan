@@ -111,14 +111,19 @@ theorem flatten_decl {mods : List Module} : ∀ {n N fN}, Plain mods n N → fla
   | 0, _, _, h, _, _ => h.elim
   | n + 1, N, fN, ⟨hi, _, _, he⟩, h, c => by
     unfold flattenParts at h
-    simp only [List.forIn_nil, pure, Except.pure, hi] at h
+    simp only [List.forIn_nil, pure, Except.pure] at h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨out, hf, h⟩ := ok_bind h
     obtain ⟨out', ho, h⟩ := ok_bind h
-    cases ho
+    cases forIn_keep (fun i hi' s r hr => by
+      simp only [hi i hi'] at hr
+      split at hr
+      · cases hr; rfl
+      · split at hr <;> cases hr) ho
+    obtain ⟨_, -, h⟩ := ok_bind h
     cases h
     have hd := forIn_decl (V := fun x c => match mods.find? (·.name == x) with
       | some e => c ∈ declared mods n e
@@ -543,13 +548,13 @@ theorem ext_lookup {mods : List Module} {k : _root_.Nat} {m : Module} {σ : Scop
     (hnd : ((extFlat mods k m).map (·.1)).Nodup) (y : _root_.String) :
     (M.scopeOf σ (extFlat mods k m)).lookup y = (M.extOf mods k m σ ++ σ).lookup y := by
   let m' : Module := { m with instances := [], defs := [], locals := [] }
-  have hp' : Plain mods (k + 1) m' := ⟨rfl, rfl, by simp [m'], hp⟩
+  have hp' : Plain mods (k + 1) m' := ⟨fun _ h => by simp [m'] at h, rfl, by simp [m'], hp⟩
   have hF : flatPlain mods (k + 1) m' = extFlat mods k m := by
     simp only [flatPlain, extFlat, m', List.append_nil]
     congr 1
   have hs' : Scoped mods ((flatPlain mods (k + 1) m').map (·.1)) (k + 1) m' := ⟨by simp [m'], by rw [hF]; exact hs⟩
   have hD : (M.definedSeq mods (k + 1) m' σ).map (·.2) ++ σ = M.extOf mods k m σ ++ σ :=
-    defined_succ_plain (m := m') rfl σ
+    defined_succ_plain (m := m') (fun _ h => by cases h) σ
   rw [← hD]
   by_cases hy : y ∈ (extFlat mods k m).map (·.1)
   · rw [← hF] at hy hnd ⊢
@@ -566,12 +571,12 @@ theorem ext_names {mods : List Module} {k : _root_.Nat} {m : Module} {σ : Scope
     (hp : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods k e) (y : _root_.String)
     (hy : y ∈ (M.extOf mods k m σ).map (·.1)) : y ∈ (extFlat mods k m).map (·.1) := by
   let m' : Module := { m with instances := [], defs := [], locals := [] }
-  have hp' : Plain mods (k + 1) m' := ⟨rfl, rfl, by simp [m'], hp⟩
+  have hp' : Plain mods (k + 1) m' := ⟨fun _ h => by simp [m'] at h, rfl, by simp [m'], hp⟩
   have hF : flatPlain mods (k + 1) m' = extFlat mods k m := by
     simp only [flatPlain, extFlat, m', List.append_nil]
     congr 1
   have hD : (M.definedSeq mods (k + 1) m' σ).map (·.2) ++ σ = M.extOf mods k m σ ++ σ :=
-    defined_succ_plain (m := m') rfl σ
+    defined_succ_plain (m := m') (fun _ h => by cases h) σ
   have hn := List.append_cancel_right (congrArg (List.map (·.1)) hD |>.trans (List.map_append ..) |>.symm.trans
     (List.map_append ..)).symm
   rw [← hF]

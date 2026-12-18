@@ -21,7 +21,7 @@ open Ref
 /-- Whether a module is `Plain`. -/
 def plain? (mods : List Module) : _root_.Nat → Module → Bool
   | 0, _ => false
-  | n + 1, m => m.instances.isEmpty && m.locals.isEmpty && m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) &&
+  | n + 1, m => m.instances.all (fun i => (mods.find? (·.name == i.module)).isNone) && m.locals.isEmpty && m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) &&
       m.extends_.all fun x => match mods.find? (·.name == x) with
         | some e => plain? mods n e
         | none => true
@@ -30,7 +30,7 @@ theorem plain?_sound {mods : List Module} : ∀ {n m}, plain? mods n m = true �
   | 0, _, h => by cases h
   | n + 1, m, h => by
     simp only [plain?, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true, Bool.not_eq_true',
-      decide_eq_false_iff_not] at h
+      decide_eq_false_iff_not, Option.isNone_iff_eq_none] at h
     obtain ⟨⟨⟨hi, hl⟩, hc⟩, he⟩ := h
     refine ⟨hi, hl, hc, fun x hx e hf => plain?_sound ?_⟩
     have := he x hx

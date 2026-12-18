@@ -102,11 +102,12 @@ theorem Expr.rename_self (f : String → Option (Option (List Expr) → Expr)) :
 termination_by e => sizeOf e
 decreasing_by all_goals (simp_wf; first | omega | (simp at *; omega))
 
-/-- A module that neither instantiates nor has `LOCAL` definitions, nor
-any module it extends, uses `$capture` nowhere, within `n` levels. -/
+/-- A module that instantiates only modules not in `mods` (standard ones,
+whose operators are the prelude's) and has no `LOCAL` definitions, nor
+any module it extends, and uses `$capture` nowhere, within `n` levels. -/
 def Plain (mods : List Module) : Nat → Module → Prop
   | 0, _ => False
-  | n + 1, m => m.instances = [] ∧ m.locals = [] ∧ (∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) ∧
+  | n + 1, m => (∀ i ∈ m.instances, mods.find? (·.name == i.module) = none) ∧ m.locals = [] ∧ (∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) ∧
       ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods n e
 
 /-- The definitions a plain module flattens to: those of the modules it
@@ -135,6 +136,20 @@ theorem forIn_defs {ε} {xs : List String} {body : String → Module → Except 
       rw [hd', hd, hl', hl, List.flatMap_cons, List.append_assoc]
       exact ⟨rfl, rfl⟩
 
+theorem forIn_keep {ε α σ : Type} {xs : List α} {body : α → σ → Except ε (ForInStep σ)}
+    (hb : ∀ x ∈ xs, ∀ s r, body x s = .ok r → r = .yield s) : ∀ {s out}, forIn xs s body = .ok out → out = s := by
+  induction xs with
+  | nil => intro s out h; cases h; rfl
+  | cons x xs ih =>
+    intro s out h
+    rw [List.forIn_cons] at h
+    cases hx : body x s with
+    | error => rw [hx] at h; cases h
+    | ok r =>
+      rw [hx] at h
+      cases hb x (List.mem_cons_self) s r hx
+      exact ih (fun y hy => hb y (List.mem_cons_of_mem _ hy)) h
+
 theorem hideLocals_plain {n : Module} (h : n.locals = []) : (hideLocals n).defs = n.defs ∧ (hideLocals n).locals = [] := by
   unfold hideLocals
   simp only [h, List.contains_nil, Bool.false_eq_true, ite_false, and_true]
@@ -149,14 +164,19 @@ theorem flatten_plain {mods : List Module} : ∀ {n m fm}, Plain mods n m → fl
   | 0, _, _, h, _ => h.elim
   | n + 1, m, fm, ⟨hi, hl, hc, he⟩, h => by
     unfold flattenParts at h
-    simp only [List.forIn_nil, pure, Except.pure, hi] at h
+    simp only [List.forIn_nil, pure, Except.pure] at h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨_, -, h⟩ := ok_bind h
     obtain ⟨out, hf, h⟩ := ok_bind h
     obtain ⟨out', ho, h⟩ := ok_bind h
-    cases ho
+    cases forIn_keep (fun i hi' s r hr => by
+      simp only [hi i hi'] at hr
+      split at hr
+      · cases hr; rfl
+      · split at hr <;> cases hr) ho
+    obtain ⟨_, -, h⟩ := ok_bind h
     cases h
     obtain ⟨hd, hl'⟩ := forIn_defs (D := fun x => match mods.find? (·.name == x) with
       | some e => flatPlain mods n e
@@ -209,9 +229,79 @@ give, the first's (SANY warns, and keeps it). -/
 noncomputable def extOf (mods : List Module) (n : _root_.Nat) (m : Module) (σ : Scope U) : Scope U :=
   extWith mods (fun e => M.definedSeq mods n e σ) m
 
-theorem defined_succ_plain {mods : List Module} {n : _root_.Nat} {m : Module} (hi : m.instances = [])
+omit M in
+theorem units_inr {m : Module} {i : Instance} (h : Sum.inr i ∈ units m) : i ∈ m.instances := by
+  unfold units at h
+  simp only [List.mem_flatMap, List.mem_append, List.mem_map, List.mem_filter, Option.mem_toList,
+    Option.map_eq_some_iff] at h
+  obtain ⟨_, _, ⟨_, ⟨hi, _⟩, e⟩ | ⟨_, _, e⟩⟩ := h
+  · cases e; exact hi
+  · cases e
+
+omit M in
+/-- A module's units that are definitions, in turn: its definitions. -/
+theorem units_getLeft (m : Module) : (units m).filterMap Sum.getLeft? = m.defs := by
+  unfold units
+  rw [List.filterMap_flatMap]
+  calc _ = (List.range (m.defs.length + 1)).flatMap (fun k => (m.defs[k]?.map id).toList) := by
+        congr 1; funext k
+        rw [List.filterMap_append, List.filterMap_map]
+        cases m.defs[k]? <;> simp [Function.comp_def, Sum.getLeft?]
+    _ = m.defs := by rw [range_flatMap m.defs id (m.defs.length + 1), List.take_of_length_le (by simp), List.map_id]
+
+omit M in
+theorem units_inl {m : Module} {q : _root_.String × List _root_.String × Expr} (h : Sum.inl q ∈ units m) :
+    q ∈ m.defs := by
+  rw [← units_getLeft m]; exact List.mem_filterMap.2 ⟨_, h, rfl⟩
+
+omit M in
+theorem flatMap_unitNames : ∀ l : List ((_root_.String × List _root_.String × Expr) ⊕ Instance),
+    l.flatMap unitNames = (l.filterMap Sum.getLeft?).map (·.1)
+  | [] => rfl
+  | .inl q :: l => by simp [unitNames, flatMap_unitNames l, List.filterMap_cons, Sum.getLeft?]
+  | .inr i :: l => by simp [unitNames, flatMap_unitNames l, List.filterMap_cons, Sum.getLeft?]
+
+omit M in
+/-- A fold that keeps what it has at each instance of `m` folds `m`'s
+units as its definitions. -/
+theorem foldl_units {β : Type _} {F : β → (_root_.String × List _root_.String × Expr) ⊕ Instance → β} {m : Module}
+    (hF : ∀ i ∈ m.instances, ∀ b, F b (.inr i) = b) (b : β) :
+    (units m).foldl F b = (m.defs.map Sum.inl).foldl F b := by
+  rw [← units_getLeft m]
+  have hi : ∀ i, Sum.inr i ∈ units m → i ∈ m.instances := fun _ => units_inr
+  generalize units m = l at hi
+  induction l generalizing b with
+  | nil => rfl
+  | cons u l ih =>
+    rcases u with q | i
+    · simp only [List.foldl_cons, List.filterMap_cons, Sum.getLeft?_inl, List.map_cons]
+      exact ih _ fun i h => hi i (.tail _ h)
+    · simp only [List.foldl_cons, List.filterMap_cons, Sum.getLeft?_inr, hF i (hi i (.head _))]
+      exact ih _ fun i h => hi i (.tail _ h)
+
+theorem definedSeq_units {mods : List Module} {n : _root_.Nat} {m : Module}
+    (hi : ∀ i ∈ m.instances, mods.find? (·.name == i.module) = none) (σ : Scope U) :
+    M.definedSeq mods (n + 1) m σ = (m.defs.map Sum.inl).foldl (fun (out : List (Bool × _root_.String × Meaning U))
+      (u : (_root_.String × List _root_.String × Expr) ⊕ Instance) =>
+      let ρ := out.map (·.2) ++ extWith mods (fun e => M.definedSeq mods n e σ) m ++ σ
+      match u with
+      | .inl (x, ps, d) =>
+        (!m.locals.contains x, x, if ps.isEmpty then .exp (M.den ρ d) else .op (M.opOf ρ x ps d)) :: out
+      | .inr _ => out) [] ++ (extWith mods (fun e => M.definedSeq mods n e σ) m).map ((true, ·)) := by
+  rw [definedSeq]
+  dsimp only
+  rw [foldl_units]
+  · congr 1
+    refine foldl_congr_mem _ _ fun u hu out => ?_
+    obtain ⟨q, -, rfl⟩ := List.mem_map.1 hu
+    rfl
+  · intro i hi' b
+    simp only [hi i hi']
+
+theorem defined_succ_plain {mods : List Module} {n : _root_.Nat} {m : Module}
+    (hi : ∀ i ∈ m.instances, mods.find? (·.name == i.module) = none)
     (σ : Scope U) : (M.definedSeq mods (n + 1) m σ).map (·.2) ++ σ = M.scopeOf (M.extOf mods n m σ ++ σ) m.defs := by
-  rw [definedSeq, units_plain hi, List.map_append, List.map_map, List.append_assoc]
+  rw [definedSeq_units hi, List.map_append, List.map_map, List.append_assoc]
   unfold scopeOf extOf
   have e : ∀ l : Scope U, List.map ((fun x : Bool × _root_.String × Meaning U => x.2) ∘ (true, ·)) l = l := fun l => by
     simp [Function.comp_def]
@@ -286,7 +376,7 @@ theorem defined_plain {mods : List Module} {σ : Scope U} : ∀ {n m}, Plain mod
         ∀ y, y ∈ (M.definedSeq mods n e σ).map (·.2.1) ↔ y ∈ (flatPlain mods n e).map (·.1) :=
       fun x hx e hf => defined_plain (he x hx e hf)
     have flags : ∀ q ∈ M.definedSeq mods (n + 1) m σ, q.1 = true := by
-      rw [definedSeq, units_plain hi]
+      rw [definedSeq_units hi]
       intro q hq
       rcases List.mem_append.1 hq with hq | hq
       · refine foldl_inv (·.1 = true) _ [] (fun out u hu hout q hq => ?_) (by simp) q hq
@@ -480,16 +570,14 @@ theorem unitsFlat_plain {mods : List Module} : ∀ {n : _root_.Nat} {m : Module}
   | n + 1, m, ⟨hi, _, _, he⟩, hl => by
     have hd : Later m.defs := Later.right (by simpa [flatPlain] using hl)
     refine ⟨fun pre u post e => ?_, fun q hq => ?_, fun x hx e' hf => ?_, fun i hi' => ?_⟩
-    · rw [units_plain hi] at e
-      obtain ⟨pre', rest, hdef, -, e2⟩ := List.map_eq_append_iff.1 e
-      obtain ⟨q, post', hrest, rfl, rfl⟩ := List.map_eq_cons_iff.1 e2
-      intro y hy
-      simp only [List.flatMap_map, unitNames] at hy
-      exact (hd pre' q post' (by rw [hdef, hrest])).1 y (by simpa using hy)
-    · rw [units_plain hi] at hq
-      obtain ⟨q', hq', e⟩ := List.mem_map.1 hq
-      cases e
-      obtain ⟨pre, post, e⟩ := List.mem_iff_append.1 hq'
+    · intro y hy
+      rcases u with q | i
+      · have e' := congrArg (List.filterMap Sum.getLeft?) e
+        rw [units_getLeft, List.filterMap_append, List.filterMap_cons, Sum.getLeft?_inl] at e'
+        rw [flatMap_unitNames] at hy
+        exact (hd _ q _ e').1 y hy
+      · simp [unitMentions, hi i (units_inr (by rw [e]; simp))]
+    · obtain ⟨pre, post, e⟩ := List.mem_iff_append.1 (units_inl hq)
       exact (hd pre q post e).2
     · obtain ⟨A, B, hAB⟩ := List.mem_iff_append.1 hx
       have hl' : Later (A.flatMap (fun x => match mods.find? (·.name == x) with
@@ -501,8 +589,9 @@ theorem unitsFlat_plain {mods : List Module} : ∀ {n : _root_.Nat} {m : Module}
         simp only [flatPlain, hAB, List.flatMap_append, List.flatMap_cons, hf] at this
         simpa [List.append_assoc] using this
       exact unitsFlat_plain (he x hx e' hf) (Later.mid hl')
-    · rw [units_plain hi] at hi'
-      simp at hi'
+    · intro N hN
+      rw [hi i (units_inr hi')] at hN
+      cases hN
 
 /-- Of a module that, with each it extends, has no instances, no `LOCAL`
 definitions and no `$capture`, its flattening naming each definition once
