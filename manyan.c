@@ -12136,6 +12136,32 @@ static Value *bound_value(Bound *b, Ctx c) {
 
 static Value *bound_set(Bound *b, Ctx c) { return enumerate(bound_value(b, c)); }
 
+static int gen_bound_fn(Ctx c, void *data), exists_fn(Ctx c, void *data), forall_fn(Ctx c, void *data);
+/* The elements of SUBSET s, s too large for its subsets to be made at
+   once (enumerate_lazy), where they can be taken one at a time; or NULL. */
+static Value *subset_streamed(Value *s) {
+    if (s->kind != V_LAZY || s->lazy != L_SUBSET || set_is_infinite(s->u.l.a)) return NULL;
+    Value *base = enumerate(s->u.l.a);
+    return base->n > 24 ? base : NULL;
+}
+
+typedef struct { Def *d; Ctx c; BindFn fn; void *data; } SubsetBind;
+
+static unsigned long gen_emits;   /* the states the generator has emitted */
+
+/* A subset bound, as the generator or a quantifier takes it: what the
+   binding made is dropped unless it emitted a state, so 2^27 of them take
+   no more room than one. */
+static int subset_bind_fn(Value *sub, void *data) {
+    SubsetBind *b = data;
+    unsigned long emits = gen_emits;
+    Region *r = region_open();
+    int stop = b->fn((Ctx){mk_binding(b->d, set_copy(sub), b->c.env), b->c.inst}, b->data);
+    if (r && gen_emits != emits) r->kept = 1;
+    region_close(r);
+    return stop;
+}
+
 /* As TLC, the sets are enumerated first, and the first variable varies
    fastest; but where one is empty there is no binding, and the sets after
    it are not evaluated: a \in {}, b \in S binds nothing whatever S is,
@@ -12150,6 +12176,11 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
             for (int64_t x = s->u.range.lo; x <= s->u.range.hi; x++)
                 if (fn((Ctx){mk_binding(bs[0].defs[0], mk_int(x), c.env), c.inst}, data)) return 1;
             return 0;
+        }
+        Value *base = fn == gen_bound_fn || fn == exists_fn || fn == forall_fn ? subset_streamed(s) : NULL;
+        if (base) {   /* as TLC, each subset in turn: SUBSET (1..40) has a first */
+            SubsetBind b = {bs[0].defs[0], c, fn, data};
+            return each_subset(base, subset_bind_fn, &b);
         }
         s = enumerate(s);
         for (int i = 0; i < s->n; i++)
@@ -15482,7 +15513,7 @@ static _Noreturn void not_boolean(Expr *e, Value *v);
 static int enabled_emit(void);
 
 static int gen_cont(Cont *k) {
-    if (!k) return gen_emit();
+    if (!k) return gen_emits++, gen_emit();
     int assigned = 1;
     for (int i = 0; i < nvars && assigned; i++) assigned = gen_target[i] != NULL;
     if (k->unchanged == 2) return gen_kept(k->e, k->c, k->next, k->pc);
@@ -15495,6 +15526,7 @@ static int gen_cont(Cont *k) {
         if (v->kind != V_BOOL) not_boolean(k->e, v);
         if (!v->u.i) return cov_stop;
     }
+    gen_emits++;
     return gen_emit();
 }
 
@@ -18550,6 +18582,7 @@ static int replay_emit(void) {
             for (int i = 0; i < nvars; i++) materialize(replay_match[i]);
         }
     }
+    if (replay_found && !replay_counting && !replay_checks) return 1;   /* found: the other successors are not needed */
     if (replay_counting && complete) {
         int inside = check_list(constraints, nconstraints, gen_target) < 0 &&
                      check_actions(action_constraints, naction_constraints, cur_state, gen_target) < 0;
