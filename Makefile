@@ -123,8 +123,9 @@ test-again: $(OBJDIR)/manyan-again
 	python3 tests/lint_runner.py $(OBJDIR)/manyan-again --strict
 	python3 tests/fmt_runner.py $(OBJDIR)/manyan-again --strict
 
-# A claim table of 2^12, which levels outgrow: each is expanded in parts
-# that fit, by the workers, its states as one process finds them.
+# A claim table of 2^12 and results of 2^16 bytes, which levels outgrow:
+# each is expanded in parts that fit, by the workers, its states as one
+# process finds them.
 $(OBJDIR)/manyan-claims: tests/claims.c $(SRC) $(HDR)
 	mkdir -p $(OBJDIR)
 	$(CC) $(CFLAGS) $(LDFLAGS) tests/claims.c manyan-std.c $(LDLIBS) -o $@

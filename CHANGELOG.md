@@ -29,6 +29,11 @@
     that cannot write the next (a full disk, a `gzip` that stopped),
     keeps it and says `-recover` goes on from it.
   - `-fpmem` is kept with workers on levels they do not expand.
+  - With workers, a level after one of few states and many successors
+    costs memory by the states found: 30000 states took 2.3 GB and 19 s.
+  - Workers whose results fill the memory they have (32 MB a worker on
+    a 4 GB Windows machine) give the search Init's slices left and, with
+    `-coverage`, their counts, where they stopped the check.
   - `-jit`: a compiled `CHOOSE` or filter over a tuple of names leaves
     out what does not fit, as interpreted. The compiler it runs holds no
     worker's pipe, so a check no longer waits for it to end.

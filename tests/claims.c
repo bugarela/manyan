@@ -1,8 +1,10 @@
-/* The executable with a claim table of 2^12 entries, which nearly every
-   level the workers expand outgrows. With -given-back first, it prints
-   on standard error, after the check, the states the workers gave back
-   for the search to expand alone. The engine of `make test-claims`. */
+/* The executable with a claim table of 2^12 entries and results of 2^16
+   bytes a worker, which nearly every level the workers expand outgrows.
+   With -given-back first, it prints on standard error, after the check,
+   the states the workers gave back for the search to expand alone. The
+   engine of `make test-claims`. */
 #define CLAIMS_LOG2 12
+#define RESULTS_LOG2 16
 #define main manyan_main
 #include "../manyan.c"
 #undef main

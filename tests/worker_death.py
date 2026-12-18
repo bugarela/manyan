@@ -41,7 +41,7 @@ EXTENDS Naturals
 VARIABLE x, y
 Init == x \\in 1..30000 /\\ y = 0
 Next == /\\ y < 30
-        /\\ x = 0 => \\A i \\in 1..300000 : i # y + 1000000
+        /\\ x = 0 => \\A i \\in 1..10000000 : i # y + 100000000
         /\\ y' = y + 1
         /\\ x' \\in IF y = 1 THEN {0} ELSE IF y = 25 THEN 1..30000 ELSE {x}
 ====

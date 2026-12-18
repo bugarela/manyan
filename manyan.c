@@ -27369,6 +27369,9 @@ static int expand_one(int idx) {
 #ifndef CLAIMS_LOG2
 #define CLAIMS_LOG2 27        /* the claim table's most entries, as a power of two */
 #endif
+#ifndef RESULTS_LOG2
+#define RESULTS_LOG2 34       /* the bytes of a worker's results, as a power of two */
+#endif
 #define BATCH 32
 #define CLAIM_CHUNK 64
 #define STORE_CHUNK (1 << 16)
@@ -27503,7 +27506,7 @@ static void share_search(void) {
     size_t memory = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
     size_t all = 2 * STORE_BYTES + 2 * VALS_BYTES + sizeof(StateRec) * (size_t)MAX_STATES + ((size_t)1 << 36) +
                  sizeof(Batch) * (size_t)MAX_STATES / BATCH + sizeof(Claim) * ((size_t)1 << 27) +
-                 (size_t)nworkers * ((size_t)1 << 34) + STR_BYTES;
+                 (size_t)nworkers * ((size_t)1 << RESULTS_LOG2) + STR_BYTES;
     while ((all >> shift) > memory / 4) shift++;
 #endif
     store.cap = STORE_BYTES >> shift, vals.cap = VALS_BYTES >> shift;   /* the search's halves */
@@ -27525,7 +27528,7 @@ static void share_search(void) {
     batches = shared(sizeof(Batch) * (size_t)(capstates / BATCH + 1));
     max_claims = ((size_t)1 << CLAIMS_LOG2) >> shift;
     claims = shared(sizeof(Claim) * max_claims);
-    results_size = ((size_t)1 << 34) >> shift;
+    results_size = ((size_t)1 << RESULTS_LOG2) >> shift;
     results = xmalloc(sizeof(char *) * (size_t)nworkers);
     for (int i = 0; i < nworkers; i++) results[i] = shared(results_size);
     tallies_at = shared(sizeof(size_t) * (size_t)nworkers);
@@ -27618,18 +27621,25 @@ static void slice_write(void) {
     memcpy(results[w_id] + w_head, header, sizeof header);
 }
 
+/* A header past the room for results, which the room kept holds, is the
+   last: the slice is not clean, and the search computes it and those after. */
 static void slice_next(void) {
     w_slice++;
     w_head = w_n;
     w_n += 2 * sizeof(int);
     w_found = 0;
+    if (w_n > results_room()) w_clean = 0;
 }
 
 /* The initial states, or the successors of a state, a worker finds. */
 static int worker_emit(void) {
     if (gen_init) {
         if (!slice_owned()) return 0;
-        while (w_slice < slice_seq) { slice_write(); slice_next(); }
+        while (w_slice < slice_seq) {
+            slice_write();
+            slice_next();
+            if (!w_clean) return 1;
+        }
         w_unit = w_slice;
     }
     succ_count++;
@@ -27744,7 +27754,7 @@ static void worker_init(int lo, int hi) {
     slicing = 0;
     int clean = w_clean;
     slice_write();
-    while (w_slice < hi - 1) { slice_next(); w_clean = clean; slice_write(); }   /* not reached if it stopped */
+    while (clean && w_slice < hi - 1) { slice_next(); clean = w_clean; slice_write(); }   /* the search stops at one not clean */
     arena_reset(&scratch_arena);
 }
 
@@ -27783,7 +27793,10 @@ static void tallies_out(void) {
     size_t cov_bytes = coverage >= 0 ? 2 * sizeof(int64_t) * (size_t)ncov + 1024 * (size_t)nvars : 0;
     size_t n = sizeof(int) + sizeof(int64_t) * (size_t)npossibles + cov_bytes;
     for (int i = 0; i < rs->n; i++) n += sizeof(int64_t) + sizeof(size_t) + rs->r[i].val.n;
-    if (w_n + n > results_size) _exit(1);   /* the search reports a worker stopped */
+    if (n > results_size) _exit(1);   /* the search reports a worker stopped */
+    char c;   /* past the results: once the search has merged them, in their place */
+    if (w_n + n > results_size && (write(from_worker[w_id][1], "t", 1) != 1 || read(to_worker[w_id][0], &c, 1) != 1)) _exit(1);
+    if (w_n + n > results_size) w_n = 0;
     char *p = results[w_id] + w_n;
     memcpy(p, possible_counts, sizeof(int64_t) * (size_t)npossibles), p += sizeof(int64_t) * (size_t)npossibles;
     for (int i = 0; i < npossibles; i++) possible_counts[i] = -1;
@@ -27983,7 +27996,11 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
     atomic_store(&control->next, control->nbatches);   /* after an error, the workers stop */
     char c;
     for (int i = 0; i < nforked; i++) {
-        if (read(from_worker[i][0], &c, 1) != 1) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
+        if (read(from_worker[i][0], &c, 1) != 1 ||
+            (c == 't' && (write(to_worker[i][1], "x", 1) != 1 || read(from_worker[i][0], &c, 1) != 1))) {   /* its tallies, which did not fit */
+            fputs("manyan: a worker stopped\n", stderr);
+            stop(MANYAN_ERROR);
+        }
         tallies_back(i);
     }
     nstrs = atomic_load(shared_nstrs);   /* the workers' too */
@@ -27994,7 +28011,9 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
 
 /* A level in parts whose new states fit the claim table, by the last
    level's successors: the workers give back what does not fit, for the
-   search to expand alone, and a part that ran out halves the next. */
+   search to expand alone, and a part that ran out halves the next. The
+   table holds at most 16 claims a state found, so that a level after one
+   of few states and many successors costs what its states do. */
 static int expand_level(int lo, int hi) {
     double g = growth > 1 ? growth : 1;
     int part = (double)max_claims / (4 * g) < hi - lo ? (int)((double)max_claims / (4 * g)) : hi - lo;
@@ -28002,7 +28021,7 @@ static int expand_level(int lo, int hi) {
     for (int at = lo; at < hi;) {
         int end = hi - at > part ? at + part : hi;
         size_t want = (size_t)(4 * (end - at) * g), n = 4096;
-        while (n < want && n < max_claims) n *= 2;
+        while (n < want && n < max_claims && n < 16 * (size_t)nstates) n *= 2;
         int status = run_level(at, end, BATCH, n, EXPAND);
         if (status || exit_requested) return status;
         if (atomic_load(&control->starved) && part > BATCH * nworkers) part /= 2;

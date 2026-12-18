@@ -1,0 +1,16 @@
+Finished computing initial states: 300 distinct states generated.
+Model checking completed. No error has been found.
+The coverage statistics (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).
+<x line 6, col 10 to line 6, col 10 of module coverage_results_full>: 355
+<Init line 7, col 1 to line 7, col 4 of module coverage_results_full>: 300:300
+  line 7, col 9 to line 7, col 20 of module coverage_results_full: 300
+  |line 7, col 15 to line 7, col 20 of module coverage_results_full: 1
+<Next line 8, col 1 to line 8, col 4 of module coverage_results_full>: 300:600000
+  line 8, col 9 to line 8, col 15 of module coverage_results_full: 300
+  |line 8, col 9 to line 8, col 9 of module coverage_results_full: 600
+  line 8, col 39 to line 8, col 58 of module coverage_results_full: 600000
+  line 8, col 29 to line 8, col 35 of module coverage_results_full: 300
+End of statistics.
+600300 states generated, 600 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+exit 0
