@@ -11587,7 +11587,7 @@ static Value *mk_lambda(Value *dom, Expr *e, Def *d, Ctx c) {
     return f;
 }
 
-static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where);
+static Expr *fcndef_bind(Def *d, Value *dom, Value *a, Ctx *c, Expr *where);
 static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **env, int *argno);
 static _Noreturn void lambda_outside(Value *f, Value *a, int why, int argno, Expr *where);
 
@@ -11645,7 +11645,7 @@ static Value *lambda_apply(Value *f, Value *a) {
    the function, when computing states. */
 static Expr *lambda_bind(Value *f, Value *a, Ctx *c, Expr *where) {
     *c = (Ctx){f->u.l.env, f->u.l.inst};
-    if (f->u.l.binder) return fcndef_bind(f->u.l.binder, a, c, where);
+    if (f->u.l.binder) return fcndef_bind(f->u.l.binder, f->u.l.a, a, c, where);
     Expr *e = f->u.l.expr;
     int argno, why = bind_arg(e->bounds, e->nb, f->u.l.a, a, e->args[0], &c->env, &argno);
     if (why) lambda_outside(f, a, why, argno, where);
@@ -12265,23 +12265,37 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     return holds;
 }
 
-/* A function definition f[x \in S] == e: its body, x given a in *c. */
-static Expr *fcndef_bind(Def *d, Value *a, Ctx *c, Expr *where) {
-    Env *env = NULL;
-    if (d->local == 2) {
-        Env *b = env_find(c->env, d);
-        env = b ? b->ctx_env : c->env;
-    }
-    Value *dom = bounds_domain(d->bounds, d->nb, (Ctx){env, c->inst});
+/* The context function definition d's bounds are in, from c. */
+static Env *fcndef_env(Def *d, Ctx c) {
+    if (d->local != 2) return NULL;
+    Env *b = env_find(c.env, d);
+    return b ? b->ctx_env : c.env;
+}
+
+/* The domain of function definition d, computed as TLC computes d to
+   apply it, with KeepLazy (§6.6). */
+static Value *fcndef_domain(Def *d, Ctx c) {
+    int keep = keep_lazy;
+    keep_lazy = 1;
+    Value *dom = bounds_domain(d->bounds, d->nb, (Ctx){fcndef_env(d, c), c.inst});
+    keep_lazy = keep;
+    return dom;
+}
+
+/* A function definition f[x \in S] == e, S dom or, if NULL, computed: its
+   body, x given a in *c. */
+static Expr *fcndef_bind(Def *d, Value *dom, Value *a, Ctx *c, Expr *where) {
+    Env *env = fcndef_env(d, *c);
+    if (!dom) dom = fcndef_domain(d, *c);
     int argno, why = bind_arg(d->bounds, d->nb, dom, a, d->body, &env, &argno);
     if (why) lambda_outside(mk_lambda(dom, NULL, d, *c), a, why, argno, where);
     c->env = env;
     return d->body;
 }
 
-/* The value of function definition d at a. */
-static Value *fcndef_apply(Def *d, Value *a, Ctx c) {
-    Expr *body = fcndef_bind(d, a, &c, NULL);
+/* The value of function definition d, of domain dom (NULL, computed), at a. */
+static Value *fcndef_apply(Def *d, Value *dom, Value *a, Ctx c) {
+    Expr *body = fcndef_bind(d, dom, a, &c, NULL);
     return eval_body(body, c);
 }
 
@@ -12299,7 +12313,7 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
     for (int j = 0; j < dom->n; j++) {
         int i = at ? at[j] : j;
         Value *k = dom->u.set.elems[i];
-        if (d) { f->u.fcn.vals[i] = fcndef_apply(d, k, c); continue; }
+        if (d) { f->u.fcn.vals[i] = fcndef_apply(d, bounds, k, c); continue; }
         Env *env = c.env;
         int argno, why = bind_key(e->bounds, e->nb, k, e->args[0], &env, &argno);
         if (why) lambda_outside(mk_lambda(bounds, e, NULL, c), k, why, argno, NULL);
@@ -13067,13 +13081,16 @@ static __attribute__((noinline)) Value *ev_fcn(Expr *e, Ctx c) {
 }
 
 /* The function f[a] applies, evaluated lazily if lazy, and its argument
-   *key; NULL for a function definition, applied without its value. in
-   names what TLC is computing, for its message, NULL in an expression. */
-static Value *apply_parts(Expr *e, Ctx c, int lazy, const char *in, Value **key) {
+   *key; NULL for a function definition, applied without its value, but
+   with its domain *dom, computed first as TLC computes f. in names what
+   TLC is computing, for its message, NULL in an expression. */
+static Value *apply_parts(Expr *e, Ctx c, int lazy, const char *in, Value **key, Value **dom) {
     Expr *fe = e->args[0];
     Value *f = NULL;
+    *dom = NULL;
     if (fe->kind == K_DECL && fe->def->kind == D_VAR && !c.inst) f = decl_value(fe->def, c, fe);   /* a variable: no laziness to keep */
-    else if (!(lazy && fe->kind == K_CALL && fe->def->kind == D_FCN && !fe->def->replacement && !fe->def->cache)) {
+    else if (lazy && fe->kind == K_CALL && fe->def->kind == D_FCN && !fe->def->replacement && !fe->def->cache) *dom = fcndef_domain(fe->def, c);
+    else {
         int keep = keep_lazy;
         keep_lazy = lazy;
         f = eval(fe, c);
@@ -13092,8 +13109,8 @@ static Value *apply_parts(Expr *e, Ctx c, int lazy, const char *in, Value **key)
 }
 
 static __attribute__((noinline)) Value *ev_apply(Expr *e, Ctx c) {
-    Value *key, *f = apply_parts(e, c, 1, NULL, &key);   /* a function to apply stays lazy (§6.6) */
-    return f ? fcn_apply(f, key, e) : fcndef_apply(e->args[0]->def, key, c);
+    Value *key, *dom, *f = apply_parts(e, c, 1, NULL, &key, &dom);   /* a function to apply stays lazy (§6.6) */
+    return f ? fcn_apply(f, key, e) : fcndef_apply(e->args[0]->def, dom, key, c);
 }
 
 static __attribute__((noinline)) Value *ev_dot(Expr *e, Ctx c) {
@@ -13428,7 +13445,7 @@ static Value *eval_operator_arg(Expr *a, Ctx c) {
 static Value *call_values(Def *d, Value **vals, int n, Ctx c, Expr *where) {
     if (d->native) return call_native(d, where, vals, c);
     Env *env = c.env;
-    if (d->kind == D_FCN) return fcndef_apply(d, n == 1 ? vals[0] : NULL, c);
+    if (d->kind == D_FCN) return fcndef_apply(d, NULL, n == 1 ? vals[0] : NULL, c);
     for (int i = 0; i < n && i < d->nparams; i++) env = mk_binding(d->params[i], vals[i], env);
     Ctx inner = {env, c.inst};
     return eval_body(d->body, inner);
@@ -16419,9 +16436,9 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
            action; TLC computes initial states without keeping it lazy.
            One made in another state, as F' or one a state holds, is its
            value there (tlaplus#1532). */
-        Value *key, *f = apply_parts(e, c, !gen_init, gen_what(), &key);
+        Value *key, *dom, *f = apply_parts(e, c, !gen_init, gen_what(), &key, &dom);
         Ctx at = c;
-        Expr *body = !f ? fcndef_bind(e->args[0]->def, key, &at, e->args[0])
+        Expr *body = !f ? fcndef_bind(e->args[0]->def, dom, key, &at, e->args[0])
                    : f->kind == V_LAMBDA && !f->n && made_here(f) ? lambda_bind(f, key, &at, e->args[0]) : NULL;
         if (!body) {
             Value *v = fcn_apply(f, key, e);
