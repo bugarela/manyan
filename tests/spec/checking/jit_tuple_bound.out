@@ -5,11 +5,11 @@ State 1: <Initial predicate>
 /\ n = 0
 /\ v = {<<1>>, <<5, 6>>}
 
-State 2: <Next line 8, col 9 to line 8, col 37 of module jit_tuple_bound>
+State 2: <Next line 10, col 9 to line 10, col 37 of module jit_tuple_bound>
 /\ n = 1
 /\ v = {<<1>>, <<5, 6>>}
 
-State 3: <Next line 8, col 9 to line 8, col 37 of module jit_tuple_bound>
+State 3: <Next line 10, col 9 to line 10, col 37 of module jit_tuple_bound>
 /\ n = 2
 /\ v = {<<1>>, <<5, 6>>}
 
