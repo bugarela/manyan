@@ -114,7 +114,11 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   depth and `num=-2` differ from TLC (D-48, D-49), and `-depth -1` prints the
   whole behavior where TLC prints the last state (D-50); the trace printed
   when a step cannot be replayed differs between memory and `-metadir`
-  (D-23).
+  (D-23). Found while confirming: with forked workers an initial state's
+  invariant sets one worker's `TLCSet` register, where TLC's main thread
+  (and a build that cannot fork) sets every worker's; the search, expanding
+  levels too small for workers alone, keeps about 5 MB per slow state's
+  evaluation until the check ends (0.29.3 too).
 
 ### Suggested Starting Points
 
