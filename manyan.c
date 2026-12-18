@@ -18572,9 +18572,12 @@ static int ninit_seq;
 static int check_initial(Value **st);
 static int sim_stopped;   /* TLC's simulator stopped by an exception, or a violation by an initial state */
 
+static int64_t replay_nexts;   /* the successors of the action replayed */
 static int replay_emit(void) {
     int complete = 1;
     for (int i = 0; i < nvars && complete; i++) complete = gen_target[i] != NULL;
+    /* TLC keeps them all, in a vector of at most -maxSetSize */
+    if (complete && !gen_init && ++replay_nexts > set_bound) fail("Too many possible next states for the last state in the trace.");
     if (!replay_found) {
         replay_found = complete && replay_target && fingerprint(gen_target, cur_level + 1) == replay_fp && (!replay_key || state_key(gen_target) == replay_key);
         if (replay_found) {   /* normalized, as a state TLC keeps */
@@ -18582,7 +18585,6 @@ static int replay_emit(void) {
             for (int i = 0; i < nvars; i++) materialize(replay_match[i]);
         }
     }
-    if (replay_found && !replay_counting && !replay_checks) return 1;   /* found: the other successors are not needed */
     if (replay_counting && complete) {
         int inside = check_list(constraints, nconstraints, gen_target) < 0 &&
                      check_actions(action_constraints, naction_constraints, cur_state, gen_target) < 0;
@@ -18690,6 +18692,7 @@ static int replay_to(Value **from, uint64_t fp, int find, int64_t level) {
         memset(st, 0, sizeof(Value *) * (size_t)nvars);
         next_state = st;
         replay_action = a;
+        replay_nexts = 0;
         gen(actions[a].e, actions[a].c, NULL);
         action = a;
     }
