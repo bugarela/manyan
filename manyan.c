@@ -6209,19 +6209,29 @@ static Module *read_as_file(int name) {
 
 /* The module name as from sees it at byte at of its file: one nested
    there and ended before, or one read. */
+/* A module nested in one m or its outer modules extend, or in one those
+   extend (Specifying Systems 17.5.7); path the modules the search is in,
+   none twice: a circular EXTENDS is an error told where it is read. */
+static Module *extended_nested(int name, Module *m, Module **path, int depth) {
+    if (depth == 64) return NULL;
+    for (int k = 0; k < depth; k++) if (path[k] == m) return NULL;
+    path[depth] = m;
+    for (Module *o = m; o; o = o->outer)
+        for (int i = 0; i < o->nextends; i++) {
+            Module *e = read_as_file(o->extends[i]);
+            if (!e) continue;
+            for (int j = 0; j < e->nnested; j++) if (e->nested[j]->name == name) return e->nested[j];
+            Module *d = extended_nested(name, e, path, depth + 1);
+            if (d) return d;
+        }
+    return NULL;
+}
+
 static Module *module_seen(int name, Module *from, int at) {
     for (Module *o = from; o; o = o->outer)
         for (int i = 0; i < o->nnested; i++) if (o->nested[i]->name == name && o->nested[i]->end < at) return o->nested[i];
-    /* one nested in a module these extend (Specifying Systems 17.5.7) */
-    for (Module *o = from; o; o = o->outer)
-        for (int i = 0; i < o->nextends; i++) {
-            Module *e = read_as_file(o->extends[i]);
-            if (!e || e == from) continue;
-            for (int j = 0; j < e->nnested; j++) if (e->nested[j]->name == name) return e->nested[j];
-            Module *deeper = e->nextends ? module_seen(name, e, e->end + 1) : NULL;
-            if (deeper && deeper->outer) return deeper;
-        }
-    return read_as_file(name);
+    Module *path[64], *n = extended_nested(name, from, path, 0);
+    return n ? n : read_as_file(name);
 }
 
 static Module *load_module(int name, Module *from, int at) {
@@ -43802,7 +43812,7 @@ static void reset_check(void) {
     Z(fp_bytes); Z(sim_defer); Z(rng); Z(rng_aril); Z(gen_emit); Z(generated); Z(initials); Z(found);
     Z(generating); Z(slicing); Z(drawn); Z(ndrawn); Z(names_bound); Z(nnames_bound); Z(slice_counting); Z(slice_deeper); Z(slice_depth); Z(choice_depth);
     Z(slice_seq); Z(slice_lo); Z(slice_hi); Z(enabled_names); Z(nenabled_names); Z(cdot_middle);
-    Z(cdot_from); Z(cdot_emit); Z(enabled_out); Z(enabled_seen); Z(actions); Z(nactions); Z(index_hash);
+    Z(cdot_from); Z(cdot_emit); Z(enabled_out); Z(enabled_now); Z(prime_inst); Z(enabled_seen); Z(actions); Z(nactions); Z(index_hash);
     Z(memos); Z(nmemos); Z(capmemos); Z(vmemos); Z(vmemo_arena); Z(unfingerprintable); Z(decoded_ids); Z(ndecoded_ids);
     Z(decoding_ids); Z(states); Z(level_at); Z(nlevels); Z(caplevels); Z(state_edges); Z(capedges);
     Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
