@@ -21063,12 +21063,16 @@ static int fast_passable(Expr *e) {
     }
 }
 
+static int branches(Expr *e, int depth);
 /* The guards of e, a conjunction of an action: its first conjuncts with no
-   prime, compiled; a[n] past them, the passable ones first, i of them. */
+   prime and no choice, which the generator evaluates as formulas, compiled;
+   a[n] past them, the passable ones first, i of them. After a choice, as
+   (A \/ B) /\ FALSE, TLC evaluates the rest for B too, and reports its
+   error where A holds. */
 static Fast *fast_guards_of(Expr *e) {
     int n = 0;
     while (n < e->n && e->args[n]->kind != K_BOUND && fast_level(e->args[n]) <= 1 &&
-           !(expr_scan(e->args[n]) & (SCAN_IMPURE | SCAN_PRINTS))) n++;
+           !(expr_scan(e->args[n]) & (SCAN_IMPURE | SCAN_PRINTS)) && !branches(e->args[n], 0)) n++;
     if (!n) return &fast_none;
     Fast *g = fast_node(NULL, n);
     fast_open = 1, fast_budget = 5000, fast_depth = 0, fast_slots = 0;
