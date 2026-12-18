@@ -17611,9 +17611,33 @@ static const char *run_dir(void) {
     stop(MANYAN_ERROR);
 }
 
+static char *checkpoint_path, *checkpoint_tmp;
+
+/* A page of a run's file that the disk has no room for is a bus error: the
+   check ends as one out of memory, its files gone but the last checkpoint,
+   by calls safe in a handler. A worker leaves them to the search. */
+static void run_disk_full(int sig) {
+    (void)sig;
+    static const char full[] = "manyan: no room on the disk for the run's files (-metadir)\n";
+    if (write(2, full, sizeof full - 1)) {}
+    if (forked) _exit(1);
+    int kept = 0;
+    for (int i = 0; i < nrun_files; i++)
+        if (checkpoint_path && !strcmp(run_files[i], checkpoint_path) && !access(run_files[i], F_OK)) kept = 1;
+        else unlink(run_files[i]);
+    if (kept) {
+        static const char go[] = "manyan: -recover goes on from the last checkpoint in ";
+        if (write(2, go, sizeof go - 1) && write(2, run_path, strlen(run_path)) && write(2, "\n", 1)) {}
+    } else rmdir(run_path);
+    _exit(MANYAN_ERROR);
+}
+
 /* The path of a file of the run, removed with it. */
 static char *run_file(const char *name) {
     const char *dir = run_dir();
+#ifdef SIGBUS
+    signal(SIGBUS, run_disk_full);
+#endif
     char *path = xmalloc(strlen(dir) + strlen(name) + 2);
     sprintf(path, "%s/%s", dir, name);
     run_files = xrealloc(run_files, sizeof(char *) * (size_t)(nrun_files + 1));
@@ -17698,7 +17722,6 @@ static void *region(const char *name, size_t bytes, int share) {
 }
 
 /* The run's files and directory, gone as the check ends. */
-static char *checkpoint_path, *checkpoint_tmp;
 
 /* The run's files removed, but the last checkpoint of a check that failed
    (out of memory, a checkpoint not written), to go on from. */
@@ -22568,7 +22591,9 @@ static void jit_compile(void) {
         snprintf(src, sizeof src, "%s/jit.c", dir);
         snprintf(lib, sizeof lib, "%s/jit.so", dir);
         FILE *fp = fopen(src, "w");
-        if (fp && fwrite(b.s, 1, b.n, fp) == b.n && !fclose(fp)) {
+        int written = fp && fwrite(b.s, 1, b.n, fp) == b.n;
+        if (fp && fclose(fp)) written = 0;   /* closed even when its flush fails, as on a full disk */
+        if (written) {
             const char *cc = getenv("MANYAN_JIT_CC");
             pid_t pid = fork();
             if (pid == 0) {
@@ -22584,7 +22609,7 @@ static void jit_compile(void) {
                 if (!registered) registered = 1, atexit(jit_abandon);
                 return;
             }
-        } else if (fp) fclose(fp);
+        }
         jit_files_gone(dir, src, lib);
     }
     xfree(b.s), jit_units_free(units, nunits);
@@ -29090,6 +29115,8 @@ static int recover(void) {
     checkpoint_read(f, &h, sizeof h, path);
     if (strcmp(h.version, "manyan " MANYAN_VERSION)) checkpoint_bad(path, "another version of manyan wrote it");
     if (h.nvars != nvars || h.nstrs < nstrs) checkpoint_bad(path, "it is of another model");
+    if (h.nstates < 0 || h.expanded < 0 || h.expanded > h.nstates || h.nlevels < 0 || h.gone_states < 0)
+        checkpoint_bad(path, "it is damaged");
     if (h.plain != (dist_port != NULL)) checkpoint_bad(path, h.plain ? "it was written with -coordinator" : "it was written without -coordinator");
     for (int i = 0; i < h.nstrs; i++) {
         int len;

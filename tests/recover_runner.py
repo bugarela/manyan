@@ -9,6 +9,8 @@ side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
 (-coordinator, two joining for each run), and what it counted (-coverage). The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
+A checkpoint whose counts are damaged is refused, and a check whose
+-metadir disk fills ends with a message and leaves no files.
 """
 import contextlib
 import os
@@ -139,6 +141,34 @@ PATH={shlex.quote(os.environ["PATH"])} exec gzip "$@"
     return kept.group(1) if p.returncode == 255 and "cannot write" in p.stderr and kept else None
 
 
+def damaged(engine, tmp):
+    """Each count of the header (nstates, expanded, nlevels) made -1 is
+    refused as damaged, not read past what was allocated."""
+    run = killed(engine + EVERY + ["R"], tmp, 40)
+    path = Path(tmp) / run / "checkpoint"
+    good, refused = path.read_bytes(), 0
+    for offset in (36, 40, 44):
+        path.write_bytes(good[:offset] + (-1).to_bytes(4, sys.byteorder, signed=True) + good[offset + 4:])
+        p = subprocess.run(engine + ["-recover", run, "R"], cwd=tmp, capture_output=True, text=True)
+        refused += p.returncode == 255 and "it is damaged" in p.stderr
+    return refused == 3
+
+
+def disk_full(engine, tmp):
+    """-metadir on a disk too small for the search (Linux's /run/lock, of a
+    few MB): a message and the error's status, its files gone. None where
+    there is no such disk."""
+    small = Path("/run/lock")
+    if not (small.is_dir() and os.access(small, os.W_OK)) or os.statvfs(small).f_blocks * os.statvfs(small).f_frsize > 64 << 20:
+        return None
+    meta = Path(tempfile.mkdtemp(dir=small))
+    try:
+        p = subprocess.run(engine + ["-deadlock", "-metadir", str(meta), "R"], cwd=tmp, capture_output=True, text=True, timeout=300)
+        return p.returncode == 255 and "no room on the disk" in p.stderr and not any(meta.rglob("*"))
+    finally:
+        subprocess.run(["rm", "-rf", str(meta)])
+
+
 def forks(engine):
     """Whether the engine takes workers on other machines: a build that
     cannot fork (native Windows) refuses -coordinator."""
@@ -180,8 +210,21 @@ def main():
             passed += bool(same)
             if not same:
                 print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]}" if run else f"no checkpoint {last}"))
-    print(f"recover {passed:>21}/{len(cases)}")
-    sys.exit(passed != len(cases))
+    total = len(cases)
+    for name, test in (("damaged", damaged), ("disk full", disk_full)):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "R.tla").write_text(MODEL.replace("x < 60 /\\ y < 60 /\\ w < 60", "x < 600 /\\ y < 600 /\\ w < 600") if name == "disk full" else MODEL)
+            (Path(tmp) / "R.cfg").write_text(CONFIGS["invariant" if name == "damaged" else "deadlock"])
+            ok = test(engine, tmp)
+        if ok is None:
+            print(f"recover: {name} left out: no small disk to fill")
+            continue
+        total += 1
+        passed += ok
+        if not ok:
+            print(f"FAIL {name}")
+    print(f"recover {passed:>21}/{total}")
+    sys.exit(passed != total)
 
 
 main()
