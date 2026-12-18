@@ -103,7 +103,10 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   (D-22); `-fpmem` was not kept with workers on small levels (D-25); a check
   failing after a checkpoint deleted it (D-28, D-33); checkpoints lost
   registers, `_POSSIBLE` counts, the states expanded and coverage (D-29 to
-  D-32); `TLCGet("config").worker` was the processes used (D-10); `-jit`
+  D-32); an invariant's `TLCSet` effects counted twice when a worker gave
+  back a state (D-7: reproduce it with a step a worker cannot take, such as
+  `TLCGet("all")`; `RandomElement` is drawn by workers);
+  `TLCGet("config").worker` was the processes used (D-10); `-jit`
   compiled a tuple bound that `fast_fits` leaves out (D-40) and its compiler
   held the worker pipes (D-41).
 - Open from the first run, for the maintainer: no timeout or keepalive for a
@@ -111,8 +114,7 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   depth and `num=-2` differ from TLC (D-48, D-49), and `-depth -1` prints the
   whole behavior where TLC prints the last state (D-50); the trace printed
   when a step cannot be replayed differs between memory and `-metadir`
-  (D-23). Not reproduced: an invariant's `TLCSet` effects lost when a worker
-  gives back a state (D-7); show a run that loses them before reporting it.
+  (D-23).
 
 ### Suggested Starting Points
 

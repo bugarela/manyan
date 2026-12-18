@@ -21,6 +21,8 @@ Unreleased:
     finds a step to it.
   - `TLCGet("config").worker` is the `-workers` asked, as TLC's, also in
     a joined worker and where Manyan uses fewer processes.
+  - An invariant that sets a `TLCSet` register is checked once a state
+    with workers: a state given back could count it twice.
   - Checkpoints keep `TLCSet`'s registers, the `_POSSIBLE` counts, the
     states expanded and `-coverage`'s counts. One process recovers a
     workers' store whole. A check that fails after a checkpoint, as one
