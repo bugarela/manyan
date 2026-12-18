@@ -13,6 +13,11 @@ A worker that joins (-join) and dies leaves the check to others: the
 joined case kills the only one, and one that joins after it must be given
 states. And an error the search finds as it expands a state a worker gave
 back ends the check at once, not once the workers are through the level.
+
+A joined worker whose coordinator is killed says so and exits 255; one
+told the check ended exits 0. A peer that is no worker (another byte
+order) is dropped, and a coordinator out of files to take workers with
+warns and waits instead of spinning.
 """
 import os
 import re
@@ -134,9 +139,100 @@ def joined(engine):
                 p.communicate()
             return "the late worker still running ten seconds after the check"
         served = sum(int(n) for n in re.findall(r"this worker expanded (\d+) states", said))
-        if search.returncode or "630000 distinct states found" not in out or not served:
+        if search.returncode or "630000 distinct states found" not in out or not served or late.returncode:
             return f"exit {search.returncode}, the late worker expanded {served} states: {said.strip()!r}"
         return None
+
+
+def coordinated(engine, model, tmp, options=()):
+    """A coordinator of model on a port of its own, and the port."""
+    (Path(tmp) / "D.tla").write_text(model)
+    (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+    return subprocess.Popen(engine + ["-coordinator", port, "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True, **dict(options)), port
+
+
+def ended(*ps):
+    for p in ps:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+
+
+def gone(engine):
+    with tempfile.TemporaryDirectory() as tmp:
+        search, port = coordinated(engine, CASES["busy"][0], tmp)
+        worker = subprocess.Popen(engine + ["-join", f"127.0.0.1:{port}"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                  text=True, start_new_session=True)
+        time.sleep(3)
+        os.killpg(search.pid, signal.SIGKILL)
+        try:
+            _, said = worker.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            ended(search, worker)
+            return "the worker still running ten seconds after its coordinator was killed"
+        ended(search)
+        if worker.returncode != 255 or "the coordinator is gone" not in said:
+            return f"the worker exited {worker.returncode}: {said.strip()!r}"
+        return None
+
+
+def stranger(engine):
+    with tempfile.TemporaryDirectory() as tmp:
+        search, port = coordinated(engine, CASES["busy"][0].replace("y < 40", "y < 3"), tmp)
+        time.sleep(0.5)
+        with socket.create_connection(("127.0.0.1", int(port))) as peer:   # a hello's length as the other byte order reads it
+            peer.sendall(b"H" + (13 << 56).to_bytes(8, sys.byteorder) + b"manyan 0.0.0")
+            time.sleep(0.5)
+            worker = subprocess.Popen(engine + ["-join", f"127.0.0.1:{port}"], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                out, err = search.communicate(timeout=120)
+            except subprocess.TimeoutExpired:
+                ended(search, worker)
+                return "the check still running two minutes after"
+        ended(worker)
+        if search.returncode or "another byte order" not in err or "distinct states found" not in out:
+            return f"exit {search.returncode}: {err.strip()!r}"
+        return None
+
+
+def unfiled(engine):
+    def few():
+        import resource
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    with tempfile.TemporaryDirectory() as tmp:
+        search, port = coordinated(engine, CASES["busy"][0], tmp, {"preexec_fn": few})
+        time.sleep(0.5)
+        peers = []
+        try:
+            for _ in range(100):   # more than it has files for, none of them a worker
+                peers.append(socket.create_connection(("127.0.0.1", int(port))))
+            time.sleep(1)
+            before = cpu(search.pid)
+            time.sleep(3)
+            spent = cpu(search.pid) - before
+        finally:
+            for s in peers:
+                s.close()
+            os.killpg(search.pid, signal.SIGKILL)
+            _, err = search.communicate()
+        if spent >= 0.5 or "cannot take a worker" not in err:
+            return f"{spent:.1f} s of CPU in 3 s: {err.strip()!r}"
+        return None
+
+
+def cpu(pid):
+    """The CPU seconds pid has used."""
+    if Path(f"/proc/{pid}/stat").exists():
+        return sum(map(int, Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[11:13])) / os.sysconf("SC_CLK_TCK")
+    out = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+    return sum(float(m) * 60 + float(s) for m, s in (t.split(":")[-2:] for t in out))
 
 
 def error(engine):
@@ -170,6 +266,9 @@ def main():
     cases = {name: lambda m=model, a=after: case(engine, m, a) for name, (model, after) in CASES.items()}
     cases["joined"] = lambda: joined(engine)
     cases["error"] = lambda: error(engine)
+    cases["coordinator gone"] = lambda: gone(engine)
+    cases["stranger"] = lambda: stranger(engine)
+    cases["no files"] = lambda: unfiled(engine)
     passed = 0
     for name, run in cases.items():
         failed = run()

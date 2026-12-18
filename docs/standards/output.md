@@ -98,6 +98,7 @@ exit status follows as a final line
 | Status | Meaning |
 |---:|---|
 | 0 | no error; for `-lint`, `-fmt` and `-typecheck`, a correct module |
+| 1 | as TLC: a state it cannot find again by its fingerprint, or a warning made an error (`-messagesAsErrors`) that ends a liveness check |
 | 10 | an assumption or a postcondition (Standard §10.9) is false or fails |
 | 11 | deadlock |
 | 12 | an invariant is violated |

@@ -28156,7 +28156,7 @@ static int merge_atoms(void) {
 #include <poll.h>
 #include <sys/socket.h>
 
-enum { DIST_HELLO = 'H', DIST_SPEC = 'S', DIST_READY = 'R', DIST_BATCH = 'B', DIST_DONE = 'D' };
+enum { DIST_HELLO = 'H', DIST_SPEC = 'S', DIST_READY = 'R', DIST_BATCH = 'B', DIST_DONE = 'D', DIST_END = 'E' };
 #define DIST_BATCH_STATES 512   /* states a worker is sent at once */
 #define DIST_HELD 2             /* batches a worker holds at once, the next sent as it works */
 
@@ -28279,9 +28279,15 @@ static void dist_drop(int i, const char *why) {
     for (int b = 0; b < ndist_batches; b++) if (dist_batches[b].peer == i) dist_batches[b].peer = -1;   /* sent again */
 }
 
-/* Lets the workers go, which leave as their connections close. */
+/* Lets the workers go, told the check has ended: one whose connection
+   closes untold says its coordinator is gone. */
 static void dist_stop(void) {
-    for (int i = 0; i < npeers; i++) if (peers[i].fd >= 0) dist_drop(i, NULL);
+    for (int i = 0; i < npeers; i++)
+        if (peers[i].fd >= 0) {
+            dist_end(&peers[i].out, dist_begin(&peers[i].out, DIST_END));
+            dist_flush(&peers[i]);
+            dist_drop(i, NULL);
+        }
     if (dist_listener >= 0) close(dist_listener);
     dist_listener = -1;
     npeers = ndist_batches = dist_serial = dist_clash = 0;
@@ -28328,9 +28334,18 @@ static void dist_poll(int ms) {
     fds[0] = (struct pollfd){.fd = dist_listener, .events = POLLIN};
     for (int i = 0; i < npeers; i++) fds[i + 1] = (struct pollfd){.fd = peers[i].fd, .events = POLLIN | (peers[i].out.n ? POLLOUT : 0)};
     int n = npeers;
+    static time_t deaf;   /* out of files to take a worker with: the listener left alone till then */
+    if (time(NULL) <= deaf) fds[0].fd = -1;
     if (poll(fds, (nfds_t)n + 1, ms) <= 0) return;
     if (fds[0].revents & POLLIN)
-        for (int fd; (fd = accept(dist_listener, NULL, NULL)) >= 0;) {
+        for (int fd;;) {
+            if ((fd = accept(dist_listener, NULL, NULL)) < 0) {
+                if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
+                    if (!deaf) fprintf(stderr, "manyan: warning: cannot take a worker: %s\n", strerror(errno));
+                    deaf = time(NULL) + 1;
+                }
+                break;
+            }
             int on = 1;
             setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
             fcntl(fd, F_SETFL, O_NONBLOCK);
@@ -28356,6 +28371,7 @@ static void dist_poll(int ms) {
         while (w->fd >= 0 && w->in.n - at >= 9) {
             uint64_t len;
             memcpy(&len, w->in.s + at + 1, sizeof len);
+            if (!w->ready && len > 4096) { dist_drop(i, "of another byte order, or not a worker, left"); break; }   /* a hello is 13 bytes */
             if (w->in.n - at - 9 < len) break;
             dist_handle(i, w->in.s[at], w->in.s + at + 9, len);
             at += 9 + len;
@@ -28649,7 +28665,7 @@ static int dist_serve(void) {
     gen_init = 0;
     gen_emit = dist_emit;
     level_counts = dist_counts;
-    char type;
+    char type = 0;
     long expanded_here = 0;
     while (dist_recv(&type, &msg) && type == DIST_BATCH) {
         const char *p = msg.s;
@@ -28681,10 +28697,10 @@ static int dist_serve(void) {
             expanded_here++;
         }
         dist_end(&out, at);
-        if (!dist_write(out.s, out.n)) break;
+        if (!dist_write(out.s, out.n)) { type = 0; break; }
     }
-    fprintf(stderr, "manyan: this worker expanded %ld states\n", expanded_here);
-    return MANYAN_OK;
+    fprintf(stderr, "manyan: %sthis worker expanded %ld states\n", type == DIST_END ? "" : "the coordinator is gone; ", expanded_here);
+    return type == DIST_END ? MANYAN_OK : MANYAN_ERROR;
 }
 
 /* manyan -join HOST:PORT [-workers N]: N workers for the coordinator
@@ -28783,7 +28799,12 @@ static int dist_join(int argc, char **argv) {
         for (const char *q = names.s; q && q < names.s + names.n; q += strlen(q) + 1) remove(q);
         if (chdir("/") == 0) rmdir(dir);
     }
-    if (parent) for (long i = 1; i < n; i++) waitpid(kids[i], NULL, 0);
+    else if (dist_fd >= 0) fputs("manyan: the coordinator sent no model\n", stderr);
+    if (parent)
+        for (long i = 1; i < n; i++) {
+            int st;
+            if (waitpid(kids[i], &st, 0) > 0 && !(WIFEXITED(st) && WEXITSTATUS(st) == MANYAN_OK) && status == MANYAN_OK) status = MANYAN_ERROR;
+        }
     else _exit(status);
     return status;
 }

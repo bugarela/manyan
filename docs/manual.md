@@ -450,6 +450,7 @@ SANY's table of the root module's names.
 | status | meaning |
 |---:|---|
 | 0 | no error |
+| 1 | as TLC: a state it cannot find again by its fingerprint, or a warning made an error (`-messagesAsErrors`) that ends a liveness check |
 | 10 | an assumption is false |
 | 11 | deadlock |
 | 12 | an invariant is violated |
@@ -462,6 +463,9 @@ SANY's table of the root module's names.
 | 150 | the spec does not parse or fails semantic checks |
 | 151 | the configuration names what the spec does not have, or a constant invariant that is not `TRUE` |
 | 255 | another error, such as a configuration that does not parse |
+
+A check killed by a signal has no status: the shell reports 128 and the
+signal's number.
 
 ## Workers
 
@@ -536,13 +540,14 @@ for a minute until it listens. A worker needs no files: it is sent the
 modules and configuration the coordinator read, the files in its folder
 the model read as it loaded, and its options, and loads them as the
 coordinator did (it must be the same version, on a machine of the same
-byte order). A worker that loads the model otherwise, as one whose
+byte order: one of another is turned away). A worker that loads the model otherwise, as one whose
 environment `IOEnv` reads differs, leaves with a warning. A state whose
 step runs a program or reads or writes a file is expanded by the
 coordinator, on its machine, as one process would. Workers may
 join or leave at any time; the batches a worker held when it left are
 sent to others. As the check ends, each worker says on standard error
-how many states it expanded. The coordinator checkpoints (`-checkpoint`)
+how many states it expanded, and exits 0; one whose coordinator is gone
+before the check ends says so and exits 255. The coordinator checkpoints (`-checkpoint`)
 after each batch it merges; a checkpoint written with `-coordinator` is
 recovered with `-coordinator`, and one written without it, without.
 
