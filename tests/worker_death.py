@@ -60,6 +60,11 @@ def case(engine, model, after):
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
         time.sleep(after)
         kids = children(p.pid)
+        for _ in range(30):   # the search restarts them as its tables grow
+            if kids:
+                break
+            time.sleep(0.1)
+            kids = children(p.pid)
         if not kids:
             p.kill()
             p.communicate()
