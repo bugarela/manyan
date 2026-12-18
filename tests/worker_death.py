@@ -67,8 +67,8 @@ def case(engine, model, after):
             kids = children(p.pid)
         if not kids:
             p.kill()
-            p.communicate()
-            return "no workers"
+            out, err = p.communicate()
+            return f"no workers, exit {p.returncode}: {(out + err)[-300:]!r}"
         os.kill(kids[0], signal.SIGKILL)
         try:
             _, err = p.communicate(timeout=60)
@@ -125,15 +125,18 @@ Next == \\/ c = 0 /\\ x' \\in 0..5999 /\\ c' = 1
         \\/ c = 1 /\\ x' = (IF x = 3 THEN 1 \\div 0 ELSE x) /\\ c' = 2 /\\ \\A i \\in 1..(400000 + x) : i # 0
 ====
 """
-    with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "D.tla").write_text(model)
-        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
-        start = time.monotonic()
-        p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=120)
-        took = time.monotonic() - start
-        if p.returncode != 255 or "The second argument of \\div is 0" not in p.stdout or took > 4:
-            return f"exit {p.returncode} after {took:.1f} s"
-        return None
+    def run(model):   # the seconds it took, and how it ended
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "D.tla").write_text(model)
+            (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+            start = time.monotonic()
+            p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=300)
+            return time.monotonic() - start, p
+    level, _ = run(model.replace("1 \\div 0", "x"))   # the whole level, as the workers expanded it after the error
+    took, p = run(model)
+    if p.returncode != 255 or "The second argument of \\div is 0" not in p.stdout or took > level / 3:
+        return f"exit {p.returncode} after {took:.1f} s, the level without the error {level:.1f} s"
+    return None
 
 
 def main():
