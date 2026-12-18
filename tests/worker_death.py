@@ -24,7 +24,7 @@ import tempfile
 import time
 from pathlib import Path
 
-CASES = {   # a model, and the seconds before a worker is killed
+CASES = {   # a model, and the seconds before a worker is killed, None for once they idle
     # levels of 30000 states, each state slow: the workers are busy
     "busy": ("""---- MODULE D ----
 EXTENDS Naturals
@@ -33,17 +33,19 @@ Init == x \\in 1..30000 /\\ y = 0
 Next == y < 40 /\\ y' = y + 1 /\\ x' = x /\\ \\A i \\in 1..2000 : i * x # 0
 ====
 """, 3),
-    # levels of 30000 states, then of one slow state (the search's alone, the
-    # workers waiting), then of 30000 again
+    # two levels of 30000 states, then of one slow state (the search's
+    # alone, the workers waiting), then of 30000 again: killed once the
+    # workers have stopped working
     "idle": ("""---- MODULE D ----
 EXTENDS Naturals
 VARIABLE x, y
 Init == x \\in 1..30000 /\\ y = 0
-Next == /\\ y < 30 /\\ y' = y + 1
-        /\\ x' \\in IF y = 5 THEN {0} ELSE IF y = 12 THEN 1..30000 ELSE {x}
-        /\\ IF x = 0 THEN \\A i \\in 1..1500000 : i # 0 ELSE \\A i \\in 1..300 : i * x # 0
+Next == /\\ y < 30
+        /\\ x = 0 => \\A i \\in 1..300000 : i # y + 1000000
+        /\\ y' = y + 1
+        /\\ x' \\in IF y = 1 THEN {0} ELSE IF y = 25 THEN 1..30000 ELSE {x}
 ====
-""", 5),
+""", None),
 }
 
 
@@ -52,13 +54,34 @@ def children(pid):
     return [int(p) for p in out.split()]
 
 
+def idle(pid):
+    """Waits until pid's workers have used no CPU for half a second, after
+    they used some, for at most a minute."""
+    def cpu():   # Linux's ps gives whole seconds: its /proc, ticks
+        kids = children(pid)
+        if Path("/proc").exists():
+            return sum(sum(map(int, Path(f"/proc/{k}/stat").read_text().rsplit(")", 1)[1].split()[11:13])) for k in kids
+                       if Path(f"/proc/{k}/stat").exists())
+        out = subprocess.run(["ps", "-o", "time=", "-p", ",".join(map(str, kids))], capture_output=True, text=True).stdout if kids else ""
+        return sum(float(m) * 60 + float(s) for m, s in (t.split(":")[-2:] for t in out.split()))
+    last, still, end = cpu(), 0, time.monotonic() + 60
+    while time.monotonic() < end and still < 5:
+        time.sleep(0.1)
+        now = cpu()
+        still = still + 1 if now == last and now > 0 else 0
+        last = now
+
+
 def case(engine, model, after):
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "D.tla").write_text(model)
         (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
         p = subprocess.Popen(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
-        time.sleep(after)
+        if after:
+            time.sleep(after)
+        else:
+            idle(p.pid)
         kids = children(p.pid)
         for _ in range(30):   # the search restarts them as its tables grow
             if kids:
@@ -130,7 +153,10 @@ Next == \\/ c = 0 /\\ x' \\in 0..5999 /\\ c' = 1
             (Path(tmp) / "D.tla").write_text(model)
             (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
             start = time.monotonic()
-            p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=300)
+            try:
+                p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=300)
+            except subprocess.TimeoutExpired:
+                p = subprocess.CompletedProcess([], "killed", "", "")
             return time.monotonic() - start, p
     level, _ = run(model.replace("1 \\div 0", "x"))   # the whole level, as the workers expanded it after the error
     took, p = run(model)

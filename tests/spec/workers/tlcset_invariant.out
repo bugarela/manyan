@@ -1,5 +1,5 @@
 Finished computing initial states: 300 distinct states generated.
-<<"invariant checked", 2100>>
+<<"invariant checked", 1800>>
 Model checking completed. No error has been found.
 2700 states generated, 2100 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 7.
