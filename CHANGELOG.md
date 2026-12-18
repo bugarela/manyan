@@ -34,6 +34,21 @@
   - Workers whose results fill the memory they have (32 MB a worker on
     a 4 GB Windows machine) give the search Init's slices left and, with
     `-coverage`, their counts, where they stopped the check.
+  - A `-metadir` disk that fills ends the check with a message and exit
+    255, its files removed, where a bus error killed it silently. A
+    checkpoint whose counts are damaged is refused, not read past what
+    was allocated. `-jit` no longer aborts when its file cannot be
+    flushed.
+  - SIGINT, SIGTERM and SIGHUP stop the workers and a `-jit` build
+    (the compiler's own processes too) and remove the run's files but
+    the last checkpoint, as the check ends.
+  - A worker that joins (`-join`) exits 255 when its coordinator is gone
+    before the check ends, and 0 only once told it ended; it reads
+    `TLCGet("duration")` by the coordinator's clock. A peer of another
+    byte order is turned away, and a coordinator out of files to take
+    workers with warns instead of spinning.
+  - `-simulate` refuses `-recover` and warns that it writes no checkpoint.
+  - Exit status 1, TLC's own, is in the manual's table.
   - `-jit`: a compiled `CHOOSE` or filter over a tuple of names leaves
     out what does not fit, as interpreted. The compiler it runs holds no
     worker's pipe, so a check no longer waits for it to end.

@@ -112,8 +112,17 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   sized the claim table by their product, up to 4 GB (D-9); a worker whose
   results were full wrote Init slice headers past them (D-5) and, with
   `-coverage`, exited for want of room for its counts (D-6). Reproduce D-5
-  and D-6 with `make test-claims`' build (`RESULTS_LOG2`), not Windows.
-- Open from the first run, for the maintainer: no timeout or keepalive for a
+  and D-6 with `make test-claims`' build (`RESULTS_LOG2`), not Windows. Also
+  fixed: a full `-metadir` disk killed the check by SIGBUS (D-24); a damaged
+  checkpoint header overflowed the heap (D-35); `-jit` closed its file twice
+  on a failed flush (D-45); a joined worker exited 0 when its coordinator
+  vanished (D-19), read `"duration"` by its own clock (D-15), and one of
+  another byte order hung (D-18); `accept()` out of files spun (D-20);
+  `-simulate` ignored `-recover` (D-38); signals left workers, cc and files
+  (D-42, D-44); exit status 1 was undocumented (D-47).
+- Open from the first run: a recovered coordinator recomputes the level's
+  counts mid-level (D-16); checkpoints under `-metadir` write the store's
+  freed bytes (D-39). For the maintainer: no timeout or keepalive for a
   joined worker that stops answering (D-12); `-simulate -depth 0`, a negative
   depth and `num=-2` differ from TLC (D-48, D-49), and `-depth -1` prints the
   whole behavior where TLC prints the last state (D-50); the trace printed
