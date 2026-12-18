@@ -1169,8 +1169,13 @@ What the proofs rest on but do not cover, each checked another way:
   is of the module as written (`written_invariant_holds`,
   `written_property_holds_model` and the others of
   `Ref/Spec/Written.lean`); elsewhere its theorems are of the
-  flattened module. Flattening other instances (with
-  parameters, of modules that instantiate, operator constants,
+  flattened module. An instance with parameters, `I(p) == INSTANCE N`,
+  is proved as `N`'s definitions with `p` bound first: `ref` defines
+  `I!D(#I0, .., q)`, each name of `N` applied to `#I0, ..` first
+  (`curryRen`, `den_curry`, `Ref/Spec/Curry.lean`), and `I!D(a, b)`
+  means `D(b)` in `N` with `p` bound to `a` (`instance_step_params`,
+  `InstOkP`, `Ref/Spec/InstParams.lean`). Flattening other instances
+  (of modules that instantiate, operator constants,
   `ENABLED` where a variable is substituted), a module that extends one
   with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:

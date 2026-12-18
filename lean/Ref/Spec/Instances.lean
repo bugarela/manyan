@@ -1,4 +1,4 @@
-import Ref.Spec.InstanceFlat
+import Ref.Spec.InstParams
 import Ref.Spec.Free
 
 /-!
@@ -27,18 +27,6 @@ theorem argMeaning_agree {ρ ρ' : Scope U} {e : Expr} (a : Agree ρ ρ' e) : M.
     | _ => simp only [denArgs, den_agree _ a]
   unfold argMeaning
   rw [h, den_agree e a]
-
-/-- What an instance without parameters adds depends only on what its
-substitutions mean. -/
-theorem instEntries_agree {mods : List Module} {n : _root_.Nat} {i : Instance} {N : Module} {ρ ρ' : Scope U}
-    (hp : i.params = []) (h : ∀ c ∈ declared mods n N, M.argMeaning ρ (instEs i c) = M.argMeaning ρ' (instEs i c)) :
-    M.instEntries mods n i N ρ = M.instEntries mods n i N ρ' := by
-  unfold instEntries
-  simp only [hp, withParams, List.isEmpty_nil, ite_true]
-  have hσ : (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) =
-      (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ' ((i.substs.lookup c).getD (.name c)))) :=
-    List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (h c hc))
-  rw [hσ]
 
 variable (M) in
 /-- The scope after a unit of a module, the draft's: a definition's
@@ -291,6 +279,153 @@ theorem instEntries_names {mods : List Module} {n : _root_.Nat} {i : Instance} {
   obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx'
   exact ⟨_, List.mem_map.2 ⟨q, hq, rfl⟩, rfl⟩
 
+variable (M) in
+/-- An instance with parameters, `I(p) == INSTANCE N`, as `InstOk` takes
+one without, but each constant and variable of `N` declared without
+arguments, and the names `ref` binds `p` to (`instFresh`) apart from
+those of `N` and of the instance; each name of `N` applied to as many
+arguments as it takes. -/
+structure InstOkP (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module) (ρ : Scope U) : Prop where
+  params : i.params ≠ []
+  named : (instPre i).isEmpty = false
+  plain : Plain mods n N
+  scope : Scoped mods ((flatPlain mods n N).map (·.1)) n N
+  arity : ∀ v ∈ (n'.vars ++ n'.consts), (n'.arities.lookup v).getD 0 = 0
+  noLambda : ∀ v ∈ (n'.vars ++ n'.consts), ∀ qs b, instEs i v ≠ .lambda qs b
+  noEnabled : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v
+  declNodup : (n'.vars ++ n'.consts).Nodup
+  defsNodup : (n'.defs.map (·.1)).Nodup
+  disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
+  apart : ∀ c ∈ (n'.vars ++ n'.consts), ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x
+  substs : ∀ c ∈ n'.vars ++ n'.consts, ∀ z, Mentions z (instEs i c) → z ∉ substNames i n'
+  values : ∀ c ∈ declared mods n N, declaredOp mods n N c = false
+  freshNodup : (instFresh i).Nodup
+  freshApart : (∀ c ∈ n'.vars ++ n'.consts, instInner i n' c ∉ instFresh i) ∧
+    (∀ q ∈ n'.defs, instPre i ++ q.1 ∉ instFresh i) ∧ ∀ y ∈ ["@", "$self", "$any", "SelectSeq"], y ∉ instFresh i
+  kinds : ∀ q ∈ n'.defs, instK n' q.1 = q.2.1.length
+  later : Later n'.defs
+  free : ∀ pre q post, n'.defs = pre ++ q :: post → ∀ y, Mentions y q.2.2 →
+    (y ∈ (n'.vars ++ n'.consts) ∨ (y ∉ (n'.vars ++ n'.consts).map (instInner i n') ∧ ρ.lookup y = M.preludeScope.lookup y)) ∨ y ∈ pre.map (·.1)
+  special : Untouched (instR i n') ["@", "$self", "$any", "SelectSeq"]
+  defs : ∀ q ∈ n'.defs, ¬ Mentions q.1 q.2.2 ∧
+    ¬ Mentions (instPre i ++ q.1) (q.2.2.rename (curryRen ((instFresh i).map .name) (instR i n') (instK n')) q.2.1) ∧
+    Untouched (instR i n') q.2.2.binders ∧ (∀ y ∈ q.2.2.binders, y ∉ instFresh i) ∧
+    Untouched (instR i n') q.2.1 ∧ (∀ p ∈ q.2.1, p ∉ instFresh i) ∧
+    (∀ z, Mentions z q.2.2 → instR i n' z = none → (∀ y, instR i n' y ≠ some z) ∧ z ∉ instFresh i) ∧
+    (∀ z, Bare z q.2.2 → instR i n' z ≠ none → instK n' z = 0) ∧
+    (∀ z, Applies z q.2.2 → instR i n' z ≠ none → instK n' z ≠ 0)
+
+omit M in
+theorem instKept_named {i : Instance} (h : (instPre i).isEmpty = false) (c : _root_.String) : instKept i c = false := by
+  simp [instKept, h]
+
+theorem InstOkP.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN : Module} {ρ : Scope U}
+    (hfN : flattenParts mods N [] n = .ok fN) (h : M.InstOkP mods n i N (hideLocals fN) ρ) (y : _root_.String)
+    (hy : y ∉ substNames i (hideLocals fN)) :
+    (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i (hideLocals fN))).lookup y := by
+  obtain ⟨hd, hl⟩ := flatten_plain h.plain hfN
+  have hdefs : (hideLocals fN).defs = flatPlain mods n N := by rw [(hideLocals_plain hl).1, hd]
+  have hdecl : ∀ c, c ∈ declared mods n N ↔ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts :=
+    fun c => (flatten_decl h.plain hfN c).trans Iff.rfl
+  have hfilt : ((hideLocals fN).vars ++ (hideLocals fN).consts).filter (!instKept i ·) =
+      (hideLocals fN).vars ++ (hideLocals fN).consts :=
+    List.filter_eq_self.2 fun c _ => by simp [instKept_named h.named c]
+  have hnd' : ((flatPlain mods n N).map (·.1)).Nodup := hdefs ▸ h.defsNodup
+  unfold substNames at hy
+  rw [hfilt] at hy
+  rw [instanceDefs_params h.params h.arity h.noLambda h.noEnabled, hfilt]
+  by_cases hx : ∃ x ∈ (hideLocals fN).defs.map (·.1), y = instPre i ++ x
+  · obtain ⟨x, hx, rfl⟩ := hx
+    have hxf : x ∈ (flatPlain mods n N).map (·.1) := hdefs ▸ hx
+    have hin : (((hideLocals fN).vars ++ (hideLocals fN).consts).map (instInner i (hideLocals fN))).Nodup := by
+      rw [List.Nodup, List.pairwise_map]
+      refine h.declNodup.imp_of_mem fun {a b} ha hb hab e => hab ?_
+      rw [instInner_subst ha (instKept_named h.named a), instInner_subst hb (instKept_named h.named b)] at e
+      exact (String.append_right_inj _).mp e
+    have hk0 : ∀ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts, instK (hideLocals fN) c = 0 := fun c hc => by
+      unfold instK
+      rw [List.find?_eq_none.2 fun q hq e => h.disjoint c hc (by
+        simp only [beq_iff_eq] at e; exact e ▸ List.mem_map_of_mem hq)]
+      simpa using h.arity c hc
+    have hstep := instance_step_params (M := M) (ρ := ρ) (opd := declaredOp mods n N) (g := (instPre i ++ ·))
+      (imgc := instInner i (hideLocals fN)) (es := instEs i) (k := instK (hideLocals fN))
+      h.params (by simp [instFresh]) h.freshNodup hin h.defsNodup h.disjoint
+      (fun a _ b _ e => (String.append_right_inj _).mp e) h.apart
+      (fun c hc => h.values c ((hdecl c).2 hc)) hk0 h.kinds
+      (fun c hc z hz => by have := h.substs c hc z hz; unfold substNames at this; rwa [hfilt] at this)
+      h.freshApart.1 h.freshApart.2.1 h.later h.free
+      (by rw [extAll_instR h.defsNodup h.disjoint]; exact h.special) h.freshApart.2.2
+      (by rw [extAll_instR h.defsNodup h.disjoint]; exact h.defs) x hx
+    rw [extAll_instR h.defsNodup h.disjoint] at hstep
+    rw [hstep, List.lookup_append, instEntries_lookup_params h.plain h.scope hnd' hxf, Option.some_or]
+    congr 2
+    funext ρ'
+    congr 1
+    rw [← hdefs]
+    refine scopeOf_agree_later (fun _ => True) (hideLocals fN).defs (fun z _ => ?_)
+      (fun _ _ _ _ _ _ => .inl trivial) x (.inl trivial)
+    unfold σN
+    rw [List.lookup_append, List.lookup_append, lookup_map_congr (l := declared mods n N) hdecl]
+    rfl
+  · have hnot : (M.instEntries mods n i N ρ).lookup y = none := by
+      unfold instEntries
+      refine lookup_prefix_not fun x hxl e => hx ⟨x, ?_, e⟩
+      rw [List.mem_reverse, List.mem_eraseDups,
+        List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) h.plain).1 q hq] at hxl
+      rw [hdefs]; exact ((defined_plain (M := M) h.plain).2 x).1 hxl
+    rw [List.lookup_append, hnot, Option.none_or, scopeOf_lookup]
+    rw [List.map_append, List.mem_append, not_or, List.map_map, List.map_map]
+    refine ⟨fun h' => hy ?_, fun h' => hx ?_⟩
+    · obtain ⟨c, hc, e⟩ := List.mem_map.1 h'; exact List.mem_map.2 ⟨c, hc, e⟩
+    · obtain ⟨q, hq, e⟩ := List.mem_map.1 h'; exact ⟨q.1, List.mem_map.2 ⟨q, hq, rfl⟩, e.symm⟩
+
+/-- What an instance `InstOkP` takes adds is named as its flattening's
+definitions are. -/
+theorem InstOkP.names {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN : Module} {ρ D : Scope U}
+    (hfN : flattenParts mods N [] n = .ok fN) (h : M.InstOkP mods n i N (hideLocals fN) ρ) :
+    ∀ p ∈ M.instEntries mods n i N D, p.1 ∈ (instanceDefs i (hideLocals fN)).map (·.1) := by
+  obtain ⟨hd, hl⟩ := flatten_plain h.plain hfN
+  have hdefs : (hideLocals fN).defs = flatPlain mods n N := by rw [(hideLocals_plain hl).1, hd]
+  intro p hp
+  unfold instEntries at hp
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hp
+  rw [List.mem_reverse, List.mem_eraseDups,
+    List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) h.plain).1 q hq] at hx
+  have hx' : x ∈ (hideLocals fN).defs.map (·.1) := by rw [hdefs]; exact ((defined_plain (M := M) h.plain).2 x).1 hx
+  rw [instanceDefs_params h.params h.arity h.noLambda h.noEnabled, List.map_append, List.mem_append]
+  refine .inr (List.mem_map.2 ?_)
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx'
+  exact ⟨_, List.mem_map.2 ⟨q, hq, rfl⟩, rfl⟩
+
+/-- What an instance adds depends only on the names its substitutions
+mention. -/
+theorem instEntries_agree_any {mods : List Module} {n : _root_.Nat} {i : Instance} {N : Module} {ρ ρ' : Scope U}
+    (h : ∀ c ∈ declared mods n N, Agree ρ ρ' (instEs i c)) :
+    M.instEntries mods n i N ρ = M.instEntries mods n i N ρ' := by
+  have hσ : ∀ l : Scope U, (declared mods n N).map (fun c =>
+      (c, M.substMeaning (declaredOp mods n N c) (l ++ ρ) ((i.substs.lookup c).getD (.name c)))) =
+      (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) (l ++ ρ') ((i.substs.lookup c).getD (.name c)))) :=
+    fun l => List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (argMeaning_agree fun z hz => by
+      rw [List.lookup_append, List.lookup_append, h c hc z hz]))
+  have h0 := hσ []
+  simp only [List.nil_append] at h0
+  unfold instEntries withParams
+  by_cases hp : i.params.isEmpty = true
+  · simp only [hp, ite_true, h0]
+  · simp only [hp, Bool.false_eq_true, ite_false, hσ]
+
+/-- An instance `InstOk` or `InstOkP` takes: what both give. -/
+theorem instOk_or {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN : Module} {ρ : Scope U}
+    (hfN : flattenParts mods N [] n = .ok fN)
+    (h : M.InstOk mods n i N (hideLocals fN) ρ ∨ M.InstOkP mods n i N (hideLocals fN) ρ) :
+    Plain mods n N ∧ Later (hideLocals fN).defs ∧
+    (∀ D : Scope U, ∀ p ∈ M.instEntries mods n i N D, p.1 ∈ (instanceDefs i (hideLocals fN)).map (·.1)) ∧
+    ∀ y, y ∉ substNames i (hideLocals fN) →
+      (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i (hideLocals fN))).lookup y := by
+  rcases h with h | h
+  · exact ⟨h.plain, h.later, fun _ => instEntries_names hfN h, h.base hfN⟩
+  · exact ⟨h.plain, h.later, fun _ => h.names hfN, h.base hfN⟩
+
 omit M in
 /-- The definitions an instance adds, flattened: none for a standard module's. -/
 def instDefsOf (mods : List Module) (k : _root_.Nat) (i : Instance) : List (_root_.String × List _root_.String × Expr) :=
@@ -364,7 +499,8 @@ def UnitOk (mods : List Module) (n : _root_.Nat) (bad : _root_.String → Prop) 
   | .inl q => ∀ z, Mentions z q.2.2 → ¬ bad z
   | .inr i => mods.find? (·.name == i.module) = none ∨
       ∃ N fN, mods.find? (·.name == i.module) = some N ∧ flattenParts mods N [] n = .ok fN ∧
-        M.InstOk mods n i N (hideLocals fN) ρ ∧ (∀ z ∈ substNames i (hideLocals fN), bad z) ∧
+        (M.InstOk mods n i N (hideLocals fN) ρ ∨ M.InstOkP mods n i N (hideLocals fN) ρ) ∧
+        (∀ z ∈ substNames i (hideLocals fN), bad z) ∧
         (∀ c ∈ declared mods n N, ∀ z, Mentions z (instEs i c) → ¬ bad z) ∧
         -- a name `m` has already that the instance's own definitions use
         -- means there what it means in the instance
@@ -446,7 +582,7 @@ theorem units_agree {mods : List Module} {n : _root_.Nat} {bad : _root_.String �
           (hE [] i us rfl y hy).resolve_right (by simp)
         have hmem : ∀ p ∈ M.instEntries mods n i N (X ++ B), p.1 ∉ earlier m i →
             p.1 ∈ (unitDefs mods n m (.inr i)).map (·.1) := fun p hp hpE => by
-          obtain ⟨q, hq, e⟩ := List.mem_map.1 (instEntries_names hfN hok p hp)
+          obtain ⟨q, hq, e⟩ := List.mem_map.1 ((instOk_or hfN hok).2.2.1 _ p hp)
           rw [hud]
           exact List.mem_map.2 ⟨q, List.mem_filter.2 ⟨hq, by simpa [e] using hpE⟩, e⟩
         have hsame : (M.instEntries mods n i N (X ++ B)).filter (fun p => !(X.map (·.1)).contains p.1) =
@@ -479,8 +615,8 @@ theorem units_agree {mods : List Module} {n : _root_.Nat} {bad : _root_.String �
               (fun A q B e hqE hG => by
                 rw [List.nil_append]; exact hdrop A q B e hqE (hG.resolve_left fun h => h hqE))
               (fun _ _ => rfl) (fun _ _ => rfl) y (.inl hyE), List.nil_append,
-              instEntries_agree hok.params fun c hc => argMeaning_agree fun z hz => h z (hes c hc z hz),
-              ← hok.base hfN y fun hy' => hy (hsub y hy')]
+              instEntries_agree_any fun c hc z hz => h z (hes c hc z hz),
+              ← (instOk_or hfN hok).2.2.2 y fun hy' => hy (hsub y hy')]
             have h' := h y hy
             simp only [List.lookup_append] at h' ⊢
             rw [h']
@@ -791,8 +927,8 @@ theorem unitsFlat_units {mods : List Module} {k : _root_.Nat} {m : Module} {ρs 
     rcases hu pre _ post e with h | ⟨N', fN, hN', hfN, hok, -⟩
     · rw [hN] at h; cases h
     · rw [hN] at hN'; cases hN'
-      obtain ⟨hd, hl⟩ := flatten_plain hok.plain hfN
-      exact unitsFlat_plain hok.plain (by rw [← hd, ← (hideLocals_plain hl).1]; exact hok.later)
+      obtain ⟨hd, hl⟩ := flatten_plain (instOk_or hfN hok).1 hfN
+      exact unitsFlat_plain (instOk_or hfN hok).1 (by rw [← hd, ← (hideLocals_plain hl).1]; exact (instOk_or hfN hok).2.1)
 
 /-- A module that extends only plain modules, with instances among its
 definitions, each without parameters, of a plain module, as `InstOk`
