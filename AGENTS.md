@@ -53,6 +53,31 @@ a wrong reference passes wrong checkers.
   `make mutants-sem`, `make fuzz-sem`, `make fuzz-model`) gate pushes as
   Manyan's tests do.
 
+## Specular analysis
+
+[Specular](https://github.com/specular-org/Specular) models the search
+engine from the code in TLA⁺, checks the models (with Manyan as its
+checker), and reproduces what they find. `lean/` covers what an
+expression means; Specular covers what neither it nor `tests/spec`
+reaches: workers, `-coordinator`/`-join`, `-metadir`, checkpoints,
+`-jit`, and how a check ends.
+
+* Run it before each minor release, and after a change to any of those.
+  It needs about 16 GB of disk and runs for hours, so use a host other
+  than a laptop that is also gating:
+  `SPECULAR_TLC_BACKEND=manyan specular run --keep-original
+  --tlc-memory-limit=2G --tlc-worker-limit=2
+  --guidance=$PWD/docs/specular-guidance.md --artifact=$PWD
+  "manyan|soasme/manyan|C|TLC (TLA+ model checker)"`.
+* Its findings are leads, not facts. Confirm each one yourself with a
+  test in the suites (`tests/spec`, `tests/recover_runner.py`,
+  `tests/worker_death.py`, `make test-jit`) that fails on the last
+  release, then fix it. A finding that depends on a choice (TLC's
+  behavior against the book's, a limit of the protocol) goes to the user.
+* Then tune `docs/specular-guidance.md`: add what was fixed to its known
+  incidents, drop questions the suites now answer, and add what the run
+  missed. Note where `tests/tla` has drifted from `manyan.c`.
+
 ## Workflow
 
 * Commit as often as you can when you made progress.
