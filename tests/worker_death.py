@@ -55,8 +55,8 @@ def children(pid):
 
 
 def idle(pid):
-    """Waits until pid's workers have used no CPU for half a second, after
-    they used some, for at most a minute."""
+    """Waits until pid has workers and they have used no CPU for half a
+    second, for at most a minute."""
     def cpu():   # Linux's ps gives whole seconds: its /proc, ticks
         kids = children(pid)
         if Path("/proc").exists():
@@ -68,7 +68,7 @@ def idle(pid):
     while time.monotonic() < end and still < 5:
         time.sleep(0.1)
         now = cpu()
-        still = still + 1 if now == last and now > 0 else 0
+        still = still + 1 if now == last and children(pid) else 0
         last = now
 
 
