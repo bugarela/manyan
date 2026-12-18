@@ -1,0 +1,127 @@
+# Specular modeling guidance for Manyan
+
+Guidance for [Specular](https://github.com/specular-org/Specular) runs on
+Manyan (`specular run --guidance=docs/specular-guidance.md`), with
+`SPECULAR_TLC_BACKEND=manyan`.
+
+## Required
+
+### Goal
+
+- Find search bugs that make Manyan's report differ from TLC's: a lost or extra
+  reachable state, a wrong count, a missed or invented error, a wrong trace, a
+  hang or a crash. Focus on parallel, distributed, on-disk and resumed searches.
+
+### Scope
+
+- In scope: the search engine in `manyan.c`: forked workers sharing a
+  fingerprint table (`worker_main`, `expand_batch`, `steal_batch`,
+  `merge_level`, `init_parallel`); workers on other machines (`dist_*`,
+  `-coordinator`, `-join`); states on disk (`-metadir`, `fp_spill`, `-fpmem`);
+  checkpoints (`checkpoint_write`, `checkpoint_read`, `-recover`); the liveness
+  search with workers (`scc_search`); the JIT loaded mid-run (`jit_compile`,
+  `jit_load`); simulation (`simulate`).
+- Boundaries/exclusions: what an expression means, parsing, level checking,
+  `-fmt`, `-symbolic` and `-typecheck`. `lean/` (manyan-sem) and `tests/spec`
+  check these against TLC. Exclude the bindings (Python, Rust, WebAssembly).
+
+### Priority Questions
+
+1. When a model is checked with `-workers N`, can the report differ from
+   `-workers 1`: distinct states, depth, the error found or its trace length?
+   Expected behavior: the same report, as `docs/manual.md` (Workers) states,
+   with a shortest trace to the first error, as TLC finds it.
+2. When a joined worker is slow, joins late, drops, or sends a partial or
+   repeated message, can the coordinator lose or double-count states, hang, or
+   report success?
+   Expected behavior: the report of a local run, or a loud failure.
+3. With `-metadir`, once fingerprints and states spill to disk, can a state be
+   lost, counted twice, or a trace be rebuilt wrongly?
+   Expected behavior: the report of an in-memory run.
+4. When a check is killed at any point and resumed with `-recover`, can the
+   final report differ from an uninterrupted run's?
+   Expected behavior: the same report; a checkpoint is complete or not used.
+5. When the JIT's code loads while workers are expanding, can a guard,
+   action or invariant give a different value than the interpreter?
+   Expected behavior: the same report with or without `-jit`.
+6. Can a worker's crash, a signal or an evaluation error leave a child process,
+   a lock, shared memory or files behind, or exit with the wrong status?
+   Expected behavior: TLC's exit statuses (`docs/manual.md`, Exit statuses) and
+   nothing left after exit.
+7. Is what a spec reads of the search (`TLCGet`, `TLCSet` registers,
+   `PickSuccessor`, `_POSSIBLE`, `-coverage`) the same with workers, joined
+   workers, and after `-recover`, as `docs/manual.md` (Workers) states?
+   Expected behavior: what it says; each expansion counts once.
+
+### Must-cover Interactions
+
+- `expand_batch` and `steal_batch` ↔ `merge_level` and `merge_found`, through
+  the shared fingerprint table and batch queue.
+- The coordinator's `dist_level` and `dist_merge` ↔ `dist_serve` and `dist_join`
+  on each joined machine, with `checkpoint_due` between levels.
+- `fp_spill` and the on-disk fingerprint set ↔ concurrent lookups by workers.
+- `checkpoint_write` ↔ `checkpoint_read` and `-recover`.
+- `jit_compile` and `jit_load` ↔ workers forked before and after the load.
+- Consider: process death at any point, short writes and reads, full disks,
+  reordered or delayed messages, signals, a worker that stops answering
+  without closing its connection, a `gzip` that stops reading.
+
+### Assumptions
+
+- TLC 1.8.0's report is the expected one (`docs/standards/output.md`). The
+  Makefile pins the jar.
+- A bug is confirmed by a `.tla` and `.cfg` in `tests/spec` form, plus the
+  command line whose report differs from TLC's, or from `-workers 1`.
+- The machine is small: build with `make manyan PGO_TOOLS=` and run models
+  through `tests/spec_runner.py`'s `guarded`, which caps memory and time.
+- A finding is confirmed by a case in the suites that fails on the last
+  release: `tests/spec` (run plain, with `-workers 4`, through
+  `tests/distributed.py` and with `make test-jit`), `tests/recover_runner.py`
+  (checkpoint and `-recover`) or `tests/worker_death.py` (how a check with
+  workers ends). Say which one would hold it.
+
+## Optional
+
+### Known Incidents and References
+
+- `tests/tla`: TLA+ models of the search (`BFS`, `Workers`, `InitSlices`,
+  `Liveness`, `Tableau`), checked against the C code by `make test-tla`. They
+  may have drifted from `manyan.c`. Reuse them, and say where the code differs.
+  Known drift (2026-12): `Tableau.tla` models a construction 1ad42860
+  replaced; `Workers.tla` leaves out takeover, worker death and parts, and its
+  `Stop` ends a part on any error where the code did so only for a returned
+  status; `tests/tla_check.py` never reaches the worker path.
+- `CHANGELOG.md` 0.23.0: with `-metadir` and workers, the liveness search could
+  crash or hang, because forked workers shared a worker's own files.
+- `CHANGELOG.md` 0.30.0, from the first run (Specular ledger ids): a dead
+  worker hung the search or ended it by SIGPIPE (D-1, D-2); a part of no
+  state woke the workers forever (D-3); an error raised as the search
+  re-expanded a given-back state left the workers running the part (D-4); a
+  late `-join` was never served (D-11); a joined worker ran IO in its own
+  folder (D-13); `PickSuccessor`'s explored marks were the search's alone
+  (D-14); `-metadir` with one process punched unexpanded recovered states
+  (D-22); `-fpmem` was not kept with workers on small levels (D-25); a check
+  failing after a checkpoint deleted it (D-28, D-33); checkpoints lost
+  registers, `_POSSIBLE` counts, the states expanded and coverage (D-29 to
+  D-32); an invariant's `TLCSet` effects counted twice when a worker gave
+  back a state (D-7: reproduce it with a step a worker cannot take, such as
+  `TLCGet("all")`; `RandomElement` is drawn by workers);
+  `TLCGet("config").worker` was the processes used (D-10); `-jit`
+  compiled a tuple bound that `fast_fits` leaves out (D-40) and its compiler
+  held the worker pipes (D-41).
+- Open from the first run, for the maintainer: no timeout or keepalive for a
+  joined worker that stops answering (D-12); `-simulate -depth 0`, a negative
+  depth and `num=-2` differ from TLC (D-48, D-49), and `-depth -1` prints the
+  whole behavior where TLC prints the last state (D-50); the trace printed
+  when a step cannot be replayed differs between memory and `-metadir`
+  (D-23).
+
+### Suggested Starting Points
+
+- `docs/manual.md`: Workers, Workers on other machines, `-metadir`,
+  `-checkpoint`, `-recover`.
+- `tests/distributed.py`, `tests/recover_runner.py`, `tests/worker_death.py`,
+  `tests/tla_check.py`.
+- Ask what the last run did not reach: `scc_search` with workers and
+  `-metadir`, `-simulate` with workers, the coordinator with `-continue`, and
+  a checkpoint taken during the liveness search.

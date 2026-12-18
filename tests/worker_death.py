@@ -1,0 +1,157 @@
+"""A worker that dies ends the check: the search reports it and exits, as
+for one that stops, instead of waiting for it forever.
+
+usage: worker_death.py MANYAN
+
+Each case checks a model with workers and kills one of them with SIGKILL,
+as the system does out of memory, a few seconds in: while it expands a
+batch, or while it waits on its pipe as the search expands small levels
+alone. The check must print "a worker stopped" and exit 255 within a
+minute, with no worker left.
+
+A worker that joins (-join) and dies leaves the check to others: the
+joined case kills the only one, and one that joins after it must be given
+states. And an error the search finds as it expands a state a worker gave
+back ends the check at once, not once the workers are through the level.
+"""
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+CASES = {   # a model, and the seconds before a worker is killed
+    # levels of 30000 states, each state slow: the workers are busy
+    "busy": ("""---- MODULE D ----
+EXTENDS Naturals
+VARIABLE x, y
+Init == x \\in 1..30000 /\\ y = 0
+Next == y < 40 /\\ y' = y + 1 /\\ x' = x /\\ \\A i \\in 1..2000 : i * x # 0
+====
+""", 3),
+    # levels of 30000 states, then of one slow state (the search's alone, the
+    # workers waiting), then of 30000 again
+    "idle": ("""---- MODULE D ----
+EXTENDS Naturals
+VARIABLE x, y
+Init == x \\in 1..30000 /\\ y = 0
+Next == /\\ y < 30 /\\ y' = y + 1
+        /\\ x' \\in IF y = 5 THEN {0} ELSE IF y = 12 THEN 1..30000 ELSE {x}
+        /\\ IF x = 0 THEN \\A i \\in 1..1500000 : i # 0 ELSE \\A i \\in 1..300 : i * x # 0
+====
+""", 5),
+}
+
+
+def children(pid):
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
+    return [int(p) for p in out.split()]
+
+
+def case(engine, model, after):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "D.tla").write_text(model)
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        p = subprocess.Popen(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+        time.sleep(after)
+        kids = children(p.pid)
+        for _ in range(30):   # the search restarts them as its tables grow
+            if kids:
+                break
+            time.sleep(0.1)
+            kids = children(p.pid)
+        if not kids:
+            p.kill()
+            out, err = p.communicate()
+            return f"no workers, exit {p.returncode}: {(out + err)[-300:]!r}"
+        os.kill(kids[0], signal.SIGKILL)
+        try:
+            _, err = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            return "still running a minute after"
+        left = children(p.pid)
+        if p.returncode != 255 or "a worker stopped" not in err or left:
+            return f"exit {p.returncode}, {err.strip()!r}, workers left {left}"
+        return None
+
+
+def joined(engine):
+    model = CASES["busy"][0].replace("y < 40", "y < 20")
+    with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
+        (Path(tmp) / "D.tla").write_text(model)
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+        s.close()
+        search = subprocess.Popen(engine + ["-coordinator", port, "-deadlock", "D"], cwd=tmp, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        join = engine + ["-join", f"127.0.0.1:{port}", "-workers", "2"]
+        first = subprocess.Popen(join, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        time.sleep(2)
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait()
+        time.sleep(1)
+        late = subprocess.Popen(join, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            out, _ = search.communicate(timeout=120)
+            _, said = late.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            for p in (search, late):
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                p.communicate()
+            return "the late worker still running ten seconds after the check"
+        served = sum(int(n) for n in re.findall(r"this worker expanded (\d+) states", said))
+        if search.returncode or "630000 distinct states found" not in out or not served:
+            return f"exit {search.returncode}, the late worker expanded {served} states: {said.strip()!r}"
+        return None
+
+
+def error(engine):
+    model = """---- MODULE D ----
+EXTENDS Naturals
+VARIABLES x, c
+Init == x = 0 /\\ c = 0
+Next == \\/ c = 0 /\\ x' \\in 0..5999 /\\ c' = 1
+        \\/ c = 1 /\\ x' = (IF x = 3 THEN 1 \\div 0 ELSE x) /\\ c' = 2 /\\ \\A i \\in 1..(400000 + x) : i # 0
+====
+"""
+    def run(model):   # the seconds it took, and how it ended
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "D.tla").write_text(model)
+            (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+            start = time.monotonic()
+            p = subprocess.run(engine + ["-workers", "3", "-deadlock", "D"], cwd=tmp, capture_output=True, text=True, timeout=300)
+            return time.monotonic() - start, p
+    level, _ = run(model.replace("1 \\div 0", "x"))   # the whole level, as the workers expanded it after the error
+    took, p = run(model)
+    if p.returncode != 255 or "The second argument of \\div is 0" not in p.stdout or took > level / 3:
+        return f"exit {p.returncode} after {took:.1f} s, the level without the error {level:.1f} s"
+    return None
+
+
+def main():
+    engine = [str(Path(sys.argv[1]).resolve())]
+    cases = {name: lambda m=model, a=after: case(engine, m, a) for name, (model, after) in CASES.items()}
+    cases["joined"] = lambda: joined(engine)
+    cases["error"] = lambda: error(engine)
+    passed = 0
+    for name, run in cases.items():
+        failed = run()
+        passed += failed is None
+        if failed:
+            print(f"FAIL {name}: {failed}")
+    print(f"worker death {passed:>16}/{len(cases)}")
+    sys.exit(passed != len(cases))
+
+
+main()

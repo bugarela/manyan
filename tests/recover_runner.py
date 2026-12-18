@@ -7,7 +7,7 @@ Each case checks MODEL with checkpoints (-checkpoint), is killed after
 one, and goes on from it (-recover), with the options of each
 side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
-(-coordinator, two joining for each run). The model's strings are made as it is checked, so the
+(-coordinator, two joining for each run), and what it counted (-coverage). The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 """
 import contextlib
@@ -35,10 +35,24 @@ vars == <<x, y, w, z>>
 Spec == Init /\\ [][Next]_vars
 Holds == <>[](x + y + w >= 0)
 Fails == <>(x + y + w = 1000)
+\\* a level of 3000 states whose growth leaps from 1 to 100: workers give
+\\* states back, and the search's new ones are among the workers' by index
+GInit == x \\in 1..3000 /\\ y = 0 /\\ w = 0 /\\ z = {}
+GNext == \\/ w = 0 /\\ w' = 1 /\\ UNCHANGED <<x, y, z>>
+         \\/ w = 1 /\\ w' = 2 /\\ y' \\in 1..100 /\\ UNCHANGED <<x, z>>
+         \\/ w = 2 /\\ y < 103 /\\ y' = y + 3 /\\ UNCHANGED <<x, w, z>>
+\\* what the checkpoint keeps beside the states: TLCSet's registers, and
+\\* whether a _POSSIBLE predicate was witnessed, here only before it
+CInit == Init /\\ TLCSet(1, 0)
+CNext == Next /\\ TLCSet(1, TLCGet(1) + 1)
+Early == x + y + w < 2
+Post == PrintT(<<"expansions", TLCGet(1)>>)
 ====
 """
 CONFIGS = {"invariant": "INIT Init\nNEXT Next\nINVARIANT Inv\n", "deadlock": "INIT Init\nNEXT Next\n",
-           "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n"}
+           "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n",
+           "given": "INIT GInit\nNEXT GNext\n",
+           "counted": "INIT CInit\nNEXT CNext\n_POSSIBLE Early\nPOSTCONDITION Post\n"}
 EVERY = ["-checkpoint", "0.000001"]   # each 256 states and level
 COORD = ["-coordinator", "PORT"]
 CASES = [  # the config, the options checkpointing, the checkpoint killed after, the options recovering
@@ -47,6 +61,11 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("invariant", EVERY, 40, ["-workers", "2"]),
     ("invariant", EVERY + ["-gzip"], 40, []),
     ("deadlock", EVERY + ["-metadir", "meta"], 40, ["-metadir", "meta", "-workers", "4"]),
+    ("given", EVERY + ["-workers", "4"], 2, ["-metadir", "meta"]),   # one process recovers the workers' store
+    ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
+    ("invariant", EVERY + ["-gzip"], "gzip", []),   # or one gzip stops compressing
+    ("counted", EVERY, 40, []),
+    ("deadlock", EVERY + ["-coverage", "1"], 40, ["-coverage", "1"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
     ("invariant", EVERY + COORD, 40, COORD),
@@ -91,6 +110,35 @@ def killed(command, directory, last):
     return run if n == last else None
 
 
+def unwritten(command, directory):
+    """The run directory a check leaves as it fails to write a checkpoint,
+    files limited in size, as a full disk would: the last one it wrote."""
+    def limit():
+        import resource
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)   # a write past the limit fails instead
+        resource.setrlimit(resource.RLIMIT_FSIZE, (200000, 200000))
+    p = subprocess.run(command, cwd=directory, capture_output=True, text=True, preexec_fn=limit)
+    kept = re.search(r"-recover (\S+) goes on from the last checkpoint", p.stderr)
+    return kept.group(1) if p.returncode == 255 and kept else None
+
+
+def gzip_stopped(command, directory):
+    """The run directory a check leaves as gzip stops reading the 30th
+    checkpoint: the last one written."""
+    bin = Path(directory) / "bin"
+    bin.mkdir()
+    (bin / "gzip").write_text(f"""#!/bin/sh
+n=$(cat {bin}/count 2>/dev/null || echo 0); echo $((n + 1)) > {bin}/count
+if [ "$1" = -c ] && [ "$n" -ge 30 ]; then head -c 100 > /dev/null; exit 1; fi
+PATH={shlex.quote(os.environ["PATH"])} exec gzip "$@"
+""")
+    (bin / "gzip").chmod(0o755)
+    env = dict(os.environ, PATH=f"{bin}:{os.environ['PATH']}")
+    p = subprocess.run(command, cwd=directory, capture_output=True, text=True, env=env)
+    kept = re.search(r"-recover (\S+) goes on from the last checkpoint", p.stderr)
+    return kept.group(1) if p.returncode == 255 and "cannot write" in p.stderr and kept else None
+
+
 def forks(engine):
     """Whether the engine takes workers on other machines: a build that
     cannot fork (native Windows) refuses -coordinator."""
@@ -111,20 +159,22 @@ def main():
     os.environ["MANYAN_DIST_LEVEL"] = "1"   # every level sent to workers that join
     engine = shlex.split(sys.argv[1])
     engine[0] = str(Path(engine[0]).resolve())
-    cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1]]
-    if len(cases) < len(CASES):
-        print(f"recover: {len(CASES) - len(cases)} cases with -coordinator left out: this build cannot fork")
+    cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1] and isinstance(c[2], int)]
+    if len(cases) < len(CASES):   # nor limits a file's size, or runs a shell's gzip
+        print(f"recover: {len(CASES) - len(cases)} cases with -coordinator or a checkpoint not written left out: this build cannot fork")
     passed = 0
     for config, checkpointing, last, recovering in cases:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
-            def check(options):   # each its own trace spec
+            def check(options):   # each its own trace spec and time
                 with joined(engine + options + ["R"]) as command:
-                    return re.sub(r"_TTrace_\d+", "_TTrace_N", subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout)
+                    out = subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout
+                    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "TIME", re.sub(r"_TTrace_\d+", "_TTrace_N", out))
             extra = [] if config == "invariant" else ["-deadlock"]
             want = [l for l in check(extra + recovering).splitlines() if not l.startswith("Finished computing initial")]
-            run = killed(engine + extra + checkpointing + ["R"], tmp, last)
+            command = engine + extra + checkpointing + ["R"]
+            run = killed(command, tmp, last) if isinstance(last, int) else gzip_stopped(command, tmp) if last else unwritten(command, tmp)
             got = check(extra + recovering + ["-recover", run]).splitlines() if run else []
             same = got[1:3] and got[1].startswith("Starting recovery") and got[2].startswith("Recovery completed") and got[:1] + got[3:] == want
             passed += bool(same)

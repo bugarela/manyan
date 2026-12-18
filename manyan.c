@@ -71,6 +71,10 @@ typedef jmp_buf sigjmp_buf;
 static int fork(void) { return -1; }
 static int waitpid(int pid, int *status, int options) { (void)pid; (void)status; (void)options; return -1; }
 static int kill(int pid, int sig) { (void)pid; (void)sig; return -1; }
+#define WNOHANG 1
+#define F_SETFD 2
+#define FD_CLOEXEC 1
+static int fcntl(int fd, int cmd, int arg) { (void)fd; (void)cmd; (void)arg; return 0; }
 static void *mmap(void *at, size_t n, int prot, int flags, int fd, off_t off) {   /* anonymous, this process's */
     (void)at; (void)prot; (void)flags; (void)fd; (void)off;
     return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -690,6 +694,7 @@ static int as_worker;   /* expanding a state, as a worker of TLC: the search is 
 static int exit_requested;   /* TLCSet("exit", TRUE) */
 static const char *dist_port;   /* -coordinator PORT: workers on other machines may join the search */
 static int dist_remote;         /* this process is such a worker (-join) */
+static int dist_workers;        /* there, the coordinator's -workers, which TLCGet("config").worker gives */
 static int dist_frozen;         /* and expands states: a string it has not is the search's to make */
 static long long inv_first, inv_next;   /* the names of -inv's expressions: see inv_name */
 static _Noreturn void worker_cannot(void);
@@ -13854,6 +13859,7 @@ static const char *io_files[8];   /* the files -dumpTrace writes */
 static int nio_files;
 
 void manyan_io(ManyanCall *call, const char *path) {
+    if (dist_frozen) worker_cannot();   /* the files and programs are the search's machine's */
     int named = 0;
     for (int i = 0; path && i < nio_files; i++) named |= !strcmp(path, io_files[i]);
     if (!allow_io && !named) manyan_throw(call, "Manyan runs programs, and reads and writes the environment and files, only with -allow-io");
@@ -14251,6 +14257,7 @@ typedef struct { int64_t key; Buf val; int had; } Undo;
 static Undo *undos;
 static int nundos;
 static void register_set(Value *k, Value *v) {
+    if (settling) worker_cannot();   /* a successor's invariant, which another may check too: the search's to set */
     int64_t key = register_id(k);
     Registers *rs = own_registers();
     if (in_worker) {
@@ -17484,6 +17491,7 @@ static FpSlot *fp_table;
 static int fp_size;
 static int fp_cap;            /* the slots the table may grow to, then its states go to the file; 0 for no end */
 static int fp_spilled;        /* the states in the runs; the table has the later ones */
+static int intern_frozen;     /* workers are at a level: the tables keep their size */
 static uint64_t *fp_recent;   /* with runs, the table's states' fingerprints, from the first not in them: no record is read */
 static FpRun fp_runs[FP_RUNS];   /* mapped, the oldest and longest first */
 static int nfp_runs;
@@ -17690,10 +17698,16 @@ static void *region(const char *name, size_t bytes, int share) {
 }
 
 /* The run's files and directory, gone as the check ends. */
-static void leave_run(void) {
+static char *checkpoint_path, *checkpoint_tmp;
+
+/* The run's files removed, but the last checkpoint of a check that failed
+   (out of memory, a checkpoint not written), to go on from. */
+static void leave_run(int failed) {
     while (nrun_files) {
         char *path = run_files[--nrun_files];
-        unlink(path);
+        if (failed && checkpoint_path && !strcmp(path, checkpoint_path) && !access(path, F_OK))
+            fprintf(stderr, "manyan: -recover %s goes on from the last checkpoint\n", run_path);
+        else unlink(path);
         xfree(path);
     }
     xfree(run_files);
@@ -17762,7 +17776,7 @@ static void fp_spill(void) {
 static int fp_full(void) { return fp_cap && (nstates - fp_spilled + 1) * 2 >= fp_cap; }
 
 static void fp_insert(int idx) {
-    if (nworkers == 1 && fp_full()) fp_spill();
+    if ((nworkers == 1 || !intern_frozen) && fp_full()) fp_spill();   /* not while workers read the table at a level */
     if ((nstates - fp_spilled + 1) * 2 >= fp_size) {
         if (fp_size >= 1 << 30) { fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
         int size = fp_size ? fp_size * 2 : 1 << 16;
@@ -17796,6 +17810,7 @@ static void fp_insert(int idx) {
    their fingerprints, as TLC rebuilds its from its trace file. */
 static int queue_only, gone_states;
 static size_t gone_low, gone_high;   /* the store's bytes let go: to gone_low, and of the workers' half to gone_high */
+static int recovered_states;   /* a checkpoint's, its workers' half after the search's: in no order */
 
 static Value **decode_state(int idx) {
     Value **st = NEWN(Value *, nvars);
@@ -18166,7 +18181,6 @@ static size_t nislots, capids;
 static uint64_t *ioff;               /* each value's offset in vals */
 static atomic_size_t own_interned, *interned = &own_interned;   /* the ids given; with workers, shared */
 static char *intern_region;          /* with workers: shared memory the tables are taken from, in turn */
-static int intern_frozen;            /* workers are at a level: the table keeps its size */
 static size_t intern_region_used, intern_region_size;
 
 static const char *interned_at(const char **p, uint32_t *id) {
@@ -21960,6 +21974,7 @@ static int jit_known(Fast *f) {
     for (int i = 0; i < f->n; i++) if (!f->a[i] && (r != fr_case || i % 2)) return 0;   /* of a compilation given up; a CASE's OTHER has none */
     if (jit_intk(r) || jit_apply_kind(r) || r == fr_dot || r == fr_dot_slot || r == fr_kept_var) return 1;
     if (r == fr_intop) return f->i == '<' || f->i == 'l' || f->i == '>' || f->i == 'g' || f->i == '+' || f->i == '-' || f->i == '*';
+    if ((r == fr_choose || r == fr_filter) && f->e->bounds[0].tuple) return 0;   /* fast_fits leaves out what does not fit */
     return r == fr_const || r == fr_var || r == fr_slot || r == fr_and || r == fr_or || r == fr_not || r == fr_implies ||
            r == fr_equiv || r == fr_eq || r == fr_eq_atom || r == fr_if || r == fr_in || r == fr_in_const ||
            r == fr_forall || r == fr_exists || r == fr_except || r == fr_indomain || r == fr_tuple || r == fr_record ||
@@ -27065,7 +27080,7 @@ static Value *search_config(void) {
     char seed[24];
     snprintf(seed, sizeof seed, "%lld", (long long)draw_seed);
     const char *names[] = {"mode", "deadlock", "worker", "seed", "traces", "depth", "aril", "sched"};
-    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(nworkers),
+    Value *vals[] = {mk_str(intern(generating ? "generate" : simulating ? "simulate" : "bfs")), BOOLV(check_deadlock), mk_int(dist_remote ? dist_workers : tlc_nworkers),
                      mk_str(intern(seed)), mk_int(sim_traces_max), mk_int(sim_depth), mk_str(intern("0")),
                      mk_str(intern("random"))};
     return mk_record(simulating ? 8 : 4, names, vals);
@@ -27394,6 +27409,7 @@ static Claim *claims;
 static char **results;   /* each worker's region */
 static int (*to_worker)[2], (*from_worker)[2];
 static pid_t *worker_pids;
+static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches; 0 in a worker */
 static int workers_running, forked_fp_gen;
 static double growth = 1;      /* successors per state expanded, on the last level: at most its new states */
 static size_t max_claims, results_size;
@@ -27575,12 +27591,19 @@ static void settle(Claim *c) {
     atomic_store(&c->owner, owner(ok ? SETTLED : FAILED));
 }
 
+/* A worker that died, killed or out of memory, ends the search as one that
+   stops, where it would wait for it forever; in a worker, nothing. */
+static void workers_alive(void) {
+    for (int i = 0; i < nforked; i++)
+        if (waitpid(worker_pids[i], NULL, WNOHANG)) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
+}
+
 /* Settles claim c if the state being expanded is earlier than its owner. */
 static void own(Claim *c) {
     uint64_t o = atomic_load(&c->owner);
     for (;;) {
         if (o >> 2 >= owner(CLAIMED) >> 2) return;   /* an earlier state's, or this one's */
-        if ((o & 3) == WRITING) o = atomic_load(&c->owner);
+        if ((o & 3) == WRITING) workers_alive(), o = atomic_load(&c->owner);
         else if (atomic_compare_exchange_weak(&c->owner, &o, owner(CLAIMED))) break;
     }
     settle(c);
@@ -27625,7 +27648,7 @@ static int worker_emit(void) {
             for (int i = 0; made && coverage >= 0 && !gen_init && i < nvars; i++) cov_hll_add(cov_hll + 1024 * i, tlc_fp(succ[i]));
             if (made || nsymmetry || view_expr) own(c);
             int st;   /* coverage counts a step to a state the search expands as its own once, by the search */
-            while (coverage >= 0 && ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING)) sched_yield();
+            while (coverage >= 0 && ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING)) sched_yield(), workers_alive();
             if (coverage >= 0 && st == FAILED) { w_clean = 0; return 1; }
             f.seen = CLAIM - (int)(c - claims);
         }
@@ -27831,7 +27854,6 @@ static _Noreturn void worker_main(int id) {
     _exit(0);
 }
 
-static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches */
 static int forked_jit;   /* jit_loads when they were forked: they run the code loaded before */
 
 static void start_workers(int n) {
@@ -27841,9 +27863,12 @@ static void start_workers(int n) {
     worker_pids = xmalloc(sizeof(pid_t) * (size_t)nworkers);
     for (int i = 0; i < n; i++) {
         if (pipe(to_worker[i]) || pipe(from_worker[i])) { fputs("manyan: cannot start workers\n", stderr); stop(MANYAN_ERROR); }
+        for (int k = 0; k < 2; k++)   /* not a compiler's the JIT runs, which would hold them open */
+            fcntl(to_worker[i][k], F_SETFD, FD_CLOEXEC), fcntl(from_worker[i][k], F_SETFD, FD_CLOEXEC);
         pid_t pid = fork();
         if (pid < 0) { fputs("manyan: cannot start workers\n", stderr); stop(MANYAN_ERROR); }
         if (pid == 0) {
+            nforked = 0;
             for (int j = 0; j < i; j++) { close(to_worker[j][1]); close(from_worker[j][0]); }
             close(to_worker[i][1]);
             close(from_worker[i][0]);
@@ -27861,6 +27886,8 @@ static void start_workers(int n) {
 
 static void stop_workers(void) {
     if (!workers_running) return;
+    atomic_store(&control->next, control->nbatches);   /* a part an error left, as run_level ends it */
+    intern_frozen = 0;
     for (int i = 0; i < nforked; i++) close(to_worker[i][1]);
     for (int i = 0; i < nforked; i++) waitpid(worker_pids[i], NULL, 0), close(from_worker[i][0]);
     workers_running = 0;
@@ -27873,7 +27900,7 @@ static int mergeable(const Found *f, int nfound) {
         if (f[k].seen > CLAIM) continue;
         Claim *c = &claims[CLAIM - f[k].seen];
         int st;
-        while ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING) sched_yield();
+        while ((st = atomic_load(&c->owner) & 3) == CLAIMED || st == WRITING) sched_yield(), workers_alive();
         if (st != SETTLED) return 0;
     }
     return 1;
@@ -27889,6 +27916,7 @@ static void merge_found(int parent, const Found *f, int nfound) {
         if (found <= CLAIM) {
             /* New this level: merged already, or added by the search itself. */
             Claim *c = &claims[CLAIM - found];
+            if (c->merged <= 0 && npicked_explored && picked_seen(c->key)) continue;   /* the search marked it explored meanwhile */
             if ((found = c->merged - 1) < 0 && (found = fp_find(c->key)) < 0) {
                 int depth = parent < 0 ? 1 : state_depth(parent) + 1;
                 found = add_record(c->loc, c->key, parent, f[k].action, depth);
@@ -27945,6 +27973,7 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
     atomic_store(&control->next, 0);
     for (int b = 0; b < control->nbatches; b++) atomic_store(&batches[b].done, 0);
     fflush(stdout);
+    workers_alive();   /* a dead one's pipe would end the search by SIGPIPE */
     for (int i = 0; i < nforked; i++)
         if (write(to_worker[i][1], "x", 1) != 1) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
     w_id = nworkers - 1;
@@ -27969,6 +27998,7 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
 static int expand_level(int lo, int hi) {
     double g = growth > 1 ? growth : 1;
     int part = (double)max_claims / (4 * g) < hi - lo ? (int)((double)max_claims / (4 * g)) : hi - lo;
+    if (part < 1) part = 1;   /* a state of more successors than claims: those that do not fit are given back */
     for (int at = lo; at < hi;) {
         int end = hi - at > part ? at + part : hi;
         size_t want = (size_t)(4 * (end - at) * g), n = 4096;
@@ -27995,7 +28025,7 @@ static int steal_batch(void) {
 static int merge_level(int lo, int hi) {
     for (int b = 0; b < control->nbatches; b++) {
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
         progress();
         /* A batch given back has no results: the search expands it. */
         const char *p = batches[b].worker < 0 ? NULL : results[batches[b].worker] + batches[b].off;
@@ -28031,7 +28061,7 @@ static int merge_init(int lo, int hi) {
     int per = control->per;
     for (int b = 0; b < control->nbatches; b++) {
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
         int first = lo + b * per, end = first + per < hi ? first + per : hi;
         if (batches[b].worker < 0) return first;
         const char *p = results[batches[b].worker] + batches[b].off;
@@ -28051,7 +28081,7 @@ static int merge_init(int lo, int hi) {
 static int merge_atoms(void) {
     for (int b = 0; b < control->nbatches; b++)
         while (!atomic_load(&batches[b].done))
-            if (!steal_batch()) sched_yield();
+            if (!steal_batch()) sched_yield(), workers_alive();
     return 0;
 }
 
@@ -28223,7 +28253,11 @@ static void dist_handle(int i, char type, const char *p, size_t n) {
         size_t at = dist_begin(&w->out, DIST_SPEC);
         dist_u64(&w->out, (uint64_t)inv_first);
         dist_u32(&w->out, (uint32_t)dist_argc - 1);
-        for (int k = 1; k < dist_argc; k++) dist_bytes(&w->out, dist_argv[k], strlen(dist_argv[k]));
+        for (int k = 1; k < dist_argc; k++) {   /* -workers auto as this machine resolves it */
+            char n[16];
+            const char *a = strcmp(dist_argv[k - 1], "-workers") ? dist_argv[k] : (snprintf(n, sizeof n, "%d", tlc_nworkers), n);
+            dist_bytes(&w->out, a, strlen(a));
+        }
         buf_add(&w->out, dist_files.s, dist_files.n);
         dist_end(&w->out, at);
     } else if (type == DIST_READY) {
@@ -28360,7 +28394,7 @@ static int dist_merge(int first, int end, const Buf *r) {
             uint32_t len = dist_get32(&p);
             const char *bytes = p;
             p += len;
-            if (fp_find(fp) >= 0) continue;   /* an earlier batch's */
+            if (fp_find(fp) >= 0 || (npicked_explored && picked_seen(fp))) continue;   /* an earlier batch's, or seen as PickSuccessor marked it */
             dist_verify(bytes, fp, depth);
             add_record(store_put(bytes, len), fp, idx, action, depth);
             if (depth > max_depth) max_depth = depth;
@@ -28399,8 +28433,9 @@ static int dist_level(int lo, int hi) {
                     dist_send(i, c, f, f + DIST_BATCH_STATES < hi ? f + DIST_BATCH_STATES : hi);
                 }
             }
-            if (dist_batches[b].peer == -2 || (dist_batches[b].peer == -1 && !ready)) break;
-            dist_poll(1000);
+            if (dist_batches[b].peer == -2) break;
+            dist_poll(ready ? 1000 : 0);   /* with no worker, the search expands it, greeting those that join */
+            if (dist_batches[b].peer == -1 && !ready) break;
         }
         progress();
         int status = 0;
@@ -28691,7 +28726,7 @@ static int dist_join(int argc, char **argv) {
         else if (parsed) {
             if (o.config) o.config = last_slash(o.config) ? last_slash(o.config) + 1 : o.config;
             o.spec = last_slash(o.spec) ? last_slash(o.spec) + 1 : o.spec;
-            o.workers = 1;
+            dist_workers = o.workers, o.workers = 1;
             o.dump = o.user_file = o.metadir = o.run_dir = o.recover = NULL;
             o.checkpoint = 0;
             o.coverage_given = 0;
@@ -28919,8 +28954,6 @@ static FILE *checkpoint_open(const char *path, int writing, int gzip) {
 /* An offset in region r as the checkpoint has it, the workers' half after the search's. */
 static uint64_t checkpoint_off(const Buf *r, size_t off) { return nworkers > 1 && off >= r->cap ? off - r->cap + r->n : off; }
 
-static char *checkpoint_path, *checkpoint_tmp;
-
 static void checkpoint_write(int next) {
     if (!checkpoint_path) checkpoint_path = run_file(checkpoint_gzip ? "checkpoint.gz" : "checkpoint"), checkpoint_tmp = run_file("checkpoint.tmp");
     char *path = checkpoint_path, *tmp = checkpoint_tmp;
@@ -28929,6 +28962,9 @@ static void checkpoint_write(int next) {
     size_t high = nworkers > 1 ? atomic_load(&control->encoded) - store.cap : 0, vhigh = nworkers > 1 ? atomic_load(&control->vencoded) - vals.cap : 0;
     Checkpoint h = {"manyan " MANYAN_VERSION, nvars, nstates, next, nlevels, nstrs, max_depth, live_clean, live_watched, generated, initials,
                     rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
+#ifdef SIGPIPE
+    void (*pipe_was)(int) = signal(SIGPIPE, SIG_IGN);   /* a gzip that stopped fails a write, as a full disk */
+#endif
     FILE *f = checkpoint_open(tmp, 1, checkpoint_gzip);
     int ok = f != NULL;
     if (ok) {
@@ -28951,8 +28987,27 @@ static void checkpoint_write(int next) {
         for (int i = 0; ntemporal_props && i < nstates; i++)
             ok &= fwrite(&state_edges[i].nedges, sizeof(int), 1, f) == 1 && fwrite(state_edges[i].edges, sizeof(int), 2 * (size_t)state_edges[i].nedges, f) == 2 * (size_t)state_edges[i].nedges;
         if (ntemporal_props) ok &= fwrite(gen_after, sizeof(int64_t), (size_t)next, f) == (size_t)next;
+        ok &= fwrite(possible_counts, sizeof(int64_t), (size_t)npossibles, f) == (size_t)npossibles;
+        ok &= fwrite(&nregisters, sizeof(int), 1, f) == 1;   /* each TLC worker's TLCSet registers */
+        for (int w = 0; w < nregisters; w++) {
+            ok &= fwrite(&registers[w].n, sizeof(int), 1, f) == 1;
+            for (int i = 0; i < registers[w].n; i++) {
+                Register *r = &registers[w].r[i];
+                ok &= fwrite(&r->key, sizeof r->key, 1, f) == 1 && fwrite(&r->val.n, sizeof r->val.n, 1, f) == 1 && fwrite(r->val.s, 1, r->val.n, f) == r->val.n;
+            }
+        }
+        int64_t ncounted = coverage >= 0 ? ncov : -1;   /* -coverage's counts */
+        ok &= fwrite(&ncounted, sizeof ncounted, 1, f) == 1;
+        if (coverage >= 0) {
+            ok &= fwrite(&cov_reached, sizeof cov_reached, 1, f) == 1 && fwrite(cov_hll, 1, 1024 * (size_t)nvars, f) == 1024 * (size_t)nvars;
+            for (int64_t i = 0; i < ncov; i++)
+                ok &= fwrite(&cov_all[i]->count, sizeof(int64_t), 1, f) == 1 && fwrite(&cov_all[i]->cost, sizeof(int64_t), 1, f) == 1;
+        }
         ok &= (checkpoint_gzip ? pclose(f) : fclose(f)) == 0;
     }
+#ifdef SIGPIPE
+    signal(SIGPIPE, pipe_was);
+#endif
     if (!ok || rename(tmp, path)) { fprintf(stderr, "manyan: cannot write %s\n", path); stop(MANYAN_ERROR); }
     time_t now = time(NULL);
     char at[32];
@@ -28965,7 +29020,7 @@ static void checkpoint_write(int next) {
    still to expand of its two halves, a megabyte or more at a time. */
 static void let_go(int next) {
     if (!queue_only || next <= gone_states) return;
-    size_t low = nworkers <= 1 && next < nstates ? state_off(next) : store.n, high = nworkers > 1 ? atomic_load(&control->encoded) : 0;
+    size_t low = nworkers > 1 || next >= nstates ? store.n : next < recovered_states ? gone_low : state_off(next), high = nworkers > 1 ? atomic_load(&control->encoded) : 0;
     for (int s = next; nworkers > 1 && s < nstates; s++) {   /* the workers' are in no order */
         size_t off = state_off(s);
         if (off < store.cap) low = off < low ? off : low;
@@ -29071,11 +29126,45 @@ static int recover(void) {
         }
         checkpoint_read(f, gen_after, sizeof(int64_t) * (size_t)h.expanded, path);
     }
+    checkpoint_read(f, possible_counts, sizeof(int64_t) * (size_t)npossibles, path);
+    int nregs;   /* a worker the checkpoint has not has the first's, as Init sets them all */
+    checkpoint_read(f, &nregs, sizeof nregs, path);
+    for (int w = 0; w < nregs; w++) {
+        int n;
+        checkpoint_read(f, &n, sizeof n, path);
+        for (int i = 0; i < n; i++) {
+            int64_t key;
+            size_t len;
+            checkpoint_read(f, &key, sizeof key, path), checkpoint_read(f, &len, sizeof len, path);
+            char *v = xmalloc(len);
+            checkpoint_read(f, v, len, path);
+            for (int to = 0; to < tlc_nworkers; to++) {
+                if (to != w && (w || to < nregs)) continue;
+                Buf *b = register_in(registers_of(to), key, 1);
+                b->n = 0, buf_add(b, v, len);
+            }
+            xfree(v);
+        }
+    }
+    int64_t ncounted;   /* kept if this check counts as the checkpointed one did */
+    checkpoint_read(f, &ncounted, sizeof ncounted, path);
+    if (ncounted >= 0) {
+        int keep = coverage >= 0 && ncounted == ncov;
+        int64_t reached, at[2];
+        unsigned char *hll = xmalloc(1024 * (size_t)nvars);
+        checkpoint_read(f, &reached, sizeof reached, path), checkpoint_read(f, hll, 1024 * (size_t)nvars, path);
+        if (keep) cov_reached = reached, memcpy(cov_hll, hll, 1024 * (size_t)nvars);
+        for (int64_t i = 0; i < ncounted; i++) {
+            checkpoint_read(f, at, sizeof at, path);
+            if (keep) cov_all[i]->count = at[0], cov_all[i]->cost = at[1];
+        }
+        xfree(hll);
+    }
     if (gzip ? pclose(f) : fclose(f)) checkpoint_bad(path, "it is damaged");
     xfree(path);
     live_clean = h.live_clean, live_watched = h.live_watched;
     max_depth = h.max_depth, generated = h.generated, initials = h.initials, growth = h.growth, rng = h.rng, rng_aril = h.rng_aril;
-    gone_states = h.gone_states;
+    gone_states = h.gone_states, recovered_states = nstates, expanded = h.expanded;
     printf("Recovery completed. %d states examined. %d states on queue.\n", nstates, nstates - h.expanded);
     fflush(stdout);
     return h.expanded;
@@ -43815,7 +43904,7 @@ static void reset_check(void) {
     Z(cdot_from); Z(cdot_emit); Z(enabled_out); Z(enabled_now); Z(prime_inst); Z(enabled_seen); Z(actions); Z(nactions); Z(index_hash);
     Z(memos); Z(nmemos); Z(capmemos); Z(vmemos); Z(vmemo_arena); Z(unfingerprintable); Z(decoded_ids); Z(ndecoded_ids);
     Z(decoding_ids); Z(states); Z(level_at); Z(nlevels); Z(caplevels); Z(state_edges); Z(capedges);
-    Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
+    Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
     Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits);
@@ -44719,7 +44808,7 @@ int manyan_check(const ManyanOptions *o) {
     }
     quit = NULL;
     if (te_write) te_generate();
-    leave_run();
+    leave_run(status == MANYAN_ERROR);
     tool_message(2186, "Finished in %lldms at (%s)\n", (long long)run_ms(), now_text());
     fflush(stdout);
     return status;

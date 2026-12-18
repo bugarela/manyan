@@ -490,7 +490,8 @@ expanding a state, a worker sets and reads its own; Init, `ASSUME` and the
 postconditions set all of them and read worker 0's, which is Manyan's; and
 `TLCGet("all")` and `"all:named"` give each register's value in each of
 the N workers. What a worker set expanding a state that Manyan expands
-again is undone first, so each expansion counts once. In a worker,
+again is undone first, so each expansion counts once; an invariant that
+sets a register Manyan checks itself, as each state's is checked once. In a worker,
 `TLCGet("distinct")`, `"queue"`, `"diameter"`, `"generated"` and
 `"stats"` give the counts as its level began, as TLC's workers read counts
 the others change, and `TLCGet("stats").worker` is the worker's number.
@@ -536,7 +537,9 @@ modules and configuration the coordinator read, the files in its folder
 the model read as it loaded, and its options, and loads them as the
 coordinator did (it must be the same version, on a machine of the same
 byte order). A worker that loads the model otherwise, as one whose
-environment `IOEnv` reads differs, leaves with a warning. Workers may
+environment `IOEnv` reads differs, leaves with a warning. A state whose
+step runs a program or reads or writes a file is expanded by the
+coordinator, on its machine, as one process would. Workers may
 join or leave at any time; the batches a worker held when it left are
 sent to others. As the check ends, each worker says on standard error
 how many states it expanded. The coordinator checkpoints (`-checkpoint`)
@@ -624,10 +627,11 @@ own, as std.md shows. `make lib` builds the two as `libmanyan.so`
 ## Testing
 
 ```sh
-make test              # tests/spec with 1 and with 4 workers, also checking each result against its report and each second check in a process against a first; the Python package
+make test              # tests/spec with 1 and with 4 workers, also checking each result against its report and each second check in a process against a first; recovery from checkpoints; a worker killed; the Python package
 make test-javascript   # tests/spec with the WebAssembly build, but for IOExec, and its result in JavaScript (needs emcc and node)
 make site              # docs/ as the site's HTML pages, with the playground, in .obj/site (needs Python-Markdown)
 make test-spec-oracle  # also runs TLC on every test (downloads tla2tools 1.8.0)
+make test-jit          # tests/spec with -jit, each check compiled as it starts: the same reports (needs cc)
 make bless ONLY=name   # writes a test's expected output from TLC
 make sanitize          # tests/spec, tests/lint and tests/fmt under UBSan (and Guard Malloc on macOS)
 make fuzz              # mutated tests/spec models under the sanitizer build

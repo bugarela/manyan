@@ -1,7 +1,7 @@
 ---- MODULE tlcget_config ----
 \* TLCGet("config") describes the search, in an assumption too
 \* (DieHard/MCDieHardest from tlaplus/Examples).
-\* options: -seed 42 -deadlock
+\* options: -seed 42 -deadlock -workers 1
 EXTENDS TLC, Naturals
 VARIABLE x
 C == TLCGet("config")
