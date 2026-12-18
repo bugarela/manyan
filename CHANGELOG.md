@@ -1,3 +1,36 @@
+2026-12-19 0.30.1:
+
+Fixes for the open `manyan` findings of
+[model-checker-hardening](https://github.com/tlaplus/model-checker-hardening),
+each agreeing with TLC on its table of variants:
+
+- A guard after a choice is evaluated for each branch, as TLC does: in
+  `(x = 0 \/ <<1>>[2] = 1) /\ x = 7 /\ x' = x + 1`, and through a
+  recursive operator of the form `base \/ step`, the error of the later
+  disjunct is reported where Manyan found the action disabled
+  (manyan-023).
+- A function definition applied, `LET r[t \in S] == e IN r[a]`, has its
+  domain computed as TLC computes the function, lazily and before `a`:
+  a function constructor in `S`, as `Variant(tag, v)`, is not computed
+  in full, and an undefined `v` no longer fails where TLC passes
+  (manyan-022).
+- `\E s \in SUBSET S` with `S` of more than 24 elements takes the
+  subsets one at a time, in TLC's order, in an action and in a formula:
+  Manyan refused such an `S` ("too many elements", or "Overflow" from
+  31). All 2^27 subsets of `1..27` take 4 MB and 6 s. Rebuilding a trace
+  through an action of more than `-maxSetSize` successors fails as TLC's
+  does, "Too many possible next states for the last state in the trace."
+  (manyan-029).
+- A temporal property TLC checks with its tableau, as `[][]P`, is
+  reported violated where TLC's search would have stopped at it, before
+  an evaluation error in a later state; and where the state that fails
+  violates it, as TLC prints it, between the error and the error again
+  (manyan-028).
+
+manyan-027 (an error in a bound after an empty one) stays as decided in
+0.30.0: `\A a \in {}, b \in S : P` is `TRUE` whatever `S` is, as its
+definition says and `manyan-sem` decides; the manual lists it.
+
 2026-12-18 0.30.0:
 
 - `ref`, the reference semantics in `lean/`, is now `manyan-sem`: the
