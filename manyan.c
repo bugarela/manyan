@@ -29694,9 +29694,6 @@ static int search(void) {
         memcpy(fps, fp_trace, sizeof(Expr *) * (size_t)nfp);
         fp_depth = 0;
         live_first();
-        /* TLC's temporal checks stop at a finite counterexample in the
-           states expanded before, as [][]P false on one, before the error */
-        if (expanding >= 0 && ntemporal_props && live_cut_in(expanding)) return cut_reported(MANYAN_VIOLATION_SAFETY);
         if (expanding < 0 && dump_labeling && error_java && !strcmp(error_java, "java.lang.OutOfMemoryError")) {
             message(1002, M_ERROR, "Out Of Memory. There are probably too many initial states.\n");
             dump_unflushed();
@@ -29838,6 +29835,10 @@ static int search(void) {
             if (again) return error_module == 1 ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
             return failed ? failed : keep_going ? MANYAN_ERROR : MANYAN_FAILURE_SAFETY_EVAL;
         }
+        /* An error of a step: TLC's temporal checks stop at a finite
+           counterexample in the states expanded before, as [][]P false on
+           one, before it. */
+        if (ntemporal_props && live_cut_in(expanding)) return cut_reported(MANYAN_VIOLATION_SAFETY);
         Value **from = decode_state(expanding);
         print_next_failure(expanding, NULL, 0, status);
         /* TLC goes on to find the state deadlocked, its error already
