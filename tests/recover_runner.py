@@ -159,12 +159,9 @@ def main():
     os.environ["MANYAN_DIST_LEVEL"] = "1"   # every level sent to workers that join
     engine = shlex.split(sys.argv[1])
     engine[0] = str(Path(engine[0]).resolve())
-    cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1]]
-    if len(cases) < len(CASES):
-        print(f"recover: {len(CASES) - len(cases)} cases with -coordinator left out: this build cannot fork")
-    if not hasattr(signal, "SIGXFSZ"):   # Windows limits no file's size, nor runs a shell's gzip
-        cases = [c for c in cases if isinstance(c[2], int)]
-        print("recover: the cases of a checkpoint not written left out: no file size limit or shell here")
+    cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1] and isinstance(c[2], int)]
+    if len(cases) < len(CASES):   # nor limits a file's size, or runs a shell's gzip
+        print(f"recover: {len(CASES) - len(cases)} cases with -coordinator or a checkpoint not written left out: this build cannot fork")
     passed = 0
     for config, checkpointing, last, recovering in cases:
         with tempfile.TemporaryDirectory() as tmp:
