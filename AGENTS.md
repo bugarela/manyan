@@ -63,7 +63,7 @@ reaches: workers, `-coordinator`/`-join`, `-metadir`, checkpoints,
 `-jit`, and how a check ends.
 
 * Run it before each minor release, and after a change to any of those.
-  It needs about 16 GB of disk and runs for hours, so use a host other
+  It needs about 20 GB of disk and runs for hours, so use a host other
   than a laptop that is also gating:
   `SPECULAR_TLC_BACKEND=manyan specular run --keep-original
   --tlc-memory-limit=2G --tlc-worker-limit=2

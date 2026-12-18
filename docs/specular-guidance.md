@@ -131,6 +131,50 @@ Manyan (`specular run --guidance=docs/specular-guidance.md`), with
   invariant sets one worker's `TLCSet` register, where TLC's main thread
   (and a build that cannot fork) sets every worker's.
 
+### How to Run It
+
+From the first run (2026-12-17, about $170 and 9 hours, half of it
+confirmation; 52 findings, 40 reproduced, none of those wrong).
+
+For the agents:
+
+- Keep scratch files in the run's directory (`TMPDIR` there), never `/tmp`,
+  and remove them when the phase ends. The first run left `/tmp/manyan-a`
+  to `-f`, `/tmp/jt1`, `/tmp/mexp` and more, and filled the disk twice.
+- A model checked with `-continue` keeps its first few violations, not
+  all: one output reached 1.3 GB.
+- A repro script takes the binary to test (`repro.py MANYAN`), exits 1
+  when the bug triggers and 0 when not, and uses Python's timeouts, not
+  GNU `timeout` (macOS has none). It does not build a tree. Then it runs
+  unchanged against the last release and the fix.
+- Before confirming a scenario, look it up in the ledger: a known defect
+  keeps its `D-n` and gets no second entry. Scenarios 1 and 7 of the first
+  run were D-9 and D-41 again.
+- Severity, for a model checker: Critical is a verdict, count or trace
+  silently wrong; High is a hang, crash, wrong exit status or files left;
+  Low is a message or a document. A difference from TLC that is a choice
+  is marked a choice, with no severity. A finding not reproduced is at
+  most Medium. The first run rated 38 of 45 Critical or High.
+- Besides hunts aimed at a candidate, run some against the Priority
+  Questions alone, and mark what only a model found. In the first run
+  every model violation was a ledger candidate already.
+- A finding that needs another host (arm64 memory order, D-8) says which,
+  with a repro to run there: the maintainer has an arm64 Mac.
+
+For whoever runs it:
+
+- Keep 20 GB free. Confirmation makes a full worktree per finding (52 of
+  them, 1.85 million files, none edited): remove them once confirmation
+  ends (`git worktree remove`). Until then the classification phase's stop
+  gate times out scanning for pid files and writes `BLOCKED.md` though its
+  work is done.
+- Start it with `setsid nohup`. A SIGTERM of unknown origin ended the first
+  run at 04:37; `--run-id` resumed it, after killing a repro's leftover
+  coordinator by hand. Before resuming, look for leftover `manyan`
+  processes.
+- Then port each reproduced finding into the suites (see Assumptions),
+  run it on the last release and the fix, and update Known Incidents.
+
 ### Suggested Starting Points
 
 - `docs/manual.md`: Workers, Workers on other machines, `-metadir`,
