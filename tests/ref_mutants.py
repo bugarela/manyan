@@ -38,7 +38,7 @@ MUTANTS = [
      'if x.length == y.length || !(x.all Val.ground && y.all Val.ground) then pure true',
      'if !(x.all Val.ground && y.all Val.ground) then pure true'),
     ("operators that apply each other taken as of constant level", 'Ref/Sem.lean',
-     'constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ\' d && !cyclic? c.w.defs o', 'constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ\' d'),
+     'constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ\') d && !cyclic? c.w.defs o', 'constLevel n (ps.zip (args.map (c.arg ρ)) ++ ρ\') d'),
     ("an operator argument's operands swapped", 'Ref/Parse.lean',
      '.op o [.name "$a", .name "$b"]', '.op o [.name "$b", .name "$a"]'),
     ("a subexpression's >> read as its first part", 'Ref/Parse.lean',
