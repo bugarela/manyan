@@ -18,6 +18,30 @@ instance, the constants and the prelude have, and which are operators
 namespace Ref.Spec.Model
 open Ref
 
+/-- Whether no definition uses one after it, nor one without parameters
+itself: `Later`. -/
+def laterUses? : List (_root_.String × List _root_.String × Expr) → Bool
+  | [] => true
+  | q :: post => (post.map (·.1)).all (fun y => !mentions? y q.2.2 || q.2.1.contains y) &&
+      (!q.2.1.isEmpty || !mentions? q.1 q.2.2) && laterUses? post
+
+theorem laterUses?_sound : ∀ {defs : List (_root_.String × List _root_.String × Expr)}, laterUses? defs = true →
+    Later defs
+  | [], _, pre, q, post, e => by cases pre <;> cases e
+  | d :: defs, h, pre, q, post, e => by
+    simp only [laterUses?, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+    cases pre with
+    | nil =>
+      cases e
+      refine ⟨fun y hy hm => ?_, fun hps hm => ?_⟩
+      · rcases h.1.1 y hy with h' | h'
+        · rw [mentions?_complete hm.1] at h'; cases h'
+        · exact hm.2 (List.contains_iff_mem.1 h')
+      rcases h.1.2 with h' | h'
+      · rw [hps] at h'; cases h'
+      · rw [mentions?_complete hm] at h'; cases h'
+    | cons d' pre => cases e; exact laterUses?_sound h.2 pre q post rfl
+
 /-- Whether a module is `Plain`. -/
 def plain? (mods : List Module) : _root_.Nat → Module → Bool
   | 0, _ => false
@@ -341,7 +365,7 @@ def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
     (isExp? D Γ c || unbound? D Γ c && keptFree? i n' c))) &&
   rest.all (fun c => (substNames i n').all fun z => !mentions? z (instEs i c)) &&
   rest.all (fun c => match instEs i c with | .name g => notOp? D Γ g | _ => true) &&
-  n'.defs.all (fun q => !mentions? q.1 q.2.2) && laterOk? n'.defs &&
+  n'.defs.all (fun q => !mentions? q.1 q.2.2) && laterUses? n'.defs &&
   freeAll (fun y => decl.contains y || (!(decl.map (instInner i n')).contains y && bare? D Γ y)) [] n'.defs &&
   untouched? i n' ["@", "$self", "$any", "SelectSeq"] &&
   n'.defs.all fun q => untouched? i n' q.2.2.binders && untouched? i n' q.2.1 &&
@@ -357,7 +381,7 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
   refine ⟨hp, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_,
     by simpa [Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff] using hen, hdn, hdfn,
     fun c hc hm => ?_, hap, fun c hc hk => ?_, fun c hc hk hnone => ?_, fun c hc z hz hm => ?_, fun c hc => ?_, fun q hq hm => ?_,
-    laterOk?_sound hlat, fun pre q post e y hy => ?_, untouched?_sound hspec, fun q hq => ?_⟩
+    laterUses?_sound hlat, fun pre q post e y hy => ?_, untouched?_sound hspec, fun q hq => ?_⟩
   · have := hlam v hv; rw [e] at this; cases this
   · have := hdis c hc; rw [List.contains_iff_mem.2 hm] at this; cases this
   · have := hkp c hc
@@ -620,7 +644,7 @@ def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_ro
     | none => true) &&
   m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) && m.instances.all (·.after ≤ m.defs.length) &&
   unitsOk? mods k bad m Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
-  D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterOk? W && laterOk? D && unitsLater? mods k (units m) &&
+  D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterUses? W && laterUses? D && unitsLater? mods k (units m) &&
   avoids? bad e
 
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, with
@@ -650,9 +674,9 @@ theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _
       exact List.Sublist.append_left (List.sublist_append_left _ _) _
   have hag := flatten_agree (M := M) (κ := M.constScope ι Γ) _ hfl hpe hse hmc
     (fun i hi => by simpa using ha i hi) hu' hnw D
-    (fun q => ⟨fun h => hasDef?_sound (hD1 q h), fun h => hasDef?_sound (hD2 q h)⟩) hnd (laterOk?_sound hlw)
-    (laterOk?_sound hlf)
-  rw [M.defined_seq (unitsFlat_units hpe hu' (laterOk?_sound hlw) (unitsLater?_sound hfw)), List.append_assoc (List.map _ _)]
+    (fun q => ⟨fun h => hasDef?_sound (hD1 q h), fun h => hasDef?_sound (hD2 q h)⟩) hnd (laterUses?_sound hlw)
+    (laterUses?_sound hlf)
+  rw [M.defined_seq (unitsFlat_units hpe hu' (laterUses?_sound hlw) (unitsLater?_sound hfw)), List.append_assoc (List.map _ _)]
   exact den_agree e (Agree.append (fun y hy => hag y (avoids?_sound he y hy)) P)
 
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, `modSem`'s,
@@ -663,7 +687,7 @@ theorem flatOk?_sound {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι 
     M.modSem mods (k + 1) m (M.constScope ι Γ) e = M.sem (M.constScope ι Γ) D e := by
   have hlf : Later D := by
     simp only [flatOk?, Bool.and_eq_true] at h
-    exact laterOk?_sound h.1.1.2
+    exact laterUses?_sound h.1.1.2
   unfold modSem sem
   rw [scopeRec_flat hlf]
   exact flatOk?_in hfl h []

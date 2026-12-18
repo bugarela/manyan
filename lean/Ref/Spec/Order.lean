@@ -14,25 +14,28 @@ open Ref
 variable {U : Type _} {M : Model U}
 
 
-/-- A definition means alike in scopes that agree on what else it mentions. -/
+/-- A definition means alike in scopes that agree on what else it mentions
+but its parameters. -/
 theorem meaningOf_congr_but {ρ ρ' : Scope U} {x : _root_.String} {ps : List _root_.String} {d : Expr}
-    (h : ∀ y, Mentions y d → y ≠ x → ρ.lookup y = ρ'.lookup y) (hx : ps = [] → ¬ Mentions x d) :
+    (h : ∀ y, Mentions y d → y ≠ x → y ∉ ps → ρ.lookup y = ρ'.lookup y) (hx : ps = [] → ¬ Mentions x d) :
     M.meaningOf ρ x ps d = M.meaningOf ρ' x ps d := by
   by_cases hp : ps = []
   · subst hp
     unfold meaningOf
     simp only [List.isEmpty_nil, if_true]
-    rw [den_agree d fun y hy => h y hy fun e => hx rfl (e ▸ hy)]
-  · have hc : ∀ (l : Scope U) (G : Meaning U), M.den (l ++ (x, G) :: ρ) d = M.den (l ++ (x, G) :: ρ') d :=
-      fun l G => den_agree d fun y hy => by
-        rw [List.lookup_append, List.lookup_append]
-        congr 1
-        simp only [List.lookup]
-        split
-        · rfl
-        · next hne => exact h y hy (by simpa using hne)
+    rw [den_agree d fun y hy => h y hy (fun e => hx rfl (e ▸ hy)) (List.not_mem_nil)]
+  · have hc : ∀ (G : List (Arg U) → Exp U) as,
+        M.den (M.bindParams ps as ++ (x, .op G) :: ρ) d = M.den (M.bindParams ps as ++ (x, .op G) :: ρ') d :=
+      fun G as => den_agree d fun y hy => lookup_append_of (by
+        by_cases hk : y ∈ (M.bindParams ps as).map (·.1)
+        · exact .inl hk
+        · refine .inr ?_
+          simp only [List.lookup]
+          split
+          · rfl
+          · next hne => exact h y hy (by simpa using hne) (by rwa [bindParams_keys] at hk))
     unfold meaningOf
-    rw [M.opOf_congr fun l G => hc l (.op G)]
+    rw [M.opOf_ext hc]
     simp only [List.isEmpty_iff, hp, if_false]
 
 omit M in
@@ -63,8 +66,8 @@ theorem scopeOf_fixed {ρ0 : Scope U} {defs : List (_root_.String × List _root_
   rw [hd, scopeOf_append, scopeOf_cons, scopeOf_lookup hxpost]
   simp only [List.lookup, beq_self_eq_true]
   congr 1
-  refine meaningOf_congr_but (fun y hy hyx => ?_) hl'.2
-  have hyp : y ∉ post.map (·.1) := hl'.1 y |> fun h hm => h hm hy
+  refine meaningOf_congr_but (fun y hy hyx hyps => ?_) hl'.2
+  have hyp : y ∉ post.map (·.1) := fun hm => hl'.1 y hm ⟨hy, hyps⟩
   rw [scopeOf_lookup hyp]
   simp only [List.lookup, beq_false_of_ne hyx]
 
@@ -120,8 +123,8 @@ theorem scopeOf_reorder {ρ0 : Scope U} {defs defs' : List (_root_.String × Lis
           rw [scopeOf_at hd hypost, scopeOf_fixed hn' hl' _ y ps d _ hd']
           congr 1
           have hl0 := hl _ _ _ hd
-          refine meaningOf_congr_but (fun z hz hzy => ?_) hl0.2
-          have hzpost : z ∉ (defs.drop (k + 1)).map (·.1) := fun h => hl0.1 z h hz
+          refine meaningOf_congr_but (fun z hz hzy hzps => ?_) hl0.2
+          have hzpost : z ∉ (defs.drop (k + 1)).map (·.1) := fun h => hl0.1 z h ⟨hz, hzps⟩
           have hzl : z ∉ ((y, ps, d) :: defs.drop (k + 1)).map (·.1) := by
             simp only [List.map_cons, List.mem_cons, not_or]
             exact ⟨hzy, hzpost⟩

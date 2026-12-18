@@ -444,7 +444,7 @@ theorem writtenConsts?_later {val : Expr → Option Val} {Γ Ns : List _root_.St
   unfold writtenConsts? at h
   split at h
   · cases h
-  · next hl => exact laterOk?_sound (by simpa using hl)
+  · next hl => exact fun pre q post e => (laterOk?_sound (by simpa using hl) pre q post e).imp_left fun h y hy hu => h y hy hu.1
 
 omit M in
 /-- `flatOk?` of `e`, which names none of the overridden operators, in

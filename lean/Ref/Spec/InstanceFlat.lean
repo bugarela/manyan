@@ -266,11 +266,14 @@ theorem scopeOf_rename (g : _root_.String → _root_.String) :
     obtain ⟨hU, hp, hI⟩ := hQ _ (.head _)
     have hl0 := hl [] (x, ps, d) l rfl
     have hren : d.rename (renamer (extAll g (extR r x (g x)) l)) ps = d.rename (renamer (extR r x (g x))) ps :=
-      rename_congr d ps fun z _ hz a => congrFun (renameAct_of_eq (by
-        have hzl : z ∉ l.map (·.1) := fun hm => hl0.1 z hm hz
+      rename_congr d ps fun z hzB hz a => congrFun (renameAct_of_eq (by
+        have hzl : z ∉ l.map (·.1) := fun hm => hl0.1 z hm ⟨hz, hzB⟩
         simp only [renamer, extAll_not hzl])) a
     have hmean := meaningOf_rename (M := M) h hx hx' (hc.sub hsub) (hU.sub hsub) (hp.sub hsub)
-      (fun z hz hzn y hy => hI z hz (by rw [extAll_not fun hm => hl0.1 z hm hz]; exact hzn) y (hsub y z hy)) hl0.2
+      (fun z hz hzn y hy => hI z hz (by
+        by_cases hzp : z ∈ ps
+        · exact hp.1 z hzp
+        · rw [extAll_not fun hm => hl0.1 z hm ⟨hz, hzp⟩]; exact hzn) y (hsub y z hy)) hl0.2
     simp only [List.map_cons]
     rw [scopeOf_cons, scopeOf_cons, hren, hmean]
     refine scopeOf_rename g l (extR r x (g x)) _ _ (h.consRen _ hx hx') hn'.2 (fun q hq => ?_) (fun q hq y hy => ?_)

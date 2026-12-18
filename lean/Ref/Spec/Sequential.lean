@@ -40,7 +40,7 @@ noncomputable def definedSeq (mods : List Module) : _root_.Nat → Module → Sc
 omit M in
 /-- Each definition mentions none made after it, nor itself unless an operator. -/
 def Later (defs : List (_root_.String × List _root_.String × Expr)) : Prop :=
-  ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
+  ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Uses y q) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
 
 omit M in
 theorem Later.left {P Q : List (_root_.String × List _root_.String × Expr)} (h : Later (P ++ Q)) : Later P :=

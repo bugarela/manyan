@@ -102,13 +102,13 @@ theorem scopeOf_cons (ρ : Scope U) (x : _root_.String) (ps : List _root_.String
 itself, `scopeRec` (what `sem` reads) is `scopeOf`. -/
 theorem scopeRec_flat {ρ : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
     (h : ∀ pre q post, defs = pre ++ q :: post →
-      (∀ y ∈ post.map (·.1), ¬ Mentions y q.2.2) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)) :
+      (∀ y ∈ post.map (·.1), ¬ Uses y q) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)) :
     M.scopeRec ρ defs = M.scopeOf ρ defs := by
   have hself : ∀ q ∈ defs, q.2.1 = [] → ¬ Mentions q.1 q.2.2 := fun q hq => by
     obtain ⟨pre, post, e⟩ := List.mem_iff_append.1 hq
     exact (h pre q post e).2
   unfold scopeRec runFold
-  rw [runsBy_flat defs fun pre q post e y hy hu => (h pre q post e).1 y (by simpa using hy) hu.1]
+  rw [runsBy_flat defs fun pre q post e y hy => (h pre q post e).1 y (by simpa using hy)]
   suffices key : ∀ (l : List (_root_.String × List _root_.String × Expr)) (out : List (Bool × _root_.String × Meaning U)),
       (∀ q ∈ l, q.2.1 = [] → ¬ Mentions q.1 q.2.2) →
       ((l.map ([·])).foldl (M.runStep (fun q : _root_.String × List _root_.String × Expr => [q.1])
