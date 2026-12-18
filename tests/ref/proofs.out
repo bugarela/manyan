@@ -77,8 +77,8 @@ deadlock proved as written
 Assign
 invariant Inv proved as written
 Bag
-invariant Ok proved
-deadlock proved
+invariant Ok proved as written
+deadlock proved as written
 BagScope
 undefined: Cardinality, an operator of FiniteSets, which BagScope does not extend
 Labels
@@ -301,7 +301,7 @@ OverNext
 invariant Inv proved
 deadlock proved
 ParamApart
-property P proved
+property P proved as written
 StringSub
 deadlock proved as written
 property P proved as written
