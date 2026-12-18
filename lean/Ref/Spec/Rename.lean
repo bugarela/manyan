@@ -102,7 +102,7 @@ theorem denArgs_map {ρ ρ' : Scope U} (g : Expr → Expr) : ∀ args : List Exp
     (∀ a ∈ args, M.den ρ (g a) = M.den ρ' a) →
     (∀ a ∈ args, ∀ x, a = .name x → ∃ x', g a = .name x' ∧ ρ.lookup x' = ρ'.lookup x) →
     (∀ a ∈ args, ∀ ps b, a = .lambda ps b → ∃ b', g a = .lambda ps b' ∧
-      ∀ es : List (Exp U), M.den (ps.zip (es.map .exp) ++ ρ) b' = M.den (ps.zip (es.map .exp) ++ ρ') b) →
+      ∀ es : List (Exp U), M.den (M.bindParams ps (es.map .exp) ++ ρ) b' = M.den (M.bindParams ps (es.map .exp) ++ ρ') b) →
     (∀ a ∈ args, (∀ x, a ≠ .name x) → (∀ ps b, a ≠ .lambda ps b) → (∀ x, g a ≠ .name x) ∧ ∀ ps b, g a ≠ .lambda ps b) →
     M.denArgs ρ (args.map g) = M.denArgs ρ' args
   | [], _, _, _, _ => by rw [List.map_nil, denArgs, denArgs]

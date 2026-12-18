@@ -61,7 +61,7 @@ theorem denArgs_congrF {ρ ρ' : Scope U} : ∀ {args : List Expr}, (∀ a ∈ a
     (∀ g, .name g ∈ args → ρ.lookup g = ρ'.lookup g ∨
       (ρ.lookup g = none ∧ ρ'.lookup g = some (.exp (M.free g)))) →
     (∀ ps b, .lambda ps b ∈ args → ∀ es : List (Exp U),
-      M.den (ps.zip (es.map .exp) ++ ρ) b = M.den (ps.zip (es.map .exp) ++ ρ') b) →
+      M.den (M.bindParams ps (es.map .exp) ++ ρ) b = M.den (M.bindParams ps (es.map .exp) ++ ρ') b) →
     M.denArgs ρ args = M.denArgs ρ' args
   | [], _, _, _ => by rw [denArgs, denArgs]
   | a :: args, hd, hl, hb => by
@@ -93,7 +93,7 @@ theorem den_agreeF {S : _root_.String → Prop} (hS : ¬ S "SelectSeq") :
       have := List.sizeOf_lt_of_mem he
       den_agreeF hS e (a.sub (fun x hx => .arg he hx) fun x hx => .arg he hx)
     have hb : ∀ ps b, .lambda ps b ∈ args → ∀ es : List (Exp U),
-        M.den (ps.zip (es.map .exp) ++ ρ) b = M.den (ps.zip (es.map .exp) ++ ρ') b := fun ps b hm es =>
+        M.den (M.bindParams ps (es.map .exp) ++ ρ) b = M.den (M.bindParams ps (es.map .exp) ++ ρ') b := fun ps b hm es =>
       have : sizeOf b < sizeOf (Expr.lambda ps b) := by simp; omega
       have := List.sizeOf_lt_of_mem hm
       den_agreeF hS b (AgreeF.unders _ fun x hx _ => (a x (.arg hm (.lamBody hx))).imp id

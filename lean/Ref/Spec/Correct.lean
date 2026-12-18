@@ -1072,18 +1072,24 @@ theorem PredAgree.cons {k f x} {ρ ρ' : Scope U} (a : PredAgree M k f x ρ ρ')
   · obtain ⟨hxf, u, lu, hu⟩ := hk hk'; exact ⟨hxf, u, by rw [ne _ (Ne.symm h2)]; exact lu, hu⟩
 
 omit h in
-theorem PredAgree.append {k f x} {ρ ρ' : Scope U} (a : PredAgree M k f x ρ ρ') (ps : List _root_.String)
-    (as : List (Arg U)) (hps : ∀ p ∈ ps, p ∉ reserved) (h1 : f ∉ ps) (h2 : x ∉ ps) :
-    PredAgree M k f x (M.bindParams ps as ++ ρ) (M.bindParams ps as ++ ρ') := by
+theorem PredAgree.appendZip {k f x} {ρ ρ' : Scope U} (a : PredAgree M k f x ρ ρ') (ps : List _root_.String)
+    (l : List (Meaning U)) (hps : ∀ p ∈ ps, p ∉ reserved) (h1 : f ∉ ps) (h2 : x ∉ ps) :
+    PredAgree M k f x (ps.zip l ++ ρ) (ps.zip l ++ ρ') := by
   obtain ⟨hf, hx, ho, ha, hm, F, F', l1, l2, hk⟩ := a
-  have ne : ∀ z, z ∉ ps → ∀ (r : Scope U), (M.bindParams ps as ++ r).lookup z = r.lookup z := fun z hz r => by
-    rw [List.lookup_append]; unfold bindParams; rw [lookup_zip_none hz]; rfl
+  have ne : ∀ z, z ∉ ps → ∀ (r : Scope U), (ps.zip l ++ r).lookup z = r.lookup z := fun z hz r => by
+    rw [List.lookup_append, lookup_zip_none hz]; rfl
   have nr : ∀ z ∈ reserved, z ∉ ps := fun z hz hp => hps z hp hz
   refine ⟨hf, hx, fun z hz hs => ?_, by rw [ne _ (nr _ (reserved_of_core (by simp [coreOps])))]; exact ha,
     by rw [ne _ (nr _ (reserved_of_core (by simp [coreOps])))]; exact hm,
     F, F', by rw [ne _ h1]; exact l1, by rw [ne _ h1]; exact l2, fun hk' => ?_⟩
   · rw [List.lookup_append, List.lookup_append, ho z hz hs]
   · obtain ⟨hxf, u, lu, hu⟩ := hk hk'; exact ⟨hxf, u, by rw [ne _ h2]; exact lu, hu⟩
+
+omit h in
+theorem PredAgree.append {k f x} {ρ ρ' : Scope U} (a : PredAgree M k f x ρ ρ') (ps : List _root_.String)
+    (as : List (Arg U)) (hps : ∀ p ∈ ps, p ∉ reserved) (h1 : f ∉ ps) (h2 : x ∉ ps) :
+    PredAgree M k f x (M.bindParams ps as ++ ρ) (M.bindParams ps as ++ ρ') :=
+  a.appendZip ps _ hps h1 h2
 
 omit h in
 theorem den_pred_app {f x} {ρ ρ' : Scope U} (a : PredAgree M true f x ρ ρ') :
@@ -1105,11 +1111,6 @@ theorem den_pred_app {f x} {ρ ρ' : Scope U} (a : PredAgree M true f x ρ ρ') 
   have d2 : M.den ρ' (.name x) = fun _ => u := by rw [den, lu']
   rw [d1, d2]
   exact hu
-
-omit h in
-theorem bindParams_exp (ps : List _root_.String) (es : List (Exp U)) :
-    M.bindParams ps (es.map .exp) = ps.zip (es.map .exp) := by
-  simp only [bindParams, List.map_map]; rfl
 
 omit h in
 theorem den_pred_op {k f x} {ρ ρ' : Scope U} {o : _root_.String} {args : List Expr} (a : PredAgree M k f x ρ ρ')
@@ -1196,7 +1197,6 @@ theorem den_pred {O R : List _root_.String} {e : Expr} (ce : Core θ O R e) {k f
         | lambda hfq hxq hb =>
           obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hm
           have hq := (hk j _ hj rfl).2.2
-          rw [← bindParams_exp]
           exact den_pred (hlam _ hm qs b rfl) hb (a.append qs (es.map .exp) (fun q hq' => (hq q hq').1) hfq hxq)
   | .prime ce | .unchanged ce => exact den_pred_op1 a hp (fun h' => den_pred ce h' a) ce.not_lambda
   | .boxAct ca cv | .angleAct ca cv =>
@@ -1455,7 +1455,6 @@ theorem den_pred_set {O R : List _root_.String} {e : Expr} (cs : SetE θ O R e) 
         | lambda hfq hxq hb =>
           obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hm
           have hq := (hk j _ hj rfl).2.2
-          rw [← bindParams_exp]
           exact den_pred (hlam _ hm qs b rfl) hb (a.append qs (es.map .exp) (fun q hq' => (hq q hq').1) hfq hxq)
 end
 
@@ -1586,17 +1585,19 @@ theorem fits_cons {ks : List Bool} {a : Arg U} {as : List (Arg U)} (h0 : ks.head
 
 omit h in
 theorem bindParams_cons_exp (p : _root_.String) (ps : List _root_.String) (e : Exp U) (as : List (Arg U)) :
-    M.bindParams (p :: ps) (.exp e :: as) = (p, .exp e) :: M.bindParams ps as := rfl
+    M.bindParams (p :: ps) (.exp e :: as) = (p, .exp e) :: M.bindParams ps as := by
+  simp [bindParams, Nat.add_sub_add_right]
 
 omit h in
 theorem bindParams_cons_op (p : _root_.String) (ps : List _root_.String) (f : List (Exp U) → Exp U)
     (as : List (Arg U)) :
-    M.bindParams (p :: ps) (.op f :: as) = (p, .op fun bs => f (bs.map (Arg.toExp M))) :: M.bindParams ps as := rfl
+    M.bindParams (p :: ps) (.op f :: as) = (p, .op fun bs => f (bs.map (Arg.toExp M))) :: M.bindParams ps as := by
+  simp [bindParams, Nat.add_sub_add_right]
 
 omit h in
 theorem denArgs_cons_lambda (ρ' : Scope U) (qs : List _root_.String) (b : Expr) (args : List Expr) :
     M.denArgs ρ' (.lambda qs b :: args) =
-      .op (fun as => M.den (qs.zip (as.map .exp) ++ ρ') b) :: M.denArgs ρ' args := by
+      .op (fun as => M.den (M.bindParams qs (as.map .exp) ++ ρ') b) :: M.denArgs ρ' args := by
   simp [denArgs]
 
 omit h in
@@ -1716,7 +1717,7 @@ theorem EnvRep.zipCall {O' w n N} {O R O₀ R₀ : List _root_.String} {ρ ρ₀
           (by rw [opsIn_nil]; exact .of_core (cl _ (.head _) qs b rfl)) hr ih
         intro as hf
         obtain ⟨es, rfl⟩ := fits_nil hf
-        simp only [List.map_map, bindParams_exp]
+        simp only [List.map_map]
         rfl
       | name g =>
         obtain ⟨hgr, hgN, hgR, hgk, hgs, hgc⟩ := hok

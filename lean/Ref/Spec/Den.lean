@@ -57,9 +57,11 @@ def Arg.toExp : Arg U → Exp U
   | .exp e => e
   | .op _ => fun _ => M.default
 
-/-- An operator's parameters bound to its arguments. -/
+/-- An operator's parameters bound to its arguments; one without an
+argument, `default` (TLA⁺ has no meaning for an operator applied to
+fewer arguments than it takes: SANY rejects it). -/
 def bindParams (ps : List _root_.String) (as : List (Arg U)) : Scope U :=
-  ps.zip (as.map fun
+  ps.zip ((as ++ List.replicate (ps.length - as.length) (Arg.exp fun _ => M.default : Arg U)).map fun
     | .exp e => .exp e
     | .op f => .op fun bs => f (bs.map (Arg.toExp M)))
 
@@ -195,7 +197,7 @@ noncomputable def denArgs (ρ : Scope U) : List Expr → List (Arg U)
   | e :: es =>
     let d := den ρ e
     (match e with
-      | .lambda ps body => .op fun as => den (ps.zip (as.map .exp) ++ ρ) body
+      | .lambda ps body => .op fun as => den (M.bindParams ps (as.map .exp) ++ ρ) body
       | .name g => match ρ.lookup g with
         | some (.op f) => .op fun as => f (as.map .exp)
         | _ => .exp d

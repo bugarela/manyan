@@ -44,7 +44,7 @@ looked up alike, and a `LAMBDA`'s body means alike of any arguments. -/
 theorem denArgs_congr_lam {ρ ρ' : Scope U} : ∀ {args : List Expr}, (∀ a ∈ args, M.den ρ a = M.den ρ' a) →
     (∀ g, .name g ∈ args → ρ.lookup g = ρ'.lookup g) →
     (∀ ps b, .lambda ps b ∈ args → ∀ es : List (Exp U),
-      M.den (ps.zip (es.map .exp) ++ ρ) b = M.den (ps.zip (es.map .exp) ++ ρ') b) →
+      M.den (M.bindParams ps (es.map .exp) ++ ρ) b = M.den (M.bindParams ps (es.map .exp) ++ ρ') b) →
     M.denArgs ρ args = M.denArgs ρ' args
   | [], _, _, _ => by rw [denArgs, denArgs]
   | a :: args, hd, hl, hb => by
@@ -74,7 +74,7 @@ theorem den_op_congr' {ρ ρ' : Scope U} {o : _root_.String} {args : List Expr} 
 theorem den_op_congr_lam {ρ ρ' : Scope U} {o : _root_.String} {args : List Expr} (ho : ρ.lookup o = ρ'.lookup o)
     (hl : ∀ g, .name g ∈ args → ρ.lookup g = ρ'.lookup g) (hd : ∀ e ∈ args, M.den ρ e = M.den ρ' e)
     (hb : ∀ ps b, .lambda ps b ∈ args → ∀ es : List (Exp U),
-      M.den (ps.zip (es.map .exp) ++ ρ) b = M.den (ps.zip (es.map .exp) ++ ρ') b) :
+      M.den (M.bindParams ps (es.map .exp) ++ ρ) b = M.den (M.bindParams ps (es.map .exp) ++ ρ') b) :
     M.den ρ (.op o args) = M.den ρ' (.op o args) := by
   rw [den, den, ho, denArgs_congr_lam hd hl hb, denList_eq, denList_eq, List.map_congr_left hd]
 
