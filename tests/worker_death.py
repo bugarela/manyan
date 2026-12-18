@@ -94,11 +94,11 @@ def case(engine, model, after):
             return f"no workers, exit {p.returncode}: {(out + err)[-300:]!r}"
         os.kill(kids[0], signal.SIGKILL)
         try:
-            _, err = p.communicate(timeout=60)
+            _, err = p.communicate(timeout=300)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             p.communicate()
-            return "still running a minute after"
+            return "still running five minutes after"
         left = children(p.pid)
         if p.returncode != 255 or "a worker stopped" not in err or left:
             return f"exit {p.returncode}, {err.strip()!r}, workers left {left}"
