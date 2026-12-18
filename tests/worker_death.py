@@ -17,7 +17,8 @@ back ends the check at once, not once the workers are through the level.
 A joined worker whose coordinator is killed says so and exits 255; one
 told the check ended exits 0. A peer that is no worker (another byte
 order) is dropped, and a coordinator out of files to take workers with
-warns and waits instead of spinning.
+warns and waits instead of spinning. A check ended by SIGTERM as -jit
+builds leaves nothing it started: no worker, compiler or file.
 """
 import os
 import re
@@ -235,6 +236,45 @@ def cpu(pid):
     return sum(float(m) * 60 + float(s) for m, s in (t.split(":")[-2:] for t in out))
 
 
+def interrupted(engine):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "D.tla").write_text(CASES["busy"][0])
+        (Path(tmp) / "D.cfg").write_text("INIT Init\nNEXT Next\n")
+        jit = Path(tmp) / "jit"
+        jit.mkdir()
+        cc = Path(tmp) / "cc.sh"   # a compiler that takes its time
+        cc.write_text(f"#!/bin/sh\necho $$ > {tmp}/cc.pid\nsleep 60\nexec cc \"$@\"\n")
+        cc.chmod(0o755)
+        env = dict(os.environ, TMPDIR=str(jit), MANYAN_JIT_CC=str(cc), MANYAN_JIT_AFTER="0")
+        search = subprocess.Popen(engine + ["-workers", "2", "-jit", "-deadlock", "D"], cwd=tmp, env=env, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(100):
+            if (Path(tmp) / "cc.pid").exists() and children(search.pid):
+                break
+            time.sleep(0.1)
+        else:
+            ended(search)
+            return "no build of -jit with workers began"
+        compiler = int((Path(tmp) / "cc.pid").read_text())
+        search.send_signal(signal.SIGTERM)
+        search.wait()
+        time.sleep(5)
+        left = []
+        for what, alive in (("a worker", lambda: os.killpg(search.pid, 0)), ("the compiler", lambda: os.kill(compiler, 0))):
+            try:
+                alive()
+                left.append(what)
+            except OSError:
+                pass
+        left += [f.name for f in jit.iterdir()]
+        for kill in (lambda: os.killpg(search.pid, signal.SIGKILL), lambda: os.kill(compiler, signal.SIGKILL)):
+            try:
+                kill()
+            except OSError:
+                pass
+        return f"left after SIGTERM: {left}" if left else None
+
+
 def error(engine):
     model = """---- MODULE D ----
 EXTENDS Naturals
@@ -269,6 +309,7 @@ def main():
     cases["coordinator gone"] = lambda: gone(engine)
     cases["stranger"] = lambda: stranger(engine)
     cases["no files"] = lambda: unfiled(engine)
+    cases["interrupted"] = lambda: interrupted(engine)
     passed = 0
     for name, run in cases.items():
         failed = run()

@@ -9,7 +9,8 @@ side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
 (-coordinator, two joining for each run), and what it counted (-coverage). The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
-A checkpoint whose counts are damaged is refused, and a check whose
+A checkpoint whose counts are damaged is refused, as -simulate's -recover
+is, and a check whose
 -metadir disk fills ends with a message and leaves no files.
 """
 import contextlib
@@ -154,6 +155,16 @@ def damaged(engine, tmp):
     return refused == 3
 
 
+def simulated(engine, tmp):
+    """-simulate has no checkpoint to go on from: -recover is refused."""
+    run = killed(engine + EVERY + ["R"], tmp, 40)
+    try:   # one that takes it simulates without end
+        p = subprocess.run(engine + ["-simulate", "-depth", "5", "-recover", run, "R"], cwd=tmp, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return False
+    return p.returncode == 255 and "-simulate takes no -recover" in p.stderr
+
+
 def disk_full(engine, tmp):
     """-metadir on a disk too small for the search (Linux's /run/lock, of a
     few MB): a message and the error's status, its files gone. None where
@@ -211,10 +222,10 @@ def main():
             if not same:
                 print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]}" if run else f"no checkpoint {last}"))
     total = len(cases)
-    for name, test in (("damaged", damaged), ("disk full", disk_full)):
+    for name, test in (("damaged", damaged), ("simulated", simulated), ("disk full", disk_full)):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL.replace("x < 60 /\\ y < 60 /\\ w < 60", "x < 600 /\\ y < 600 /\\ w < 600") if name == "disk full" else MODEL)
-            (Path(tmp) / "R.cfg").write_text(CONFIGS["invariant" if name == "damaged" else "deadlock"])
+            (Path(tmp) / "R.cfg").write_text(CONFIGS["deadlock" if name == "disk full" else "invariant"])
             ok = test(engine, tmp)
         if ok is None:
             print(f"recover: {name} left out: no small disk to fill")

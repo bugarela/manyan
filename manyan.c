@@ -17616,27 +17616,38 @@ static char *checkpoint_path, *checkpoint_tmp;
 /* A page of a run's file that the disk has no room for is a bus error: the
    check ends as one out of memory, its files gone but the last checkpoint,
    by calls safe in a handler. A worker leaves them to the search. */
+static int run_files_gone(void) {   /* whether the last checkpoint is kept */
+    int kept = 0;
+    for (int i = 0; i < nrun_files; i++)
+        if (checkpoint_path && !strcmp(run_files[i], checkpoint_path) && !access(run_files[i], F_OK)) kept = 1;
+        else unlink(run_files[i]);
+    if (!kept && run_path) rmdir(run_path);
+    return kept;
+}
 static void run_disk_full(int sig) {
     (void)sig;
     static const char full[] = "manyan: no room on the disk for the run's files (-metadir)\n";
     if (write(2, full, sizeof full - 1)) {}
     if (forked) _exit(1);
-    int kept = 0;
-    for (int i = 0; i < nrun_files; i++)
-        if (checkpoint_path && !strcmp(run_files[i], checkpoint_path) && !access(run_files[i], F_OK)) kept = 1;
-        else unlink(run_files[i]);
-    if (kept) {
+    if (run_files_gone()) {
         static const char go[] = "manyan: -recover goes on from the last checkpoint in ";
         if (write(2, go, sizeof go - 1) && write(2, run_path, strlen(run_path)) && write(2, "\n", 1)) {}
-    } else rmdir(run_path);
+    }
     _exit(MANYAN_ERROR);
 }
+
+#if FORKS
+static void catch_ends(void);
+#endif
 
 /* The path of a file of the run, removed with it. */
 static char *run_file(const char *name) {
     const char *dir = run_dir();
 #ifdef SIGBUS
     signal(SIGBUS, run_disk_full);
+#endif
+#if FORKS
+    catch_ends();
 #endif
     char *path = xmalloc(strlen(dir) + strlen(name) + 2);
     sprintf(path, "%s/%s", dir, name);
@@ -22596,7 +22607,9 @@ static void jit_compile(void) {
         if (written) {
             const char *cc = getenv("MANYAN_JIT_CC");
             pid_t pid = fork();
+            if (pid > 0) setpgid(pid, pid), catch_ends();   /* its own group, which jit_abandon stops whole */
             if (pid == 0) {
+                setpgid(0, 0);
                 execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O1", "-fPIC", "-shared", "-w", "-o", lib, src, (char *)NULL);
                 _exit(127);
             }
@@ -22626,7 +22639,7 @@ static void jit_abandon(void) {
     JitBuild *p = jit_pending;
     jit_pending = NULL;
     if (!p || p->owner != getpid()) return;   /* a worker's copy */
-    kill(p->pid, SIGKILL);
+    if (kill(-p->pid, SIGTERM)) kill(p->pid, SIGTERM);   /* cc's own, which remove their files */
     waitpid(p->pid, NULL, 0);
     jit_files_gone(p->dir, p->src, p->lib);
     jit_units_free(p->units, p->nunits), xfree(p);
@@ -27127,7 +27140,10 @@ static int last_seen(int s);
 static int live_expanded = -1;   /* see search_counter */
 static int64_t *level_counts;    /* with workers, shared: the counts as the level began, which a worker reads */
 static int64_t search_counter(const char *key) {
-    if (!strcmp(key, "duration")) return time(NULL) - started;
+    if (!strcmp(key, "duration")) {
+        if (in_worker && dist_remote) worker_cannot();   /* the coordinator's clock: it reads it */
+        return time(NULL) - started;
+    }
     int which = !strcmp(key, "distinct") ? 1 : !strcmp(key, "queue") ? 2 : !strcmp(key, "diameter") ? 3
               : !strcmp(key, "generated") ? 4 : 0;
     if (!which || simulating) return -1;
@@ -27894,7 +27910,38 @@ static _Noreturn void worker_main(int id) {
 
 static int forked_jit;   /* jit_loads when they were forked: they run the code loaded before */
 
+#if FORKS
+/* SIGINT, SIGTERM or SIGHUP ends the check as it would, but first stops
+   what would outlive it: the workers, a build of -jit, the run's files
+   but the last checkpoint. Taken only from the default: a program that
+   loads Manyan keeps its own. */
+static void ended_by(int sig) {
+    if (!forked) {
+        for (int i = 0; i < nforked; i++) kill(worker_pids[i], SIGKILL);
+        JitBuild *p = jit_pending;
+        if (p && p->owner == getpid()) {
+            if (kill(-p->pid, SIGTERM)) kill(p->pid, SIGTERM);
+            waitpid(p->pid, NULL, 0);
+            unlink(p->src), unlink(p->lib), rmdir(p->dir);
+        }
+        run_files_gone();
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static void catch_ends(void) {
+    int sigs[] = {SIGINT, SIGTERM, SIGHUP};
+    for (int i = 0; i < 3; i++) {
+        struct sigaction was;
+        if (!sigaction(sigs[i], NULL, &was) && was.sa_handler == SIG_DFL) signal(sigs[i], ended_by);
+    }
+}
+#endif
+
 static void start_workers(int n) {
+#if FORKS
+    catch_ends();
+#endif
     fflush(stdout);
     to_worker = xmalloc(sizeof *to_worker * (size_t)nworkers);
     from_worker = xmalloc(sizeof *from_worker * (size_t)nworkers);
@@ -44187,6 +44234,11 @@ static int check_model(const ManyanOptions *o) {
         fprintf(stderr, "manyan: -dfid takes no -dump, -checkpoint or -recover\n");
         return MANYAN_ERROR;
     }
+    if (o->simulate && o->recover) {
+        fprintf(stderr, "manyan: -simulate takes no -recover: a simulation has no checkpoint\n");
+        return MANYAN_ERROR;
+    }
+    if (o->simulate && o->checkpoint) fprintf(stderr, "manyan: warning: -simulate writes no checkpoint\n");
     terse = o->terse;
     /* TLC writes a trace spec, and checks its postcondition writing the behavior */
     const char *file = last_slash(o->spec) ? last_slash(o->spec) + 1 : o->spec;
