@@ -17420,6 +17420,7 @@ static FpSlot *fp_table;
 static int fp_size;
 static int fp_cap;            /* the slots the table may grow to, then its states go to the file; 0 for no end */
 static int fp_spilled;        /* the states in the runs; the table has the later ones */
+static int intern_frozen;     /* workers are at a level: the tables keep their size */
 static uint64_t *fp_recent;   /* with runs, the table's states' fingerprints, from the first not in them: no record is read */
 static FpRun fp_runs[FP_RUNS];   /* mapped, the oldest and longest first */
 static int nfp_runs;
@@ -17704,7 +17705,7 @@ static void fp_spill(void) {
 static int fp_full(void) { return fp_cap && (nstates - fp_spilled + 1) * 2 >= fp_cap; }
 
 static void fp_insert(int idx) {
-    if (nworkers == 1 && fp_full()) fp_spill();
+    if ((nworkers == 1 || !intern_frozen) && fp_full()) fp_spill();   /* not while workers read the table at a level */
     if ((nstates - fp_spilled + 1) * 2 >= fp_size) {
         if (fp_size >= 1 << 30) { fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
         int size = fp_size ? fp_size * 2 : 1 << 16;
@@ -18109,7 +18110,6 @@ static size_t nislots, capids;
 static uint64_t *ioff;               /* each value's offset in vals */
 static atomic_size_t own_interned, *interned = &own_interned;   /* the ids given; with workers, shared */
 static char *intern_region;          /* with workers: shared memory the tables are taken from, in turn */
-static int intern_frozen;            /* workers are at a level: the table keeps its size */
 static size_t intern_region_used, intern_region_size;
 
 static const char *interned_at(const char **p, uint32_t *id) {
