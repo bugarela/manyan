@@ -63,6 +63,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("deadlock", EVERY + ["-metadir", "meta"], 40, ["-metadir", "meta", "-workers", "4"]),
     ("given", EVERY + ["-workers", "4"], 2, ["-metadir", "meta"]),   # one process recovers the workers' store
     ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
+    ("invariant", EVERY + ["-gzip"], "gzip", []),   # or one gzip stops compressing
     ("counted", EVERY, 40, []),
     ("deadlock", EVERY + ["-coverage", "1"], 40, ["-coverage", "1"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
@@ -121,6 +122,23 @@ def unwritten(command, directory):
     return kept.group(1) if p.returncode == 255 and kept else None
 
 
+def gzip_stopped(command, directory):
+    """The run directory a check leaves as gzip stops reading the 30th
+    checkpoint: the last one written."""
+    bin = Path(directory) / "bin"
+    bin.mkdir()
+    (bin / "gzip").write_text(f"""#!/bin/sh
+n=$(cat {bin}/count 2>/dev/null || echo 0); echo $((n + 1)) > {bin}/count
+if [ "$1" = -c ] && [ "$n" -ge 30 ]; then head -c 100 > /dev/null; exit 1; fi
+PATH={shlex.quote(os.environ["PATH"])} exec gzip "$@"
+""")
+    (bin / "gzip").chmod(0o755)
+    env = dict(os.environ, PATH=f"{bin}:{os.environ['PATH']}")
+    p = subprocess.run(command, cwd=directory, capture_output=True, text=True, env=env)
+    kept = re.search(r"-recover (\S+) goes on from the last checkpoint", p.stderr)
+    return kept.group(1) if p.returncode == 255 and "cannot write" in p.stderr and kept else None
+
+
 def forks(engine):
     """Whether the engine takes workers on other machines: a build that
     cannot fork (native Windows) refuses -coordinator."""
@@ -144,9 +162,9 @@ def main():
     cases = CASES if forks(engine) else [c for c in CASES if "-coordinator" not in c[1]]
     if len(cases) < len(CASES):
         print(f"recover: {len(CASES) - len(cases)} cases with -coordinator left out: this build cannot fork")
-    if not hasattr(signal, "SIGXFSZ"):   # Windows limits no file's size
-        cases = [c for c in cases if c[2] is not None]
-        print("recover: the case of a checkpoint not written left out: no file size limit here")
+    if not hasattr(signal, "SIGXFSZ"):   # Windows limits no file's size, nor runs a shell's gzip
+        cases = [c for c in cases if isinstance(c[2], int)]
+        print("recover: the cases of a checkpoint not written left out: no file size limit or shell here")
     passed = 0
     for config, checkpointing, last, recovering in cases:
         with tempfile.TemporaryDirectory() as tmp:
@@ -159,7 +177,7 @@ def main():
             extra = [] if config == "invariant" else ["-deadlock"]
             want = [l for l in check(extra + recovering).splitlines() if not l.startswith("Finished computing initial")]
             command = engine + extra + checkpointing + ["R"]
-            run = killed(command, tmp, last) if last else unwritten(command, tmp)
+            run = killed(command, tmp, last) if isinstance(last, int) else gzip_stopped(command, tmp) if last else unwritten(command, tmp)
             got = check(extra + recovering + ["-recover", run]).splitlines() if run else []
             same = got[1:3] and got[1].startswith("Starting recovery") and got[2].startswith("Recovery completed") and got[:1] + got[3:] == want
             passed += bool(same)

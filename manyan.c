@@ -28891,6 +28891,9 @@ static void checkpoint_write(int next) {
     size_t high = nworkers > 1 ? atomic_load(&control->encoded) - store.cap : 0, vhigh = nworkers > 1 ? atomic_load(&control->vencoded) - vals.cap : 0;
     Checkpoint h = {"manyan " MANYAN_VERSION, nvars, nstates, next, nlevels, nstrs, max_depth, live_clean, live_watched, generated, initials,
                     rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
+#ifdef SIGPIPE
+    void (*pipe_was)(int) = signal(SIGPIPE, SIG_IGN);   /* a gzip that stopped fails a write, as a full disk */
+#endif
     FILE *f = checkpoint_open(tmp, 1, checkpoint_gzip);
     int ok = f != NULL;
     if (ok) {
@@ -28931,6 +28934,9 @@ static void checkpoint_write(int next) {
         }
         ok &= (checkpoint_gzip ? pclose(f) : fclose(f)) == 0;
     }
+#ifdef SIGPIPE
+    signal(SIGPIPE, pipe_was);
+#endif
     if (!ok || rename(tmp, path)) { fprintf(stderr, "manyan: cannot write %s\n", path); stop(MANYAN_ERROR); }
     time_t now = time(NULL);
     char at[32];
