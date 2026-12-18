@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-18 0.30.0:
 
 - `ref`, the reference semantics in `lean/`, is now `manyan-sem`: the
   binary (`lean/.lake/build/bin/manyan-sem`), the release archives
