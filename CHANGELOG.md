@@ -5,6 +5,34 @@ Unreleased:
   (`manyan-sem-X.Y.Z-OS.tar.gz`) and the make targets (`test-sem`,
   `proofs-sem`, `mutants-sem`, `fuzz-sem`). `tests/fuzz.py` takes `sem`
   and `--sem`. Breaking.
+- Fixes found by running [Specular](https://github.com/specular-org/Specular)
+  on Manyan, with Manyan as its model checker (`docs/specular-guidance.md`):
+  - A worker that dies (killed, out of memory) ends the check with
+    "a worker stopped" and exit 255, where the search waited for it
+    forever, or ended by SIGPIPE with no message.
+  - An evaluation error the search finds while workers are at a level
+    ends the check at once, not after the workers' part.
+  - Workers expand a level in parts of at least one state: after a level
+    of many successors to a state, the next was woken on forever.
+  - A worker that joins (`-join`) after the others left is given states.
+    A step that runs a program or reads or writes a file is the
+    coordinator's to expand, on its machine.
+  - A state `PickSuccessor` marks explored is seen, whichever process
+    finds a step to it.
+  - `TLCGet("config").worker` is the `-workers` asked, as TLC's, also in
+    a joined worker and where Manyan uses fewer processes.
+  - Checkpoints keep `TLCSet`'s registers, the `_POSSIBLE` counts, the
+    states expanded and `-coverage`'s counts. One process recovers a
+    workers' store whole. A check that fails after a checkpoint, as one
+    that cannot write the next (a full disk, a `gzip` that stopped),
+    keeps it and says `-recover` goes on from it.
+  - `-fpmem` is kept with workers on levels they do not expand.
+  - `-jit`: a compiled `CHOOSE` or filter over a tuple of names leaves
+    out what does not fit, as interpreted. The compiler it runs holds no
+    worker's pipe, so a check no longer waits for it to end.
+- `-dumpTrace` and its format in any case, as TLC reads them.
+- `make test-jit` checks `tests/spec` with `-jit` loaded at once, and
+  `make test-worker-death` how a check with workers ends.
 
 2026-12-17 0.29.3:
 

@@ -59,6 +59,10 @@ jobs:
             python3 tests/spec_runner.py "arch -$arch $PWD/$arch/manyan -workers 4" --strict --verbose
           done
       - run: |
+          python3 tests/recover_runner.py arm64/manyan
+          python3 tests/worker_death.py arm64/manyan
+          MANYAN_JIT_AFTER=0 python3 tests/spec_runner.py "$PWD/arm64/manyan -jit" --strict --verbose
+      - run: |
           for arch in arm64 x86_64; do
             dir=manyan-${{ needs.version.outputs.version }}-macos-$arch
             mkdir $dir && cp $arch/manyan README.md CHANGELOG.md LICENSE $dir
@@ -96,6 +100,8 @@ jobs:
       - run: |
           python3 tests/spec_runner.py ./manyan --strict --verbose
           python3 tests/spec_runner.py "./manyan -workers 4" --strict --verbose
+          python3 tests/recover_runner.py ./manyan
+          python3 tests/worker_death.py ./manyan
       - run: |
           dir=manyan-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}
           mkdir $dir && cp manyan README.md CHANGELOG.md LICENSE $dir
