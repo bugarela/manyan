@@ -1,0 +1,4 @@
+states 10
+init 1
+depth 5
+invariant Inv 5

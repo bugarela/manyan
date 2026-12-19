@@ -358,15 +358,20 @@ structure InstOkP (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : M
   params : i.params ≠ []
   named : (instPre i).isEmpty = false
   flat : M.FlatOf mods n i N n'
-  arity : ∀ v ∈ (n'.vars ++ n'.consts), (n'.arities.lookup v).getD 0 = 0
-  noLambda : ∀ v ∈ (n'.vars ++ n'.consts), ∀ qs b, instEs i v ≠ .lambda qs b
   noEnabled : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v
   declNodup : (n'.vars ++ n'.consts).Nodup
   defsNodup : (n'.defs.map (·.1)).Nodup
   disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
   apart : ∀ c ∈ (n'.vars ++ n'.consts), ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x
-  substs : ∀ c ∈ n'.vars ++ n'.consts, ∀ z, Mentions z (instEs i c) → z ∉ substNames i n'
-  values : ∀ c ∈ declared mods n N, declaredOp mods n N c = false
+  substs : ∀ c ∈ n'.vars ++ n'.consts, ∀ z, Mentions z (instSub i n' c).2 → z ∉ (instSub i n' c).1 →
+    z ∉ substNames i n'
+  /-- What the flattening defines for `c`, under the parameters bound to
+  any `A`, means what `c` does there (`Ref/Spec/OpConst.lean`). -/
+  values : ∀ A : List (Arg U), A.length = i.params.length → ∀ c ∈ n'.vars ++ n'.consts,
+    M.plainMeaning (M.bindParams i.params A ++ ρ) (instSub i n' c).1 (instSub i n' c).2 =
+      M.substMeaning (declaredOp mods n N c) (M.bindParams i.params A ++ ρ) (instEs i c)
+  subKinds : ∀ c ∈ n'.vars ++ n'.consts, instK n' c = (instSub i n' c).1.length
+  subApart : ∀ c ∈ n'.vars ++ n'.consts, ∀ x ∈ (instSub i n' c).1, x ∉ i.params ∧ x ≠ instInner i n' c
   freshNodup : (instFresh i).Nodup
   freshApart : (∀ c ∈ n'.vars ++ n'.consts, instInner i n' c ∉ instFresh i) ∧
     (∀ q ∈ n'.defs, instPre i ++ q.1 ∉ instFresh i) ∧ ∀ y ∈ ["@", "$self", "$any", "SelectSeq"], y ∉ instFresh i
@@ -399,7 +404,7 @@ theorem InstOkP.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN 
     List.filter_eq_self.2 fun c _ => by simp [instKept_named h.named c]
   unfold substNames at hy
   rw [hfilt] at hy
-  rw [instanceDefs_params h.params h.arity h.noLambda h.noEnabled, hfilt]
+  rw [instanceDefs_params h.params h.noEnabled, hfilt]
   by_cases hx : ∃ x ∈ (hideLocals fN).defs.map (·.1), y = instPre i ++ x
   · obtain ⟨x, hx, rfl⟩ := hx
     have hin : (((hideLocals fN).vars ++ (hideLocals fN).consts).map (instInner i (hideLocals fN))).Nodup := by
@@ -407,17 +412,13 @@ theorem InstOkP.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN 
       refine h.declNodup.imp_of_mem fun {a b} ha hb hab e => hab ?_
       rw [instInner_subst ha (instKept_named h.named a), instInner_subst hb (instKept_named h.named b)] at e
       exact (String.append_right_inj _).mp e
-    have hk0 : ∀ c ∈ (hideLocals fN).vars ++ (hideLocals fN).consts, instK (hideLocals fN) c = 0 := fun c hc => by
-      unfold instK
-      rw [List.find?_eq_none.2 fun q hq e => h.disjoint c hc (by
-        simp only [beq_iff_eq] at e; exact e ▸ List.mem_map_of_mem hq)]
-      simpa using h.arity c hc
     have hstep := instance_step_params (M := M) (ρ := ρ) (opd := declaredOp mods n N) (g := (instPre i ++ ·))
       (imgc := instInner i (hideLocals fN)) (es := instEs i) (k := instK (hideLocals fN))
+      (sp := fun c => (instSub i (hideLocals fN) c).1) (sb := fun c => (instSub i (hideLocals fN) c).2)
       h.params (by simp [instFresh]) h.freshNodup hin h.defsNodup h.disjoint
       (fun a _ b _ e => (String.append_right_inj _).mp e) h.apart
-      (fun c hc => h.values c ((hdecl c).2 hc)) hk0 h.kinds
-      (fun c hc z hz => by have := h.substs c hc z hz; unfold substNames at this; rwa [hfilt] at this)
+      h.values h.subKinds (fun c hc x hx => (h.subApart c hc x hx).1) (fun c hc hx => (h.subApart c hc _ hx).2 rfl) h.kinds
+      (fun c hc z hz hzs => by have := h.substs c hc z hz hzs; unfold substNames at this; rwa [hfilt] at this)
       h.freshApart.1 h.freshApart.2.1 h.later h.free
       (by rw [extAll_instR h.defsNodup h.disjoint]; exact h.special) h.freshApart.2.2
       (by rw [extAll_instR h.defsNodup h.disjoint]; exact h.defs) x hx
@@ -449,7 +450,7 @@ theorem InstOkP.names {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN
     ∀ p ∈ M.instEntries mods n i N D, p.1 ∈ (instanceDefs i (hideLocals fN)).map (·.1) := by
   intro p hp
   obtain ⟨x, hx', -, e⟩ := instEntries_names_at (h.flat fN hfN rfl) p hp
-  rw [e, instanceDefs_params h.params h.arity h.noLambda h.noEnabled, List.map_append, List.mem_append]
+  rw [e, instanceDefs_params h.params h.noEnabled, List.map_append, List.mem_append]
   refine .inr (List.mem_map.2 ?_)
   obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx'
   exact ⟨_, List.mem_map.2 ⟨q, hq, rfl⟩, rfl⟩

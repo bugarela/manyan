@@ -1189,16 +1189,17 @@ What the proofs rest on but do not cover, each checked another way:
   `I!D(#I0, .., q)`, each name of `N` applied to `#I0, ..` first
   (`curryRen`, `den_curry`, `Ref/Spec/Curry.lean`), and `I!D(a, b)`
   means `D(b)` in `N` with `p` bound to `a` (`instance_step_params`,
-  `InstOkP`, `Ref/Spec/InstParams.lean`). An instance of a module that
+  `InstOkP`, `Ref/Spec/InstParams.lean`); an operator constant it
+  substitutes by a `LAMBDA` or a definition's name is defined as
+  without parameters, `p` first (`subOkP?`, `tests/ref/OpParams`). An instance of a module that
   itself instantiates is proved as that module is, for every value of
   its constants: where `nestOk?` holds of it, what it exports means
   what its flattening defines (`nestOk?_sound`, `FlatAt`,
   `Ref/Spec/InstanceFlat.lean`), and the names its flattening adds,
   its own instances' substitutions, are named apart from what the
   outer module mentions (`hiddenOf`, `instNames`). Flattening other
-  instances (with parameters, of a module with a constant that takes
-  arguments; of a module with `LOCAL` definitions; an operator constant
-  substituted otherwise,
+  instances (of a module with `LOCAL` definitions; an operator constant
+  substituted otherwise, as by an instance's parameter,
   `ENABLED` where a variable is substituted), a module that extends one
   with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:
