@@ -9,8 +9,9 @@ ValueSemanticsTheorems. Its AssertError assumptions hold where TLC gives
 up with the message they name; DECIDED are those where Manyan with
 -strict gives the value instead, the one TLAPS proves, as Specifying
 Systems 16.1 binds a tuple of names (tests/spec/values/tuple_bound_function.tla,
-tuple_binders_left_out.tla) and Seq({}) is {<<>>} (book_values.tla): each is
-checked to hold. OTHERWISE are those
+tuple_binders_left_out.tla), Seq({}) is {<<>>} (book_values.tla) and a
+finite set is not Nat or STRING (book_infinite_set.tla): each is checked
+to hold. OTHERWISE are those
 where it gives up too, with another of TLC's errors: a CHOOSE of no
 witness, where TLC's is the set's arity.
 """
@@ -50,7 +51,8 @@ DECIDED = {
     "PredTupleNonSequenceFcnSparse",
     "CardSeqEmpty", "CardSeqEmptyFcnSet", "CardSeqEmptyProduct", "CardSeqEmptyRcdSet",
     "CardSubsetSeqEmpty", "SeqCapEmptyOneEq", "SeqEmptyEq", "SeqEmptyExists",
-    "SeqEmptySubsetEnum", "SeqEmptySubsetSelf", "UnionSeqEmpty"}
+    "SeqEmptySubsetEnum", "SeqEmptySubsetSelf", "UnionSeqEmpty",
+    "NatNeqSingleton", "EmptyNeqNat", "StringNeqEmpty"}
 OTHERWISE = {"ChooseTupleNoWitnessEq"}
 
 
