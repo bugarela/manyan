@@ -159,7 +159,7 @@ MUTANTS = [
     ("BagCardinality counting a copy more of each element", 'Ref/Check.lean',
      'BagCardinality(B) == Cardinality(UNION {{<<e, i>> : i \\\\in 1..B[e]}', 'BagCardinality(B) == Cardinality(UNION {{<<e, i>> : i \\\\in 0..B[e]}'),
     ("a module's part D!p not defined", 'Ref/Check.lean',
-     '{ m with defs := m.defs ++ parts.foldl', '{ m with defs := m.defs ++ [].foldl'),
+     'else (parts.filter (·.1 == d)).map (·.2)', 'else []'),
     ("an instance in a LET not the module's", 'Ref/Parse.lean',
      '{ m with instances := m.instances ++ (← get).lifted.toList.map ({ · with after := m.defs.length }) }', 'm'),
     ("a module inside another without what the other has before it", 'Ref/Parse.lean',
