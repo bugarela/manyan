@@ -247,7 +247,8 @@ structure InstOk (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Mo
   disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
   apart : ∀ c ∈ (n'.vars ++ n'.consts), ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x
   kept : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → c ∉ substNames i n' ∧
-    (ρ.lookup c = some (M.substMeaning (declaredOp mods n N c) ρ (instEs i c)) ∨ ρ.lookup c = none)
+    (ρ.lookup c = some (M.substMeaning (declaredArity mods n N c) ρ (instEs i c)) ∨ ρ.lookup c = none)
+  keptArity : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → declaredArity mods n N c = 0
   unapplied : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → ρ.lookup c = none → c ≠ "SelectSeq" ∧
     (∀ q ∈ instanceDefs i n', ¬ Applies c q.2.2) ∧ ∀ c' ∈ (n'.vars ++ n'.consts), ¬ Applies c (instEs i c')
   unappliedSub : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → ρ.lookup c = none →
@@ -256,7 +257,7 @@ structure InstOk (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Mo
     z ∉ (instSub i n' c).1 → z ∉ substNames i n'
   -- what the flattening defines for `c` means what `c` does in `N` (`Ref/Spec/OpConst.lean`)
   values : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·),
-    M.plainMeaning ρ (instSub i n' c).1 (instSub i n' c).2 = M.substMeaning (declaredOp mods n N c) ρ (instEs i c)
+    M.plainMeaning ρ (instSub i n' c).1 (instSub i n' c).2 = M.substMeaning (declaredArity mods n N c) ρ (instEs i c)
   noRec : ∀ q ∈ n'.defs, ¬ Mentions q.1 q.2.2
   later : Later n'.defs
   free : ∀ pre q post, n'.defs = pre ++ q :: post → ∀ y, Mentions y q.2.2 →
@@ -308,9 +309,10 @@ theorem InstOk.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN :
   have h0 := inst_base (ρ := ρ') (n' := hideLocals fN) h.params hf h.noEnabled h.declNodup h.defsNodup h.disjoint h.apart
     (fun c hc hk => ⟨(h.kept c hc hk).1, by
       by_cases hcK : K c
-      · rw [hin c hcK, hname c hk]
-        unfold substMeaning argMeaning
-        split <;> simp only [denArgs, hin c hcK, den]
+      · rw [hin c hcK, hname c hk, h.keptArity c hc hk]
+        unfold substMeaning
+        rw [if_pos rfl]
+        simp only [den, hin c hcK]
       · rw [hout c hcK, ← substMeaning_congr (harg c hc)]
         exact (h.kept c hc hk).2.resolve_right fun e => hcK ⟨hc, hk, e⟩⟩)
     h.substs
@@ -327,8 +329,8 @@ theorem InstOk.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN :
       · exact .inr h3)
     h.special h.binders y hy (fun h => hy' (List.mem_append_right _ h))
   have hE : M.instEntries mods n i N ρ' = M.instEntries mods n i N ρ := by
-    have hσ : ((declared mods n N).map fun c => (c, M.substMeaning (declaredOp mods n N c) ρ' ((i.substs.lookup c).getD (.name c)))) =
-        (declared mods n N).map fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c))) :=
+    have hσ : ((declared mods n N).map fun c => (c, M.substMeaning (declaredArity mods n N c) ρ' ((i.substs.lookup c).getD (.name c)))) =
+        (declared mods n N).map fun c => (c, M.substMeaning (declaredArity mods n N c) ρ ((i.substs.lookup c).getD (.name c))) :=
       List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (harg c ((hdecl c).1 hc))).symm
     unfold instEntries withParams
     simp only [h.params, List.isEmpty_nil, ite_true, hσ]
@@ -369,7 +371,7 @@ structure InstOkP (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : M
   any `A`, means what `c` does there (`Ref/Spec/OpConst.lean`). -/
   values : ∀ A : List (Arg U), A.length = i.params.length → ∀ c ∈ n'.vars ++ n'.consts,
     M.plainMeaning (M.bindParams i.params A ++ ρ) (instSub i n' c).1 (instSub i n' c).2 =
-      M.substMeaning (declaredOp mods n N c) (M.bindParams i.params A ++ ρ) (instEs i c)
+      M.substMeaning (declaredArity mods n N c) (M.bindParams i.params A ++ ρ) (instEs i c)
   subKinds : ∀ c ∈ n'.vars ++ n'.consts, instK n' c = (instSub i n' c).1.length
   subApart : ∀ c ∈ n'.vars ++ n'.consts, ∀ x ∈ (instSub i n' c).1, x ∉ i.params ∧ x ≠ instInner i n' c
   freshNodup : (instFresh i).Nodup
@@ -412,7 +414,7 @@ theorem InstOkP.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN 
       refine h.declNodup.imp_of_mem fun {a b} ha hb hab e => hab ?_
       rw [instInner_subst ha (instKept_named h.named a), instInner_subst hb (instKept_named h.named b)] at e
       exact (String.append_right_inj _).mp e
-    have hstep := instance_step_params (M := M) (ρ := ρ) (opd := declaredOp mods n N) (g := (instPre i ++ ·))
+    have hstep := instance_step_params (M := M) (ρ := ρ) (opd := declaredArity mods n N) (g := (instPre i ++ ·))
       (imgc := instInner i (hideLocals fN)) (es := instEs i) (k := instK (hideLocals fN))
       (sp := fun c => (instSub i (hideLocals fN) c).1) (sb := fun c => (instSub i (hideLocals fN) c).2)
       h.params (by simp [instFresh]) h.freshNodup hin h.defsNodup h.disjoint
@@ -461,8 +463,8 @@ theorem instEntries_agree_any {mods : List Module} {n : _root_.Nat} {i : Instanc
     (h : ∀ c ∈ declared mods n N, Agree ρ ρ' (instEs i c)) :
     M.instEntries mods n i N ρ = M.instEntries mods n i N ρ' := by
   have hσ : ∀ l : Scope U, (declared mods n N).map (fun c =>
-      (c, M.substMeaning (declaredOp mods n N c) (l ++ ρ) ((i.substs.lookup c).getD (.name c)))) =
-      (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) (l ++ ρ') ((i.substs.lookup c).getD (.name c)))) :=
+      (c, M.substMeaning (declaredArity mods n N c) (l ++ ρ) ((i.substs.lookup c).getD (.name c)))) =
+      (declared mods n N).map (fun c => (c, M.substMeaning (declaredArity mods n N c) (l ++ ρ') ((i.substs.lookup c).getD (.name c)))) :=
     fun l => List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (argMeaning_agree fun z hz => by
       rw [List.lookup_append, List.lookup_append, h c hc z hz]))
   have h0 := hσ []

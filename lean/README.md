@@ -934,8 +934,10 @@ definition uses the names its body mentions but its own parameters
 later `G == ...`; an operator applied to fewer arguments than it takes,
 which SANY rejects, means `default` at the parameters left
 (`bindParams`); an instance's constant or variable declared without
-arguments means its substitution's value, as SANY requires it to be one
-(`substMeaning`, `Ref/Spec/Instance.lean`); a configuration's constant may override a definition; and a
+arguments means its substitution's value, as SANY requires it to be one,
+and one declared with `k` (`CONSTANT Op(_, _)`) an operator of `k`
+arguments, those missing `default` and those past `k` dropped, as SANY
+applies it to `k` (`substMeaning`, `fitArgs`, `Ref/Spec/Instance.lean`); a configuration's constant may override a definition; and a
 definition the fragment does not read, as a specification's temporal
 formula or an operator nothing applies, is opaque. An operator may apply itself (`RECURSIVE`): TLAPS
 has no recursive operators, and `Ref/Spec/Den.lean` reads one as
@@ -1150,9 +1152,8 @@ What the proofs rest on but do not cover, each checked another way:
   extends, is such a module, `N` has no
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
   of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, each
-  `e` for a constant of arity 0 is not an operator, and each for a
-  constant that takes arguments, `Op(_)`, is a `LAMBDA` or the name of
-  a definition with as many parameters that does not apply itself
+  `e` for a constant that takes arguments, `Op(_)`, is a `LAMBDA` of
+  as many parameters or a name bound there
   (flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
   as `Op` reads them: `lambdaEntry_meaning`, `nameEntry_meaning`,
   `Ref/Spec/OpConst.lean`; `tests/ref/OpSteps`), and a variable an instance without
@@ -1190,16 +1191,16 @@ What the proofs rest on but do not cover, each checked another way:
   (`curryRen`, `den_curry`, `Ref/Spec/Curry.lean`), and `I!D(a, b)`
   means `D(b)` in `N` with `p` bound to `a` (`instance_step_params`,
   `InstOkP`, `Ref/Spec/InstParams.lean`); an operator constant it
-  substitutes by a `LAMBDA` or a definition's name is defined as
-  without parameters, `p` first (`subOkP?`, `tests/ref/OpParams`). An instance of a module that
+  substitutes by a `LAMBDA`, a definition's name or one of `p` is
+  defined as without parameters, `p` first (`subOkP?`,
+  `tests/ref/OpParams`, `tests/spec/tlc/test206`). An instance of a module that
   itself instantiates is proved as that module is, for every value of
   its constants: where `nestOk?` holds of it, what it exports means
   what its flattening defines (`nestOk?_sound`, `FlatAt`,
   `Ref/Spec/InstanceFlat.lean`), and the names its flattening adds,
   its own instances' substitutions, are named apart from what the
   outer module mentions (`hiddenOf`, `instNames`). Flattening other
-  instances (of a module with `LOCAL` definitions; an operator constant
-  substituted otherwise, as by an instance's parameter,
+  instances (of a module with `LOCAL` definitions,
   `ENABLED` where a variable is substituted), a module that extends one
   with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:

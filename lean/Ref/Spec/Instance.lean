@@ -44,19 +44,27 @@ noncomputable def argMeaning (ρ : Scope U) (e : Expr) : Meaning U :=
   | _ => .exp (M.den ρ e)
 
 omit M in
-/-- Whether module `m`, or one it extends, declares `c` with arguments
-(`CONSTANT Op(_)`). -/
-def declaredOp (mods : List Module) : _root_.Nat → Module → _root_.String → Bool
-  | 0, _, _ => false
-  | n + 1, m, c => m.extends_.any (fun x => match mods.find? (·.name == x) with
-      | some e => declaredOp mods n e c
-      | none => false) || (m.arities.lookup c).getD 0 != 0
+/-- How many arguments module `m`, or one it extends, declares `c` with
+(`CONSTANT Op(_, _)`: 2); 0 for a constant or variable declared alone. -/
+def declaredArity (mods : List Module) : _root_.Nat → Module → _root_.String → _root_.Nat
+  | 0, _, _ => 0
+  | n + 1, m, c => m.extends_.foldl (fun k x => match mods.find? (·.name == x) with
+      | some e => max k (declaredArity mods n e c)
+      | none => k) ((m.arities.lookup c).getD 0)
+
+/-- Arguments `as` fit to `k`: those missing `default`, those past `k`
+dropped, as parameters are bound (`bindParams`). -/
+def fitArgs (k : _root_.Nat) (as : List (Arg U)) : List (Arg U) :=
+  (as ++ List.replicate (k - as.length) (Arg.exp fun _ => M.default : Arg U)).take k
 
 /-- What a constant or variable means where an instance substitutes `e`
-for it: the operator or value `e` is where it is declared with arguments
-(`op`), else `e`'s value. -/
-noncomputable def substMeaning (op : Bool) (ρ : Scope U) (e : Expr) : Meaning U :=
-  if op then M.argMeaning ρ e else .exp (M.den ρ e)
+for it: declared with `k` arguments, the operator `e` is, of `k`
+arguments (a value applied to arguments is `default`, as in `den`);
+else `e`'s value. -/
+noncomputable def substMeaning (k : _root_.Nat) (ρ : Scope U) (e : Expr) : Meaning U :=
+  if k = 0 then .exp (M.den ρ e) else match M.argMeaning ρ e with
+    | .op f => .op fun as => f (M.fitArgs k as)
+    | .exp _ => .op fun _ _ => M.default
 
 /-- `mean` (a meaning of `D(q)`) under the instance's parameters: an
 operator of `p ++ q` where `p` is not empty. -/
@@ -108,7 +116,7 @@ noncomputable def defined (mods : List Module) : _root_.Nat → Module → Scope
           | none => []
           | some N =>
             let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
-              (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+              (c, M.substMeaning (declaredArity mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
             let pre := if i.name.isEmpty then "" else i.name ++ "!"
             let names := (((defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
             (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>

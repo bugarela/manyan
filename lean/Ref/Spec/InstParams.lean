@@ -320,7 +320,7 @@ it is, a definition `imgc c(p) == es c` for each constant and variable
 `g x(fresh, q)`, its names applied to `fresh` first: each `g x` means
 `x` under the instance's parameters (`withParams`), where each `c` means
 what `es c` does there and the prelude's operators their own. -/
-theorem instance_step_params {ρ : Scope U} {decl : List _root_.String} {opd : _root_.String → Bool}
+theorem instance_step_params {ρ : Scope U} {decl : List _root_.String} {opd : _root_.String → _root_.Nat}
     {imgc g : _root_.String → _root_.String} {es : _root_.String → Expr}
     {sp : _root_.String → List _root_.String} {sb : _root_.String → Expr}
     {defs : List (_root_.String × List _root_.String × Expr)} {p fresh : List _root_.String} {k : _root_.String → _root_.Nat}

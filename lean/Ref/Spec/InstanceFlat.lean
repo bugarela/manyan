@@ -384,17 +384,11 @@ theorem lookup_map_self {α} {f : _root_.String → α} {z : _root_.String} :
     · simp only [beq_false_of_ne hz]
       exact lookup_map_self (List.mem_of_ne_of_mem hz h)
 
-/-- Where `e`, as an argument, means its value, so does it substituted. -/
-theorem substMeaning_exp {b : Bool} {ρ : Scope U} {e : Expr} (h : M.argMeaning ρ e = .exp (M.den ρ e)) :
-    M.substMeaning b ρ e = .exp (M.den ρ e) := by
-  unfold substMeaning; split <;> simp_all
-
 /-- An expression meaning alike as an argument means alike substituted. -/
-theorem substMeaning_congr {b : Bool} {ρ ρ' : Scope U} {e : Expr} (h : M.argMeaning ρ e = M.argMeaning ρ' e) :
-    M.substMeaning b ρ e = M.substMeaning b ρ' e := by
+theorem substMeaning_congr {k : _root_.Nat} {ρ ρ' : Scope U} {e : Expr} (h : M.argMeaning ρ e = M.argMeaning ρ' e) :
+    M.substMeaning k ρ e = M.substMeaning k ρ' e := by
   unfold substMeaning
   split
-  · exact h
   · congr 1
     unfold argMeaning at h
     cases e with
@@ -404,6 +398,7 @@ theorem substMeaning_congr {b : Bool} {ρ ρ' : Scope U} {e : Expr} (h : M.argMe
       rcases h1 : ρ.lookup g with _ | ⟨e1 | f1⟩ <;> rcases h2 : ρ'.lookup g with _ | ⟨e2 | f2⟩ <;>
         simp [den, h1, h2] at h ⊢ <;> exact h
     | _ => simpa [denArgs] using h
+  · rw [h]
 
 /-- What an instance renames its module's constants and variables to. -/
 def declR (decl : List _root_.String) (imgc : _root_.String → _root_.String) : _root_.String → Option _root_.String :=
@@ -414,7 +409,7 @@ for each constant and variable `c` of its module (`imgc c`, its
 substitution `es c`), then each definition of the module renamed (`g x`):
 each `g x` means what `x` does in the module where each `c` means what
 `es c` does at the instance, and the prelude's operators their own. -/
-theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp opd : _root_.String → Bool}
+theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp : _root_.String → Bool} {opd : _root_.String → _root_.Nat}
     {imgc g : _root_.String → _root_.String}
     {es : _root_.String → Expr} {sp : _root_.String → List _root_.String} {sb : _root_.String → Expr}
     {defs : List (_root_.String × List _root_.String × Expr)}
@@ -487,7 +482,7 @@ variable (M) in
 `N` exports, `x`, as `I!x`. -/
 noncomputable def instEntries (mods : List Module) (n : _root_.Nat) (i : Instance) (N : Module) (ρ : Scope U) : Scope U :=
   let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
-    (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+    (c, M.substMeaning (declaredArity mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
   let pre := if i.name.isEmpty then "" else i.name ++ "!"
   let names := (((M.definedSeq mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
   names.reverse.map (fun x => (pre ++ x, M.withParams i.params ρ fun ρ' =>
@@ -519,7 +514,7 @@ variable (M) in
 /-- The constants and variables of `N` given their meanings where `ρ`
 is, and the prelude. -/
 noncomputable def σN (mods : List Module) (n : _root_.Nat) (i : Instance) (N : Module) (ρ : Scope U) : Scope U :=
-  (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+  (declared mods n N).map (fun c => (c, M.substMeaning (declaredArity mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
 
 variable (M) in
 /-- What an instance's proof takes of the module `N` it instantiates,
@@ -647,11 +642,11 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     (hcg : ∀ c ∈ n'.vars ++ n'.consts, ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x)
     (hkept : ∀ c ∈ n'.vars ++ n'.consts, instKept i c →
       c ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n') ∧
-      ρ.lookup c = some (M.substMeaning (declaredOp mods n N c) ρ (instEs i c)))
+      ρ.lookup c = some (M.substMeaning (declaredArity mods n N c) ρ (instEs i c)))
     (hes : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), ∀ z, Mentions z (instSub i n' c).2 →
       z ∉ (instSub i n' c).1 → z ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
     (hent : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·),
-      M.plainMeaning ρ (instSub i n' c).1 (instSub i n' c).2 = M.substMeaning (declaredOp mods n N c) ρ (instEs i c))
+      M.plainMeaning ρ (instSub i n' c).1 (instSub i n' c).2 = M.substMeaning (declaredArity mods n N c) ρ (instEs i c))
     (hrec : ∀ q ∈ n'.defs, ¬ Mentions q.1 q.2.2) (hl : Later n'.defs)
     (hm : ∀ pre q post, n'.defs = pre ++ q :: post → ∀ y, Mentions y q.2.2 →
       (y ∈ n'.vars ++ n'.consts ∨ (y ∉ (n'.vars ++ n'.consts).map (instInner i n') ∧
@@ -673,7 +668,7 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
       obtain ⟨hb1, hb2⟩ := List.mem_filter.1 hb
       rw [instInner_subst ha1 (by simpa using ha2), instInner_subst hb1 (by simpa using hb2)] at e
       exact (String.append_right_inj _).mp e
-    have hstep := instance_step (M := M) (ρ := ρ) (kp := instKept i) (opd := declaredOp mods n N) (g := (instPre i ++ ·))
+    have hstep := instance_step (M := M) (ρ := ρ) (kp := instKept i) (opd := declaredArity mods n N) (g := (instPre i ++ ·))
       (imgc := instInner i n') (es := instEs i) (sp := fun c => (instSub i n' c).1) (sb := fun c => (instSub i n' c).2)
       hdn hin hnd hdisj
       (fun a _ b _ e => (String.append_right_inj _).mp e) hcg

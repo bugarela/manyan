@@ -3,13 +3,14 @@ import Ref.Spec.InstParams
 /-!
 # Operator constants substituted
 
-What `ref`'s flattening defines for an operator constant `Op(_)` that an
-instance substitutes (`instanceDefs`): `I!$Op(#p0, …) == LET q0 == #p0 IN
-… e` for `Op <- LAMBDA q0, … : e`, and `I!$Op(#p0, …) == F(LET #z == #p0
-IN #z, …)` for `Op <- F`. An operator constant takes values: passed an
-operator, it reads `default` (`Model.argMeaning`), as the `LET`s make it.
-Each definition means what `argMeaning` gives the substitution
-(`lambdaEntry_meaning`, `nameEntry_meaning`).
+What `ref`'s flattening defines for an operator constant `Op(_, ..)` of
+`k` arguments that an instance substitutes (`substDef`): `I!$Op(#p0, …)
+== LET q0 == #p0 IN … e` for `Op <- LAMBDA q0, … : e`, and `I!$Op(#p0,
+…) == y(LET #z == #p0 IN #z, …)` for `Op <- y`. Each means what the
+substitution does (`substMeaning`): an operator of `k` arguments, each
+read as a value (`lambdaEntry_meaning` with `subst_of_plain`;
+`nameEntry_meaning`, whatever `y` is bound to: a definition, or a
+parameter of the instance).
 -/
 
 namespace Ref.Spec.Model
@@ -155,28 +156,80 @@ theorem lambdaEntry_meaning {ρ : Scope U} {qs ps : List _root_.String} {b : Exp
   · rw [lookup_app_mem hk, lookup_app_mem hk]
   · rw [lookup_app_not hk, lookup_app_not hk, lookup_app_not (by rw [bindParams_keys]; exact hb z hz')]
 
-/-- `Op <- F`, `F` a definition of `k` parameters, flattened. -/
-theorem nameEntry_meaning {ρ σ : Scope U} {y : _root_.String} {ps qs : List _root_.String} {d : Expr}
-    (hlen : qs.length = ps.length) (hp : ps ≠ []) (hnd : ps.Nodup) (hy : y ∉ ps)
-    (hl : ρ.lookup y = some (.op fun bs => M.den (M.bindParams qs bs ++ σ) d)) :
-    M.plainMeaning ρ ps (.op y (ps.map fun p => .letIn "#z" [] (.name p) (.name "#z"))) = M.argMeaning ρ (.name y) := by
-  unfold plainMeaning argMeaning
-  simp only [List.isEmpty_iff, hp, ite_false, denArgs, hl]
-  congr 1; funext as
-  have hy' : y ∉ (M.bindParams ps as).map (·.1) := by rw [bindParams_keys]; exact hy
-  rw [den, lookup_app_not hy', hl]
+/-- Bound to the arguments fit to their number, parameters are bound as
+to the arguments. -/
+theorem bindParams_fit (ps : List _root_.String) (as : List (Arg U)) :
+    M.bindParams ps (M.fitArgs ps.length as) = M.bindParams ps as := by
+  rw [bindParams_eq, bindParams_eq]
+  have hf : (M.fitArgs ps.length as).length = ps.length := by unfold fitArgs; simp; omega
+  apply List.ext_getElem
+  · have h1 := length_padded (M := M) ps.length (M.fitArgs ps.length as)
+    have h2 := length_padded (M := M) ps.length as
+    simp only [List.length_zip, List.length_map]; omega
+  · intro i h1 h2
+    simp only [List.getElem_zip, List.getElem_map]
+    have hi : i < ps.length := by simp at h1; omega
+    congr 2
+    simp only [padded]
+    rw [List.getElem_append_left (by rw [hf]; exact hi)]
+    simp only [fitArgs, List.getElem_take]
+
+/-- A definition of parameters `ps` meaning what `e` does as an argument
+means what `e` does substituted for a constant of as many arguments. -/
+theorem subst_of_plain {ρ : Scope U} {ps : List _root_.String} {body e : Expr} (hp : ps ≠ [])
+    (h : M.plainMeaning ρ ps body = M.argMeaning ρ e) : M.plainMeaning ρ ps body = M.substMeaning ps.length ρ e := by
+  have hk : ps.length ≠ 0 := fun e => hp (List.length_eq_zero_iff.1 e)
+  unfold substMeaning
+  rw [if_neg hk, ← h]
+  unfold plainMeaning
+  rw [if_neg (by simpa [List.isEmpty_iff] using hp)]
   dsimp only
-  -- the arguments: each `LET #z == p IN #z`, the value of `p`
-  have hargs : ∀ l : List _root_.String, M.denArgs (M.bindParams ps as ++ ρ)
+  congr 1; funext as; rw [bindParams_fit]
+
+/-- `Op <- y`, `y` bound to anything, flattened: `y` applied to the
+values of the arguments, as many as `Op` takes. -/
+theorem nameEntry_meaning {ρ : Scope U} {y : _root_.String} {ps : List _root_.String} {m : Meaning U}
+    (hp : ps ≠ []) (hnd : ps.Nodup) (hy : y ∉ ps) (hl : ρ.lookup y = some m) :
+    M.plainMeaning ρ ps (.op y (ps.map fun p => .letIn "#z" [] (.name p) (.name "#z"))) =
+      M.substMeaning ps.length ρ (.name y) := by
+  have hk : ps.length ≠ 0 := fun e => hp (List.length_eq_zero_iff.1 e)
+  unfold plainMeaning substMeaning argMeaning
+  rw [if_neg (by simpa [List.isEmpty_iff] using hp), if_neg hk]
+  simp only [denArgs, hl]
+  have hargs : ∀ as (l : List _root_.String), M.denArgs (M.bindParams ps as ++ ρ)
       (l.map fun p => .letIn "#z" [] (.name p) (.name "#z")) =
       l.map fun p => Arg.exp (M.den (M.bindParams ps as ++ ρ) (.name p)) := by
-    intro l
+    intro as l
     induction l with
     | nil => rw [List.map_nil, denArgs]; rfl
     | cons p l ih =>
       simp only [List.map_cons, denArgs, ih, den_letIn_nil]
       congr 2
-  have hX : M.bindParams qs (ps.map fun p => Arg.exp (M.den (M.bindParams ps as ++ ρ) (.name p))) =
-      qs.zip (ps.map fun p => Meaning.exp (M.den (M.bindParams ps as ++ ρ) (.name p))) := by
-    rw [bindParams_eq]; unfold padded; simp [hlen]; rfl
-  simp only [hargs, hX, bindParams_norm as hlen.symm hnd]
+  have hne : (ps.map fun p => Expr.letIn "#z" [] (.name p) (.name "#z")).isEmpty = false := by
+    cases ps with
+    | nil => exact absurd rfl hp
+    | cons => rfl
+  cases m with
+  | exp v =>
+    dsimp only
+    congr 1; funext as
+    have hy' : y ∉ (M.bindParams ps as).map (·.1) := by rw [bindParams_keys]; exact hy
+    rw [den, lookup_app_not hy', hl]
+    simp only [hne, Bool.false_eq_true, ite_false]
+  | op g =>
+    dsimp only
+    congr 1; funext as
+    have hy' : y ∉ (M.bindParams ps as).map (·.1) := by rw [bindParams_keys]; exact hy
+    rw [den, lookup_app_not hy', hl]
+    dsimp only
+    rw [hargs]
+    congr 1
+    have hf : (M.fitArgs ps.length as).length = ps.length := by unfold fitArgs; simp; omega
+    apply List.ext_getElem
+    · simp [hf]
+    · intro i h1 h2
+      have hi : i < ps.length := by simpa using h1
+      simp only [List.getElem_map]
+      rw [den_param hnd i hi]
+      congr 1
+      simp only [padded, fitArgs, List.getElem_take]
