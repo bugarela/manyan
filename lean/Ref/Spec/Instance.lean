@@ -40,6 +40,21 @@ noncomputable def argMeaning (ρ : Scope U) (e : Expr) : Meaning U :=
   | [.exp d] => .exp d
   | _ => .exp (M.den ρ e)
 
+omit M in
+/-- Whether module `m`, or one it extends, declares `c` with arguments
+(`CONSTANT Op(_)`). -/
+def declaredOp (mods : List Module) : _root_.Nat → Module → _root_.String → Bool
+  | 0, _, _ => false
+  | n + 1, m, c => m.extends_.any (fun x => match mods.find? (·.name == x) with
+      | some e => declaredOp mods n e c
+      | none => false) || (m.arities.lookup c).getD 0 != 0
+
+/-- What a constant or variable means where an instance substitutes `e`
+for it: the operator or value `e` is where it is declared with arguments
+(`op`), else `e`'s value. -/
+noncomputable def substMeaning (op : Bool) (ρ : Scope U) (e : Expr) : Meaning U :=
+  if op then M.argMeaning ρ e else .exp (M.den ρ e)
+
 /-- `mean` (a meaning of `D(q)`) under the instance's parameters: an
 operator of `p ++ q` where `p` is not empty. -/
 noncomputable def withParams (ps : List _root_.String) (ρ : Scope U) (mean : Scope U → Meaning U) : Meaning U :=
@@ -90,7 +105,7 @@ noncomputable def defined (mods : List Module) : _root_.Nat → Module → Scope
           | none => []
           | some N =>
             let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
-              (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+              (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
             let pre := if i.name.isEmpty then "" else i.name ++ "!"
             let names := (((defined mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
             (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x, M.withParams i.params ρ fun ρ' =>

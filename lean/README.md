@@ -933,7 +933,9 @@ definition uses the names its body mentions but its own parameters
 (`Uses`, `Ref/Spec/Den.lean`), so Graphs' `Path(G)` does not use a
 later `G == ...`; an operator applied to fewer arguments than it takes,
 which SANY rejects, means `default` at the parameters left
-(`bindParams`); a configuration's constant may override a definition; and a
+(`bindParams`); an instance's constant or variable declared without
+arguments means its substitution's value, as SANY requires it to be one
+(`substMeaning`, `Ref/Spec/Instance.lean`); a configuration's constant may override a definition; and a
 definition the fragment does not read, as a specification's temporal
 formula or an operator nothing applies, is opaque. An operator may apply itself (`RECURSIVE`): TLAPS
 has no recursive operators, and `Ref/Spec/Den.lean` reads one as

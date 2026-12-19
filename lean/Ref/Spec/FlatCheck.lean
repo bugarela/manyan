@@ -312,9 +312,9 @@ theorem argMeaning_exp {ρ : Scope U} {e : Expr} (hl : ∀ qs b, e ≠ .lambda q
 
 /-- A constant an instance keeps (`WITH c <- c`) is kept where `ρ` gives
 it a value. -/
-theorem kept_of_exp {ρ : Scope U} {c : _root_.String} {d : Exp U} (h : ρ.lookup c = some (.exp d)) :
-    ρ.lookup c = some (M.argMeaning ρ (.name c)) := by
-  rw [argMeaning_exp (by intro qs b e; cases e) (by intro g f e; cases e; rw [h]; simp), h]
+theorem kept_of_exp {b : Bool} {ρ : Scope U} {c : _root_.String} {d : Exp U} (h : ρ.lookup c = some (.exp d)) :
+    ρ.lookup c = some (M.substMeaning b ρ (.name c)) := by
+  rw [substMeaning_exp <| argMeaning_exp (by intro qs b e; cases e) (by intro g f e; cases e; rw [h]; simp), h]
   simp [den, h]
 
 omit M in

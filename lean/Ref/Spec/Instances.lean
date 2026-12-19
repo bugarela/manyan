@@ -35,9 +35,9 @@ theorem instEntries_agree {mods : List Module} {n : _root_.Nat} {i : Instance} {
     M.instEntries mods n i N ρ = M.instEntries mods n i N ρ' := by
   unfold instEntries
   simp only [hp, withParams, List.isEmpty_nil, ite_true]
-  have hσ : (declared mods n N).map (fun c => (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) =
-      (declared mods n N).map (fun c => (c, M.argMeaning ρ' ((i.substs.lookup c).getD (.name c)))) :=
-    List.map_congr_left fun c hc => by rw [show (i.substs.lookup c).getD (.name c) = instEs i c from rfl, h c hc]
+  have hσ : (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) =
+      (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ' ((i.substs.lookup c).getD (.name c)))) :=
+    List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (h c hc))
   rw [hσ]
 
 variable (M) in
@@ -187,7 +187,7 @@ structure InstOk (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Mo
   disjoint : ∀ c ∈ (n'.vars ++ n'.consts), c ∉ n'.defs.map (·.1)
   apart : ∀ c ∈ (n'.vars ++ n'.consts), ∀ x ∈ n'.defs.map (·.1), instInner i n' c ≠ instPre i ++ x
   kept : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → c ∉ substNames i n' ∧
-    (ρ.lookup c = some (M.argMeaning ρ (instEs i c)) ∨ ρ.lookup c = none)
+    (ρ.lookup c = some (M.substMeaning (declaredOp mods n N c) ρ (instEs i c)) ∨ ρ.lookup c = none)
   unapplied : ∀ c ∈ (n'.vars ++ n'.consts), instKept i c → ρ.lookup c = none → c ≠ "SelectSeq" ∧
     (∀ q ∈ instanceDefs i n', ¬ Applies c q.2.2) ∧ ∀ c' ∈ (n'.vars ++ n'.consts), ¬ Applies c (instEs i c')
   substs : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), ∀ z, Mentions z (instEs i c) → z ∉ substNames i n'
@@ -246,13 +246,13 @@ theorem InstOk.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN :
     (fun c hc hk => ⟨(h.kept c hc hk).1, by
       by_cases hcK : K c
       · rw [hin c hcK, hname c hk]
-        unfold argMeaning
-        simp only [denArgs, hin c hcK, den]
-      · rw [hout c hcK, ← harg c hc]
+        unfold substMeaning argMeaning
+        split <;> simp only [denArgs, hin c hcK, den]
+      · rw [hout c hcK, ← substMeaning_congr (harg c hc)]
         exact (h.kept c hc hk).2.resolve_right fun e => hcK ⟨hc, hk, e⟩⟩)
     h.substs
     (fun c hc => by
-      rw [← harg c (List.mem_filter.1 hc).1, h.values c hc,
+      rw [← substMeaning_congr (harg c (List.mem_filter.1 hc).1), substMeaning_exp (h.values c hc),
         den_agreeF hSel _ (hrel.agreeF (hes c (List.mem_filter.1 hc).1))])
     h.noRec h.later
     (fun pre q post e z hz => by
@@ -264,9 +264,9 @@ theorem InstOk.base {mods : List Module} {n : _root_.Nat} {i : Instance} {N fN :
       · exact .inr h3)
     h.special h.binders y hy
   have hE : M.instEntries mods n i N ρ' = M.instEntries mods n i N ρ := by
-    have hσ : ((declared mods n N).map fun c => (c, M.argMeaning ρ' ((i.substs.lookup c).getD (.name c)))) =
-        (declared mods n N).map fun c => (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c))) :=
-      List.map_congr_left fun c hc => congrArg (c, ·) (harg c ((hdecl c).1 hc)).symm
+    have hσ : ((declared mods n N).map fun c => (c, M.substMeaning (declaredOp mods n N c) ρ' ((i.substs.lookup c).getD (.name c)))) =
+        (declared mods n N).map fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c))) :=
+      List.map_congr_left fun c hc => congrArg (c, ·) (substMeaning_congr (harg c ((hdecl c).1 hc))).symm
     unfold instEntries withParams
     simp only [h.params, List.isEmpty_nil, ite_true, hσ]
   rw [lookup_append_congr _ fun _ => (hout y hyK).symm, ← hE, h0]

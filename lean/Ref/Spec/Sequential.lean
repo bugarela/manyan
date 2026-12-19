@@ -29,7 +29,7 @@ noncomputable def definedSeq (mods : List Module) : _root_.Nat → Module → Sc
         | none => out
         | some N =>
           let σN (ρ : Scope U) : Scope U := (declared mods n N).map (fun c =>
-            (c, M.argMeaning ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
+            (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
           let pre := if i.name.isEmpty then "" else i.name ++ "!"
           let names := (((definedSeq mods n N (σN [])).filter (·.1)).map (·.2.1)).eraseDups
           let seen := out.map (·.2.1) ++ ext.map (·.1)
