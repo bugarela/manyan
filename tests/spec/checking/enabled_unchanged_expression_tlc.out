@@ -1,5 +1,5 @@
-Error: In evaluation, the identifier x is either undefined or not an operator.
-line 8, col 30 to line 8, col 30 of module enabled_unchanged_expression_tlc
+Error: The action formula A appearing in a WF_v(A) or SF_v(A) operator does not specify the primed value of the variable x occurring in the state formula v.
+
 While working on the initial state:
 x = 0
 

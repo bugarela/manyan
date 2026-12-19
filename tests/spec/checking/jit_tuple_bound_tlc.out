@@ -1,5 +1,9 @@
 Finished computing initial states: 1 distinct state generated.
-Error: Invariant Inv is violated.
+Error: Evaluating invariant Inv failed.
+Attempted to compute the value of an expression of form
+CHOOSE <<x1, ... , xN>> \in S: P, but S was not a set
+of N-tuples.
+line 7, col 19 to line 7, col 48 of module jit_tuple_bound_tlc
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
 /\ n = 0
@@ -15,4 +19,4 @@ State 3: <Next line 6, col 9 to line 6, col 37 of module jit_tuple_bound_tlc>
 
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
-exit 12
+exit 76

@@ -18,7 +18,7 @@ s = 1
 State 5: <Next line 8, col 9 to line 8, col 56 of module back_into_root_tlc>
 s = 4
 
-State 6: Stuttering
+State 3: Stuttering
 10 states generated, 5 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 13

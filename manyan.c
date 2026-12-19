@@ -1277,6 +1277,8 @@ static Value *printed_product(Value *v) {
     return v->kind == V_SET && v->u.set.product && (terse || v->n >= 2000) ? v->u.set.product : NULL;
 }
 
+static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
+
 /* A function whose domain is 1..n prints as a tuple. */
 static int fcn_is_tuple(Value *f) {
     if (f->kind == V_TUPLE) return 1;
@@ -1291,8 +1293,10 @@ static int fcn_is_tuple(Value *f) {
    which \A, \E, CHOOSE and a filter leave out, and where a map or a
    function leaves the names unspecified; -1 a value of which TLA+ leaves
    it open, TLC's error: no function, or one of n keys not all numbers, as
-   TLA+ does not say whether a string is a number. */
+   TLA+ does not say whether a string is a number. As TLC but with -strict,
+   only an n-tuple fits, and any other value is the error. */
 static int tuple_fits(Value *v, int n) {
+    if (!strict) return v->kind == V_TUPLE && v->n == n ? 1 : -1;
     if (!is_fcn(v)) return -1;
     if (fcn_is_tuple(v)) return v->n == n;
     if (v->n != n) return 0;
@@ -3460,7 +3464,6 @@ typedef struct {
 } Parser;
 
 static Parser *P;
-static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
 
 /* How deep expressions nest and definitions call (-stack): past it, TLC's
    Java stack has overflowed. 0 leaves parsing to the C stack and calls
@@ -11419,6 +11422,7 @@ static int nvars;
 static Def **vars;              /* the state variables, in TLC's order */
 static Value **cur_state;       /* the state being read */
 static int unassigned_read;     /* the last error read a primed variable not yet assigned */
+static int unchanged_enabled;   /* TLC's error for that, as UNCHANGED in ENABLED reads it */
 static Value **next_state;      /* the next state an action assigns; NULL entries unassigned */
 static Value **gen_target;      /* the state being assigned */
 static int shifted;             /* cur_state is not the outer state: under ', in cdot, or in made_in */
@@ -11935,6 +11939,7 @@ static Expr *substitute(Def *d, Ctx *c) {
 static Def enabled_mark;
 static Inst *prime_inst, *enabled_now;
 static int enabled_slot(Def *d, Def *inst);
+static int enabled_name_slot(Def *d);
 
 static int on_chain(Inst *in, Inst *chain) {
     for (; chain; chain = chain->parent) if (chain == in) return 1;
@@ -11942,11 +11947,12 @@ static int on_chain(Inst *in, Inst *chain) {
 }
 
 /* Whether variable d, substituted by instance in and primed by a prime
-   written in chain pc, is the innermost ENABLED's own, but not one an
-   unnamed instance gives as it is: as TLC, by name wherever it is primed;
-   with -strict, as ref, only by a prime written in the instance. */
+   written in chain pc, is the innermost ENABLED's own, with -strict, as
+   ref, but not one an unnamed instance gives as it is. Without, as TLC,
+   ENABLED takes a variable by name where it reaches it before an
+   instance substitutes it (enabled_name_slot). */
 static int enabled_owns(Inst *in, Def *d, Inst *pc) {
-    if (!enabled_now || d->kind != D_VAR || !on_chain(in, enabled_now->parent) || (strict && !on_chain(in, pc))) return 0;
+    if (!strict || !enabled_now || d->kind != D_VAR || !on_chain(in, enabled_now->parent) || !on_chain(in, pc)) return 0;
     if (!in->def->name) {
         Expr *x = in->def->subst_expr[subst_index(in->def, d)];
         if (x->kind == K_DECL && x->def->kind == D_VAR && x->def->name == d->name) return 0;
@@ -12044,10 +12050,14 @@ static Value *decl_value(Def *d, Ctx c, Expr *where);
 static Sym *root_sym(int name);
 static __attribute__((noinline)) Value *substituted_value(Def *d, Ctx c, Expr *where) {
     for (Inst *in = c.inst; in; in = in->parent) {
-        if (in->def == &enabled_mark) continue;
-        int i = subst_index(in->def, d);
-        if (i >= 0 && enabled_now && cur_state == enabled_now->state && enabled_owns(in, d, prime_inst)) {   /* ENABLED's own (§17.8) */
-            int slot = enabled_slot(d, in->def);
+        int i = in->def == &enabled_mark ? -1 : subst_index(in->def, d), slot = -1;
+        if (in->def == &enabled_mark) {   /* TLC's: by name */
+            if (strict || cur_state != in->state || d->kind != D_VAR || d->var_index >= 0) continue;
+            slot = enabled_name_slot(d);
+        } else if (i >= 0 && enabled_now && cur_state == enabled_now->state && enabled_owns(in, d, prime_inst)) {   /* ENABLED's own (§17.8) */
+            slot = enabled_slot(d, in->def);
+        }
+        if (slot >= 0 || (in->def == &enabled_mark)) {
             if (slot < 0 || !cur_state[slot])
                 fail_runtime(where, MANYAN_ERROR_CONFIG, "In evaluation, the identifier %s is either undefined or not an operator.", S(d->name));
             return cur_state[slot];
@@ -12073,6 +12083,8 @@ static Value *decl_value(Def *d, Ctx c, Expr *where) {
         if (shifted) moving_reads++;
         if (!cur_state || !cur_state[d->var_index]) {
             unassigned_read = shifted > 0;
+            if (unassigned_read && unchanged_enabled)
+                fail("The action formula A appearing in a WF_v(A) or SF_v(A) operator does not specify the primed value of the variable %s occurring in the state formula v.\n", S(d->name));
             fail_runtime(where, MANYAN_ERROR_CONFIG, "In evaluation, the identifier %s is either undefined or not an operator.", S(d->name));
         }
         return cur_state[d->var_index];
@@ -12273,7 +12285,8 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     Bound *b = &e->bounds[0];
     Env *env = s->u.l.env;
     if (b->tuple) {
-        int fit = tuple_fits(v, b->n), at_once = reducible(s->u.l.a);
+        int at_once = reducible(s->u.l.a), fit = strict ? tuple_fits(v, b->n)   /* TLC's: a function on 1..n fits */
+                                                         : !is_fcn(v) || !fcn_is_tuple(v) ? -1 : v->n == b->n ? 1 : at_once ? 0 : -1;
         if (!fit) return FALSEV;
         if (fit < 0)
             fail_at(at_once ? e : NULL, "Attempted to check if the value:\n%s\nis an element of a set of %d-tuples.", pretty(v), b->n);
@@ -12536,22 +12549,13 @@ static int eval_bool(Expr *e, Ctx c) {
     return (int)v->u.i;
 }
 
-static const char *article_kind(Value *v) {
-    switch (v->kind) {
-    case V_INT: return "an integer";
-    case V_STR: return "a string";
-    case V_MODEL: return "a model value";
-    case V_TUPLE: case V_FCN: return "a function";
-    default: return is_set(v) ? "a set" : "a value";
-    }
-}
 
 static Value *junction(Expr *e, Ctx c, int and) {
     for (int i = 0; i < e->n; i++) {
         Value *v = eval(e->args[i], c);
         if (v->kind != V_BOOL)
             fail_at(e, "Attempted to evaluate an expression of form %s when %s was\n%s.",
-                    and ? "P /\\ Q" : "P \\/ Q", i == 0 ? "P" : "Q", article_kind(v));
+                    and ? "P /\\ Q" : "P \\/ Q", i == 0 ? "P" : "Q", kind_string(v));
         if (v->u.i != and) return v;
     }
     return BOOLV(and);
@@ -12714,10 +12718,10 @@ static __attribute__((noinline)) Value *ev_not(Expr *e, Ctx c) {
 
 static __attribute__((noinline)) Value *ev_implies(Expr *e, Ctx c) {
     Value *a = eval(e->args[0], c);
-    if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", article_kind(a));
+    if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
     if (!a->u.i) return TRUEV;
     Value *b = eval(e->args[1], c);
-    if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", article_kind(b));
+    if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", kind_string(b));
     return b;
 }
 
@@ -14500,8 +14504,18 @@ NATIVE(n_permutations) {
     return list_set(&out);
 }
 
+/* TLC's: an operator whose body is a number or a string, passed to an
+   operator TLC writes in Java, is that value, which it then rejects. */
+static void java_oper(Value *op, const char *which, const char *native) {
+    Expr *body = op->kind == V_OPER && op->u.op.def->kind == D_OP ? op->u.op.def->body : NULL;
+    if (!strict && body && (body->kind == X_NUM || body->kind == X_STR))
+        fail_module("The %s argument of %s should be a%s operator, but instead it is:\n%s", which, native,
+                    strcmp(native, "BagOfAll") ? "" : "n", pretty(eval(body, (Ctx){NULL, NULL})));
+}
+
 NATIVE(n_sortseq) {
     UNUSED;
+    java_oper(a[1], "second", "SortSeq");
     Value *x = seq_of(seq_arg(a[0], "The first argument of SortSeq should be a natural number, but instead it is"));   /* sic, as TLC */
     Value *t = mk_tuple(x->n);
     for (int i = 0; i < x->n; i++) t->u.fcn.vals[i] = x->u.fcn.vals[i];
@@ -14669,6 +14683,7 @@ NATIVE(n_sqsubseteq) {
 
 NATIVE(n_bagofall) {
     UNUSED;
+    java_oper(a[0], "first", "BagOfAll");
     Value *f = bag_fcn(a[1]);
     if (!f) fail_module("The second argument of BagOfAll should be a function with a finite domain, but instead it is:\n%s", pretty(a[1]));
     List keys = {0}, vals = {0};
@@ -15583,6 +15598,17 @@ static int enabled_slot(Def *d, Def *inst) {
     return nvars + nenabled_names++;
 }
 
+/* TLC's: a variable ENABLED reaches before its instance substitutes it,
+   by name, the state's variable of that name if any. */
+static int enabled_name_slot(Def *d) {
+    for (int i = 0; i < nvars; i++) if (vars[i]->name == d->name) return i;
+    for (int i = 0; i < nenabled_names; i++) if (!enabled_names[i].inst && enabled_names[i].d->name == d->name) return nvars + i;
+    if (nenabled_names == 16) return -1;
+    enabled_names[nenabled_names].d = d;
+    enabled_names[nenabled_names].inst = NULL;
+    return nvars + nenabled_names++;
+}
+
 typedef struct { int found; Value **seen; } EnabledOut;
 static EnabledOut *enabled_out;
 static Value **enabled_seen;   /* if set, where the successor found is put */
@@ -15597,14 +15623,14 @@ typedef struct {
     EnabledOut *enabled_out;
     int (*gen_emit)(void);
     int64_t cur_level;
-    int shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors, reprinting;
+    int shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors, reprinting, unchanged_enabled;
     Cov *cov_at;
 } EvalState;
 
 static EvalState eval_save(void) {
     return (EvalState){handler, arena, cur_state, next_state, gen_target, enabled_seen, at_value, prime_inst, enabled_now, enabled_out, gen_emit, cur_level,
                        shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors,
-                       reprinting, cov_at};
+                       reprinting, unchanged_enabled, cov_at};
 }
 
 static void eval_restore(EvalState s) {
@@ -15614,7 +15640,7 @@ static void eval_restore(EvalState s) {
     gen_emit = s.gen_emit; cur_level = s.cur_level;
     shifted = s.shifted; gen_init = s.gen_init; nenabled_names = s.nenabled_names;
     java_depth = s.java_depth; eval_depth = s.eval_depth; keep_lazy = s.keep_lazy; fp_depth = s.fp_depth;
-    nregions = s.nregions; nframes = s.nframes; silent_errors = s.silent_errors; reprinting = s.reprinting;
+    nregions = s.nregions; nframes = s.nframes; silent_errors = s.silent_errors; reprinting = s.reprinting; unchanged_enabled = s.unchanged_enabled;
     cov_at = s.cov_at;
 }
 
@@ -15877,7 +15903,10 @@ static int assignable(Expr *lhs, Ctx c, Inst *pc) {
             Expr *sub = NULL;
             Ctx outer = c;
             for (Inst *in = c.inst; in && !sub; in = in->parent) {
-                if (in->def == &enabled_mark) continue;
+                if (in->def == &enabled_mark) {
+                    if (!strict) return d->kind == D_VAR ? enabled_name_slot(d) : -1;   /* TLC's: by name */
+                    continue;
+                }
                 int i = subst_index(in->def, d);
                 if (i >= 0 && gen_emit == enabled_emit && enabled_now && gen_target == enabled_now->state && enabled_owns(in, d, pc))
                     return enabled_slot(d, in->def);
@@ -16021,8 +16050,10 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc) {
         /* UNCHANGED of a variable an instance substitutes: of what it is. */
         Ctx outer = c;
         Expr *sub = substitute(e->def, &outer);
-        int named = 0;   /* ENABLED's own (§17.8) */
-        if (sub && gen_emit == enabled_emit)
+        int named = 0;   /* ENABLED's own (§17.8); TLC's, reached from ENABLED before the substitution */
+        if (sub && !strict)
+            for (Inst *in = c.inst; in != outer.inst && !named; in = in->parent) named = in->def == &enabled_mark;
+        else if (sub && gen_emit == enabled_emit)
             for (Inst *in = c.inst; in; in = in->parent)
                 if (in->def != &enabled_mark && subst_index(in->def, e->def) >= 0) { named = enabled_owns(in, e->def, pc); break; }
         if (sub && sub->kind != X_OPREF && !named) return gen_unchanged(sub, outer, k, pc);
@@ -16041,7 +16072,14 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc) {
             return 0;
         }
     }
-    if (gen_emit != enabled_emit || !strict) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
+    if (gen_emit != enabled_emit) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
+    if (!strict) {   /* as TLC */
+        int saved = unchanged_enabled;
+        unchanged_enabled = 1;
+        int now = unchanged_now(e, c, pc);
+        unchanged_enabled = saved;
+        return now ? gen_cont(k) : 0;
+    }
     /* In ENABLED, e' may read a variable not yet assigned, as in
        ENABLED UNCHANGED (x + 1), where TLC fails. With -strict the rest of
        the action goes first: what is unassigned then is free, and keeping
@@ -16342,17 +16380,17 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         Value *v = eval(e->args[0], c);
         if (v->kind != V_BOOL) {
             if (gen_emit == enabled_emit)
-                fail("In computing ENABLED, a non-boolean expression(%s) was used as the guard condition of an IF.\n%s", article_kind(v), loc_str(e));
-            fail("In computing %s, a non-boolean expression (%s) was used as the condition of an IF.%s%s", gen_what(), article_kind(v), gen_init ? "\n" : "", loc_str(e));
+                fail("In computing ENABLED, a non-boolean expression(%s) was used as the guard condition of an IF.\n%s", kind_string(v), loc_str(e));
+            fail("In computing %s, a non-boolean expression (%s) was used as the condition of an IF.%s%s", gen_what(), kind_string(v), gen_init ? "\n" : "", loc_str(e));
         }
         return gen(e->args[v->u.i ? 1 : 2], c, k);
     }
     case K_IMPLIES: {
         Value *v = eval(e->args[0], c);
         if (v->kind != V_BOOL && gen_init) {
-            fail("In computing initial states of a predicate of form P => Q, P was %s\n.%s", article_kind(v), loc_str(e));
+            fail("In computing initial states of a predicate of form P => Q, P was %s\n.%s", kind_string(v), loc_str(e));
         }
-        if (v->kind != V_BOOL) fail_at(e, "In computing next states of a predicate of the form P => Q, P was\n%s.", article_kind(v));
+        if (v->kind != V_BOOL) fail_at(e, "In computing next states of a predicate of the form P => Q, P was\n%s.", kind_string(v));
         return v->u.i ? gen(e->args[1], c, k) : gen_cont(k);
     }
     case X_CASE:
@@ -16361,7 +16399,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
             Value *v = e->args[i] ? eval(e->args[i], c) : TRUEV;
             if (v->kind != V_BOOL)
                 fail_at(e->args[i + 1], "In computing %s, a non-boolean expression%s(%s) was used as a guard condition of a CASE.",
-                        gen_what(), gen_emit == enabled_emit ? "" : " ", article_kind(v));
+                        gen_what(), gen_emit == enabled_emit ? "" : " ", kind_string(v));
             if (v->u.i) return gen(e->args[i + 1], c, k);
         }
         fail_at(e, "In computing %s, TLC encountered a CASE with no conditions true.", gen_what());
@@ -32589,6 +32627,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
         return tf_new(neg ? TF_AND : TF_OR, a, b);
     }
     case K_EQUIV: {
+        if (!strict) break;   /* TLC cannot handle it */
         TF *both = tf_new(TF_AND, to_tf(e->args[0], c, 0), to_tf(e->args[1], c, neg));
         TF *neither = tf_new(TF_AND, to_tf(e->args[0], c, 1), to_tf(e->args[1], c, !neg));
         return tf_new(TF_OR, both, neither);
@@ -34244,8 +34283,10 @@ static void warn_stuttering(void);
    -1), its cycle back to ls[entry] by the action back, or with entry
    negative its last state stuttering, by back for a CounterExample; cyc
    is where the properties are evaluated to loop back. */
+static int stutter_number;   /* TLC's number of the stuttering state, if not n + 1 */
 static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
-    int stutter = entry < 0;
+    int stutter = entry < 0, number = stutter_number ? stutter_number : n + 1;
+    stutter_number = 0;
     Value ***v = lasso_values(ls, n);
     lasso_back = !stutter && lasso_nodes ? lasso_step(v[n - 1], lasso_nodes[n - 1], ls[entry], n, 1) : NULL;
     print_violated(v, n, cyc);
@@ -34255,7 +34296,7 @@ static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
         if (i == entry) post_behavior(v, la, n, entry + 1, back, 0);
     }
     if (stutter) {
-        message(2218, M_STATE, "%d: Stuttering\n", n + 1);
+        message(2218, M_STATE, "%d: Stuttering\n", number);
         te_end(0);
         warn_stuttering();
         post_behavior(v, la, n, n, back, 0);
@@ -35912,7 +35953,10 @@ static void pem_print(int root, int *roots, int nroots) {
         if (i < path.n) at = k - 1;
     }
     shown_pem = pem;
-    if (k - 1 == at || (!strict && ls[k - 1] == pnodes[root].state)) print_lasso(ls, la, k, -1, la[k - 1], k - 1);   /* stutters */
+    if (k - 1 == at || (!strict && ls[k - 1] == pnodes[root].state)) {   /* stutters, numbered as TLC the state after the cycle's first */
+        stutter_number = at + 2;
+        print_lasso(ls, la, k, -1, la[k - 1], k - 1);
+    }
     else if (ls[k - 1] == pnodes[root].state) print_lasso(ls, la, k - 1, at, la[k - 1], at);   /* back into it */
     else print_lasso(ls, la, k, at, edge_act(prev, root), at);
     shown_pem = NULL;
@@ -44128,7 +44172,7 @@ static void reset_check(void) {
     Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(in_worker); Z(exit_requested); Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);
-    Z(frames); Z(frozen); Z(capframes); Z(small_ints); Z(root); Z(P); Z(stack_limit); Z(stack_floor); Z(breakpoint); Z(initial_count); Z(unassigned_read); Z(deciding); Z(decided); Z(replay_fps); Z(replay_fresh); Z(apalache_library);
+    Z(frames); Z(frozen); Z(capframes); Z(small_ints); Z(root); Z(P); Z(stack_limit); Z(stack_floor); Z(breakpoint); Z(initial_count); Z(unassigned_read); Z(unchanged_enabled); Z(deciding); Z(decided); Z(replay_fps); Z(replay_fresh); Z(apalache_library);
     Z(pc_jmp); Z(pc_src); Z(pc_nsrc); Z(rd); Z(tz_lines); Z(tz_line); Z(tz_tok); Z(tz_n); Z(tz_next); Z(tz_col); Z(tz_ncol);
     Z(tz_depth); Z(tz_quant); Z(tz_define); Z(tz_expr); Z(tz_end); Z(tz_prev); Z(tz_start); Z(tz_at_line); Z(tz_at_col); Z(pc_gen_error); Z(pc_why); Z(pa_called_at); tz_delim = ""; Z(pp_ind); Z(pp_depth); Z(pa); Z(pst);
     Z(eof_tok); Z(unit_section); Z(binary_nesting); Z(cfg_depth); Z(fmt_comments); Z(nfmt_comments); Z(fmt_mode); Z(fmt_group); Z(symbolic_mode); Z(wide_ints); Z(sym_cinit_name); Z(modules);

@@ -1,5 +1,5 @@
 Error: Evaluating assumption line 5, col 8 to line 5, col 20 of module brace_in_precedence_tlc failed.
 Attempted to evaluate an expression of form P /\ Q when P was
-a set.
+a set of the form {e1, ... ,eN}.
 line 4, col 17 to line 4, col 28 of module brace_in_precedence_tlc
 exit 10

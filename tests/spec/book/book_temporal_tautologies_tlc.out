@@ -1,5 +1,2 @@
-Finished computing initial states: 4 distinct states generated.
-Model checking completed. No error has been found.
-20 states generated, 4 distinct states found, 0 states left on queue.
-The depth of the complete state graph search is 1.
-exit 0
+Error: TLC cannot handle the temporal formula line 15, col 7 to line 15, col 21 of module book_temporal_tautologies_tlc
+exit 255

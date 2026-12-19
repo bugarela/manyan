@@ -1,5 +1,5 @@
 ---- MODULE counter_example_lasso_step ----
-\* options: -simulate num=1 -depth 23 -seed 874 -strict
+\* options: -simulate num=1 -depth 23 -seed 874
 \* semantics: TLC's lasso goes back from s = 3 to s = 2, a step Next does not allow
 \* The cycle of a simulation's counterexample is a cycle of its behavior.
 VARIABLE s

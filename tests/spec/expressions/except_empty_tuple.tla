@@ -1,5 +1,4 @@
 ---- MODULE except_empty_tuple ----
-\* options: -strict
 \* semantics: [f EXCEPT ![c] = e] is [y \in DOMAIN f |-> IF y = c THEN e
 \* ELSE f[y]], so with DOMAIN f empty it is f, whatever c is (lean/'s ref
 \* agrees). TLC fails on the tuple <<>> ("Attempted to access tuple at a

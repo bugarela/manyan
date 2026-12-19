@@ -1,3 +1,21 @@
+Unreleased:
+
+- `-strict`: Manyan answers as TLC and SANY do, and with `-strict` as
+  TLA⁺ defines it, as manyan-sem decides, where they differ. The
+  departures from TLC that earlier releases made by default are now
+  behind it: an empty bound first, `@'`, `UNCHANGED e` in `ENABLED`,
+  `ENABLED` in an instance (§17.8), a `[][Next]_v` that leaves out a
+  variable (exit 151 only with `-strict`; by default TLC's warning), a
+  lasso back into its first state, properties TLC's tableau rejects, a
+  temporal formula's constant parts, `<=>` of temporal formulas, tuple
+  binders, `{y \in S /\ P}`, `>>_` in a bound tuple, a label in an
+  `EXCEPT`, and a literal-bodied operator passed to `BagOfAll` or
+  `SortSeq`. The manual's "TLA⁺ or TLC: -strict" lists each. Each test of
+  TLA⁺'s answer runs with `-strict`, and its `_tlc` twin with TLC's.
+- A non-Boolean operand of `/\`, `\/`, `=>` or an `IF`'s condition is named
+  by TLC's kind string ("a tuple", "a set of the form i..j"), where Manyan
+  said "a function" or "a set".
+
 2026-12-19 0.30.1:
 
 Fixes for the open `manyan` findings of

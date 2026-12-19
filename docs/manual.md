@@ -809,6 +809,34 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `>>`: SANY's lookahead for a bound tuple does not count `>>_` as a
   closer, and it rejects it, as Manyan does; with `-strict` Manyan
   accepts it.
+- `UNCHANGED e` in `ENABLED`, `e` neither a variable nor a tuple of them,
+  as `x + 1`: TLC reads a variable not yet primed and fails, with the
+  message of a `WF_v(A)` whose `A` does not prime `v`, and so does
+  Manyan. With `-strict` it takes the rest of the action first, then
+  keeps what is still unassigned: `ENABLED UNCHANGED (x + 1)` is TRUE,
+  and so is `ENABLED (UNCHANGED (x % 2) /\ x' = x + 2)`. Neither chooses
+  a value for a variable no conjunct assigns, as `ENABLED <<x <= 1>>_y`
+  needs: Manyan's message there is that `y` is undefined, TLC's own for
+  `ENABLED (x <= 1 /\ y' # y)`.
+- a tuple of names, `<<a, b>> \in S`: TLC binds only a tuple of as many
+  parts and fails on any other element ("Argument mismatch in operator
+  application"), but a filter it computes at once binds a longer tuple's
+  first parts, and so does Manyan. With `-strict`, `\A`, `\E`, `CHOOSE`
+  and a filter range over the pairs of `S` (Specifying Systems 16.1): a
+  function on `1..n` binds its values, as the tuple it equals; a tuple of
+  another length or a record of other than two fields is left out. In
+  `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |-> e]` such an element
+  leaves `a` and `b` unspecified, and an `e` that names neither has its
+  value. An element that is no function (a number, a string, a set), or
+  a record of two fields, stays TLC's error, as TLA⁺ does not say whether
+  it is a pair (whether a string is a number).
+- `<=>` between temporal formulas: TLC cannot handle it, as Manyan;
+  with `-strict` it is checked, as §14.2.4 lists `≡` among the Boolean
+  operators of a temporal formula.
+- an operator whose body is a number or a string, as `LAMBDA x : 0`,
+  passed to `BagOfAll` or `SortSeq`: TLC's Java gets that value and
+  rejects it ("should be an operator"), as Manyan does; with `-strict`
+  it is the operator.
 - a label inside an `EXCEPT`: SANY rejects it ("Labels inside EXCEPT
   clauses are not yet implemented"), as Manyan does; with `-strict`
   Manyan takes it, as TLA⁺ does
@@ -880,19 +908,10 @@ compares or fingerprints it, which it does as it goes. Real numbers
 (`Reals`, decimals) and `\AA`/`\EE` give TLC's errors, as TLC cannot
 check them either. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` draw as TLC in a simulation, and in the assumptions
-and constants when model checking. SANY also parses `\A <<>> \in S : P`, a tuple of no names, and a label
-named with an instance's prefix, `A!B!l(x) :: e`
+and constants when model checking. SANY also parses `\A <<>> \in S :
+P`, a tuple of no names, and a label named with an instance's prefix,  `A!B!l(x) :: e`
 ([tlaplus#888](https://github.com/tlaplus/tlaplus/issues/888),
 [#885](https://github.com/tlaplus/tlaplus/issues/885)); Manyan rejects both.
-In `ENABLED`, TLC fails on `UNCHANGED e` where `e` is neither a variable
-nor a tuple of them, as `x + 1`, and reads a variable not yet primed,
-with the message of a `WF_v(A)` whose `A` does not prime `v`. Manyan
-takes the rest of the action first, then keeps what is still
-unassigned: `ENABLED UNCHANGED (x + 1)` is TRUE, and so is
-`ENABLED (UNCHANGED (x % 2) /\ x' = x + 2)`. Neither checker chooses a
-value for a variable no conjunct assigns, as `ENABLED <<x <= 1>>_y`
-needs; TLC's message there is the `WF_v(A)` one, Manyan's that `y` is
-undefined, TLC's own for `ENABLED (x <= 1 /\ y' # y)`.
 Where *Specifying Systems* gives a value TLC does not, Manyan follows
 TLC for now. `a \div b` with `b < 0` is TLC's floor, `7 \div (-2) = -4`;
 the book defines `\div` by a `CHOOSE` with no value for `b <= 0`, so
@@ -906,19 +925,8 @@ writes `*` with a body that uses neither operand, so SANY finds the
 action constant.
 `[<<>> EXCEPT !["a"] = 1]` is `<<>>`, with TLC's warning that the
 `EXCEPT` names a key outside the domain, as TLC gives it for
-`[i \in {} |-> 1]`, the same value; TLC fails on the tuple `<<>>`.
-A tuple of names bound in `\E`, `\A` or `{e : <<a, b>> \in S}` to a
-function on `1..n` binds its values, as the tuple it equals, as TLC binds
-them in a filter; there TLC fails, "Argument mismatch in operator
-application". `\A`, `\E`, `CHOOSE` and a filter over `<<a, b>> \in S`
-range over the pairs of `S` (Specifying Systems 16.1): a tuple of
-another length or a record of other than two fields is left out, where
-TLC fails but for a filter it computes at once. In `{e : <<a, b>> \in S}` and `[<<a, b>> \in S |->
-e]` such an element leaves `a` and `b` unspecified, and an `e` that names
-neither has its value; TLC fails, "which does not match its formal
-parameter". An element that is no function (a number, a string, a set),
-or a record of two fields, is TLC's error, as TLA+ does not say whether
-it is a pair (whether a string is a number).
+`[i \in {} |-> 1]`, the same value; TLC fails on the tuple `<<>>`,
+which Manyan, holding both alike, does not yet tell apart.
 
 Known gaps, not decisions, each to be closed:
 
