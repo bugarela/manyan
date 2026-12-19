@@ -1,0 +1,5 @@
+Error: Evaluating assumption line 4, col 8 to line 4, col 25 of module book_junction_tlc failed.
+Attempted to evaluate an expression of form P /\ Q when P was
+an integer.
+line 4, col 15 to line 4, col 24 of module book_junction_tlc
+exit 10

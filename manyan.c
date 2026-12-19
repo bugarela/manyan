@@ -1699,6 +1699,30 @@ static _Noreturn void compare_error(Value *a, Value *b) {
 /* Nat or Int, which TLC orders and compares without enumerating: Nat first. */
 static int number_set(Value *v) { return v->kind == V_LAZY && v->lazy <= L_INT; }
 
+/* With -strict, where TLC fails but TLA+ has a and b of different kinds
+   unequal: -1 if a goes first, 1 if b does, 0 if TLA+ leaves it open. A
+   string is a sequence (Specifying Systems 16.1.10), so it differs from
+   a function on numbers other than 1..Len, and goes first. */
+static __attribute__((cold)) int strict_unequal(Value *a, Value *b) {
+    Value *s = a->kind == V_STR ? a : b, *f = s == a ? b : a;
+    if (!strict || s->kind != V_STR || !is_fcn(f)) return 0;
+    int differ = !fcn_is_tuple(f) || f->n != strs[s->u.i].len;
+    for (int i = 0; i < f->n && differ; i++) differ = fcn_key(f, i)->kind == V_INT;
+    return differ ? (s == a ? -1 : 1) : 0;
+}
+
+static int tlc_empty(Value *s);
+/* With -strict, as strict_unequal for two sets where TLC fails: a finite
+   set goes before Nat, Int, STRING or Seq(S) of S not empty, which are
+   infinite. A set TLC cannot enumerate fails here as TLC. */
+static __attribute__((cold)) int strict_finite_first(Value *a, Value *b) {
+    Value *inf = user_set(b) ? b : a, *fin = inf == b ? a : b;
+    if (!strict || !user_set(inf) || inf->lazy == L_ANY || set_is_infinite(fin)) return 0;
+    if (inf->lazy == L_SEQ && tlc_empty(inf->u.l.a)) return 0;
+    enumerate(fin);
+    return fin == a ? -1 : 1;
+}
+
 /* TLC's error comparing sets of which one is infinite, for equality (eq)
    or order. */
 static _Noreturn void incomparable(Value *a, Value *b, int eq) {
@@ -1809,10 +1833,14 @@ static int vcmp(Value *a, Value *b) {
             return a->n ? (a->u.range.lo > b->u.range.lo) - (a->u.range.lo < b->u.range.lo) : 0;
         }
         if (a->kind == V_SET && user_set(b)) {   /* TLC's SetEnumValue cannot enumerate the other */
+            if ((c = strict_finite_first(a, b))) return c;
             fp_enter(src);
             fail("Attempted to compare the set %s with the value:\n%s", pretty(a), pretty(b));
         }
-        if (set_is_infinite(a) || set_is_infinite(b)) incomparable(a, b, 0);
+        if (set_is_infinite(a) || set_is_infinite(b)) {
+            if ((c = strict_finite_first(a, b))) return c;
+            incomparable(a, b, 0);
+        }
         a = enumerate(union_cache(a));
         b = enumerate(b);
         if (a->n != b->n) return a->n < b->n ? -1 : 1;
@@ -1824,7 +1852,10 @@ static int vcmp(Value *a, Value *b) {
         fp_leave(src);
         return c;
     }
-    if (a->kind != b->kind || a->kind == V_OPER) compare_error(a, b);
+    if (a->kind != b->kind || a->kind == V_OPER) {
+        if ((c = strict_unequal(a, b))) return c;
+        compare_error(a, b);
+    }
     return a->u.i < b->u.i ? -1 : a->u.i > b->u.i;
 }
 
@@ -1851,7 +1882,6 @@ static _Noreturn void equality_error(Value *a, Value *b) {
     fail("Attempted to check equality of %s %s with non-%s:\n%s", k, pretty(a), k, pretty(b));
 }
 
-static int tlc_empty(Value *s);
 /* The set of functions, records or tuples TLC keeps s as, or NULL. */
 static Value *product_of(Value *s) {
     if (s->kind == V_SET && s->u.set.product) s = s->u.set.product;
@@ -1905,6 +1935,7 @@ static int veq(Value *a, Value *b) {
         if (set_is_infinite(a) || set_is_infinite(b)) {
             if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy == L_SEQ)
                 return veq(a->u.l.a, b->u.l.a);
+            if (strict_finite_first(a, b)) return 0;
             incomparable(a, b, 1);
         }
         a = enumerate(union_cache(a));
@@ -1915,7 +1946,10 @@ static int veq(Value *a, Value *b) {
         fp_leave(src);
         return same;
     }
-    if (a->kind != b->kind || a->kind == V_OPER) equality_error(a, b);
+    if (a->kind != b->kind || a->kind == V_OPER) {
+        if (strict_unequal(a, b)) return 0;
+        equality_error(a, b);
+    }
     return a->u.i == b->u.i;
 }
 
@@ -12584,12 +12618,25 @@ static int eval_bool(Expr *e, Ctx c) {
 }
 
 
+/* With -strict, whether a junct after the i-th decides e as TLA+'s /\ and
+   \/ (TLAPS: IF A THEN (IF B THEN TRUE ELSE FALSE) ELSE FALSE) where the
+   i-th is not a Boolean: a FALSE one decides /\, a TRUE one \/. */
+static __attribute__((cold, noinline)) int decided_after(Expr *e, Ctx c, int i, int and) {
+    while (strict && ++i < e->n) {
+        Value *v = eval(e->args[i], c);
+        if (v->kind == V_BOOL && v->u.i != and) return 1;
+    }
+    return 0;
+}
+
 static Value *junction(Expr *e, Ctx c, int and) {
     for (int i = 0; i < e->n; i++) {
         Value *v = eval(e->args[i], c);
-        if (v->kind != V_BOOL)
+        if (v->kind != V_BOOL) {
+            if (decided_after(e, c, i, and)) return BOOLV(!and);
             fail_at(e, "Attempted to evaluate an expression of form %s when %s was\n%s.",
                     and ? "P /\\ Q" : "P \\/ Q", i == 0 ? "P" : "Q", kind_string(v));
+        }
         if (v->u.i != and) return v;
     }
     return BOOLV(and);
@@ -12752,7 +12799,10 @@ static __attribute__((noinline)) Value *ev_not(Expr *e, Ctx c) {
 
 static __attribute__((noinline)) Value *ev_implies(Expr *e, Ctx c) {
     Value *a = eval(e->args[0], c);
-    if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
+    if (a->kind != V_BOOL) {
+        if (strict && eval(e->args[1], c) == TRUEV) return TRUEV;   /* TLA+'s: a TRUE Q decides */
+        fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
+    }
     if (!a->u.i) return TRUEV;
     Value *b = eval(e->args[1], c);
     if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", kind_string(b));
@@ -44490,7 +44540,7 @@ static int check_model(const ManyanOptions *o) {
         fprintf(stderr, "manyan: -integers takes 32 or 64\n");
         return MANYAN_ERROR;
     }
-    wide_ints = o->integers == 64 || o->symbolic;
+    wide_ints = o->integers == 64 || o->symbolic || (o->strict && o->integers != 32);   /* -strict: TLA+'s integers, as far as 64 bits go */
     set_bound = o->max_set_size_given ? o->max_set_size : 1000000;
     coverage = o->coverage_given ? o->coverage : -1;
     tlc_nworkers = o->workers > 1 && !o->simulate ? o->workers : 1;   /* a simulation is TLC's with one worker */

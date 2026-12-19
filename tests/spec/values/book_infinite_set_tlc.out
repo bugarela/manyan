@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 4, col 8 to line 4, col 23 of module book_infinite_set_tlc failed.
+Attempted to check equality of the set {} with the value:
+Nat
+exit 10

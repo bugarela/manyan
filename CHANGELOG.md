@@ -16,6 +16,14 @@ Unreleased:
   is reported as TLC reports it, the error with the behavior and no
   expressions, not as a value TLC cannot fingerprint (the behavior
   alone).
+- More under `-strict`, from `make fuzz-grid`'s gaps, as manyan-sem
+  decides them where TLC fails: a string differs from a function on
+  numbers other than `1..Len` (`"a" = <<>>` is `FALSE`, `{"a", <<>>}` a
+  set of two); a later `FALSE` decides `/\` and a later `TRUE` `\/` and
+  `=>` whatever the operand before it (`0 /\ FALSE` is `FALSE`); a finite
+  set differs from `Nat`, `Int`, `STRING` and `Seq(S)` (`{} = Nat` is
+  `FALSE`, `{{}, Nat}` a set of two); and integers are of 64 bits, as
+  with `-integers 64`.
 
 2026-12-20 0.31.0:
 

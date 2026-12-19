@@ -1,0 +1,6 @@
+<<FALSE, FALSE, FALSE, FALSE>>
+<<{"a", <<>>}, FALSE, FALSE>>
+Error: Evaluating assumption line 8, col 8 to line 8, col 28 of module book_string_tuple failed.
+Attempted to check equality of string "a" with non-string:
+<<"a">>
+exit 10

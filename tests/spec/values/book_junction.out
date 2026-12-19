@@ -1,0 +1,7 @@
+<<FALSE, TRUE, FALSE, TRUE, TRUE>>
+FALSE
+Error: Evaluating assumption line 10, col 8 to line 10, col 24 of module book_junction failed.
+Attempted to evaluate an expression of form P /\ Q when Q was
+an integer.
+line 10, col 15 to line 10, col 23 of module book_junction
+exit 10

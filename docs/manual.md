@@ -877,13 +877,34 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `CHOOSE` with no value for `b <= 0`, so every such quotient is one
   value no one knows; TLC floors it, `7 \div (-2) = -4`, and so does
   Manyan, but with `-strict` it stops there, as it does at `b = 0`.
+- a string and a function: TLC fails on any comparison of the two, as
+  Manyan does. A string is a sequence (§16.1.10), so with `-strict` it
+  differs from a function on numbers other than `1..Len`: `"a" = <<>>`
+  and `"" = <<1, 2>>` are `FALSE`, and `{"a", <<>>}` is a set of two, the
+  string first. Whether `"a"` equals `<<"a">>`, or `""` equals `<<>>`,
+  TLA⁺ leaves open, and that stays TLC's error.
+- a non-Boolean operand of `/\`, `\/` or `=>`: TLC fails, as Manyan does.
+  TLAPS defines `A /\ B` as `IF A THEN (IF B THEN TRUE ELSE FALSE) ELSE
+  FALSE`, so with `-strict` a later `FALSE` decides `/\` whatever comes
+  before it, and a later `TRUE` decides `\/` and `=>`: `0 /\ FALSE` is
+  `FALSE`, `0 \/ TRUE` and `0 => TRUE` are `TRUE`. `TRUE /\ 0` and `0 <=>
+  TRUE` TLA⁺ leaves open, and stay TLC's error.
+- a finite set and an infinite one: TLC fails comparing them, as Manyan
+  does. With `-strict` they are unequal, the finite one first: `{} = Nat`
+  is `FALSE` and `{{}, Nat}` a set of two. The infinite ones it knows are
+  `Nat`, `Int`, `STRING` and `Seq(S)` of `S` not empty.
+- integers past 2^31 - 1: TLC reports an overflow, as Manyan does; with
+  `-strict` they are of 64 bits, as with `-integers 64`, so
+  `2147483647 + 2` is `2147483649`. Past 64 bits is still the
+  overflow error, where TLA⁺'s integers go on; `-strict -integers 32`
+  keeps TLC's 32.
 
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
-error (`make fuzz-grid` finds each): an integer past 2^31 - 1, which TLC
-reports as an overflow; a string compared with a tuple (`"a" = <<>>` is
-`FALSE`); an operand of `/\` or `\/` that is not Boolean where the other
-decides it (`0 /\ FALSE`); and a finite set compared with an infinite
-one (`{} = Nat`).
+error (`make fuzz-grid` finds each): an integer past 2^63 - 1; and a
+non-Boolean operand decided by an operand outside its own junction, as in
+`(TRUE /\ 0) /\ FALSE` or `0 /\ 1 /\ FALSE`, which parse with the first
+`/\` innermost: within one `/\` or `\/`, or one bulleted list, a later
+operand decides.
 
 ## Limitations
 
