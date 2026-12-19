@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-20 0.31.0:
 
 - `-strict`: Manyan answers as TLC and SANY do, and with `-strict` as
   TLA⁺ defines it, as manyan-sem decides, where they differ. The
