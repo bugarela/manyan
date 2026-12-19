@@ -12,7 +12,10 @@ variable `c` of `N` means what `e` means here (by default, what `c`
 does), `p` what `I` is given, and the prelude's operators theirs.
 Substitution is of meanings, not of text, so the primes and `ENABLED`
 inside `D` read `e` at the moment they make: `(I!A)'` and `ENABLED I!A`
-are as Specifying Systems §17.8 has them. A `LOCAL` definition or instance is not exported. A module not in
+are as Specifying Systems §17.8 has them. But an `ENABLED A` inside `D`
+is not: it means `ENABLED I!A` here, where §17.8's `I!(ENABLED A)` first
+renames `N`'s primed variables in `A` apart (the book's `ENABLED (x' = 0
+/\ y' = 1)` with `x <- z, y <- z` is `TRUE`, `FALSE` here). A `LOCAL` definition or instance is not exported. A module not in
 `mods` is a standard one, whose operators are the prelude's.
 -/
 

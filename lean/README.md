@@ -1123,7 +1123,17 @@ What the proofs rest on but do not cover, each checked another way:
   definition of that part (`withParts`, `select`, `Ref/Check.lean`,
   `Ref/Parse.lean`: read as the parser is, not proved), is `modSem`
   (`Ref/Spec/Instance.lean`: an instance substitutes meanings, so primes
-  and `ENABLED` in it are as Specifying Systems §17.8 has them).
+  in it are as Specifying Systems §17.8 has them; an `ENABLED A` of the
+  instantiated module is not: `modSem` reads it as `ENABLED` of the
+  substituted `A`, where §17.8 first renames the module's primed
+  variables in `A` apart, as `manyan-sem` does (`Expr.instEnabled`).
+  So "proved as written" takes no `ENABLED` of an instance that
+  substitutes a variable (`InstOk.noEnabled`). Where the instance keeps
+  every variable it does, and there the two readings differ only where
+  an operator passed in primes a variable under `N`'s `ENABLED`
+  (`Try(A) == ENABLED (q' = 1 /\ A)` of `INSTANCE N`, `Try(q' = 2)`): `modSem`, as
+  `manyan-sem` and TLC, reads both primes as the one variable's, FALSE;
+  §17.8 renames `N`'s own apart, TRUE. Fixing `modSem` to §17.8 is open.
   Flattening is proved to keep that meaning for a module that, with
   each it extends, has no `LOCAL` definition and no `INSTANCE` but of
   a standard module (`LOCAL INSTANCE Naturals`, as Bags and
