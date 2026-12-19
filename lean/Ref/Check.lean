@@ -593,12 +593,13 @@ def hideLocals (n : Module) : Module :=
 
 /-- `mods`, each with a definition `D!p` for each name `…D!p` a module
 uses where `D` is a definition of it and `p` names a part of `D`
-(`select`): an instance's `I!D!p` is then its `D!p`. -/
+(`select`): an instance's `I!D!p` is then its `D!p`. Each is defined
+right after `D`, so that what may use `D` may use it. -/
 def withParts (mods : List Module) : List Module :=
   let used := (mods.flatMap fun m => (m.defs.map (·.2.2) ++ m.assumes ++
     m.instances.flatMap (·.substs.map (·.2))).flatMap Expr.uses).eraseDups.filter (·.contains '!')
   mods.map fun m =>
-    let parts := m.surface.flatMap fun (d, ps, e) => used.filterMap fun u =>
+    let parts := (m.surface.flatMap fun (d, ps, e) => used.filterMap fun u =>
       let cs := u.splitOn "!"
       (List.range cs.length).findSome? fun i =>
         let path := cs.drop (i + 1)
@@ -606,9 +607,16 @@ def withParts (mods : List Module) : List Module :=
         let x := "!".intercalate (d :: path)
         if m.defs.any (·.1 == x) then none else
         match select ps e path with
-        | .ok (qs, e) => some (x, qs, e)
-        | .error _ => none
-    { m with defs := m.defs ++ parts.foldl (fun out p => if out.any (·.1 == p.1) then out else out ++ [p]) [] }
+        | .ok (qs, e) => some (d, x, qs, e)
+        | .error _ => none).foldl (fun out p => if out.any (·.2.1 == p.2.1) then out else out ++ [p]) []
+    -- the parts of the `j`th definition, where it is the first of its name
+    let after (j : Nat) (d : String) :=
+      if (m.defs.take j).any (·.1 == d) then [] else (parts.filter (·.1 == d)).map (·.2)
+    let shift (k : Nat) := k + ((m.defs.take k).zipIdx.map fun (q, j) => (after j q.1).length).sum
+    { m with defs := m.defs.zipIdx.flatMap (fun (q, j) => q :: after j q.1) ++
+               ((parts.filter fun p => !m.defs.any (·.1 == p.1)).map (·.2)),
+             instances := m.instances.map fun i => { i with after := shift i.after },
+             declAt := m.declAt.map fun (x, k) => (x, shift k) }
 
 /-- `body` under `LET q == p IN` for each pair, the first innermost: it
 sees `q` bound as a parameter `q` would be. -/
