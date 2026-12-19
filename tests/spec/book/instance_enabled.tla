@@ -1,4 +1,5 @@
 ---- MODULE instance_enabled ----
+\* options: -strict
 \* semantics: TLC takes an instance's variables in ENABLED by name, so an action
 \* passed in primes them as the module's own and one written in the module but
 \* passed to an operator does not; Specifying Systems 17.8 says otherwise (I!C)

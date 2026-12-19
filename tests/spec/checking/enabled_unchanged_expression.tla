@@ -1,4 +1,5 @@
 ---- MODULE enabled_unchanged_expression ----
+\* options: -strict
 \* (tlc-012) ENABLED UNCHANGED e, e no variable or tuple of them, is
 \* ENABLED (e' = e): x' = x is a successor, so each holds.
 \* semantics: TLC evaluates e' before x' is assigned and fails, with the

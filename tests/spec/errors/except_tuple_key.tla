@@ -1,4 +1,5 @@
 ---- MODULE except_tuple_key ----
+\* options: -strict
 \* EXCEPT on <<>> at a key that is not an integer (tlx's EmptyMapExcept).
 \* semantics: [<<>> EXCEPT !["m"] = 2] is <<>>, as DOMAIN <<>> is empty:
 \* the warning for a missing key, as TLC gives for [i \in {} |-> 0], the

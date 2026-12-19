@@ -86,6 +86,7 @@ its file without it.
 | `-allow-io` | let the spec run programs, read the environment, and read and write files, through CommunityModules' IOUtils, Json and CSV, as TLC does with them on its class path |
 | `-version` | print the version and exit |
 | `-nowarning` | turn off TLC's warnings, such as that of an EXCEPT outside the domain |
+| `-strict` | where TLC's answer is not TLA⁺'s, give TLA⁺'s, as `manyan-sem` decides it ([TLA⁺ or TLC](#tla-or-tlc--strict)); without it, TLC's |
 | `-messagesAsErrors CODES` | as TLC's: make the warnings of these message codes, comma-separated, errors, `-nowarning` or not. TLC stops as it starts, with `Error:` and the warning (exit 255); an EXCEPT outside the domain (2144) is an error where it is evaluated; the warnings after a stuttering counterexample (2257, 2259) are an exception (exit 1); SANY's, as 4800 of two extended modules' definitions alike, are printed as `Warning treated as error:`, and the parse fails (exit 150) |
 | `-suppressMessages CODES` | as TLC's: print no warning of these message codes, comma-separated, TLC's or SANY's (as 4800, which then is not counted either). TLC refuses a code of a SANY error, `-nowarning` beside it, and a code also given to `-messagesAsErrors`. A suppressed warning still counts as printed, so the next has no line on `-nowarning`. TLC also hides any other message of these codes; Manyan only its warnings |
 | `-continue` | go on after a violated invariant or action property, as TLC does: each new state's first violated invariant and each step's violated action property is reported, and the search ends with `No error has been found.`; a simulation ends the behavior and exits 255 at the end |
@@ -199,7 +200,8 @@ temporal properties are checked under.
   and that is the whole specification only when `v` is a tuple (through
   definitions) of all the variables. TLC warns of a variable missing from
   `v` and then explores `Next` anyway, which leaves behaviors out and can
-  report no error where there is one. Manyan stops instead (exit 151).
+  report no error where there is one; so does Manyan, and with `-strict`
+  it stops instead (exit 151).
 - **Safety.** Every invariant holds in every reachable state (exit 12 with
   the shortest trace to a violation); every action property `[][A]_v`
   holds on every step.
@@ -746,6 +748,72 @@ repeatable. A case any of them finds becomes a test in `tests/spec`.
 A test where TLC's verdict is wrong has a line `\* semantics: WHY`; its
 expected output is Manyan's, and the oracle does not run it.
 
+## TLA⁺ or TLC: -strict
+
+Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
+`-strict` gives TLA⁺'s instead, as `manyan-sem` (`lean/`) decides it:
+
+- an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
+  is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
+  is, as their definitions say. TLC evaluates `S` first and reports its
+  error, and so does Manyan; with `-strict` it stops at the empty set.
+- `@'` in `[f EXCEPT ![d] = e]`: `@` is `f[d]`, so `@'` is `(f[d])'`. TLC
+  takes it as `@`, `f[d]` in the current state
+  ([tlaplus#1521](https://github.com/tlaplus/tlaplus/issues/1521)), and
+  so does Manyan but with `-strict`.
+- `ENABLED` in an instance `I == INSTANCE N WITH v <- e`: TLC binds `N`'s
+  variable `v` by name wherever it is primed, and so does Manyan. With
+  `-strict` it follows *Specifying Systems* §17.8: with `N`'s definitions
+  expanded, only a prime written in `N` makes `v'` the `ENABLED`'s own;
+  one an operator passed in from outside adds primes `e`. With
+  `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\ y' = 1`, `I!Try(F)`
+  is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE), and the book's own
+  `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE (TLC: FALSE).
+- a `[][Next]_v` whose `v` leaves out a variable: with `-strict` Manyan
+  stops (exit 151), as exploring `Next` alone may miss a violation
+  ([What is checked](#what-is-checked)).
+- a temporal property's counterexample whose cycle comes back into the
+  state it starts in: TLC prints it stuttering there, a behavior fairness
+  may rule out, and so does Manyan; with `-strict` it goes back to that
+  state. Under `SYMMETRY` or a `VIEW` a step to a state with the same
+  fingerprint is printed so too, by the step the cycle takes: one that
+  meets the property's negation and, in the cycle, the fairness.
+- constant parts of a temporal formula: TLC evaluates each, under `/\`,
+  `\/`, `~`, `=>`, `<=>` and an `IF` whose guard needs a state, as it
+  builds its tableau, and fails if one does, as Manyan does: `<>(FALSE /\
+  Head(<<>>) = 1)` fails. With `-strict` they are evaluated as TLA⁺
+  defines `/\` and `IF`: that property is violated, and `<>(IF x > 5 THEN
+  Head(<<>>) = 1 ELSE x = 3)` holds where `x` reaches 3.
+- a property TLC rejects because its tableau cannot take an action
+  ("Temporal formulas containing actions must be of forms <>[]A or
+  []<>A") or a `CASE` ("TLC cannot handle the temporal formula"): with
+  `-strict` it is checked when deciding its `IF`s and `CASE`s whose
+  guards are constants, expanding its `RECURSIVE` calls, seeing through
+  its labels and splitting `[](A /\ B)` into `[]A /\ []B` leaves parts it
+  can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is the action property
+  `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN [][x']_v ELSE
+  R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is the two
+  fairness properties
+  ([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
+  [#131](https://github.com/soasme/manyan/issues/131)). A `CASE` is
+  decided only where one guard is true, or none and it has an `OTHER`: of
+  two true guards TLA⁺ chooses an arm no one knows. A `RECURSIVE` call in
+  a temporal formula has its arguments' level, an operator argument its
+  body's, where TLC takes it to be constant and fails on its variables.
+- `{y \in E}`, with no colon: SANY reads all of `E` as the right side of
+  `\in`, unchecked for precedence, so `{y \in S /\ P}` is `{y \in (S /\
+  P)}` and `{y \in S = T}` parses, and so does Manyan. With `-strict` it
+  follows TLA⁺'s precedence: the first is `{(y \in S) /\ P}`, the second
+  a conflict.
+- `{<< ... >> ...}` whose tuple holds `<<A>>_v` when `\in` follows a later
+  `>>`: SANY's lookahead for a bound tuple does not count `>>_` as a
+  closer, and it rejects it, as Manyan does; with `-strict` Manyan
+  accepts it.
+- a label inside an `EXCEPT`: SANY rejects it ("Labels inside EXCEPT
+  clauses are not yet implemented"), as Manyan does; with `-strict`
+  Manyan takes it, as TLA⁺ does
+  ([#131](https://github.com/soasme/manyan/issues/131)).
+
 ## Limitations
 
 Not supported, by decision, each for the reason given:
@@ -783,10 +851,6 @@ Not supported, by decision, each for the reason given:
   TLC's reinforcement learning simulation, which a Java property turns
   on and which learns by TLC's fingerprints. `_POSSIBLE` is not read
   with `-symbolic`.
-- an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
-  is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
-  is, as their definitions say, where TLC evaluates `S` first and reports
-  its error. Manyan stops at the empty set, as `manyan-sem` decides.
 - TLC's check of a temporal property under `SYMMETRY` or a `VIEW`: from
   a state its graph keeps one step to each state kept, the first its
   table holds, so where a violation takes another step to it, TLC misses
@@ -816,35 +880,10 @@ compares or fingerprints it, which it does as it goes. Real numbers
 (`Reals`, decimals) and `\AA`/`\EE` give TLC's errors, as TLC cannot
 check them either. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` draw as TLC in a simulation, and in the assumptions
-and constants when model checking. A temporal property's counterexample
-whose cycle comes back into the state it starts in goes back to it;
-TLC prints it stuttering there, a behavior fairness may rule out. Under
-`SYMMETRY` or a `VIEW` a step to a state with the same fingerprint is
-printed so too, by the step the cycle takes: one that meets the
-property's negation and, in the cycle, the fairness.
-In `[f EXCEPT ![d] = e]`, `@'` is `(f[d])'`, which TLC takes as `@` in
-the current state
-([tlaplus#1521](https://github.com/tlaplus/tlaplus/issues/1521)).
-SANY reads `{y \in E}`, with no colon, with all of `E` as the right side
-of `\in`, unchecked for precedence: `{y \in S /\ P}` is `{y \in (S /\
-P)}` to TLC, and `{y \in S = T}` parses. Manyan follows TLA⁺'s
-precedence: the first is `{(y \in S) /\ P}`, the second a conflict.
-SANY also parses `\A <<>> \in S : P`, a tuple of no names, and a label
+and constants when model checking. SANY also parses `\A <<>> \in S : P`, a tuple of no names, and a label
 named with an instance's prefix, `A!B!l(x) :: e`
 ([tlaplus#888](https://github.com/tlaplus/tlaplus/issues/888),
 [#885](https://github.com/tlaplus/tlaplus/issues/885)); Manyan rejects both.
-SANY rejects `[<< ... >> ...]` and `{<< ... >> ...}` whose tuple holds
-`<<A>>_v` when `\in` follows a later `>>`, its lookahead for a bound
-tuple not counting `>>_` as a closer; Manyan accepts them. SANY rejects
-a label inside an `EXCEPT` ("Labels inside EXCEPT clauses are not yet
-implemented"); Manyan takes it, as TLA⁺ does
-([#131](https://github.com/soasme/manyan/issues/131)).
-Under a temporal operator, TLC evaluates each constant part of a formula
-as it builds its tableau, a conjunct after `FALSE` or an `IF` branch no
-state takes among them, and fails if one does: `<>(FALSE /\ Head(<<>>)
-= 1)` is violated, and `<>(IF x > 5 THEN Head(<<>>) = 1 ELSE x = 3)`
-holds where `x` reaches 3. Manyan evaluates them as TLA⁺ defines `/\`
-and `IF`.
 In `ENABLED`, TLC fails on `UNCHANGED e` where `e` is neither a variable
 nor a tuple of them, as `x + 1`, and reads a variable not yet primed,
 with the message of a `WF_v(A)` whose `A` does not prime `v`. Manyan
@@ -854,14 +893,6 @@ unassigned: `ENABLED UNCHANGED (x + 1)` is TRUE, and so is
 value for a variable no conjunct assigns, as `ENABLED <<x <= 1>>_y`
 needs; TLC's message there is the `WF_v(A)` one, Manyan's that `y` is
 undefined, TLC's own for `ENABLED (x <= 1 /\ y' # y)`.
-In an instance `I == INSTANCE N WITH v <- e`, TLC binds `N`'s variable `v`
-in `ENABLED` by name wherever it is primed. Manyan follows *Specifying
-Systems* §17.8: with `N`'s definitions expanded, only a prime written in
-`N` makes `v'` the `ENABLED`'s own; one an operator passed in from outside
-adds primes `e`. With `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\
-y' = 1`, `I!Try(F)` is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE),
-and the book's own `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE
-(TLC: FALSE).
 Where *Specifying Systems* gives a value TLC does not, Manyan follows
 TLC for now. `a \div b` with `b < 0` is TLC's floor, `7 \div (-2) = -4`;
 the book defines `\div` by a `CHOOSE` with no value for `b <= 0`, so
@@ -873,22 +904,6 @@ And where the book has no formula, Manyan, as TLC, may check one:
 `<>(1 * x' = 2)` is `<>` of an action (§17.2), but TLC's `Naturals`
 writes `*` with a body that uses neither operand, so SANY finds the
 action constant.
-A property TLC rejects because its tableau cannot take an action ("Temporal
-formulas containing actions must be of forms <>[]A or []<>A") or a `CASE`
-("TLC cannot handle the temporal formula") is checked when deciding its
-`IF`s and `CASE`s whose guards are constants, expanding its `RECURSIVE`
-calls, seeing through its labels and splitting `[](A /\ B)` into `[]A /\
-[]B` leaves parts it can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is
-the action property `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN
-[][x']_v ELSE R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is
-the two fairness properties
-([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
-[#131](https://github.com/soasme/manyan/issues/131)). A `RECURSIVE` call
-in a temporal formula has its arguments' level, an operator argument its
-body's, where TLC takes it to be constant and fails on its variables.
-A `CASE` is decided only where one guard is true, or none and it has an
-`OTHER`: of two true guards TLA+ chooses an arm no one knows. Where TLC
-checks a property, Manyan splits it as TLC does.
 `[<<>> EXCEPT !["a"] = 1]` is `<<>>`, with TLC's warning that the
 `EXCEPT` names a key outside the domain, as TLC gives it for
 `[i \in {} |-> 1]`, the same value; TLC fails on the tuple `<<>>`.

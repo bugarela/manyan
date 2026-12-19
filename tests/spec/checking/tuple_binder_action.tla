@@ -1,4 +1,5 @@
 ---- MODULE tuple_binder_action ----
+\* options: -strict
 \* An action's \E over a tuple of names, the set holding tuples of other
 \* lengths.
 \* semantics: \E <<a, b>> \in S : p ranges over the pairs of S (Specifying

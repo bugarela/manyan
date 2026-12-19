@@ -88,7 +88,7 @@ fn options_layout_and_modes() {
     opts.typecheck = 1;
     assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_OK);
 
-    // messages_as_errors (after it, suppress_messages, allow_io, max_set_size, max_set_size_given, dfid, dfid_given, terse, coverage, coverage_given, tool, integers, validate_trace, then result)
+    // messages_as_errors (after it, suppress_messages, allow_io, max_set_size, max_set_size_given, dfid, dfid_given, terse, coverage, coverage_given, tool, integers, validate_trace, strict, then result)
     let warn_spec = write_spec(
         dir.path(),
         "Warn",
@@ -145,7 +145,7 @@ fn options_layout_and_modes() {
     opts.integers = 64;
     assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_OK);
 
-    // validate_trace, the last field before result: a trace the spec has, then one it has not
+    // validate_trace: a trace the spec has, then one it has not
     let flip_spec =
         write_spec(dir.path(), "Flip", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x", Some("INIT Init\nNEXT Next\n"));
     let trace = |name: &str, lines: &str| {
@@ -159,6 +159,18 @@ fn options_layout_and_modes() {
     assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_OK);
     opts.validate_trace = bad.as_ptr();
     assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_VIOLATION_SAFETY);
+
+    // strict, the last field before result: \E over an empty set binds nothing, its next set unevaluated
+    let bound_spec = write_spec(
+        dir.path(),
+        "Bound",
+        "EXTENDS Naturals\nVARIABLE x\nInit == x = 0 /\\ \\E a \\in {}, b \\in [i \\in {1} |-> {2}][3] : TRUE\nNext == x' = x",
+        Some("INIT Init\nNEXT Next\n"),
+    );
+    let mut opts = unsafe { base_options(&bound_spec) };
+    assert_ne!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_OK);
+    opts.strict = 1;
+    assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_OK);
 }
 
 unsafe extern "C" fn native_double(_call: *mut sys::ManyanCall, args: *mut *mut sys::ManyanValue) -> *mut sys::ManyanValue {

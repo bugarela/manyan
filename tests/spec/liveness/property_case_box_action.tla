@@ -4,7 +4,7 @@
 \* action property violated on the first step. TLC takes the CASE to its
 \* tableau, which cannot take [][A]_v, and rejects it: "Temporal formulas
 \* containing actions must be of forms <>[]A or []<>A." (tlaplus/tlaplus#1389).
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Naturals
 VARIABLE x, y
 vars == <<x, y>>

@@ -1,4 +1,5 @@
 ---- MODULE tuple_bound_function ----
+\* options: -strict
 \* A tuple of names bound in \E, \A and {e : x \in S} to a function on 1..n
 \* (ValueSemanticsCases' *TupleFcn, TLC 1.8.0 at 5e4bb0c).
 \* semantics: [i \in 1..2 |-> i] is <<1, 2>>, so <<a, b>> binds a to 1

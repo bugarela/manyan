@@ -4,7 +4,7 @@
 \* action property violated on the first step (as Apalache finds). TLC
 \* rejects it as it does the IF (tlaplus/tlaplus#1389; the Validation Test
 \* Suite's Def1Recursive with Boxed; issue 122).
-\* options: -deadlock
+\* options: -deadlock -strict
 VARIABLE x, y
 vars == <<x, y>>
 x0 == <<x>>

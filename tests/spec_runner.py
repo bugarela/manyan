@@ -288,11 +288,12 @@ def stage(path, directory):
 def options(path, oracle=False):
     """The engine options a test names on a line `\\* options: -simulate ...`;
     for TLC, those of a line `\\* oracle options: ...` if it has one, where
-    its output with the test's options is its threads' timing."""
+    its output with the test's options is its threads' timing, and never
+    -strict, which asks for TLA+'s answer where TLC's differs."""
     text = path.read_text()
     found = (oracle and re.search(r"^\\\* oracle options: (.*)$", text, flags=re.M)) or \
         re.search(r"^\\\* options: (.*)$", text, flags=re.M)
-    return shlex.split(found.group(1)) if found else []
+    return [o for o in shlex.split(found.group(1)) if not (oracle and o == "-strict")] if found else []
 
 
 def semantic(path):

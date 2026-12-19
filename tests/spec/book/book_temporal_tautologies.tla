@@ -1,4 +1,5 @@
 ---- MODULE book_temporal_tautologies ----
+\* options: -strict
 \* book: §8.2 p.92-95, §8.4 p.98, §8.6 p.106, §16.2.4 p.314 — expected
 \* No error: each property is a temporal tautology (or, T23, valid for
 \* these A and C), checked over every behavior of an unconstrained Next.

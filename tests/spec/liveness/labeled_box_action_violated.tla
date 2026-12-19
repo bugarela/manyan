@@ -2,7 +2,7 @@
 \* semantics: TLC rejects a label on [][A]_v, which names the formula and
 \* does not change it: the step from 0 to 1 violates it (#131)
 \* As labeled_box_action, a property that does not hold.
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Integers
 VARIABLE x
 Init == x = 0

@@ -1,4 +1,5 @@
 ---- MODULE ss_sets ----
+\* options: -strict
 \* semantics: TLC keeps <<1,2,3>> in {<<x, y>> \in S : TRUE}; 16.1.6 filters the pairs
 \* book: Specifying Systems, 1.2, 6.1, 16.1.6, 16.1.9-16.1.11: sets, tuples, Cartesian products, strings, numerals.
 \* book: expected — every ASSUME holds: "No error has been found", exit 0.

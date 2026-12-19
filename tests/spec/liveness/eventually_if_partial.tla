@@ -3,7 +3,7 @@
 \* evaluated: x = 3 is reached, and the property holds.
 \* semantics: TLC evaluates the constant branch as it builds its tableau,
 \* and fails.
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Integers, Sequences
 VARIABLE x
 Init == x = 0

@@ -1,4 +1,5 @@
 ---- MODULE tuple_binders_left_out ----
+\* options: -strict
 \* A tuple of names bound to an element that is a function but not a tuple
 \* of as many parts (a shorter or longer tuple, a record of another number
 \* of fields; of as many, TLA+ does not say, as it does not say whether a

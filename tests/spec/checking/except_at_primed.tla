@@ -1,4 +1,5 @@
 ---- MODULE except_at_primed ----
+\* options: -strict
 \* semantics: @' is (<<x>>[1])', which is x', where TLC takes @ in the current state
 \* tlaplus#1521: in [f EXCEPT ![d] = e], @ is f[d], so @' is (f[d])'.
 \* From x = FALSE, f = <<FALSE>> the next state is x = TRUE, f = <<TRUE>>.

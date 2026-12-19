@@ -196,6 +196,12 @@ Next == x' = x""", "INIT Init\nNEXT Next\n"))
         self.assertEqual(check(["M"], files).status, 75)
         self.assertEqual(check(["-integers", "64", "M"], files, integers=64).status, 0)
 
+    def test_strict(self):
+        # strict=1: TLA+'s answer where TLC's is not: \E over an empty set binds nothing, its next set unevaluated
+        files = spec("M", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0 /\\ \\E a \\in {}, b \\in [i \\in {1} |-> {2}][3] : TRUE\nNext == x' = x", "INIT Init\nNEXT Next\n")
+        self.assertEqual(check(["M"], files).status, 75)
+        self.assertEqual(check(["-strict", "M"], files, strict=1).status, 0)
+
     def test_validate_trace(self):
         # validate_trace: a trace the spec has, then one it has not
         files = spec("M", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x", "INIT Init\nNEXT Next\n")

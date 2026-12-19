@@ -1,0 +1,3 @@
+Error: Invariant Weird is violated by the initial state:
+x = FALSE
+exit 12

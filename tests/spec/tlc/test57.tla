@@ -1,4 +1,5 @@
 ------------------------------- MODULE test57 -------------------------------
+\* options: -strict
 \* Test of subtle INSTANCE semantics
 \* semantics: Specifying Systems 17.8 has I!C == ENABLED (($u' = x) /\ ($v' # x)), TRUE; TLC finds it FALSE
 EXTENDS Naturals

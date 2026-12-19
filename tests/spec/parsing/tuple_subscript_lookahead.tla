@@ -1,4 +1,5 @@
 ---- MODULE tuple_subscript_lookahead ----
+\* options: -strict
 \* semantics: [<<...>> and {<<...>> holding <<A>>_v are no bound, whatever \in follows a later >>; SANY's matchFcnConst does not count >>_ (sany-004)
 \* SANY rejects both conjuncts; Manyan accepts both.
 EXTENDS Integers

@@ -1,4 +1,5 @@
 ---- MODULE bounds_empty_first_forall ----
+\* options: -strict
 \* semantics: TLC evaluates each bound's set before it binds any, and reports the second set's error
 \* \A a \in {}, b \in S : P is TRUE whatever S is, as its definition by \A or \E of a \in {}
 \* says: the first set is empty, so no binding needs S.

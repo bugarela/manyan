@@ -1,4 +1,5 @@
 ---- MODULE bounds_empty_first_map ----
+\* options: -strict
 \* semantics: TLC evaluates each bound's set before it binds any, and reports the second set's error
 \* {e : a \in {}, b \in S} is {} whatever S is, as its definition by \A or \E of a \in {}
 \* says: the first set is empty, so no binding needs S.

@@ -4,7 +4,7 @@
 \* (tlc-015) As mult_operator_argument through a RECURSIVE operator, which
 \* TLC does not expand. Manyan bounds its level by its arguments', an
 \* operator argument by its body's.
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Integers
 VARIABLE x
 Init == x = 0

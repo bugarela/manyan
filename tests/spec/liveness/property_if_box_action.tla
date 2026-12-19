@@ -4,7 +4,7 @@
 \* (as Apalache finds). TLC takes the IF to its tableau, which cannot take
 \* [][A]_v, and rejects it: "Temporal formulas containing actions must be
 \* of forms <>[]A or []<>A." (tlaplus/tlaplus#1389, issue 122).
-\* options: -deadlock
+\* options: -deadlock -strict
 VARIABLE x, y
 vars == <<x, y>>
 x0 == <<x>>

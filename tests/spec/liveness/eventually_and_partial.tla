@@ -2,7 +2,7 @@
 \* (tlc-025) FALSE /\ e under <> is FALSE, whatever e: the property is
 \* violated.
 \* semantics: TLC evaluates e too as it builds its tableau, and fails.
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Integers, Sequences
 VARIABLE x
 Init == x = 0

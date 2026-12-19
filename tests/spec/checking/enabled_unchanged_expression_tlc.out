@@ -1,0 +1,8 @@
+Error: In evaluation, the identifier x is either undefined or not an operator.
+line 8, col 30 to line 8, col 30 of module enabled_unchanged_expression_tlc
+While working on the initial state:
+x = 0
+
+1 states generated, 1 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

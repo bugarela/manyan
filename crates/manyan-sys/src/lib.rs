@@ -102,6 +102,7 @@ pub struct ManyanOptions {
     pub tool: c_int,
     pub integers: c_int,
     pub validate_trace: *const c_char,
+    pub strict: c_int,
     pub result: *mut ManyanResult,
 }
 

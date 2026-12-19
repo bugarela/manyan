@@ -1,4 +1,5 @@
 ---- MODULE subscript_missing_variable ----
+\* options: -strict
 \* semantics: [Next]_vars lets a and b change, which TLC does not explore
 \* The subscript of the specification's next-state relation leaves out
 \* variables: TLC warns of each, looking through tuples, definitions and

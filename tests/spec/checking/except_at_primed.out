@@ -5,7 +5,7 @@ State 1: <Initial predicate>
 /\ f = <<FALSE>>
 /\ x = FALSE
 
-State 2: <Next line 7, col 9 to line 7, col 48 of module except_at_primed>
+State 2: <Next line 8, col 9 to line 8, col 48 of module except_at_primed>
 /\ f = <<TRUE>>
 /\ x = TRUE
 

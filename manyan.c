@@ -3460,6 +3460,7 @@ typedef struct {
 } Parser;
 
 static Parser *P;
+static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
 
 /* How deep expressions nest and definitions call (-stack): past it, TLC's
    Java stack has overflowed. 0 leaves parsing to the C stack and calls
@@ -4185,7 +4186,7 @@ static Expr *parse_primary(void) {
             int k = 0, names = 1, depth = 0, at = 0;
             if (is_op(peek(), "<<")) {
                 for (k = 1; peek_at(k)->kind != T_EOF && (depth || !is_op(peek_at(k), ">>")); k++) {
-                    depth += is_op(peek_at(k), "<<") - is_op(peek_at(k), ">>") - is_op(peek_at(k), ">>_");   /* <<A>>_v closes too */
+                    depth += is_op(peek_at(k), "<<") - is_op(peek_at(k), ">>") - (strict && is_op(peek_at(k), ">>_"));   /* <<A>>_v closes too, but to SANY */
                     at |= is_op(peek_at(k), "@");
                     if (!(k % 2 ? is_name(peek_at(k)) : is_op(peek_at(k), ","))) names = 0;
                 }
@@ -4195,7 +4196,7 @@ static Expr *parse_primary(void) {
                 if (k && is_name(peek_at(k)) && is_op(peek_at(k + 1), "\\in")) syntax_error("expected :");
             }
             Tok *tuple = NULL;   /* {<<a, b>> \in S}: the tuple taken for a binder, SANY's error as it resolves it */
-            int in_set = 0;      /* {a \in S} or {a \in S, ...}: where TLA+'s grouping fails, SANY's a \in (S) */
+            int in_set = 0;      /* {a \in S} or {a \in S, ...}: SANY's a \in (S), with -strict where TLA+'s grouping fails */
             if (binder_ahead()) {
                 e = mk_expr(X_FILTER, t);
                 int start = P->pos;
@@ -4232,7 +4233,7 @@ static Expr *parse_primary(void) {
                 P->pos = start;
             }
             Expr *first = NULL;
-            if (in_set) {   /* TLA+'s grouping, unless it is a parse error */
+            if (in_set && strict) {   /* TLA+'s grouping, unless it is a parse error */
                 sigjmp_buf here, *outer = parse_probe;
                 int pos = P->pos, limit = P->limit, nesting = binary_nesting;
                 parse_probe = &here;
@@ -9918,7 +9919,8 @@ static void resolve_expr(Expr *e, Scope *sc) {
         at = label_span(e);
         /* as SANY, an illegal label's expression is left unresolved */
         const char *bad = !in_def_body ? "Label not in definition or proof step."
-                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE." : NULL;
+                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE."
+                        : except_fcn && !strict ? "Labels inside EXCEPT clauses are not yet implemented." : NULL;   /* as SANY */
         if (bad) {
             semantic_note(at, "%s", bad);
             unresolved(e);
@@ -11744,7 +11746,7 @@ static int level_in(Expr *e, Ctx c) {
         if (d->kind == D_OP && !d->native && d->body && !d->recursive && !d->replacement && (d->local != 2 || b)) {
             int a = level_in(d->body, call_ctx(d, b ? b->ctx_env : NULL, c.inst, e->args, c));
             if (a > l) l = a;
-        } else if (d->kind == D_OP && d->recursive) {   /* past TLC: bounded by every argument, unexpanded */
+        } else if (strict && d->kind == D_OP && d->recursive) {   /* past TLC: bounded by every argument, unexpanded */
             for (int i = 0; i < e->n; i++) {
                 int a = is_oparg(e->args[i]) ? applied_level(e->args[i], c, NULL, 0, c) : level_in(e->args[i], c);
                 if (a > l) l = a;
@@ -11940,10 +11942,11 @@ static int on_chain(Inst *in, Inst *chain) {
 }
 
 /* Whether variable d, substituted by instance in and primed by a prime
-   written in chain pc, is the innermost ENABLED's own. As ref, not one an
-   unnamed instance gives as it is. */
+   written in chain pc, is the innermost ENABLED's own, but not one an
+   unnamed instance gives as it is: as TLC, by name wherever it is primed;
+   with -strict, as ref, only by a prime written in the instance. */
 static int enabled_owns(Inst *in, Def *d, Inst *pc) {
-    if (!enabled_now || d->kind != D_VAR || !on_chain(in, enabled_now->parent) || !on_chain(in, pc)) return 0;
+    if (!enabled_now || d->kind != D_VAR || !on_chain(in, enabled_now->parent) || (strict && !on_chain(in, pc))) return 0;
     if (!in->def->name) {
         Expr *x = in->def->subst_expr[subst_index(in->def, d)];
         if (x->kind == K_DECL && x->def->kind == D_VAR && x->def->name == d->name) return 0;
@@ -12163,9 +12166,9 @@ static int subset_bind_fn(Value *sub, void *data) {
 }
 
 /* As TLC, the sets are enumerated first, and the first variable varies
-   fastest; but where one is empty there is no binding, and the sets after
-   it are not evaluated: a \in {}, b \in S binds nothing whatever S is,
-   where TLC reports an error S has. */
+   fastest. Where one is empty there is no binding: with -strict the sets
+   after it are not evaluated, as a \in {}, b \in S binds nothing whatever
+   S is, where TLC evaluates S and reports its error. */
 static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *data) {
     if (nb == 1 && bs[0].n == 1 && !bs[0].tuple) {
         /* x \in S, the common case; an interval, as TLC, one by one, once
@@ -12192,15 +12195,16 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
     Bound **owner = NEWN(Bound *, total);
     Value **sets = NEWN(Value *, total);
     int *slot = NEWN(int, total), *index = NEWN(int, total);
-    int k = 0;
-    for (int i = 0; i < nb; i++) {
+    int k = 0, empty = 0;
+    for (int i = 0; i < nb && !(empty && strict); i++) {
         Value *s = bound_set(&bs[i], c);
+        empty |= !s->n;
         for (int j = 0; j < (bs[i].tuple ? 1 : bs[i].n); j++) {
             owner[k] = &bs[i]; slot[k] = j; sets[k] = s; index[k] = 0;
-            if (!s->n) return 0;
             k++;
         }
     }
+    if (empty) return 0;
     for (;;) {
         Env *env = c.env;
         for (k = 0; k < total; k++) {
@@ -12514,9 +12518,11 @@ static Value *except_update(Value *f, Path *p, int i, Expr *val, Ctx c, Expr *wh
     } else {
         Value *saved = at_value;
         at_value = old;
-        Env *at = mk_thunk(&at_def, p->at, c, c.env);   /* forced again where primed */
+        /* @ is f[d], so with -strict @' is (f[d])' (tlaplus#1521), forced
+           again where primed; TLC takes @ in the current state */
+        Env *at = mk_thunk(&at_def, p->at, c, c.env);
         at->v = old;
-        at->stateful = (unsigned short)(shifted + 1);
+        at->stateful = strict ? (unsigned short)(shifted + 1) : 0;
         nv = eval(val, (Ctx){at, c.inst});
         at_value = saved;
     }
@@ -16035,11 +16041,11 @@ static int gen_unchanged(Expr *e, Ctx c, Cont *k, Inst *pc) {
             return 0;
         }
     }
-    if (gen_emit != enabled_emit) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
+    if (gen_emit != enabled_emit || !strict) return unchanged_now(e, c, pc) ? gen_cont(k) : 0;
     /* In ENABLED, e' may read a variable not yet assigned, as in
-       ENABLED UNCHANGED (x + 1), where TLC fails. The rest of the action
-       goes first: what is unassigned then is free, and keeping it is a
-       successor if one is. */
+       ENABLED UNCHANGED (x + 1), where TLC fails. With -strict the rest of
+       the action goes first: what is unassigned then is free, and keeping
+       it is a successor if one is. */
     int volatile now = -1;
     EvalState es = eval_save();
     ErrorState er = error_save();
@@ -31244,11 +31250,12 @@ static void use_specification(Expr *spec) {
                     }
             }
             /* [N]_v allows any step that keeps v: one that misses a variable
-               lets it change as it likes, which TLC, warning, does not explore.
-               Only a tuple of every variable makes those steps stuttering. */
+               lets it change as it likes, which TLC, warning, does not explore,
+               nor does Manyan; with -strict it stops. Only a tuple of every
+               variable makes those steps stuttering. */
             memset(in, 0, (size_t)nvars);
             subscript_vars(sub, NULL, NULL, NULL, 0, in, 1, 0);
-            for (int v = 0; v < nvars; v++)
+            for (int v = 0; v < nvars && strict; v++)
                 if (!in[v])
                     config_error("[][Next]_v lets %s change in a step that leaves v unchanged, as Manyan\n"
                                  "cannot explore: make v a tuple of all the variables.", S(vars[v]->name));
@@ -31543,8 +31550,9 @@ static void use_property(Expr *p) {
 
 /* Temporal property p split again, its constant IFs decided and its
    recursive calls expanded, the parts in its place; 0 if nothing is
-   decided. */
+   decided, as always but with -strict: TLC rejects the property. */
 static int decide_property(int p) {
+    if (!strict) return 0;
     Check k = temporal_props[p];
     Part *parts = NULL;
     int n = 0;
@@ -32493,10 +32501,37 @@ static TF *to_tf_call(Expr *call, Def *d, Expr *body, Ctx at, int neg) {
     return t;
 }
 
+/* TLC's tableau splits /\, \/, ~, =>, <=> and IF, and evaluates each
+   constant part, whatever the others are: a part that fails fails it.
+   An IF whose guard evaluates without a state is its branch (to_tf). */
+static Value *stateless_value(Expr *e, Ctx c);
+static void tf_constants(Expr *e, Ctx c) {
+    switch (e->kind) {
+    case X_IF: {
+        Value *g = e->label ? NULL : stateless_value(e->args[0], c);
+        if (g && g->kind == V_BOOL) { tf_constants(e->args[g->u.i ? 1 : 2], c); return; }
+    }   /* fall through */
+    case K_AND: case K_OR: case K_NOT: case K_IMPLIES: case K_EQUIV:
+        if (!e->label) {
+            for (int i = 0; i < e->n; i++) tf_constants(e->args[i], c);
+            return;
+        }
+        break;
+    default: break;
+    }
+    if (!level_in_bound(e, c) && eval(e, c)->kind != V_BOOL) not_boolean_formula(e);
+}
+
 static TF *to_tf(Expr *e, Ctx c, int neg) {
     if (e->kind == X_LET) return to_tf(e->args[0], let_env(e, c), neg);
     int level = level_in(e, c);
     if (level <= 2) {
+        if (!strict) {   /* -strict: as TLA+ defines them */
+            int quiet = reprinting;
+            reprinting = 1;   /* printed as translated */
+            tf_constants(e, c);
+            reprinting = quiet;
+        }
         if (level == 0) level = level_in_bound(e, c);
         if (level == 0) {   /* as TLC, a constant is its value */
             Value *v = eval(e, c);
@@ -33975,9 +34010,9 @@ static int holds_on_lasso(TF *t, Value ***ls, int n, int cyc, int pos) {
    first that meets p's tableau node's actions and, in the cycle (fair),
    as many of the fairness conditions as one does, a step there meeting
    both; one that keeps `from` as it is before another. NULL for TLC's
-   first with the fingerprint. */
+   first with the fingerprint, and but with -strict, as TLC prints it. */
 static Value **lasso_step(Value **from, int p, int s, int64_t level, int fair) {
-    if (!(nsymmetry || view_expr) || p < 0) return NULL;
+    if (!strict || !(nsymmetry || view_expr) || p < 0) return NULL;
     int quiet = reprinting, t = pnodes[p].tnode, best = -1, same = 0;
     uint64_t key = state_key(from), fp = fingerprint(state_values(s), level + 1);
     Value **chosen = NULL;
@@ -35555,7 +35590,8 @@ static int sim_search(int *roots, int nroots) {
             la[n] = edge_act(cyc.v[i - 1], cyc.v[i]), ls[n++] = pnodes[cyc.v[i]].state;
     xfree(parent);
     xfree(queue);
-    if (n - 1 == entry) print_lasso(ls, la, n, -1, -2, entry);   /* by no action, as TLC's simulator */
+    /* by no action, as TLC's simulator; TLC so too where it comes back into that state, -strict going back to it */
+    if (n - 1 == entry || (!strict && ls[n - 1] == pnodes[sim_hit].state)) print_lasso(ls, la, n, -1, -2, entry);
     else if (ls[n - 1] == pnodes[sim_hit].state) print_lasso(ls, la, n - 1, entry, la[n - 1], entry);   /* back into it */
     else print_lasso(ls, la, n, entry, edge_act(cyc.v[cyc.n - 1], sim_hit), entry);
     return 1;
@@ -35853,8 +35889,9 @@ static void pem_back(int from, int root, Ints *post) {
 
 /* TLC's printTrace: the shortest path to the root, then the cycle of the
    walk and the way back, each state once in a row; a cycle of the root's
-   state alone stutters, and one back into its state goes back to it
-   (TLC prints that it stutters, a behavior fairness may rule out). */
+   state alone stutters, and so, as TLC prints it, does one back into its
+   state: with -strict that goes back to it, as stuttering there is a
+   behavior fairness may rule out. */
 static void pem_print(int root, int *roots, int nroots) {
     List path = {0}, acts = {0};
     product_path(roots, nroots, root, NULL, 0, &path, &acts);
@@ -35875,7 +35912,7 @@ static void pem_print(int root, int *roots, int nroots) {
         if (i < path.n) at = k - 1;
     }
     shown_pem = pem;
-    if (k - 1 == at) print_lasso(ls, la, k, -1, la[k - 1], k - 1);   /* the cycle is the root's state */
+    if (k - 1 == at || (!strict && ls[k - 1] == pnodes[root].state)) print_lasso(ls, la, k, -1, la[k - 1], k - 1);   /* stutters */
     else if (ls[k - 1] == pnodes[root].state) print_lasso(ls, la, k - 1, at, la[k - 1], at);   /* back into it */
     else print_lasso(ls, la, k, at, edge_act(prev, root), at);
     shown_pem = NULL;
@@ -44320,6 +44357,7 @@ static int check_model(const ManyanOptions *o) {
     boolean_set->u.set.elems[1] = TRUEV;
     check_deadlock = o->check_deadlock;
     nowarning = o->nowarning;
+    strict = o->strict;
     diff_trace = o->difftrace;
     view_trace = o->view;
     keep_going = o->keep_going;
@@ -45449,6 +45487,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             o->dump = path;
         } else if (strcmp(argv[i], "-version") == 0) { printf("manyan version %s\n", MANYAN_VERSION); return 0; }
         else if (strcmp(argv[i], "-nowarning") == 0) o->nowarning = 1;
+        else if (strcmp(argv[i], "-strict") == 0) o->strict = 1;
         else if (strcmp(argv[i], "-tool") == 0) o->tool = 1;
         else if (strcmp(argv[i], "-difftrace") == 0) o->difftrace = 1;
         else if (strcmp(argv[i], "-continue") == 0) o->keep_going = 1;

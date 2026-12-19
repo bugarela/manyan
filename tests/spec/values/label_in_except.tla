@@ -1,4 +1,5 @@
 ---- MODULE label_in_except ----
+\* options: -strict
 \* semantics: SANY says labels inside EXCEPT are not yet implemented; TLA+
 \* allows them, and a label does not change the value it names (#131)
 \* (sany-002) A label on an EXCEPT clause's value, which F(n)!inside names.

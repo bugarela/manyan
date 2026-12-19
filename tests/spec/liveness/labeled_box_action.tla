@@ -4,7 +4,7 @@
 \* (tlc-013) A label directly on [][A]_v: TLC does not take it as an action
 \* property and rejects the formula. Manyan sees through it when TLC's
 \* tableau cannot take the formula.
-\* options: -deadlock
+\* options: -deadlock -strict
 EXTENDS Integers
 VARIABLE x
 Init == x = 0

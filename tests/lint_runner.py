@@ -11,7 +11,8 @@ record-field lint messages, and all of SANY's errors. Where SANY gives none
 (it fails within), only that there is one.
 
 With --oracle, SANY must give NAME.out too, but where a line `\\* semantics:
-WHY` says it does not; --bless writes NAME.out from it, but there.
+WHY` says it does not; --bless writes NAME.out from it, but there. Manyan
+takes the options of a line `\\* options: ...`, as spec_runner's tests do.
 """
 import argparse
 import re
@@ -21,7 +22,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from spec_runner import ROOT, cross_check, guarded, semantic, stage, workers
+from spec_runner import ROOT, cross_check, guarded, options, semantic, stage, workers
 
 TESTS = ROOT / "tests/lint"
 
@@ -71,7 +72,7 @@ def run(command, path, oracle, memory):
         if oracle:
             args = command + ["-error-codes", path.name]
         else:
-            args = command + ["-lint", path.stem]
+            args = command + options(path) + ["-lint", path.stem]
         _, output, code, killed = guarded(args, directory, 300, memory, b"")
         if killed:
             return f"{killed}\n", output

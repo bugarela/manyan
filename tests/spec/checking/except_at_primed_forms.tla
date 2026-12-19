@@ -1,4 +1,5 @@
 ---- MODULE except_at_primed_forms ----
+\* options: -strict
 \* semantics: each @' is the f[d] of its EXCEPT primed, where TLC takes @ in the current state
 \* tlaplus#1521's forms of @': through a definition, under UNCHANGED, with
 \* a path that changes, after a prior update, nested in the base, the path

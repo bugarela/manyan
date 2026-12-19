@@ -1,4 +1,5 @@
 ---- MODULE symmetry_step_kept ----
+\* options: -strict
 \* semantics: TLC finds no violation: its graph keeps one step of (a :> 0 @@ b :> 1) to its class, the first, which stutters
 \* Under symmetry (a :> 0 @@ b :> 1) steps to (a :> 1 @@ b :> 0), which
 \* has its fingerprint, and back: f never has 1 everywhere, so the ~>

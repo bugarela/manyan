@@ -1,4 +1,5 @@
 ---- MODULE ss_stdlib ----
+\* options: -strict
 \* semantics: TLC fails BagOfAll(LAMBDA x : 0, B), its first argument an operator (18.4)
 \* book: Specifying Systems, Ch.18 standard modules, 14.4 TLC module, 11.1 Graphs/BNFGrammars.
 \* book: expected — every ASSUME holds: "No error has been found", exit 0.

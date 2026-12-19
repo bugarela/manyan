@@ -1,4 +1,5 @@
 ---- MODULE jit_tuple_bound ----
+\* options: -strict
 \* CHOOSE and a filter over a tuple of names leave out an element that is
 \* not such a tuple, compiled (-jit) too: the invariant is violated.
 \* semantics: CHOOSE and a filter range over the pairs of v (Specifying
