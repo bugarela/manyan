@@ -113,7 +113,7 @@ FunDef
 invariant Inv proved as written
 deadlock proved as written
 InstanceParams
-deadlock proved
+deadlock proved as written
 InstanceDeclared
 deadlock proved as written
 ConstrainedProps
@@ -198,20 +198,20 @@ deadlock proved as written
 UnboundedDeadlock
 deadlock proved as written
 Parts
-assumption 1 proved
-assumption 2 proved
-assumption 3 proved
-assumption 4 proved
-assumption 5 proved
-assumption 6 proved
-assumption 7 proved
-assumption 8 proved
-assumption 9 proved
-assumption 10 proved
-assumption 11 proved
-assumption 12 proved
-assumption 13 proved
-assumption 14 proved
+assumption 1 proved as written
+assumption 2 proved as written
+assumption 3 proved as written
+assumption 4 proved as written
+assumption 5 proved as written
+assumption 6 proved as written
+assumption 7 proved as written
+assumption 8 proved as written
+assumption 9 proved as written
+assumption 10 proved as written
+assumption 11 proved as written
+assumption 12 proved as written
+assumption 13 proved as written
+assumption 14 proved as written
 ExceptLazy
 assumption 1 not proved: [i \in Nat |-> i] is not of the fragment
 assumption 2 not proved: [i \in Nat |-> i] is not of the fragment
