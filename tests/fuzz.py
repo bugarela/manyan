@@ -12,6 +12,7 @@ usage: fuzz.py crash ENGINE [--runs N] [--seed S]
        fuzz.py live ENGINE --tlc "TLC CMD" [--runs N] [--seed S]
        fuzz.py prove ENGINE --tlapm TLAPM [--runs N] [--seed S]
        fuzz.py sem ENGINE --sem SEM [--runs N] [--seed S]
+       fuzz.py grid ENGINE --tlc "TLC CMD" --sem SEM
        fuzz.py modules ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
        fuzz.py layout ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
        fuzz.py notation ENGINE --tlc "TLC CMD" --sem SEM [--runs N] [--seed S] [--keep DIR]
@@ -87,6 +88,15 @@ parentheses dropped at random: SEM must read it as the engine does,
 whose parser is SANY's, so find it the value the engine prints. And SEM
 writes each back as TLA+ (`manyan-sem print`): its parser must read the
 writing back as the expression.
+
+grid: not random: each operator of the standard modules (and TLC's,
+Bags', the set, function, record and tuple forms) applied to each value
+of a table (of each kind, wrong kinds too, and values equal to another
+but built otherwise) at each of its places, and = and {_, _} of every
+two values. The engine must print what TLC prints, value or error, but
+where TLC fails in Java (an exception, an internal check) and the engine
+otherwise; with -strict, its value must be SEM's, and it must have one
+wherever SEM has.
 
 workers: checks random models of 10^4 to 3*10^5 states, past the
 thresholds where workers expand levels, compute fingerprints and
@@ -601,7 +611,7 @@ def left_out(answers):
     """How many of lean/'s answers say why it gave none (`unknown: ...`,
     `undefined: ...`), by the word before the colon: a rate that grows is
     lean/ checking less, which no test fails for."""
-    why = collections.Counter(a.split(":")[0] for a in answers if a.startswith(("unknown:", "undefined:", "error:", "ref ")))
+    why = collections.Counter(a.split(":")[0] for a in answers if a.startswith(("unknown:", "undefined:", "error:", "killed:", "ref ")))
     return ", ".join(f"{n} {k}" for k, n in why.most_common()) or "none"
 
 
@@ -677,6 +687,157 @@ def ref(engine, reference, runs, seed):
     written = sum(not a.startswith("error:") for a in answers)
     print(f"{written}/{len(every)} written back by lean/ and read back as themselves, {len(unread)} not")
     return failed + len(wrong) + len(unread)
+
+
+# grid's values: one or two of each kind, and values equal to another one
+# but built otherwise (<<>> and [i \in 1..0 |-> i], a record and a function
+# of strings, 1..2 and {1, 2}).
+GRID_VALUES = [
+    "0", "1", "-1", "2147483647", "-2147483647 - 1", "TRUE", "FALSE", '"a"', '""',
+    "{}", "{1, 2}", "1..2", "1..0", '{"a"}', "{{1}, {}}", "SUBSET {1}", "Nat",
+    "<<>>", "[i \\in 1..0 |-> i]", "[i \\in {} |-> 0]", "<<1, 2>>", "[i \\in 1..2 |-> i]", '<<"a", TRUE>>',
+    "[a |-> 1, b |-> 2]", '[k \\in {"a", "b"} |-> IF k = "a" THEN 1 ELSE 2]', '("a" :> 1 @@ "b" :> 2)',
+    "(1 :> 2)", "(2 :> 1 @@ 1 :> 2)", "[{1, 2} -> {0}]", "[a : {1, 2}]", "{[a |-> 1]}", "<<{1}, [a |-> <<>>]>>",
+]
+# Each operator, with arguments it takes: grid puts each value at each place in turn.
+GRID_OPS = [
+    ("$1 + $2", "1", "2"), ("$1 - $2", "1", "2"), ("$1 * $2", "2", "3"), ("$1 \\div $2", "-7", "2"),
+    ("$1 % $2", "-7", "2"), ("$1 ^ $2", "2", "3"), ("-$1", "1"), ("$1 .. $2", "1", "3"),
+    ("$1 < $2", "1", "2"), ("$1 <= $2", "1", "2"), ("$1 > $2", "1", "2"), ("$1 >= $2", "1", "2"),
+    ("~$1", "TRUE"), ("$1 /\\ $2", "TRUE", "FALSE"), ("$1 \\/ $2", "FALSE", "TRUE"), ("$1 => $2", "TRUE", "FALSE"),
+    ("$1 <=> $2", "TRUE", "TRUE"), ("IF $1 THEN 1 ELSE 2", "TRUE"), ("$1 # $2", "1", "2"),
+    ("$1 \\cup $2", "{1}", "{2}"), ("$1 \\cap $2", "{1}", "{1, 2}"), ("$1 \\ $2", "{1, 2}", "{1}"),
+    ("SUBSET $1", "{1}"), ("UNION $1", "{{1}, {2}}"), ("$1 \\subseteq $2", "{1}", "{1, 2}"),
+    ("$1 \\in $2", "1", "{1, 2}"), ("$1 \\notin $2", "1", "{1, 2}"), ("$1 \\X $2", "{1}", "{2}"),
+    ("{x \\in $1 : TRUE}", "{1}"), ("{<<x>> : x \\in $1}", "{1}"), ("\\A x \\in $1 : x = x", "{1}"),
+    ("\\E x \\in $1 : x = x", "{1}"), ("CHOOSE x \\in $1 : TRUE", "{1}"), ("Cardinality($1)", "{1, 2}"),
+    ("IsFiniteSet($1)", "{1}"), ("DOMAIN $1", "<<5>>"), ("$1[$2]", "<<5, 6>>", "1"),
+    ("[$1 EXCEPT ![$2] = $3]", "<<5, 6>>", "1", "0"), ("[x \\in $1 |-> x]", "{1}"), ("[$1 -> $2]", "{1}", "{2}"),
+    ("$1.a", "[a |-> 1]"), ("[a |-> $1]", "1"), ("[a : $1]", "{1}"), ("<<$1>>", "1"),
+    ("$1 :> $2", "1", "2"), ("$1 @@ $2", "(1 :> 2)", "(2 :> 3)"), ("Len($1)", "<<5>>"), ("Head($1)", "<<5>>"),
+    ("Tail($1)", "<<5>>"), ("Append($1, $2)", "<<5>>", "6"), ("$1 \\o $2", "<<5>>", "<<6>>"),
+    ("SubSeq($1, $2, $3)", "<<5, 6, 7>>", "2", "3"), ("SelectSeq($1, LAMBDA x : x = 1)", "<<1, 2>>"),
+    ("$1 \\in Seq($2)", "<<1>>", "{1}"), ("SetToBag($1)", "{1}"), ("BagToSet($1)", "(1 :> 2)"),
+    ("BagIn($1, $2)", "1", "(1 :> 2)"), ("CopiesIn($1, $2)", "1", "(1 :> 2)"), ("$1 (+) $2", "(1 :> 1)", "(1 :> 2)"),
+    ("$1 (-) $2", "(1 :> 2)", "(1 :> 1)"), ("BagUnion($1)", "{(1 :> 1), (2 :> 1)}"),
+    ("$1 \\sqsubseteq $2", "(1 :> 1)", "(1 :> 2)"), ("SubBag($1)", "(1 :> 1)"), ("BagCardinality($1)", "(1 :> 2)"),
+    ("Permutations($1)", "{1, 2}"), ("SortSeq($1, LAMBDA x, y : x < y)", "<<2, 1>>"),
+]
+
+
+def grid_cells():
+    """Each operator of GRID_OPS with each value of GRID_VALUES at each of its
+    places; and = and {_, _} of every two values."""
+    def fill(template, args):
+        for i, a in enumerate(args, 1):
+            template = template.replace(f"${i}", f"({a})")
+        return template
+    cells = [fill("$1 = $2", (a, b)) for a in GRID_VALUES for b in GRID_VALUES]
+    cells += [fill("{$1, $2}", (a, b)) for i, a in enumerate(GRID_VALUES) for b in GRID_VALUES[i:]]
+    for template, *args in GRID_OPS:
+        cells += [fill(template, args[:i] + [v] + args[i + 1:]) for i in range(len(args)) for v in GRID_VALUES]
+    return list(dict.fromkeys(cells))
+
+
+def outcomes(command, exprs, size=200):
+    """What command prints for each expression, as `ASSUME PrintT(e)`: its
+    value, or the error it stops at, and then goes on from the next."""
+    found = []
+    while len(found) < len(exprs):
+        start = len(found)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            lines = "".join(f'ASSUME PrintT("@{i}")\nASSUME PrintT({e})\n' for i, e in enumerate(exprs[start:start + size], start))
+            (directory / "F.tla").write_text("---- MODULE F ----\nEXTENDS Integers, Sequences, FiniteSets, Bags, TLC, TLCExt\n"
+                                             f"{lines}====\n")
+            (directory / "F.cfg").write_text("")
+            _, out, code, killed = spec_runner.guarded(command + ["-config", "F.cfg", "F"], directory, 60, 1500)
+            out = spec_runner.normalize(out, directory)
+        printed, current = {}, None
+        for line in out.splitlines():
+            marker = re.fullmatch(r'"@(\d+)"', line)
+            if marker:
+                current = int(marker.group(1))
+                printed[current] = []
+            elif current is not None:
+                printed[current].append(line)
+        value = lambda i: " ".join(line.strip() for line in printed[i])
+        last = max(printed, default=start)
+        found += [value(i) for i in range(start, last)]
+        if code or killed or last not in printed:   # it stopped at last
+            found.append("\n".join(printed.get(last, [])) + f"\nexit {killed or code}")
+        else:
+            found.append(value(last))
+    return found
+
+
+def failed(outcome):
+    return "\nexit " in outcome
+
+
+# TLC's own failure, not the expression's: an exception, an internal check, a Java object printed
+JAVA_FAILURE = re.compile(r"java\.lang\.\w+(Exception|Error)|Shouldn't call|\w@[0-9a-f]{6,}\b")
+
+
+def grid(engine, tlc, reference):
+    exprs = grid_cells()
+    ours = outcomes(engine, exprs)
+    # TLC checks each of manyan's values and errors in one run, an error as
+    # AssertError of its message; only where it disagrees is it run on the
+    # expression alone, and manyan with it.
+    tlc = tlc.split() + ["-workers", "1", "-metadir", spec_runner.metadir()]
+    def probe(e, o):
+        message = o.split("\n")[1:-1]
+        if not failed(o) or not message:
+            return e
+        return "AssertError(%s, %s)" % (json.dumps("\n".join(message), ensure_ascii=False), e)
+    theirs = outcomes(tlc, [probe(e, o) for e, o in zip(exprs, ours)])
+    findings = java = 0
+    for e, o, t in zip(exprs, ours, theirs):
+        if t == ("TRUE" if probe(e, o) != e else o):
+            continue
+        o, t = outcomes(engine, [e])[0], outcomes(tlc, [e])[0]
+        if o == t:
+            continue
+        if failed(o) and JAVA_FAILURE.search(t):
+            java += 1
+            continue
+        findings += 1
+        print(f"FAIL {e}\n--- manyan\n{o}\n--- TLC\n{t}")
+    print(f"{len(exprs) - findings - java}/{len(exprs)} grid cells printed as TLC prints them, "
+          f"{java} where TLC fails in Java and manyan otherwise, {findings} other")
+    # With -strict, manyan's value is TLA+'s by lean/, and it has one wherever
+    # lean/ has one it can print; as in valued, a function's body's place is none.
+    strict = outcomes(engine + ["-strict", "-nowarning"], exprs)
+    by_ref = judged(reference, exprs)
+    pairs = [(e, s) for e, s in zip(exprs, strict) if not failed(s) and "<expression" not in s]
+    answers = dict(zip([e for e, _ in pairs], judged(reference, [f"{e}\t{s}" for e, s in pairs])))
+    wrong = 0
+    for e, s, r in zip(exprs, strict, by_ref):
+        a = answers.get(e)
+        if a.startswith(("same", "undefined:", "unknown:", "killed:")) if a else r.startswith(("undefined:", "unknown:", "error:", "killed:", "<")):
+            continue
+        wrong += 1
+        print(f"FAIL {e}\n--- manyan -strict\n{s}\n--- lean/\n{a or r}")
+    same = sum(a == "same" for a in answers.values())
+    print(f"{same}/{len(exprs)} grid cells have manyan -strict's value by lean/, {wrong} another or none; "
+          f"{left_out(by_ref)}")
+    return findings + wrong
+
+
+def judged(reference, lines, size=100):
+    """SEM's answer to each line, a hundred at a time, or one at a time
+    where those are killed (past a minute or 1.5 GB): `killed:` where one is."""
+    found = []
+    for i in range(0, len(lines), size):
+        chunk = lines[i:i + size]
+        _, out, code, killed = spec_runner.guarded([reference], Path(tempfile.gettempdir()), 60 if size > 1 else 10, 1500,
+                                                   "".join(f"{x}\n" for x in chunk).encode())
+        if code == 0 and not killed and len(out.splitlines()) == len(chunk):
+            found += out.splitlines()
+        else:
+            found += judged(reference, chunk, 1) if size > 1 else [f"killed: {killed or code}"]
+    return found
 
 
 class Machine:
@@ -2595,7 +2756,7 @@ def modules(engine, tlc, reference, runs, seed, keep=None, world=module_world, k
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["crash", "fmt", "lint", "typecheck", "sym", "workers", "diff", "sim", "check", "live", "prove", "sem", "model", "modules", "layout", "notation", "config", "traces", "itf", "validate", "mbt", "apalache"])
+    parser.add_argument("mode", choices=["crash", "fmt", "lint", "typecheck", "sym", "workers", "diff", "sim", "check", "live", "prove", "sem", "grid", "model", "modules", "layout", "notation", "config", "traces", "itf", "validate", "mbt", "apalache"])
     parser.add_argument("engine")
     parser.add_argument("--tlc")
     parser.add_argument("--sany")
@@ -2650,6 +2811,10 @@ def main():
         world = {"modules": (module_world, "module"), "layout": (layout_world, "layout"),
                  "notation": (notation_world, "notation"), "config": (config_world, "config")}[args.mode]
         return 1 if modules(engine, args.tlc, str(Path(args.sem).resolve()), args.runs, args.seed, args.keep, *world) else 0
+    if args.mode == "grid":
+        if not (args.tlc and args.sem):
+            parser.error("grid needs --tlc and --sem")
+        return 1 if grid(engine, args.tlc, str(Path(args.sem).resolve())) else 0
     if args.mode in ("sem", "model"):
         if not args.sem:
             parser.error(args.mode + " needs --sem")

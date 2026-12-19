@@ -652,6 +652,7 @@ make fuzz-live         # random temporal properties under fairness, by Manyan an
 make fuzz-workers      # random models past the workers' thresholds, with one worker and four
 make fuzz-prove        # random expressions: TLAPS proves Manyan's value, or proves it wrong (downloads TLAPS)
 make fuzz-sem          # random expressions, Manyan's value against lean/'s semantics of TLA⁺ (needs Lean 4)
+make fuzz-grid         # each standard operator on each kind of value, by Manyan, TLC, and with -strict by lean/
 make fuzz-model        # random models, Manyan's verdict, counts and traces against lean/'s
 make fuzz-model-simulate  # the same with -simulate: each error found is one, by a behavior of the spec
 make fuzz-model-symbolic  # the same, typed for Apalache, with -symbolic and a random -length
@@ -730,7 +731,12 @@ What TLAPS proves neither way is left out. `make fuzz-sem` asks
 leaves out what TLA⁺ leaves unspecified, as `<<>>[1]` or `1 = "a"`, and
 what it cannot compute, as a quantifier over `Nat`. Where the semantics
 and TLC disagree on a verdict, the semantics wins; what Manyan prints
-stays TLC's. `make fuzz-model` checks random models, each with a
+stays TLC's. `make fuzz-grid` is not random: it applies each operator
+of the standard modules to each value of a table, at each argument in
+turn, wrong kinds and values equal but built otherwise (`<<>>` and
+`[i \in 1..0 |-> i]`) included. Manyan must print TLC's value or error,
+and with `-strict` `lean/`'s value wherever `lean/` has one.
+`make fuzz-model` checks random models, each with a
 universe (a set of records of its variables that its behaviors stay
 in), with Manyan and with `lean/`: their verdicts, their distinct
 states and depth, and that each trace Manyan prints is a behavior of
