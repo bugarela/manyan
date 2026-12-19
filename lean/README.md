@@ -1149,8 +1149,13 @@ What the proofs rest on but do not cover, each checked another way:
   `Ref/Spec/Instances.lean`), where each `N`, with each module it
   extends, is such a module, `N` has no
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
-  of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, its constants are of arity 0
-  and each `e` is not an operator, and a variable an instance without
+  of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, each
+  `e` for a constant of arity 0 is not an operator, and each for a
+  constant that takes arguments, `Op(_)`, is a `LAMBDA` or the name of
+  a definition with as many parameters that does not apply itself
+  (flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
+  as `Op` reads them: `lambdaEntry_meaning`, `nameEntry_meaning`,
+  `Ref/Spec/OpConst.lean`; `tests/ref/OpSteps`), and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name
   nothing binds means its free reading, `den_agreeF`,
   `Ref/Spec/Free.lean`), and a name the module defines before an
@@ -1191,8 +1196,9 @@ What the proofs rest on but do not cover, each checked another way:
   `Ref/Spec/InstanceFlat.lean`), and the names its flattening adds,
   its own instances' substitutions, are named apart from what the
   outer module mentions (`hiddenOf`, `instNames`). Flattening other
-  instances (of a module with a constant that takes arguments or with
-  `LOCAL` definitions, operator constants,
+  instances (with parameters, of a module with a constant that takes
+  arguments; of a module with `LOCAL` definitions; an operator constant
+  substituted otherwise,
   `ENABLED` where a variable is substituted), a module that extends one
   with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:

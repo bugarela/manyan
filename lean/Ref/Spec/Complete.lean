@@ -491,9 +491,7 @@ theorem target_M {n} {s : Option State} {m : _root_.String → U} : ∀ fuel {N 
       split at hg
       · rename_i d ρ₀ hl
         obtain ⟨O₀, R₀, ρ₀', r0, cd, e⟩ := name_expr hw hr ce hl
-        split at hg
-        · rw [e]; exact target_M fuel _ x (by omega) r0 cd hg
-        · exact viaVar ce hg
+        split at hg <;> first | (rw [e]; exact target_M fuel _ x (by omega) r0 cd hg) | exact viaVar ce hg
       · rename_i d ρ₀ hl; exact (name_op_nil hw hr ce hl).elim
       · exact viaVar ce hg
     next =>
@@ -535,14 +533,10 @@ theorem target_M_set {n} {s : Option State} {m : _root_.String → U} : ∀ fuel
           · rw [hl'] at h1; cases h1
           · rw [hl'] at h1; cases h1
           · rw [hl'] at h1; cases h1
-            split at hg
-            · rw [den, h2]; exact target_M hw hv fuel _ x (by omega) r0 cd hg
-            · exact viaVar cs hg
+            split at hg <;> first | (rw [den, h2]; exact target_M hw hv fuel _ x (by omega) r0 cd hg) | exact viaVar cs hg
           · rw [hl'] at h1; cases h1
           · rw [hl'] at h1; cases h1
-            split at hg
-            · rw [den, h2]; exact target_M_set fuel _ x (by omega) r0 cd hg
-            · exact viaVar cs hg
+            split at hg <;> first | (rw [den, h2]; exact target_M_set fuel _ x (by omega) r0 cd hg) | exact viaVar cs hg
           all_goals exact absurd hx hyR
         · rename_i d ρ₀ hl'
           rw [hl] at hl'

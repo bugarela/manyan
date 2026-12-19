@@ -287,5 +287,15 @@ theorem argMeaning_relF {S : _root_.String → Prop} (hS : ¬ S "SelectSeq") {ρ
   rw [hargs]
   split <;> first | rfl | (congr 1; simpa using hden [])
 
-end Ref.Spec.Model
+/-- A definition that applies no name of `S` means alike over scopes
+`RelF` relates. -/
+theorem plainMeaning_relF {S : _root_.String → Prop} (hS : ¬ S "SelectSeq") {ρ ρ' : Scope U} (h : RelF M S ρ ρ')
+    {ps : List _root_.String} {d : Expr} (he : ∀ x, S x → ¬ Applies x d) : M.plainMeaning ρ ps d = M.plainMeaning ρ' ps d := by
+  have hden : ∀ l : Scope U, M.den (l ++ ρ) d = M.den (l ++ ρ') d := fun l =>
+    den_agreeF hS d (AgreeF.unders l fun y _ _ => (h y).imp id fun ⟨h1, h2, h3⟩ => ⟨h1, h2, h3, he y h1⟩)
+  unfold plainMeaning
+  split
+  · simpa using congrArg Meaning.exp (hden [])
+  · exact congrArg Meaning.op (funext fun as => hden _)
 
+end Ref.Spec.Model

@@ -390,17 +390,6 @@ where
   hit (x : String) : Bool := written x && !x.startsWith "@" && sc.contains x
   dup (ps : List String) : Option String := ps.find? fun x => written x && ps.count x > 1
 
-/-- Whether `e` binds `y` somewhere: a quantifier, `LAMBDA`, `LET` or its parameters. -/
-partial def Expr.binds (y : String) : Expr → Bool
-  | .op _ args => args.any (·.binds y)
-  | .bind _ x s b => x == y || s.binds y || b.binds y
-  | .lambda ps b => ps.contains y || b.binds y
-  | .letIn x ps d b => x == y || ps.contains y || d.binds y || b.binds y
-  | .record fs | .recordSet fs => fs.any (·.2.binds y)
-  | .except f us => f.binds y || us.any fun (p, e) => p.any (·.binds y) || e.binds y
-  | .case arms o => arms.any (fun (p, e) => p.binds y || e.binds y) || o.any (·.binds y)
-  | _ => false
-
 /-- The level of a built-in operator (*Specifying Systems* 17.2): 1 a
 state's, 2 an action's, 3 a temporal formula's; 0 one of its operands. -/
 def opLevel : String → Nat
@@ -621,6 +610,25 @@ def withParts (mods : List Module) : List Module :=
         | .error _ => none
     { m with defs := m.defs ++ parts.foldl (fun out p => if out.any (·.1 == p.1) then out else out ++ [p]) [] }
 
+/-- `body` under `LET q == p IN` for each pair, the first innermost: it
+sees `q` bound as a parameter `q` would be. -/
+def letsOf (qps : List (String × String)) (body : Expr) : Expr :=
+  qps.foldl (fun b (q, p) => .letIn q [] (.name p) b) body
+
+/-- The parameters `#p0, …` of the definition an instance makes for an
+operator constant of `k` arguments. -/
+def opParams (k : Nat) : List String := (List.range k).map (s!"#p{·}")
+
+/-- The parameters and body of the definition an instance makes for a
+constant of arity `k` it substitutes `e` for. An operator constant
+`Op(_)` takes values: an operator passed to it is `default`
+(`Model.argMeaning`), as `LET x == #p IN …` makes it. -/
+def substDef : Expr → Nat → List String × Expr
+  | .lambda qs body, _ => (opParams qs.length, letsOf (qs.zip (opParams qs.length)) body)   -- `Op <- LAMBDA x : e`
+  | .name y, k@(_ + 1) =>   -- `Op <- F`, `F` an operator: `Op(a)` is `F(a)`
+    (opParams k, .op y ((opParams k).map fun p => .letIn "#z" [] (.name p) (.name "#z")))
+  | e, _ => ([], e)
+
 /-- The definitions an instance `i` of module `n` (flattened) adds: for each
 definition `D(q)` of `n`, `I!D(p, q)`, `n`'s names in it renamed to the
 instance's; for each constant or variable `c` of `n`, one for what it
@@ -639,33 +647,19 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
   -- The instance's parameters, passed on under names no module uses.
   let fresh := (List.range i.params.length).map (s!"#{p}{·}")   -- apart from those of instances in `N`
   let pre := fresh.map Expr.name
-  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module, of an operator
-  -- constant `Op`, where no name of `N` nor anything it binds is `D` (it would capture it)
-  let bound (y : String) := own.contains y || n.defs.any fun (_, ps, e) => (Expr.lambda ps e).binds y
-  let named (x : String) : Option String :=
-    if !declared.contains x || (n.arities.lookup x).getD 0 == 0 then none else match (i.substs.lookup x).getD (.name x) with
-      | .name y => if i.params.contains y || bound y then none else some y
-      | _ => none
   let f (x : String) : Option (Option (List Expr) → Expr) :=
     if !own.contains x then none else some fun
-      | some args => match named x with
-        | some y => .op y args
-        | none => .op (inner x) (pre ++ args)
+      | some args => .op (inner x) (pre ++ args)
       | none => match pre, ((n.defs.find? (·.1 == x)).map (·.2.1.length)).getD ((n.arities.lookup x).getD 0) with
         | [], _ => .name (inner x)
         | _, 0 => .op (inner x) pre
         | _, k =>   -- an operator as an argument
           let qs := (List.range k).map (s!"#q{·}")
           .lambda qs (.op (inner x) (pre ++ qs.map Expr.name))
-  -- `Op <- LAMBDA x : e` for an operator constant `Op(_)`
   let substs := declared.filterMap fun v =>
-    let e := (i.substs.lookup v).getD (.name v)
-    if p.isEmpty && trivial v then none else some <| match e, (n.arities.lookup v).getD 0 with
-      | .lambda qs body, _ => (inner v, i.params ++ qs, body)
-      | .name y, k@(_ + 1) =>   -- `Op <- F`, `F` an operator: `Op(a)` is `F(a)`
-        let qs := (List.range k).map (s!"#q{·}")
-        (inner v, i.params ++ qs, .op y (qs.map Expr.name))
-      | _, _ => (inner v, i.params, e)
+    if p.isEmpty && trivial v then none else
+    let (ps, e) := substDef ((i.substs.lookup v).getD (.name v)) ((n.arities.lookup v).getD 0)
+    some (inner v, i.params ++ ps, e)
   -- the names `N`'s variables stand for, whose primes its `ENABLED` binds
   -- (`Expr.instEnabled`)
   let xs := if (n.defs.all fun (_, _, e) => e.enabledActs.isEmpty) then []
@@ -1480,7 +1474,7 @@ def targetT : (fuel : Nat) → Env → Expr → Option String
     | .letIn x ps d body => targetT n ((x, if ps.isEmpty then .expr d ρ else .op ps d ρ) :: ρ) body
     | e@(.name x) => match Ctx.lookupT tb ρ x with
       | some (.expr d ρ') | some (.op [] d ρ') => match d with
-        | .op "'" _ => targetT n ρ' d
+        | .op "'" _ | .name _ | .letIn .. => targetT n ρ' d
         | _ => if g.cur.isNone then g.varT tb n ρ e else none
       | _ => if g.cur.isNone then g.varT tb n ρ e else none
     | e@(.op _ _) => if g.cur.isNone then g.varT tb n ρ e else none

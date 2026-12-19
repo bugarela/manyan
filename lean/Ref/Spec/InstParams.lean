@@ -476,11 +476,9 @@ theorem instanceDefs_params {i : Instance} {n : Module} (hp : i.params ≠ [])
       have h0 := ha v hv
       have hl0 := hl v hv
       unfold instEs at hl0
-      rw [h0]
-      split
-      · next qs body heq => exact absurd heq (hl0 qs body)
-      · next heq => cases heq
-      · rfl
+      have hs : ∀ e, (∀ qs b, e ≠ .lambda qs b) → substDef e 0 = ([], e) := fun e he => by
+        cases e <;> first | rfl | exact absurd rfl (he _ _)
+      rw [h0, hs _ hl0, List.append_nil]; rfl
     · refine List.map_congr_left fun q _ => ?_
       refine congrArg (fun f => (instPre i ++ q.1, instFresh i ++ q.2.1, Expr.rename f q.2.1 q.2.2)) (funext fun x => ?_)
       obtain ⟨m, hm⟩ : ∃ m, i.params.length = m + 1 := Nat.exists_eq_succ_of_ne_zero (by simpa using hp)
@@ -498,12 +496,7 @@ theorem instanceDefs_params {i : Instance} {n : Module} (hp : i.params ≠ [])
             have : ¬ ((Option.map (fun x => x.snd.fst.length) (List.find? (fun x_2 => x_2.fst == x) n.defs)).getD
                 ((List.lookup x n.arities).getD 0) = 0) := fun h => by simp_all
             rw [if_neg this]; rfl
-        · have hc : (!(n.vars ++ n.consts).contains x || (List.lookup x n.arities).getD 0 == 0) = true := by
-            by_cases hd : (n.vars ++ n.consts).contains x = true
-            · rw [ha x (by simpa using hd)]; simp
-            · simp only [Bool.not_eq_true] at hd; simp only [hd, Bool.not_false, Bool.true_or]
-          simp only [hc, ite_true]
-          rfl
+        · rfl
       · simp only [Bool.not_eq_true] at hown
         simp only [hown, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Option.map_none]
   · intro hP

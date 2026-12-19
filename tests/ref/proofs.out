@@ -54,6 +54,8 @@ Queue
 deadlock proved as written
 Steps
 
+OpSteps
+invariant Inv proved as written
 Monolith
 property Done proved as written
 Nested

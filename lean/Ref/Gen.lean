@@ -70,7 +70,7 @@ def target : (fuel : Nat) → Env → Expr → Option String
   | n + 1, ρ, .letIn x ps d body => target n ((x, if ps.isEmpty then .expr d ρ else .op ps d ρ) :: ρ) body
   | n + 1, ρ, e@(.name x) => match g.c.lookup ρ x with
     | some (.expr d ρ') | some (.op [] d ρ') => match d with
-      | .op "'" _ => target n ρ' d
+      | .op "'" _ | .name _ | .letIn .. => target n ρ' d   -- `x'`, through the names standing for it
       | _ => if g.cur.isNone then g.var n ρ e else none
     | _ => if g.cur.isNone then g.var n ρ e else none
   | n + 1, ρ, e@(.op _ _) => if g.cur.isNone then g.var n ρ e else none   -- I!x(p), x substituted

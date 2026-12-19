@@ -5,8 +5,9 @@ import Ref.Spec.Order
 # Flattening an instance
 
 What `ref`'s flattening makes of `I == INSTANCE N WITH c <- e` or
-`INSTANCE N WITH c <- e` (no parameters, constants of arity 0, no
-`ENABLED` in `N`): a definition `I!$c == e` (`N$c == e`) for each
+`INSTANCE N WITH c <- e` (no parameters, no `ENABLED` in `N`): a
+definition `I!$c == e` (`N$c == e`; `instSub`, of parameters for an
+operator constant) for each
 constant and variable `c` of `N`, but one an unnamed instance leaves as
 it is (`c <- c`), then each definition `D` of `N` as `I!D` (`D`), `N`'s
 names in it renamed so (`instanceDefs_simple`). Each `I!D` means, in
@@ -25,6 +26,12 @@ def instPre (i : Instance) : String := if i.name.isEmpty then "" else i.name ++ 
 
 /-- What instance `i` substitutes for `v`: by default, `v`. -/
 def instEs (i : Instance) (v : String) : Expr := (i.substs.lookup v).getD (.name v)
+
+/-- The parameters and body of the definition instance `i` (without
+parameters) of `n` makes for its constant or variable `v`: an operator
+constant's takes values (`Ref/Spec/OpConst.lean`). -/
+def instSub (i : Instance) (n : Module) (v : String) : List String × Expr :=
+  substDef (instEs i v) ((n.arities.lookup v).getD 0)
 
 /-- A constant or variable `v` an instance without a name gives `v`:
 the instance leaves it as it is. -/
@@ -68,10 +75,9 @@ theorem isEmpty_bang (s : String) : (s ++ "!").isEmpty = false := by
   · have := congrArg String.length (String.isEmpty_iff.1 h); simp at this
 
 theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
-    (ha : ∀ v ∈ n.vars ++ n.consts, (n.arities.lookup v).getD 0 = 0)
-    (hl : ∀ v ∈ n.vars ++ n.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
     (he : (∀ q ∈ n.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n.vars, instKept i v) :
-    instanceDefs i n = ((n.vars ++ n.consts).filter (!instKept i ·)).map (fun v => (instInner i n v, [], instEs i v)) ++
+    instanceDefs i n = ((n.vars ++ n.consts).filter (!instKept i ·)).map
+        (fun v => (instInner i n v, (instSub i n v).1, (instSub i n v).2)) ++
       n.defs.map fun q => (instPre i ++ q.1, q.2.1, q.2.2.rename (renamer (instR i n)) q.2.1) := by
   unfold instanceDefs
   simp only [hp, List.length_nil, List.range_zero, List.map_nil, List.nil_append]
@@ -81,15 +87,8 @@ theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
   · simp only [List.isEmpty_nil, ite_true, instEnabled_nil, List.map_map, List.append_nil, List.contains_nil, Bool.false_eq_true,
       ite_false]
     congr 1
-    · refine filterMap_ite fun v hv _ => ?_
-      have h0 := ha v hv
-      have hl0 := hl v hv
-      unfold instEs at hl0
-      rw [h0]
-      split
-      · next qs body heq => exact absurd heq (hl0 qs body)
-      · next heq => cases heq
-      · rfl
+    · refine filterMap_ite fun v _ _ => ?_
+      rfl
     · refine List.map_congr_left fun q _ => ?_
       refine congrArg (fun f => (instPre i ++ q.1, q.2.1, Expr.rename f q.2.1 q.2.2)) (funext fun x => ?_)
       unfold renamer instR
@@ -97,12 +96,7 @@ theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
       · simp only [hown, Bool.not_true, Bool.false_eq_true, ite_false, ite_true, Option.map_some]
         congr 1; funext a; cases a
         · rfl
-        · have hc : (!(n.vars ++ n.consts).contains x || (List.lookup x n.arities).getD 0 == 0) = true := by
-            by_cases hd : (n.vars ++ n.consts).contains x = true
-            · rw [ha x (by simpa using hd)]; simp
-            · simp only [Bool.not_eq_true] at hd; simp only [hd, Bool.not_false, Bool.true_or]
-          simp only [hc, ite_true]
-          rfl
+        · rfl
       · simp only [Bool.not_eq_true] at hown
         simp only [hown, Bool.not_false, ite_true, Bool.false_eq_true, ite_false, Option.map_none]
 
@@ -336,30 +330,49 @@ theorem extAll_at {g : _root_.String → _root_.String} {x : _root_.String} :
     · exact extAll_at hn'.2 (by simpa [hxy] using hx)
 
 /-- Each substitution's definition, in the scope above which they are
-made, means what its expression does there, the expressions mentioning
-none of their names. -/
+made, means what its body does there, the bodies mentioning none of
+their names but as parameters. -/
 theorem substs_lookup {ρ : Scope U} {decl : List _root_.String} {imgc : _root_.String → _root_.String}
-    {es : _root_.String → Expr} (hn : (decl.map imgc).Nodup)
-    (hes : ∀ c ∈ decl, ∀ z, Mentions z (es c) → z ∉ decl.map imgc) {c : _root_.String} (hc : c ∈ decl) :
-    (M.scopeOf ρ (decl.map fun c => (imgc c, [], es c))).lookup (imgc c) = some (.exp (M.den ρ (es c))) := by
+    {sp : _root_.String → List _root_.String} {sb : _root_.String → Expr} (hn : (decl.map imgc).Nodup)
+    (hes : ∀ c ∈ decl, ∀ z, Mentions z (sb c) → z ∉ sp c → z ∉ decl.map imgc) {c : _root_.String} (hc : c ∈ decl) :
+    (M.scopeOf ρ (decl.map fun c => (imgc c, sp c, sb c))).lookup (imgc c) = some (M.plainMeaning ρ (sp c) (sb c)) := by
   obtain ⟨pre, post, hd⟩ := List.append_of_mem hc
-  have hm : (decl.map fun c => (imgc c, ([] : List _root_.String), es c)) =
-      pre.map (fun c => (imgc c, [], es c)) ++ (imgc c, [], es c) :: post.map fun c => (imgc c, [], es c) := by
+  have hm : (decl.map fun c => (imgc c, sp c, sb c)) =
+      pre.map (fun c => (imgc c, sp c, sb c)) ++ (imgc c, sp c, sb c) :: post.map fun c => (imgc c, sp c, sb c) := by
     rw [hd]; simp
   have hn' : (decl.map imgc).Nodup := hn
   rw [hd] at hn'
   simp only [List.map_append, List.map_cons] at hn'
-  have hpost : imgc c ∉ (post.map fun c => (imgc c, ([] : List _root_.String), es c)).map (·.1) := by
+  have hpost : imgc c ∉ (post.map fun c => (imgc c, sp c, sb c)).map (·.1) := by
     simp only [List.map_map]
     exact (List.nodup_cons.1 (List.nodup_append.1 hn').2.1).1
   rw [scopeOf_at hm hpost]
-  unfold meaningOf
-  simp only [List.isEmpty_nil, ite_true]
-  congr 2
-  refine den_agree _ fun z hz => scopeOf_lookup fun h => ?_
-  simp only [List.map_map] at h
-  have : z ∈ decl.map imgc := by rw [hd]; simp only [List.map_append, List.mem_append]; exact .inl (by simpa using h)
-  exact hes c hc z hz this
+  -- beneath the substitutions before it, its body reads what it does above them
+  have hpre : ∀ z, Mentions z (sb c) → z ∉ sp c →
+      (M.scopeOf ρ (pre.map fun c => (imgc c, sp c, sb c))).lookup z = ρ.lookup z := fun z hz hp =>
+    scopeOf_lookup fun h => by
+      simp only [List.map_map] at h
+      have : z ∈ decl.map imgc := by rw [hd]; simp only [List.map_append, List.mem_append]; exact .inl (by simpa using h)
+      exact hes c hc z hz hp this
+  have hden : ∀ l : Scope U, l.map (·.1) = sp c →
+      M.den (l ++ M.scopeOf ρ (pre.map fun c => (imgc c, sp c, sb c))) (sb c) = M.den (l ++ ρ) (sb c) := fun l hl =>
+    den_agree _ fun z hz => by
+      by_cases hk : z ∈ l.map (·.1)
+      · rw [lookup_app_mem hk, lookup_app_mem hk]
+      · rw [lookup_app_not hk, lookup_app_not hk, hpre z hz (by rwa [← hl])]
+  unfold meaningOf plainMeaning
+  split
+  · rename_i h0
+    have := hden [] (by simp [List.isEmpty_iff.1 h0])
+    simp only [List.nil_append] at this
+    rw [this]
+  · have hself : ¬ Mentions (imgc c) (sb c) ∨ imgc c ∈ sp c := by
+      by_cases hs : imgc c ∈ sp c
+      · exact .inr hs
+      · exact .inl fun hm' => hes c hc _ hm' hs (List.mem_map_of_mem hc)
+    rw [M.opOf_plain hself]
+    congr 2; funext as
+    exact hden _ (bindParams_keys _ _)
 
 omit M in
 theorem lookup_map_self {α} {f : _root_.String → α} {z : _root_.String} :
@@ -403,15 +416,16 @@ each `g x` means what `x` does in the module where each `c` means what
 `es c` does at the instance, and the prelude's operators their own. -/
 theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp opd : _root_.String → Bool}
     {imgc g : _root_.String → _root_.String}
-    {es : _root_.String → Expr} {defs : List (_root_.String × List _root_.String × Expr)}
+    {es : _root_.String → Expr} {sp : _root_.String → List _root_.String} {sb : _root_.String → Expr}
+    {defs : List (_root_.String × List _root_.String × Expr)}
     (hdn : decl.Nodup) (hin : ((decl.filter (!kp ·)).map imgc).Nodup) (hnd : (defs.map (·.1)).Nodup)
     (hdisj : ∀ c ∈ decl, c ∉ defs.map (·.1))
     (hg : ∀ x ∈ defs.map (·.1), ∀ x' ∈ defs.map (·.1), g x = g x' → x = x')
     (hcg : ∀ c ∈ decl, ∀ x ∈ defs.map (·.1), imgc c ≠ g x)
     (hkept : ∀ c ∈ decl, kp c → imgc c = c ∧ c ∉ (decl.filter (!kp ·)).map imgc ∧
       ρ.lookup c = some (M.substMeaning (opd c) ρ (es c)))
-    (hes : ∀ c ∈ decl.filter (!kp ·), ∀ z, Mentions z (es c) → z ∉ (decl.filter (!kp ·)).map imgc)
-    (harg : ∀ c ∈ decl.filter (!kp ·), M.substMeaning (opd c) ρ (es c) = .exp (M.den ρ (es c)))
+    (hes : ∀ c ∈ decl.filter (!kp ·), ∀ z, Mentions z (sb c) → z ∉ sp c → z ∉ (decl.filter (!kp ·)).map imgc)
+    (hent : ∀ c ∈ decl.filter (!kp ·), M.plainMeaning ρ (sp c) (sb c) = M.substMeaning (opd c) ρ (es c))
     (hrec : ∀ q ∈ defs, ¬ Mentions q.1 q.2.2) (hl : Later defs)
     (hm : ∀ pre q post, defs = pre ++ q :: post → ∀ y, Mentions y q.2.2 →
       (y ∈ decl ∨ (y ∉ decl.map imgc ∧ ρ.lookup y = M.preludeScope.lookup y)) ∨ y ∈ pre.map (·.1))
@@ -419,11 +433,11 @@ theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp opd : _root
     (hq : ∀ q ∈ defs, Untouched (extAll g (declR decl imgc) defs) q.2.2.binders ∧
       Untouched (extAll g (declR decl imgc) defs) q.2.1 ∧
       ∀ z, Mentions z q.2.2 → extAll g (declR decl imgc) defs z = none → ∀ y, extAll g (declR decl imgc) defs y ≠ some z) :
-    ∀ x ∈ defs.map (·.1), (M.scopeOf ρ (((decl.filter (!kp ·)).map fun c => (imgc c, [], es c)) ++
+    ∀ x ∈ defs.map (·.1), (M.scopeOf ρ (((decl.filter (!kp ·)).map fun c => (imgc c, sp c, sb c)) ++
         defs.map fun q => (g q.1, q.2.1, q.2.2.rename (renamer (extAll g (declR decl imgc) defs)) q.2.1))).lookup (g x) =
       (M.scopeOf ((decl.map fun c => (c, M.substMeaning (opd c) ρ (es c))) ++ M.preludeScope) defs).lookup x := by
   intro x hx
-  let F0 := M.scopeOf ρ ((decl.filter (!kp ·)).map fun c => (imgc c, [], es c))
+  let F0 := M.scopeOf ρ ((decl.filter (!kp ·)).map fun c => (imgc c, sp c, sb c))
   let T0 : Scope U := (decl.map fun c => (c, M.substMeaning (opd c) ρ (es c))) ++ F0
   have hkeys : (decl.map fun c => (c, M.substMeaning (opd c) ρ (es c))).map (·.1) = decl := by
     rw [List.map_map]; exact List.map_id' _
@@ -441,7 +455,7 @@ theorem instance_step {ρ : Scope U} {decl : List _root_.String} {kp opd : _root
       rw [lookup_app_mem (by rw [hkeys]; exact hzd), lookup_map_self hzd]
       cases hk : kp z
       · have hzf : z ∈ decl.filter (!kp ·) := List.mem_filter.2 ⟨hzd, by simp [hk]⟩
-        rw [substs_lookup hin hes hzf, harg z hzf]
+        rw [substs_lookup hin hes hzf, hent z hzf]
         simp
       · obtain ⟨h1, h2, h3⟩ := hkept z hzd hk
         rw [h1, hF0 z h2, h3]
@@ -606,13 +620,11 @@ module, nor a substitution's: neither the draft nor the flattening gives
 it, so both read it beneath. -/
 theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
     {H : List _root_.String} (hp : i.params = []) (hf : M.FlatAt mods n i N n' H)
-    (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
-    (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
     (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
     (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
     (hx : ¬ ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
-  rw [instanceDefs_simple hp har hlam hen]
+  rw [instanceDefs_simple hp hen]
   have hnot : (M.instEntries mods n i N ρ).lookup y = none := by
     unfold instEntries
     refine lookup_prefix_not fun x hxl e => hx ⟨x, ?_, e⟩
@@ -629,8 +641,6 @@ the draft defines and what the flattening does agree, but on the
 flattening's names of the substitutions. -/
 theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
     {H : List _root_.String} (hp : i.params = []) (hf : M.FlatAt mods n i N n' H)
-    (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
-    (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
     (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
     (hdn : (n'.vars ++ n'.consts).Nodup) (hnd : (n'.defs.map (·.1)).Nodup)
     (hdisj : ∀ c ∈ n'.vars ++ n'.consts, c ∉ n'.defs.map (·.1))
@@ -638,10 +648,10 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     (hkept : ∀ c ∈ n'.vars ++ n'.consts, instKept i c →
       c ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n') ∧
       ρ.lookup c = some (M.substMeaning (declaredOp mods n N c) ρ (instEs i c)))
-    (hes : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), ∀ z, Mentions z (instEs i c) →
-      z ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
-    (harg : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·),
-      M.substMeaning (declaredOp mods n N c) ρ (instEs i c) = .exp (M.den ρ (instEs i c)))
+    (hes : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·), ∀ z, Mentions z (instSub i n' c).2 →
+      z ∉ (instSub i n' c).1 → z ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
+    (hent : ∀ c ∈ (n'.vars ++ n'.consts).filter (!instKept i ·),
+      M.plainMeaning ρ (instSub i n' c).1 (instSub i n' c).2 = M.substMeaning (declaredOp mods n N c) ρ (instEs i c))
     (hrec : ∀ q ∈ n'.defs, ¬ Mentions q.1 q.2.2) (hl : Later n'.defs)
     (hm : ∀ pre q post, n'.defs = pre ++ q :: post → ∀ y, Mentions y q.2.2 →
       (y ∈ n'.vars ++ n'.consts ∨ (y ∉ (n'.vars ++ n'.consts).map (instInner i n') ∧
@@ -653,7 +663,7 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     (hyH : y ∉ H.map (instPre i ++ ·)) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
   by_cases hx : ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x
-  · rw [instanceDefs_simple hp har hlam hen]
+  · rw [instanceDefs_simple hp hen]
     obtain ⟨x, hx, rfl⟩ := hx
     have hH : x ∉ H := fun h => hyH (List.mem_map_of_mem h)
     have hin : (((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n')).Nodup := by
@@ -664,11 +674,11 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
       rw [instInner_subst ha1 (by simpa using ha2), instInner_subst hb1 (by simpa using hb2)] at e
       exact (String.append_right_inj _).mp e
     have hstep := instance_step (M := M) (ρ := ρ) (kp := instKept i) (opd := declaredOp mods n N) (g := (instPre i ++ ·))
-      (imgc := instInner i n') (es := instEs i)
+      (imgc := instInner i n') (es := instEs i) (sp := fun c => (instSub i n' c).1) (sb := fun c => (instSub i n' c).2)
       hdn hin hnd hdisj
       (fun a _ b _ e => (String.append_right_inj _).mp e) hcg
       (fun c hc hk => ⟨instInner_kept hk, hkept c hc hk⟩)
-      hes harg hrec hl hm (by rw [extAll_instR hnd hdisj]; exact hc) (by rw [extAll_instR hnd hdisj]; exact hq) x hx
+      hes hent hrec hl hm (by rw [extAll_instR hnd hdisj]; exact hc) (by rw [extAll_instR hnd hdisj]; exact hq) x hx
     rw [extAll_instR hnd hdisj] at hstep
     rw [hstep]
     have hkey : instPre i ++ x ∈ (M.instEntries mods n i N ρ).map (·.1) := Decidable.byContradiction fun hc => by
@@ -680,6 +690,6 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     unfold σN
     rw [List.lookup_append, List.lookup_append, lookup_map_congr (l := declared mods n N) hf.decl]
     rfl
-  · exact inst_other hp hf har hlam hen y hy hx
+  · exact inst_other hp hf hen y hy hx
 
 end Ref.Spec.Model

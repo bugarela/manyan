@@ -786,16 +786,12 @@ theorem target_sem (n s t) : ∀ fuel ρ l x, (Gen.mk (tie O w n) s).target fuel
           | val => exact other h
           | expr d ρ' =>
             dsimp only at h hr
-            split at h
-            · exact through _ ρ' h hr
-            · exact other h
+            split at h <;> first | exact through _ ρ' h hr | exact other h
           | op ps d ρ' =>
             cases ps with
             | nil =>
               dsimp only at h hr
-              split at h
-              · exact through _ ρ' h hr
-              · exact other h
+              split at h <;> first | exact through _ ρ' h hr | exact other h
             | cons => exact other h
       | _ => simp [Gen.target] at h
 
