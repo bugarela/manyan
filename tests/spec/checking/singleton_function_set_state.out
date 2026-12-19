@@ -1,0 +1,18 @@
+Error: Attempted to enumerate a set of the form [D -> R],but the domain D:
+Int
+cannot be enumerated.
+While working on the initial state:
+x = [Int -> {3}]
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0) line 8, col 13 to line 8, col 24 of module singleton_function_set_state
+
+Reason:
+Attempted to enumerate a set of the form [D -> R],but the domain D:
+Int
+cannot be enumerated.
+1 states generated, 0 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

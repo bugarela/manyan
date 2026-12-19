@@ -1394,7 +1394,10 @@ static void print_value(Buf *b, Value *v) {
             else print_filter(b, v);
             return;
         }
-        if (!terse && expandable(v)) { print_value(b, normalize_set(v)); return; }
+        if (!terse && expandable(v)) {   /* [Int -> {3}], finite to TLC, it prints as written where sizing it fails */
+            Value *n = v->lazy == L_FCNSET ? try_normalize(v) : normalize_set(v);
+            if (n) { print_value(b, n); return; }
+        }
         if (v->lazy == L_SUBSET) {
             int paren = subset_paren(v->u.l.a);
             buf_puts(b, paren ? "SUBSET (" : "SUBSET ");
@@ -1517,6 +1520,7 @@ static int pp_plain(Value *v) {
     if (v->kind == V_STR) return strchr(S(v->u.i), '"') != NULL;   /* TLC cannot parse one with \" */
     if (v->kind == V_INTERVAL) return v->n && v->u.range.lo < 0;   /* TLC cannot parse -1..3 */
     if (v->kind == V_LAZY && v->lazy == L_FILTER) { Value *n = try_normalize(v); return !n || pp_plain(n); }   /* nor <expression ...> */
+    if (v->kind == V_LAZY && v->lazy == L_FCNSET) { Value *n = try_normalize(v); return !n || pp_plain(n); }   /* as written, as print_value */
     if (v->kind == V_LAZY) return pp_plain(normalize_set(v));
     if (v->kind == V_SET)
         for (int i = 0; i < v->n; i++) if (pp_plain(v->u.set.elems[i])) return 1;
@@ -1576,7 +1580,7 @@ static void pp_pairs(Buf *b, Value *f, int record, int width, int trailer, const
 
 static void pp_format(Buf *b, Value *v, int width, int trailer, const char *pad) {
     if (v->kind == V_LAMBDA && !terse) v = try_realize(v);
-    if (v->kind == V_LAZY && v->lazy == L_FILTER && !terse && expandable(v)) { Value *n = try_normalize(v); if (n) v = n; }
+    if (v->kind == V_LAZY && (v->lazy == L_FILTER || v->lazy == L_FCNSET) && !terse && expandable(v)) { Value *n = try_normalize(v); if (n) v = n; }
     else if (v->kind == V_LAZY && !terse && expandable(v) && (v->lazy < L_CUP || set_op_enumerable(v))) v = normalize_set(v);
     char *flat = value_str(v);
     if ((int)strlen(flat) <= width - trailer || pp_plain(v)) { buf_puts(b, flat); return; }
@@ -11827,7 +11831,7 @@ static Value *force(Env *b) {
     if (b->perm == (arena == &perm_arena)) {
         held_by(b);
         if (reads == state_reads) { b->v = v; b->stateful = 0; }
-        else if (moving == moving_reads && !shifted) {
+        else if (moving == moving_reads && !shifted && cur_state) {   /* no state, as stateless_value: nothing to keep it for */
             b->v = v;
             b->stateful = 1;
             b->state = b->perm || gen_init ? memcpy(NEWN(Value *, nvars), cur_state, sizeof(Value *) * (size_t)nvars) : NULL;
@@ -34796,6 +34800,9 @@ static void live_print(int fp) {
 }
 static int live_report(int fp) {
     handler = NULL;
+    /* TLC's tableau stops at a finite counterexample in the states before,
+       as an initial state that falsifies the property, first */
+    if (live_cut_in(live_at)) return cut_reported(MANYAN_VIOLATION_SAFETY);
     if (!fp) evaluating_left_out();
     live_print(fp);
     print_counts_after(live_at);

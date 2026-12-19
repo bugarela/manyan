@@ -12,9 +12,36 @@ Unreleased:
   `EXCEPT`, and a literal-bodied operator passed to `BagOfAll` or
   `SortSeq`. The manual's "TLA⁺ or TLC: -strict" lists each. Each test of
   TLA⁺'s answer runs with `-strict`, and its `_tlc` twin with TLC's.
+- More under `-strict`, from the deviations
+  [tla-ts](https://github.com/aidenybai/tla-ts) records from TLC, SANY
+  and tlapm, made generic: by default SANY's errors for
+  `{a \in S : x \in T}`, `{a, e \in S}` and `{<<a, b>> \in S}`, for a
+  `LET` in a function definition's bound, and for an `INSTANCE`
+  substitution `<= <- G` (SANY looks it up as spelled, so it misses
+  `\leq`); TLC's error for an instance's constant substituted by a
+  temporal formula used as a `SPECIFICATION` or `PROPERTY` conjunct; and
+  TLC's values `DOMAIN "ab"` (an error), `Seq({})` (an error) and
+  `7 \div -2` (an error). With `-strict`, each as *Specifying Systems*
+  gives it: `{1, 2}`, `{<<>>}`, `-4`.
 - A non-Boolean operand of `/\`, `\/`, `=>` or an `IF`'s condition is named
   by TLC's kind string ("a tuple", "a set of the form i..j"), where Manyan
   said "a function" or "a set".
+
+Fixes for the open `manyan` findings of
+[model-checker-hardening](https://github.com/tlaplus/model-checker-hardening),
+each agreeing with TLC on its table of variants:
+
+- A property TLC checks with its tableau that the initial state already
+  falsifies, as `IF x = 1 THEN [](...) ELSE FALSE`, is reported violated
+  with its one-state counterexample (exit 12), before an error evaluating
+  it in a later state, where Manyan reported the error (manyan-030).
+- A state value `[D -> {v}]` over a `D` TLC cannot enumerate, as
+  `[Int -> {3}]`, which TLC takes for finite, is printed as written and
+  reported as a value TLC cannot fingerprint (exit 75), where Manyan
+  reported an unexpected exception (manyan-031).
+- A property whose `IF` condition reads a variable through a definition
+  that fails, as `VariantFilter("A", {Variant("A", x), 1})[1]`, reports
+  TLC's error, where Manyan crashed (manyan-032).
 
 2026-12-19 0.30.1:
 

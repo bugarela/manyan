@@ -1,0 +1,3 @@
+Error: Property line 12, col 9 to line 12, col 13 of module initial_falsifies_conjunction is violated by the initial state:
+x = 0
+exit 13
