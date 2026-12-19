@@ -864,6 +864,13 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   does Manyan where the substitute is more than a constant. With
   `-strict` the conjunct is the substitute: a fairness condition, a
   property, or a state predicate checked in the initial states.
+- values *Specifying Systems* defines and TLC does not: a string is a
+  sequence of characters (§16.1.10), so `DOMAIN "ab"` is `1..2`, and
+  `Seq({})` is `{<<>>}`, so `Seq({}) = {<<>>}`; TLC fails on both, as
+  Manyan does but with `-strict`. Integers defines `a \div b` by a
+  `CHOOSE` with no value for `b <= 0`, so every such quotient is one
+  value no one knows; TLC floors it, `7 \div (-2) = -4`, and so does
+  Manyan, but with `-strict` it stops there, as it does at `b = 0`.
 
 ## Limitations
 
@@ -936,13 +943,8 @@ P`, a tuple of no names, and a label named with an instance's prefix,  `A!B!l(x)
 ([tlaplus#888](https://github.com/tlaplus/tlaplus/issues/888),
 [#885](https://github.com/tlaplus/tlaplus/issues/885)); Manyan rejects both.
 Where *Specifying Systems* gives a value TLC does not, Manyan follows
-TLC for now. `a \div b` with `b < 0` is TLC's floor, `7 \div (-2) = -4`;
-the book defines `\div` by a `CHOOSE` with no value for `b <= 0`, so
-every such quotient is one value no one knows, and `(7 \div (-2)) =
-(1 \div (-2))` is TRUE there, FALSE here. A string is a tuple of
-characters (§16.1.10), but `DOMAIN "ab"` and `"ab"[1]` fail, and so does
-`Seq({}) = {<<>>}`, comparing `Seq` of a set with an enumerated one.
-And where the book has no formula, Manyan, as TLC, may check one:
+TLC, and the book with `-strict` ([TLA⁺ or TLC](#tla-or-tlc--strict)).
+`"ab"[1]` fails in both: TLA⁺ leaves a character open. And where the book has no formula, Manyan, as TLC, may check one:
 `<>(1 * x' = 2)` is `<>` of an action (§17.2), but TLC's `Naturals`
 writes `*` with a body that uses neither operand, so SANY finds the
 action constant.

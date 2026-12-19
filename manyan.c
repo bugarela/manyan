@@ -12942,6 +12942,7 @@ static __attribute__((noinline)) Value *ev_union(Expr *e, Ctx c) {
 
 static __attribute__((noinline)) Value *ev_domain(Expr *e, Ctx c) {
     Value *f = eval(e->args[0], c);
+    if (strict && f->kind == V_STR) return mk_interval(1, strs[f->u.i].len);   /* a string is a sequence (Specifying Systems 16.1.10) */
     if (!is_fcn(f) && f->kind != V_LAMBDA) fail_at(e, "Attempted to apply the operator DOMAIN to a non-function\n(%s)", kind_string(f));
     Value *d = fcn_domain(f);
     if (user_set(d) && source(e)) {   /* TLC gives the overridden set DOMAIN's source */
@@ -13997,6 +13998,8 @@ NATIVE(n_div) {
     UNUSED;
     int64_t x = int_cast(a[0]), y = int_cast(a[1]);
     if (y == 0) fail_module("The second argument of \\div is 0.");
+    /* TLC floors; Specifying Systems defines a \div b only for b > 0 */
+    if (y < 0 && strict) fail_module("The second argument of \\div should be a positive number, but instead it is:\n%lld", (long long)y);
     if (x == INT64_MIN && y == -1) fail_module("Overflow when computing %lld \\div %lld", (long long)x, (long long)y);
     int64_t q = x / y;
     if ((x % y != 0) && ((x < 0) != (y < 0))) q--;
@@ -14033,7 +14036,17 @@ static Value *seq_of(Value *f) {
     return t;
 }
 
-NATIVE(n_seq) { UNUSED; Value *s = mk_lazy(L_SEQ); s->u.l.a = a[0]; return s; }
+NATIVE(n_seq) {
+    UNUSED;
+    if (strict && a[0]->kind == V_SET && !a[0]->n) {   /* TLC keeps it lazy, and compares it with no set it lists */
+        List l = {0};
+        list_add(&l, mk_tuple(0));
+        return enum_set(&l, NULL);
+    }
+    Value *s = mk_lazy(L_SEQ);
+    s->u.l.a = a[0];
+    return s;
+}
 
 NATIVE(n_len) {
     UNUSED;
@@ -24635,7 +24648,7 @@ static int64_t ly_id(Ln *x) {
             v = a % b;
             return v < 0 ? v + b : v;
         case '/':   /* \div, as n_div */
-            if (b == 0 || (a == INT64_MIN && b == -1)) ly_fail();
+            if (b == 0 || (b < 0 && strict) || (a == INT64_MIN && b == -1)) ly_fail();
             v = a / b;
             if (a % b != 0 && (a < 0) != (b < 0)) v--;
             if (!int_fits(v)) ly_fail();

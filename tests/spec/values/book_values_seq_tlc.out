@@ -1,0 +1,5 @@
+<<TRUE, FALSE>>
+Error: Evaluating assumption line 5, col 8 to line 5, col 31 of module book_values_seq_tlc failed.
+Attempted to compare overridden value Seq({}) with non-overridden value:
+{<<>>}
+exit 10

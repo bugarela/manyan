@@ -1,0 +1,6 @@
+<<-3, 3, -4, 4>>
+Error: Evaluating assumption line 5, col 8 to line 5, col 26 of module book_values_tlc failed.
+Attempted to apply the operator DOMAIN to a non-function
+(a string)
+line 5, col 15 to line 5, col 25 of module book_values_tlc
+exit 10

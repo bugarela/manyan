@@ -1,0 +1,7 @@
+<<1..2, {}>>
+<<TRUE, TRUE, TRUE>>
+<<-3, 3>>
+Error: Evaluating assumption line 11, col 8 to line 11, col 26 of module book_values failed.
+The second argument of \div should be a positive number, but instead it is:
+-2
+exit 10
