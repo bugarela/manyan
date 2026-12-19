@@ -1,3 +1,22 @@
+Unreleased:
+
+- More of `make fuzz-grid`, as TLC: membership in a set written as one,
+  which TLC has not sorted, compares each element in turn, as written,
+  for equality, in `S \cap T`, `S \ T`, `S \subseteq T`, `S \cup T`,
+  `x \in Seq(S)` and applying or an `EXCEPT` of `[x \in S |-> e]`, so
+  the error names TLC's pair and says "check equality"; `Nat`, `Int`,
+  `STRING` and `Seq(S)` ordered with another value are "overridden
+  values", and a set ordered before one is compared, not checked for
+  equality; `PrintT` of `{x \in S : P}` over a non-set fails as TLC's;
+  and `[x \in 1..0 |-> e]` keeps its integer domain, so `.a` of it is
+  the "integer domain" error. What remains is listed in the manual.
+- An `EXCEPT` of `[x \in S |-> e]`, `S` an interval, at a key that is
+  not an integer fails as TLC's; over `1..0` Manyan warned and went on.
+- A liveness error in a property's group (error model) after the first
+  is reported as TLC reports it, the error with the behavior and no
+  expressions, not as a value TLC cannot fingerprint (the behavior
+  alone).
+
 2026-12-20 0.31.0:
 
 - `-strict`: Manyan answers as TLC and SANY do, and with `-strict` as

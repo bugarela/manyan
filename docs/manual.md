@@ -914,15 +914,21 @@ Not supported, by decision, each for the reason given:
   that compares a set prints it in full, as TLC does where it enumerates
   it, but not always where TLC does.
 - some errors on a value of the wrong kind, as `make fuzz-grid` finds
-  them: where TLC builds `S \X T`, `SUBSET S`, `[a : S]` or `[S -> T]`
-  without checking `S` and `T` are sets, and fails only printing or
-  enumerating it, Manyan fails at once; `{x \in 0 : P}` prints where TLC
-  fails; comparing members of a set (`\cap`, `\`, `\subseteq`, `{_, _}`)
-  may name another pair, or `Nat` otherwise ("the set Nat", where TLC
-  says "overridden value Nat"), than TLC's; and `.a` of
-  `[i \in 1..0 |-> i]` or of `2 :> 1 @@ 1 :> 2` is another error than
-  TLC's, as Manyan keeps neither an empty function's domain nor the order
-  a function was written in. The verdict is the same.
+  them. TLC builds `S \X T`, `SUBSET S`, `[a : S]` and `[S -> T]`
+  without checking that `S` and `T` are sets, and fails only where it
+  uses one, with an error that depends on the use and on the value (and
+  is often a Java failure, as "Shouldn't call isEmpty()"); Manyan fails
+  at once, as it builds it. So TLC's `Len(<<SUBSET 0>>)` is 1 and its
+  `Cardinality(SUBSET <<1, 2>>)` is 4, where Manyan stops at an error.
+  Matching TLC would carry such a non-set into every use of the four
+  kinds of set. And where TLC holds a function or set unsorted (a
+  function in the order it was written, as `2 :> 1 @@ 1 :> 2`; a set it
+  computed and has not sorted, as `{x : x \in S}` or a `LET`'s; the
+  domain of `[x \in S |-> e]`, `S` written as a set of other than
+  numbers or strings, applied or in an `EXCEPT`), Manyan holds it
+  sorted: seeking a value of another kind in it names another element
+  than TLC's, or says "compare" where TLC says "check equality". The
+  verdict is the same.
 - where an error stops a simulation, Manyan counts the states and
   behaviors generated up to it. TLC's worker runs on until the error
   stops it, so its counts are larger, and vary from run to run.
