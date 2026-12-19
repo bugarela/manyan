@@ -1678,7 +1678,9 @@ static Expr *value_source(Value *v) {
 
 /* A set as TLC compares it with a value of another kind: a set it keeps
    as written enumerated first (convertAndCache). */
-static Value *converted(Value *s) { return s->kind == V_LAZY && !user_set(s) ? enumerate(s) : s; }
+/* A set as TLC prints it in a comparison's error: by its elements, an
+   interval too (toSetEnum). */
+static Value *converted(Value *s) { return (s->kind == V_LAZY && !user_set(s)) || s->kind == V_INTERVAL ? enumerate(s) : s; }
 
 static _Noreturn void compare_error(Value *a, Value *b) {
     if (silent_errors) raise_error();
@@ -12894,6 +12896,7 @@ static Value *subset_of(Expr *e, Ctx c) {
     Value *s = mk_lazy(L_SUBSET);
     s->u.l.expr = source(e);
     s->u.l.a = eval(e->args[0], c);
+    if (is_fcn(s->u.l.a) && !s->u.l.a->n) s->u.l.a = mk_set(0);   /* TLC's: the empty function is the empty set */
     if (!is_set(s->u.l.a)) fail_at(e, "Attempted to compute SUBSET of the non-set:\n%s", pretty(s->u.l.a));
     return s;
 }
@@ -13187,7 +13190,7 @@ static __attribute__((noinline)) Value *ev_dot(Expr *e, Ctx c) {
         if (i < 0) fail_at(e, "Attempted to select nonexistent field \"%s\" from the record\n%s", S(e->op), pretty(r));
         return r->u.fcn.vals[i];
     }
-    if (r->kind == V_TUPLE) fail("Attempted to apply function with integer domain to the non-integer argument %s", pretty(field));
+    if (r->kind == V_TUPLE || r->range) fail("Attempted to apply function with integer domain to the non-integer argument %s", pretty(field));
     /* TLC compares each element of the domain with the field, in order. */
     for (int i = 0; i < r->n; i++) if (veq(r->u.fcn.keys[i], field)) return r->u.fcn.vals[i];
     fail("Attempted to apply function:\n%s\nto argument %s, which is not in the domain of the function.",
@@ -14518,6 +14521,7 @@ NATIVE(n_merge) {
 
 NATIVE(n_permutations) {
     UNUSED;
+    if (!is_set(a[0]) || set_is_infinite(a[0])) fail_module("Applying Permutations to the following value,\nwhich is not a finite set:\n%s", pretty(a[0]));
     Value *s = enumerate(a[0]);
     int n = s->n;
     if (n > 10) fail_module("Attempted to compute Permutations of a set with more than 10 elements.");

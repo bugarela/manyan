@@ -1,0 +1,7 @@
+Error: Evaluating assumption line 4, col 8 to line 4, col 24 of module interval_member_compare_error failed.
+Attempted to apply the operator overridden by the Java method
+public static tlc2.value.impl.Value tlc2.module.TLC.PrintT(tlc2.value.impl.Value),
+but it produced the following error:
+Attempted to compare the set {1, 2} with the value:
+0
+exit 10

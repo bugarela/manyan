@@ -20,12 +20,19 @@ Unreleased:
   substitution `<= <- G` (SANY looks it up as spelled, so it misses
   `\leq`); TLC's error for an instance's constant substituted by a
   temporal formula used as a `SPECIFICATION` or `PROPERTY` conjunct; and
-  TLC's values `DOMAIN "ab"` (an error), `Seq({})` (an error) and
-  `7 \div -2` (an error). With `-strict`, each as *Specifying Systems*
-  gives it: `{1, 2}`, `{<<>>}`, `-4`.
+  TLC's values: errors for `DOMAIN "ab"` and `Seq({})`, and `-4` for
+  `7 \div -2`. With `-strict`, as *Specifying Systems* gives them:
+  `1..2`, `{<<>>}`, and no value (an error).
 - By default `CHOOSE <<a, b>> \in S` and a function `[<<a, b>> \in S |-> e]`
   applied take a function on `1..2` in `S` for the pair it equals, as TLC
   does; `\E` and `\A` stay TLC's error.
+- `make fuzz-grid` applies each operator of the standard modules to each
+  kind of value, and compares Manyan with TLC, and `-strict` with
+  manyan-sem. As TLC, from what it found: an interval in a comparison's
+  error is printed by its elements (`{1, 2}`), `Permutations` of other
+  than a finite set has TLC's own error, `SUBSET <<>>` is `{{}}`, and a
+  field of a function over an interval is the "integer domain" error.
+  What remains is listed in the manual.
 - `-symbolic` refuses `\E S \in SUBSET T` with `T` of more than 24
   elements again, as Apalache does; 0.30.1 checked it explicitly.
 - A second check in one process (the library, the Python and Rust

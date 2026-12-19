@@ -862,8 +862,7 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 - `INSTANCE M WITH <= <- G` for `CONSTANT _ <= _`: SANY looks the target
   up as it is spelled, misses `\leq`, and rejects it ("not a legal target
   of a substitution"), as Manyan does; with `-strict` `<=` and `\leq` are
-  one operator. `manyan-sem` does not read the form yet
-  ([lean/README.md](../lean/README.md)).
+  one operator.
 - an instance's constant named as a conjunct of the specification or a
   property, as `I!D` with `D == c` in `I == INSTANCE M WITH c <-
   WF_x(Next)`: TLC looks `c` up without its substitute and stops ("The
@@ -878,6 +877,13 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `CHOOSE` with no value for `b <= 0`, so every such quotient is one
   value no one knows; TLC floors it, `7 \div (-2) = -4`, and so does
   Manyan, but with `-strict` it stops there, as it does at `b = 0`.
+
+Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
+error (`make fuzz-grid` finds each): an integer past 2^31 - 1, which TLC
+reports as an overflow; a string compared with a tuple (`"a" = <<>>` is
+`FALSE`); an operand of `/\` or `\/` that is not Boolean where the other
+decides it (`0 /\ FALSE`); and a finite set compared with an infinite
+one (`{} = Nat`).
 
 ## Limitations
 
@@ -907,6 +913,16 @@ Not supported, by decision, each for the reason given:
   keeps lazy prints in full once Manyan has had it in full, and an error
   that compares a set prints it in full, as TLC does where it enumerates
   it, but not always where TLC does.
+- some errors on a value of the wrong kind, as `make fuzz-grid` finds
+  them: where TLC builds `S \X T`, `SUBSET S`, `[a : S]` or `[S -> T]`
+  without checking `S` and `T` are sets, and fails only printing or
+  enumerating it, Manyan fails at once; `{x \in 0 : P}` prints where TLC
+  fails; comparing members of a set (`\cap`, `\`, `\subseteq`, `{_, _}`)
+  may name another pair, or `Nat` otherwise ("the set Nat", where TLC
+  says "overridden value Nat"), than TLC's; and `.a` of
+  `[i \in 1..0 |-> i]` or of `2 :> 1 @@ 1 :> 2` is another error than
+  TLC's, as Manyan keeps neither an empty function's domain nor the order
+  a function was written in. The verdict is the same.
 - where an error stops a simulation, Manyan counts the states and
   behaviors generated up to it. TLC's worker runs on until the error
   stops it, so its counts are larger, and vary from run to run.
