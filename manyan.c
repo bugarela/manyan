@@ -34799,6 +34799,12 @@ static void live_init(Value **st) {
    successor. It reports the first error then, as one in Next, with the
    behavior to the state and the counts of that moment. */
 static int live_at;   /* the state live_eval is at; read after an error jumps back */
+static int live_group;   /* the group it is at */
+
+/* Whether the error live_eval met is one TLC reports as a value it cannot
+   fingerprint, with only the behavior: in the first group only. In
+   another, TLC reports the error itself, and no expressions. */
+static int live_unfingerprinted(void) { return fp_depth > 0 && live_group == 0; }
 
 /* TLC's report of the error live_eval met at live_at: of a value it
    cannot fingerprint (fp), only the behavior. */
@@ -34814,7 +34820,7 @@ static int live_report(int fp) {
     /* TLC's tableau stops at a finite counterexample once the state is
        expanded, as an initial state that falsifies the property, first */
     if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
-    if (!fp) evaluating_left_out();
+    if (!fp && live_group == 0) evaluating_left_out();
     live_print(fp);
     print_counts_after(live_at);
     dump_again(live_at);
@@ -34845,7 +34851,7 @@ static int live_fails_from(int lo, int own) {
     sigjmp_buf here, *outer = handler;
     handler = &here;
     volatile int failed = sigsetjmp(here, 0) != 0;
-    if (failed) failed += fp_depth > 0;
+    if (failed) failed += live_unfingerprinted();
     else live_eval(lo, expanding, own);
     handler = outer;
     xfree(tnodes);
@@ -34893,7 +34899,7 @@ static void live_watch(int n) {
 static int live_error(void) {
     sigjmp_buf here;
     handler = &here;
-    if (sigsetjmp(here, 0)) return live_report(fp_depth > 0);
+    if (sigsetjmp(here, 0)) return live_report(live_unfingerprinted());
     live_eval(0, nstates, 0);
     /* Not found so: as it came. */
     handler = NULL;
@@ -35149,6 +35155,7 @@ static void live_eval_state(LiveGroup *groups, int n, int s) {
     int m = r->nedges + 1;   /* the steps, the last stuttering */
     for (int g = 0; g < n; g++) {
         LiveGroup *x = &groups[g];
+        live_group = g;
         for (int e = 0; e < m; e++)
             for (int i = 0; i < x->act.n; i++) pem_holds(x->act.v[i], s, e, e < r->nedges ? r->edges[2 * e] : s);
         for (int i = 0; i < x->st.n; i++) pem_holds(x->st.v[i], s, 0, s);
@@ -35374,6 +35381,7 @@ static void live_eval(int lo, int n, int own) {
     /* What an earlier group evaluated evaluates the same again: only an
        error tells, and it would have told there. */
     TFList act = {0}, st = {0};
+    live_group = 0;
     for (int g = 0; g < ngroups; g++) {
         LiveGroup *x = &groups[g];
         int na = 0, ns = 0, nt = 0;
@@ -35397,6 +35405,7 @@ static void live_eval(int lo, int n, int own) {
     if (own) {
         live_at = n;
         for (int g = 0; g < ngroups; g++) {
+            live_group = g;
             for (int i = 0; i < groups[g].act.n; i++)
                 if (!tf_has(groups[g].act.v[i], 0))
                     eval_live(groups[g].act.v[i], state_values(n), NULL);
