@@ -1689,6 +1689,7 @@ static _Noreturn void compare_error(Value *a, Value *b) {
     if (a->kind == V_FCN && a->made == MADE_RECORD)
         fail("Attempted to compare record:\n%s\nwith non-record\n%s", pretty(a), pretty(b));
     if (is_fcn(a)) fail("Attempted to compare the function %s with the value:\n%s", pretty(a), pretty(b));
+    if (user_set(a)) fail("Attempted to compare overridden value %s with non-overridden value:\n%s", pretty(a), pretty(b));
     if (is_set(a)) fail("Attempted to compare the set %s with the value:\n%s", pretty(converted(a)), pretty(b));
     fail("Attempted to compare %s %s with non-%s:\n%s", k, pretty(a), k, pretty(b));
 }
@@ -1696,14 +1697,16 @@ static _Noreturn void compare_error(Value *a, Value *b) {
 /* Nat or Int, which TLC orders and compares without enumerating: Nat first. */
 static int number_set(Value *v) { return v->kind == V_LAZY && v->lazy <= L_INT; }
 
-/* TLC's error comparing sets of which one is infinite. */
-static _Noreturn void incomparable(Value *a, Value *b) {
+/* TLC's error comparing sets of which one is infinite, for equality (eq)
+   or order. */
+static _Noreturn void incomparable(Value *a, Value *b, int eq) {
     if (silent_errors) raise_error();
     /* Two overridden values compare by the first's module. */
     if (user_set(a) && user_set(b)) fail_module("Attempted to compare %s with the value\n%s", pretty(a), pretty(b));
     fp_enter(value_source(a));
     if (user_set(a)) fail("Attempted to compare overridden value %s with non-overridden value:\n%s", pretty(a), pretty(b));
-    if (user_set(b)) fail("Attempted to check equality of the set %s with the value:\n%s", pretty(enumerate(a)), pretty(b));
+    if (user_set(b)) fail(eq ? "Attempted to check equality of the set %s with the value:\n%s" : "Attempted to compare the set %s with the value:\n%s",
+                          pretty(enumerate(a)), pretty(b));
     enumerate(set_is_infinite(a) ? a : b);   /* fails with TLC's error for that set */
     abort();
 }
@@ -1807,7 +1810,7 @@ static int vcmp(Value *a, Value *b) {
             fp_enter(src);
             fail("Attempted to compare the set %s with the value:\n%s", pretty(a), pretty(b));
         }
-        if (set_is_infinite(a) || set_is_infinite(b)) incomparable(a, b);
+        if (set_is_infinite(a) || set_is_infinite(b)) incomparable(a, b, 0);
         a = enumerate(union_cache(a));
         b = enumerate(b);
         if (a->n != b->n) return a->n < b->n ? -1 : 1;
@@ -1900,7 +1903,7 @@ static int veq(Value *a, Value *b) {
         if (set_is_infinite(a) || set_is_infinite(b)) {
             if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy == L_SEQ)
                 return veq(a->u.l.a, b->u.l.a);
-            incomparable(a, b);
+            incomparable(a, b, 1);
         }
         a = enumerate(union_cache(a));
         b = enumerate(b);
