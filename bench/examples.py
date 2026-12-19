@@ -11,8 +11,9 @@ worker, killed past --timeout seconds or --memory MB resident. manyan must
 print what TLC prints.
 Each library's modules are staged beside the spec unless the spec has one
 of that name or manyan builds it in, as TLC finds them on its class path.
-TLC's results are cached next to the Examples checkout: they change only
-with the pins, and normalizing them again follows changes to normalize; a
+TLC's results are cached next to the Examples checkout, keyed by the
+command and the bytes of the jars on its class path: they change only
+with the pins and the jars, and normalizing them again follows changes to normalize; a
 run killed for time runs again under a longer --timeout. The diffs of the models that differ go to fullbench.diff.
 """
 import argparse
@@ -85,7 +86,11 @@ def main():
     args = parser.parse_args()
     engine = str(Path(args.engine).resolve())
     examples = args.examples.resolve()
-    key = hashlib.sha1(f"{args.tlc} {examples} {args.library}".encode()).hexdigest()[:12]
+    # A jar replaced in place (the pinned TLC moved) is another TLC: its bytes are in the key.
+    words = args.tlc.split()
+    jars = [Path(j) for j in words[words.index("-cp") + 1].split(":") if j.endswith(".jar")] if "-cp" in words else []
+    tlc = " ".join([args.tlc] + [hashlib.sha1(j.read_bytes()).hexdigest() for j in jars])
+    key = hashlib.sha1(f"{tlc} {examples} {args.library}".encode()).hexdigest()[:12]
     cache_path = examples.with_name(f"fullbench-tlc-{key}.json")
     cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
     diffs = open(examples.with_name("fullbench.diff"), "w")
