@@ -204,6 +204,23 @@ theorem constScope_none {ι : _root_.String → U} {Γ : List (_root_.String × 
     exact absurd (List.mem_map.2 ⟨p, hp, e⟩) h
   · exact hn
 
+/-- A scope that binds each name of `Γ` to a value and no other name: as
+`constScope` binds the constants. -/
+def ValScope {U : Type _} (κ : Scope U) (Γ : List _root_.String) : Prop :=
+  ∀ y, (y ∈ Γ ∧ ∃ d, κ.lookup y = some (.exp d)) ∨ (y ∉ Γ ∧ κ.lookup y = none)
+
+theorem ValScope.none {κ : Scope U} {Γ : List _root_.String} (h : ValScope κ Γ) {y : _root_.String} (hy : y ∉ Γ) :
+    κ.lookup y = none :=
+  (h y).elim (fun h' => absurd h'.1 hy) (·.2)
+
+theorem constScope_val {ι : _root_.String → U} {Γ : List (_root_.String × Val)} :
+    ValScope (M.constScope ι Γ) (Γ.map (·.1)) := fun y => by
+  by_cases hy : y ∈ Γ.map (·.1)
+  · rcases constScope_lookup (M := M) (ι := ι) (Γ := Γ) (y := y) with h | h
+    · exact .inl ⟨hy, h⟩
+    · exact absurd hy h.1
+  · exact .inr ⟨hy, constScope_none hy⟩
+
 /-- Of the names of `D` over constants `Γ` and the prelude: `y` a value. -/
 def isExp? (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) (y : _root_.String) : Bool :=
   D.any (fun q => q.1 == y && q.2.1.isEmpty) || (!(D.map (·.1)).contains y && Γ.contains y)
@@ -224,41 +241,59 @@ theorem lookup_def {σ : Scope U} {D : List (_root_.String × List _root_.String
   rw [e, List.map_append, List.map_cons] at hnd
   exact ((List.nodup_append.1 hnd).2.1 |> fun h => (List.nodup_cons.1 h).1)
 
-theorem isExp?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
+theorem isExp?_val {κ : Scope U} {Γ : List _root_.String}
     {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
-    (hnd : (D.map (·.1)).Nodup) (h : isExp? D (Γ.map (·.1)) y = true) :
-    ∃ d, (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = some (.exp d) := by
+    (hκ : ValScope κ Γ) (hnd : (D.map (·.1)).Nodup) (h : isExp? D Γ y = true) :
+    ∃ d, (M.scopeOf (κ ++ M.preludeScope) D).lookup y = some (.exp d) := by
   simp only [isExp?, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Bool.not_eq_true', not_mem_iff_contains, List.contains_iff_mem] at h
   rcases h with ⟨q, hq, rfl, hp⟩ | ⟨hD, hΓ⟩
-  · obtain ⟨pre, e⟩ := lookup_def (M := M) (σ := M.constScope ι Γ ++ M.preludeScope) hnd hq
+  · obtain ⟨pre, e⟩ := lookup_def (M := M) (σ := κ ++ M.preludeScope) hnd hq
     rw [e]; unfold meaningOf; simp [hp]
   · rw [scopeOf_lookup hD, List.lookup_append]
-    rcases constScope_lookup (M := M) (ι := ι) (Γ := Γ) (y := y) with ⟨d, hd⟩ | ⟨h1, _⟩
+    rcases hκ y with ⟨-, d, hd⟩ | ⟨h1, _⟩
     · exact ⟨d, by rw [hd]; rfl⟩
     · exact absurd hΓ h1
+
+theorem isExp?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
+    {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
+    (hnd : (D.map (·.1)).Nodup) (h : isExp? D (Γ.map (·.1)) y = true) :
+    ∃ d, (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = some (.exp d) :=
+  isExp?_val (M := M) constScope_val hnd h
+
+theorem notOp?_val {κ : Scope U} {Γ : List _root_.String}
+    {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
+    (hκ : ValScope κ Γ) (hnd : (D.map (·.1)).Nodup) (h : notOp? D Γ y = true) (f) :
+    (M.scopeOf (κ ++ M.preludeScope) D).lookup y ≠ some (.op f) := by
+  unfold notOp? at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · obtain ⟨d, hd⟩ := isExp?_val hκ hnd h
+    rw [hd]; simp
+  · simp only [Bool.and_eq_true, Bool.not_eq_true', not_mem_iff_contains] at h
+    rw [scopeOf_lookup h.1, List.lookup_append]
+    rcases hκ y with ⟨-, d, hd⟩ | ⟨_, hn⟩
+    · rw [hd]; simp
+    · rw [hn, preludeScope_none h.2]; simp
 
 theorem notOp?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
     {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
     (hnd : (D.map (·.1)).Nodup) (h : notOp? D (Γ.map (·.1)) y = true) (f) :
-    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y ≠ some (.op f) := by
-  unfold notOp? at h
-  rcases Bool.or_eq_true _ _ ▸ h with h | h
-  · obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd h
-    rw [hd]; simp
-  · simp only [Bool.and_eq_true, Bool.not_eq_true', not_mem_iff_contains] at h
-    rw [scopeOf_lookup h.1, List.lookup_append]
-    rcases constScope_lookup (M := M) (ι := ι) (Γ := Γ) (y := y) with ⟨d, hd⟩ | ⟨_, hn⟩
-    · rw [hd]; simp
-    · rw [hn, preludeScope_none h.2]; simp
+    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y ≠ some (.op f) :=
+  notOp?_val (M := M) constScope_val hnd h f
+
+theorem bare?_val {κ : Scope U} {Γ : List _root_.String}
+    {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
+    (hκ : ValScope κ Γ) (h : bare? D Γ y = true) :
+    (M.scopeOf (κ ++ M.preludeScope) D).lookup y = M.preludeScope.lookup y := by
+  simp only [bare?, Bool.and_eq_true, Bool.not_eq_true', not_mem_iff_contains] at h
+  rw [scopeOf_lookup h.1, List.lookup_append]
+  rw [hκ.none h.2]; rfl
 
 theorem bare?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
     {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
     (h : bare? D (Γ.map (·.1)) y = true) :
-    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = M.preludeScope.lookup y := by
-  simp only [bare?, Bool.and_eq_true, Bool.not_eq_true', not_mem_iff_contains] at h
-  rw [scopeOf_lookup h.1, List.lookup_append]
-  rw [constScope_none h.2]; rfl
+    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = M.preludeScope.lookup y :=
+  bare?_val (M := M) constScope_val h
 
 omit M in
 /-- Whether each definition of `defs` mentions only names `ok` takes,
@@ -332,12 +367,18 @@ nor the prelude. -/
 def unbound? (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) (y : _root_.String) : Bool :=
   bare? D Γ y && !(prelude.map (·.1)).contains y
 
+theorem unbound?_val {κ : Scope U} {Γ : List _root_.String}
+    {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
+    (hκ : ValScope κ Γ) (h : unbound? D Γ y = true) :
+    (M.scopeOf (κ ++ M.preludeScope) D).lookup y = none := by
+  simp only [unbound?, Bool.and_eq_true, Bool.not_eq_true'] at h
+  rw [bare?_val hκ h.1, preludeScope_none (not_mem_iff_contains.1 h.2)]
+
 theorem unbound?_sound {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
     {D : List (_root_.String × List _root_.String × Expr)} {y : _root_.String}
     (h : unbound? D (Γ.map (·.1)) y = true) :
-    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = none := by
-  simp only [unbound?, Bool.and_eq_true, Bool.not_eq_true'] at h
-  rw [bare?_sound h.1, preludeScope_none (not_mem_iff_contains.1 h.2)]
+    (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D).lookup y = none :=
+  unbound?_val (M := M) constScope_val h
 
 omit M in
 /-- Whether a name `c` an instance of `n'` keeps, which nothing binds, is
@@ -349,13 +390,13 @@ def keptFree? (i : Instance) (n' : Module) (c : _root_.String) : Bool :=
 omit M in
 /-- Whether instance `i` of `N` (`n'` flattened) is as `InstOk` takes it,
 where definitions `D` are in scope over constants `Γ`. -/
-def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
+def instOk? (mods : List Module) (n : _root_.Nat) (nt : Bool) (i : Instance) (N n' : Module)
     (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) : Bool :=
   let decl := n'.vars ++ n'.consts
   let dn := n'.defs.map (·.1)
   let own := decl ++ dn
   let rest := decl.filter (!instKept i ·)
-  i.params.isEmpty && plain? mods n N && scoped? mods ((flatPlain mods n N).map (·.1)) n N &&
+  i.params.isEmpty && (plain? mods n N && scoped? mods ((flatPlain mods n N).map (·.1)) n N || nt) &&
   decl.all (fun v => (n'.arities.lookup v).getD 0 == 0) &&
   decl.all (fun v => match instEs i v with | .lambda _ _ => false | _ => true) &&
   (n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) || n'.vars.all (instKept i ·)) && decide decl.Nodup &&
@@ -371,14 +412,18 @@ def instOk? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
   n'.defs.all fun q => untouched? i n' q.2.2.binders && untouched? i n' q.2.1 &&
     (allNames q.2.2).all fun z => !mentions? z q.2.2 || own.contains z || own.all fun y => instInner i n' y != z
 
-theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module}
-    {D : List (_root_.String × List _root_.String × Expr)} {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
-    (hnd : (D.map (·.1)).Nodup) (h : instOk? mods n i N n' D (Γ.map (·.1)) = true) :
-    M.InstOk mods n i N n' (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) := by
+theorem instOk?_val {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module}
+    {D : List (_root_.String × List _root_.String × Expr)} {κ : Scope U} {Γ : List _root_.String}
+    {nt : Bool} (hnt : nt = true → M.FlatOf mods n i N n')
+    (hκ : ValScope κ Γ) (hnd : (D.map (·.1)).Nodup) (h : instOk? mods n nt i N n' D Γ = true) :
+    M.InstOk mods n i N n' (M.scopeOf (κ ++ M.preludeScope) D) := by
   simp only [instOk?, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq, List.isEmpty_iff,
     Bool.not_eq_true', bne_iff_ne, ne_eq, and_assoc] at h
-  obtain ⟨hp, hpl, hsc, har, hlam, hen, hdn, hdfn, hdis, hap, hkp, hsub, hval, hrec, hlat, hfree, hspec, hbind⟩ := h
-  refine ⟨hp, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_,
+  obtain ⟨hp, hsrc, har, hlam, hen, hdn, hdfn, hdis, hap, hkp, hsub, hval, hrec, hlat, hfree, hspec, hbind⟩ := h
+  have hflat : M.FlatOf mods n i N n' := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hsrc
+    exact hsrc.elim (fun h => FlatOf.plain (plain?_sound h.1) (scoped?_sound h.2) hdfn (laterUses?_sound hlat)) hnt
+  refine ⟨hp, hflat, har, fun v hv qs b e => ?_,
     by simpa [Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff] using hen, hdn, hdfn,
     fun c hc hm => ?_, hap, fun c hc hk => ?_, fun c hc hk hnone => ?_, fun c hc z hz hm => ?_, fun c hc => ?_, fun q hq hm => ?_,
     laterUses?_sound hlat, fun pre q post e y hy => ?_, untouched?_sound hspec, fun q hq => ?_⟩
@@ -387,14 +432,14 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
   · have := hkp c hc
     rw [hk] at this
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at this
-    refine ⟨not_mem_iff_contains.1 this.1, this.2.imp (fun he => ?_) fun hu => unbound?_sound hu.1⟩
-    obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd he
+    refine ⟨not_mem_iff_contains.1 this.1, this.2.imp (fun he => ?_) fun hu => unbound?_val hκ hu.1⟩
+    obtain ⟨d, hd⟩ := isExp?_val hκ hnd he
     rw [instEs_kept hk]; exact kept_of_exp hd
   · have := hkp c hc
     rw [hk] at this
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at this
     rcases this.2 with he | ⟨-, hf⟩
-    · obtain ⟨d, hd⟩ := isExp?_sound (M := M) (ι := ι) hnd he
+    · obtain ⟨d, hd⟩ := isExp?_val hκ hnd he
       rw [hnone] at hd; cases hd
     · simp only [keptFree?, Bool.and_eq_true, bne_iff_ne, ne_eq, List.all_eq_true, Bool.not_eq_true'] at hf
       refine ⟨hf.1.1, fun q hq ha => ?_, fun c' hc' ha => ?_⟩
@@ -403,13 +448,13 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
   · have := hsub c hc z hm; rw [mentions?_complete hz] at this; cases this
   · refine argMeaning_exp (fun qs b e => ?_) (fun g f e => ?_)
     · have := hlam c (List.mem_filter.1 hc).1; rw [e] at this; cases this
-    · have := hval c hc; rw [e] at this; exact notOp?_sound hnd this f
+    · have := hval c hc; rw [e] at this; exact notOp?_val hκ hnd this f
   · have := hrec q hq; rw [mentions?_complete hm] at this; cases this
   · rcases freeAll_sound hfree pre q post e y hy with h | h | h
     · simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at h
       rcases h with h | ⟨h1, h2⟩
       · exact .inl (.inl h)
-      · exact .inl (.inr ⟨not_mem_iff_contains.1 h1, bare?_sound h2⟩)
+      · exact .inl (.inr ⟨not_mem_iff_contains.1 h1, bare?_val hκ h2⟩)
     · cases h
     · exact .inr h
   · obtain ⟨h1, h2, h3⟩ := hbind q hq
@@ -432,14 +477,14 @@ theorem instOk?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n'
 omit M in
 /-- Whether instance `i` of `N` (`n'` flattened), with parameters, is as
 `InstOkP` takes it, where definitions `D` are in scope over constants `Γ`. -/
-def instOkP? (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module)
+def instOkP? (mods : List Module) (n : _root_.Nat) (nt : Bool) (i : Instance) (N n' : Module)
     (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) : Bool :=
   let decl := n'.vars ++ n'.consts
   let dn := n'.defs.map (·.1)
   let own := decl ++ dn
   let fresh := instFresh i
   let specials := ["@", "$self", "$any", "SelectSeq"]
-  !i.params.isEmpty && !(instPre i).isEmpty && plain? mods n N && scoped? mods ((flatPlain mods n N).map (·.1)) n N &&
+  !i.params.isEmpty && !(instPre i).isEmpty && (plain? mods n N && scoped? mods ((flatPlain mods n N).map (·.1)) n N || nt) &&
   decl.all (fun v => (n'.arities.lookup v).getD 0 == 0) &&
   decl.all (fun v => match instEs i v with | .lambda _ _ => false | _ => true) &&
   (n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) || n'.vars.all (instKept i ·)) && decide decl.Nodup &&
@@ -468,15 +513,19 @@ theorem instR_some {i : Instance} {n' : Module} {z : _root_.String} (h : instR i
   · assumption
   · exact absurd rfl h
 
-theorem instOkP?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module}
-    {D : List (_root_.String × List _root_.String × Expr)} {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
-    (h : instOkP? mods n i N n' D (Γ.map (·.1)) = true) :
-    M.InstOkP mods n i N n' (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) := by
+theorem instOkP?_val {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module}
+    {D : List (_root_.String × List _root_.String × Expr)} {κ : Scope U} {Γ : List _root_.String}
+    {nt : Bool} (hnt : nt = true → M.FlatOf mods n i N n')
+    (hκ : ValScope κ Γ) (h : instOkP? mods n nt i N n' D Γ = true) :
+    M.InstOkP mods n i N n' (M.scopeOf (κ ++ M.preludeScope) D) := by
   simp only [instOkP?, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.not_eq_true', bne_iff_ne, ne_eq, and_assoc] at h
-  obtain ⟨hp, hnm, hpl, hsc, har, hlam, hen, hdn, hdfn, hdis, hap, hsub, hval, hfn, hfc, hfd, hfs, hk, hlat, hfree,
+  obtain ⟨hp, hnm, hsrc, har, hlam, hen, hdn, hdfn, hdis, hap, hsub, hval, hfn, hfc, hfd, hfs, hk, hlat, hfree,
     hspec, hdefs⟩ := h
-  refine ⟨fun e => by simp [e] at hp, hnm, plain?_sound hpl, scoped?_sound hsc, har, fun v hv qs b e => ?_,
+  have hflat : M.FlatOf mods n i N n' := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hsrc
+    exact hsrc.elim (fun h => FlatOf.plain (plain?_sound h.1) (scoped?_sound h.2) hdfn (laterUses?_sound hlat)) hnt
+  refine ⟨fun e => by simp [e] at hp, hnm, hflat, har, fun v hv qs b e => ?_,
     by simpa [Bool.or_eq_true, List.all_eq_true, List.isEmpty_iff] using hen, hdn, hdfn,
     fun c hc hm => ?_, hap, fun c hc z hz hm => ?_, fun c hc => by simpa using hval c hc, hfn,
     ⟨fun c hc => by simpa using hfc c hc, fun q hq => by simpa using hfd q hq, fun y hy => by simpa using hfs y hy⟩,
@@ -488,7 +537,7 @@ theorem instOkP?_sound {mods : List Module} {n : _root_.Nat} {i : Instance} {N n
     · simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at h
       rcases h with h | ⟨h1, h2⟩
       · exact .inl (.inl h)
-      · exact .inl (.inr ⟨not_mem_iff_contains.1 h1, bare?_sound h2⟩)
+      · exact .inl (.inr ⟨not_mem_iff_contains.1 h1, bare?_val hκ h2⟩)
     · cases h
     · exact .inr h
   · obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8⟩ := hdefs q hq
@@ -525,7 +574,7 @@ def instSubsts (mods : List Module) (k : _root_.Nat) (i : Instance) : List _root
   match mods.find? (·.name == i.module) with
   | none => []
   | some N => match flattenParts mods N [] k with
-    | .ok fN => substNames i (hideLocals fN)
+    | .ok fN => instNames mods k i N (hideLocals fN)
     | .error _ => []
 
 omit M in
@@ -612,22 +661,23 @@ theorem dropOk?_at {D : List (_root_.String × List _root_.String × Expr)} {E :
 
 omit M in
 /-- Whether a unit is as `UnitOk` takes it, `D` before it. -/
-def unitOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String) (m : Module)
+def unitOk? (mods : List Module) (k : _root_.Nat) (nest : Module → Bool) (bad : List _root_.String) (m : Module)
     (D : List (_root_.String × List _root_.String × Expr)) (Γ : List _root_.String) :
     (_root_.String × List _root_.String × Expr) ⊕ Instance → Bool
   | .inl q => avoids? bad q.2.2
   | .inr i => match mods.find? (·.name == i.module) with
     | none => true
     | some N => match flattenParts mods N [] k with
-      | .ok fN => (instOk? mods k i N (hideLocals fN) D Γ || instOkP? mods k i N (hideLocals fN) D Γ) && (substNames i (hideLocals fN)).all bad.contains &&
+      | .ok fN => (instOk? mods k (nest N) i N (hideLocals fN) D Γ || instOkP? mods k (nest N) i N (hideLocals fN) D Γ) && (instNames mods k i N (hideLocals fN)).all bad.contains &&
           ((declared mods k N).all fun c => avoids? bad (instEs i c)) &&
           dropOk? D (earlier m i) (instanceDefs i (hideLocals fN)) [] (instanceDefs i (hideLocals fN))
       | .error _ => false
 
-theorem unitOk?_sound {mods : List Module} {k : _root_.Nat} {bad : List _root_.String}
-    {D : List (_root_.String × List _root_.String × Expr)} {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
-    {m : Module} (hnd : (D.map (·.1)).Nodup) {u} (h : unitOk? mods k bad m D (Γ.map (·.1)) u = true) :
-    M.UnitOk mods k (fun z => bad.contains z = true) m (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) u := by
+theorem unitOk?_val {mods : List Module} {k : _root_.Nat} {bad : List _root_.String}
+    {D : List (_root_.String × List _root_.String × Expr)} {κ : Scope U} {Γ : List _root_.String}
+    {m : Module} {nest : Module → Bool} (hnest : ∀ N i n', nest N = true → M.FlatOf mods k i N n')
+    (hκ : ValScope κ Γ) (hnd : (D.map (·.1)).Nodup) {u} (h : unitOk? mods k nest bad m D Γ u = true) :
+    M.UnitOk mods k (fun z => bad.contains z = true) m (M.scopeOf (κ ++ M.preludeScope) D) u := by
   match u with
   | .inl q => exact avoids?_sound h
   | .inr i =>
@@ -642,20 +692,28 @@ theorem unitOk?_sound {mods : List Module} {k : _root_.Nat} {bad : List _root_.S
         simp only [hfN, Bool.and_eq_true, List.all_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
         simp only [Bool.or_eq_true] at h1
-        exact .inr ⟨N, fN, hf, hfN, h1.imp (instOk?_sound hnd) instOkP?_sound, h2, fun c hc => avoids?_sound (h3 c hc),
+        exact .inr ⟨N, fN, hf, hfN, h1.imp (instOk?_val (hnest N i _) hκ hnd) (instOkP?_val (hnest N i _) hκ), h2, fun c hc => avoids?_sound (h3 c hc),
           fun A q B e hE hu => alike?_sound hnd (dropOk?_at h4 A q B e hE hu)⟩
+
+theorem unitOk?_sound {mods : List Module} {k : _root_.Nat} {bad : List _root_.String}
+    {D : List (_root_.String × List _root_.String × Expr)} {ι : _root_.String → U} {Γ : List (_root_.String × Val)}
+    {m : Module} {nest : Module → Bool} (hnest : ∀ N i n', nest N = true → M.FlatOf mods k i N n')
+    (hnd : (D.map (·.1)).Nodup) {u} (h : unitOk? mods k nest bad m D (Γ.map (·.1)) u = true) :
+    M.UnitOk mods k (fun z => bad.contains z = true) m (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) u :=
+  unitOk?_val (M := M) hnest constScope_val hnd h
 
 omit M in
 /-- Whether each unit is `unitOk?`, the definitions before it in scope. -/
-def unitsOk? (mods : List Module) (k : _root_.Nat) (bad : List _root_.String) (m : Module) (Γ : List _root_.String) :
+def unitsOk? (mods : List Module) (k : _root_.Nat) (nest : Module → Bool) (bad : List _root_.String) (m : Module)
+    (Γ : List _root_.String) :
     List (_root_.String × List _root_.String × Expr) → List ((_root_.String × List _root_.String × Expr) ⊕ Instance) → Bool
   | _, [] => true
-  | D, u :: us => unitOk? mods k bad m D Γ u && unitsOk? mods k bad m Γ (D ++ unitDefs mods k m u) us
+  | D, u :: us => unitOk? mods k nest bad m D Γ u && unitsOk? mods k nest bad m Γ (D ++ unitDefs mods k m u) us
 
 omit M in
-theorem unitsOk?_at {mods : List Module} {k : _root_.Nat} {bad Γ : List _root_.String} {m : Module} :
-    ∀ {us D}, unitsOk? mods k bad m Γ D us = true → ∀ pre u post, us = pre ++ u :: post →
-      unitOk? mods k bad m (D ++ pre.flatMap (unitDefs mods k m)) Γ u = true
+theorem unitsOk?_at {mods : List Module} {k : _root_.Nat} {nest : Module → Bool} {bad Γ : List _root_.String}
+    {m : Module} : ∀ {us D}, unitsOk? mods k nest bad m Γ D us = true → ∀ pre u post, us = pre ++ u :: post →
+      unitOk? mods k nest bad m (D ++ pre.flatMap (unitDefs mods k m)) Γ u = true
   | [], _, _, pre, _, _, e => by cases pre <;> cases e
   | v :: us, D, h, pre, u, post, e => by
     simp only [unitsOk?, Bool.and_eq_true] at h
@@ -723,6 +781,108 @@ theorem unitsLater?_sound {mods : List Module} {k : _root_.Nat} :
     | cons _ pre => cases e; exact unitsLater?_sound h.2 pre u post rfl
 
 omit M in
+omit M in
+/-- Whether module `N`, which may itself instantiate, is as an instance's
+proof takes it (`FlatOf`): what `flatOk?` asks of a module, for its
+constants, each declared without arguments, whatever their values; it
+has nothing `LOCAL`, and its flattening defines each name it exports. -/
+def nestOk? (mods : List Module) : _root_.Nat → Module → Bool
+  | 0, _ => false
+  | k + 1, N => match flattenParts mods N [] (k + 1) with
+    | .error _ => false
+    | .ok fN =>
+      let bad := N.instances.flatMap (instSubsts mods k)
+      let E := extFlat mods k N
+      let W := E ++ (units N).flatMap (unitDefs mods k N)
+      let Γ := declared mods (k + 1) N
+      fN.locals.isEmpty && (namesSeq mods (k + 1) N).all (·.1) && Γ.all (!declaredOp mods (k + 1) N ·) &&
+      N.extends_.all (fun x => match mods.find? (·.name == x) with
+        | some n => plain? mods k n && scoped? mods (E.map (·.1)) k n
+        | none => true) &&
+      N.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) && N.instances.all (·.after ≤ N.defs.length) &&
+      unitsOk? mods k (nestOk? mods k) bad N Γ E (units N) && decide (W.map (·.1)).Nodup &&
+      decide (fN.defs.map (·.1)).Nodup && laterUses? W && laterUses? fN.defs && unitsLater? mods k (units N) &&
+      (exportsOf mods (k + 1) N).all (fun x => (fN.defs.map (·.1)).contains x && !bad.contains x)
+
+omit M in
+theorem lookup_keys {α} {f : _root_.String → α} {y : _root_.String} :
+    ∀ {Γ : List _root_.String}, y ∈ Γ → (Γ.map fun c => (c, f c)).lookup y = some (f y)
+  | c :: Γ, h => by
+    by_cases e : y = c
+    · subst e; simp
+    · simp only [List.map_cons, List.lookup, beq_false_of_ne e]
+      exact lookup_keys ((List.mem_cons.1 h).resolve_left e)
+
+omit M in
+/-- Constants each declared without arguments are bound to values. -/
+theorem valScope_map {Γ : List _root_.String} {f : _root_.String → Meaning U}
+    (h : ∀ c ∈ Γ, ∃ d, f c = .exp d) : ValScope (Γ.map fun c => (c, f c)) Γ := fun y => by
+  by_cases hy : y ∈ Γ
+  · obtain ⟨d, hd⟩ := h y hy
+    exact .inl ⟨hy, d, by rw [lookup_keys hy, hd]⟩
+  · exact .inr ⟨hy, lookup_of_not_mem (by simpa using hy)⟩
+
+/-- A module `nestOk?` passes is as an instance's proof takes it. -/
+theorem nestOk?_sound {mods : List Module} : ∀ {k : _root_.Nat} {N : Module} {i : Instance} {n' : Module},
+    nestOk? mods k N = true → M.FlatOf mods k i N n'
+  | 0, _, _, _, h => by simp [nestOk?] at h
+  | k + 1, N, i, n', h => by
+    intro fN hfN e
+    subst e
+    simp only [nestOk?, hfN, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+      decide_eq_false_iff_not, List.isEmpty_iff, and_assoc] at h
+    obtain ⟨hloc, hall, hop, hext, hmc, ha, hu, hnw, hnd, hlw, hlf, hfw, hex⟩ := h
+    have hdefs : (hideLocals fN).defs = fN.defs := (hideLocals_plain hloc).1
+    have hpe : ∀ x ∈ N.extends_, ∀ n, mods.find? (·.name == x) = some n → Plain mods k n := fun x hx n hf => by
+      have := hext x hx; simp only [hf, Bool.and_eq_true] at this; exact plain?_sound this.1
+    have hse : ∀ x ∈ N.extends_, ∀ n, mods.find? (·.name == x) = some n →
+        Scoped mods ((extFlat mods k N).map (·.1)) k n := fun x hx n hf => by
+      have := hext x hx; simp only [hf, Bool.and_eq_true] at this; exact scoped?_sound this.2
+    let κ (ρ : Scope U) : Scope U := (declared mods (k + 1) N).map fun c =>
+      (c, M.substMeaning (declaredOp mods (k + 1) N c) ρ ((i.substs.lookup c).getD (.name c)))
+    have hκ : ∀ ρ, ValScope (κ ρ) (declared mods (k + 1) N) := fun ρ =>
+      valScope_map fun c hc => ⟨_, by rw [hop c hc]; rfl⟩
+    have hu' : ∀ ρ pre u post, units N = pre ++ u :: post → M.UnitOk mods k
+        (fun z => (N.instances.flatMap (instSubsts mods k)).contains z = true) N
+        (M.scopeOf (κ ρ ++ M.preludeScope) (extFlat mods k N ++ pre.flatMap (unitDefs mods k N))) u :=
+      fun ρ pre u post eu => by
+        refine unitOk?_val (fun _ _ _ h => nestOk?_sound h) (hκ ρ) ?_ (unitsOk?_at hu pre u post eu)
+        refine List.Nodup.sublist ?_ hnw
+        rw [eu, List.flatMap_append, List.flatMap_cons, List.map_append, List.map_append, List.map_append]
+        exact List.Sublist.append_left (List.sublist_append_left _ _) _
+    have hfilt : ∀ σ : Scope U, (M.definedSeq mods (k + 1) N σ).filter (·.1) = M.definedSeq mods (k + 1) N σ :=
+      fun σ => List.filter_eq_self.2 fun q hq => by
+        have := hall (q.1, q.2.1) (by rw [← namesSeq_eq M (k + 1) N σ]; exact List.mem_map_of_mem hq)
+        simpa using this
+    have hxe : ∀ x, x ∈ (hideLocals fN).defs.map (·.1) → x ∉ hiddenOf mods (k + 1) N (hideLocals fN) →
+        x ∈ exportsOf mods (k + 1) N := fun x hx hH => by
+      refine Classical.byContradiction fun hn => hH (List.mem_filter.2 ⟨hx, ?_⟩)
+      simpa using hn
+    refine ⟨unitsFlat_units hpe (hu' [] ) (laterUses?_sound hlw) (unitsLater?_sound hfw), fun c => ?_,
+      fun σ x => ?_, fun ρ x hx hH => ?_⟩
+    · rw [flatten_decl hfN c]; rfl
+    · rw [← exportsOf_eq (M := M) σ]
+      constructor
+      · intro hx
+        refine ⟨?_, fun hh => ?_⟩
+        · rw [hdefs]; exact List.contains_iff_mem.1 (hex x hx).1
+        · have := (List.mem_filter.1 hh).2
+          simp only [Bool.not_eq_true', List.contains_iff_mem] at this
+          simp [hx] at this
+      · exact fun ⟨hk, hh⟩ => hxe x hk hh
+    · have he := hxe x hx hH
+      have hxb : ¬ (N.instances.flatMap (instSubsts mods k)).contains x = true := by
+        simpa using (hex x he).2
+      have hag := flatten_agree (M := M) (κ := κ ρ) _ hfN hpe hse hmc (fun i hi => by simpa using ha i hi)
+        (hu' ρ) hnw fN.defs (fun q => Iff.rfl) hnd (laterUses?_sound hlw) (laterUses?_sound hlf) x hxb
+      have hin : x ∈ ((M.definedSeq mods (k + 1) N (κ ρ ++ M.preludeScope)).map (·.2)).map (·.1) := by
+        rw [exportsOf_eq (M := M) (κ ρ ++ M.preludeScope), hfilt] at he
+        simpa using he
+      rw [lookup_app_mem hin] at hag
+      show (((M.definedSeq mods (k + 1) N (κ ρ ++ M.preludeScope)).filter (·.1)).map (·.2)).lookup x =
+        (M.scopeOf (κ ρ ++ M.preludeScope) (hideLocals fN).defs).lookup x
+      rw [hfilt, hdefs, hag]
+
 /-- Whether `ref`'s flattening `fm` of `m`, in the order `D`, is as
 `flatten_instances` takes it, for `e` and constants `Γ`. -/
 def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_root_.String × List _root_.String × Expr))
@@ -734,7 +894,7 @@ def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_ro
     | some n => plain? mods k n && scoped? mods (E.map (·.1)) k n
     | none => true) &&
   m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) && m.instances.all (·.after ≤ m.defs.length) &&
-  unitsOk? mods k bad m Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
+  unitsOk? mods k (nestOk? mods k) bad m Γ E (units m) && decide (W.map (·.1)).Nodup && decide (D.map (·.1)).Nodup &&
   D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterUses? W && laterUses? D && unitsLater? mods k (units m) &&
   avoids? bad e
 
@@ -759,7 +919,7 @@ theorem flatOk?_in {mods : List Module} {k : _root_.Nat} {m fm : Module} {ι : _
       (fun z => (m.instances.flatMap (instSubsts mods k)).contains z = true) m
       (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) (extFlat mods k m ++ pre.flatMap (unitDefs mods k m))) u :=
     fun pre u post eu => by
-      refine unitOk?_sound ?_ (unitsOk?_at hu pre u post eu)
+      refine unitOk?_sound (fun N i n' h => nestOk?_sound h) ?_ (unitsOk?_at hu pre u post eu)
       refine List.Nodup.sublist ?_ hnw
       rw [eu, List.flatMap_append, List.flatMap_cons, List.map_append, List.map_append, List.map_append]
       exact List.Sublist.append_left (List.sublist_append_left _ _) _

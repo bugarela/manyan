@@ -507,31 +507,51 @@ is, and the prelude. -/
 noncomputable def σN (mods : List Module) (n : _root_.Nat) (i : Instance) (N : Module) (ρ : Scope U) : Scope U :=
   (declared mods n N).map (fun c => (c, M.substMeaning (declaredOp mods n N c) ρ ((i.substs.lookup c).getD (.name c)))) ++ M.preludeScope
 
-/-- What a named instance, without parameters, of a plain module adds:
-`I!x` for each `x` the module defines, meaning what `x` does there. -/
-theorem instEntries_lookup {mods : List Module} {n : _root_.Nat} {i : Instance} {N : Module} {ρ : Scope U}
-    (hp : i.params = []) (hN : Plain mods n N)
-    (hs : Scoped mods ((flatPlain mods n N).map (·.1)) n N) (hnd : ((flatPlain mods n N).map (·.1)).Nodup)
-    {x : _root_.String} (hx : x ∈ (flatPlain mods n N).map (·.1)) :
-    (M.instEntries mods n i N ρ).lookup (instPre i ++ x) =
-      (M.scopeOf (M.σN mods n i N ρ) (flatPlain mods n N)).lookup x := by
-  have hflags := (defined_plain (M := M) (σ := M.σN mods n i N []) hN).1
-  have hnames := (defined_plain (M := M) (σ := M.σN mods n i N []) hN).2
-  have hfilt : ∀ σ : Scope U, (M.definedSeq mods n N σ).filter (·.1) = M.definedSeq mods n N σ := fun σ =>
-    List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) (σ := σ) hN).1 q hq
+variable (M) in
+/-- What an instance's proof takes of the module `N` it instantiates,
+`n'` its flattening, `H` the names `n'` defines that `N` does not
+export: `N` runs as a sequence, declares what `n'` does, exports the
+other names `n'` defines, and each means in `N`, wherever the instance
+is, what `n'`'s definitions make it. -/
+structure FlatAt (mods : List Module) (n : _root_.Nat) (i : Instance) (N n' : Module) (H : List _root_.String) : Prop where
+  units : UnitsFlat mods n N
+  decl : ∀ c, c ∈ declared mods n N ↔ c ∈ n'.vars ++ n'.consts
+  names : ∀ (σ : Scope U) x, x ∈ ((M.definedSeq mods n N σ).filter (·.1)).map (·.2.1) ↔
+    x ∈ n'.defs.map (·.1) ∧ x ∉ H
+  agree : ∀ ρ : Scope U, ∀ x ∈ n'.defs.map (·.1), x ∉ H →
+    (((M.definedSeq mods n N (M.σN mods n i N ρ)).filter (·.1)).map (·.2)).lookup x =
+      (M.scopeOf (M.σN mods n i N ρ) n'.defs).lookup x
+
+/-- What a named instance adds: `I!x` for each `x` its module exports,
+meaning `x` there under the instance's parameters. -/
+theorem instEntries_lookup {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
+    {H : List _root_.String} (h : M.FlatAt mods n i N n' H) {x : _root_.String} (hx : x ∈ n'.defs.map (·.1))
+    (hH : x ∉ H) :
+    (M.instEntries mods n i N ρ).lookup (instPre i ++ x) = some (M.withParams i.params ρ fun ρ' =>
+      ((M.scopeOf (M.σN mods n i N ρ') n'.defs).lookup x).getD (.exp fun _ => M.default)) := by
   have hmem : x ∈ ((((M.definedSeq mods n N (M.σN mods n i N [])).filter (·.1)).map (·.2.1)).eraseDups).reverse := by
-    rw [List.mem_reverse, List.mem_eraseDups, hfilt]; exact (hnames x).2 hx
-  have hfl := flat_lookup (M := M) (σ := M.σN mods n i N ρ) hN hs hnd (fun _ h => h) (fun _ _ => rfl) (fun _ _ => rfl) x hx
+    rw [List.mem_reverse, List.mem_eraseDups]; exact (h.names _ x).2 ⟨hx, hH⟩
   unfold instEntries instPre
-  simp only [hp]
-  simp only [σN] at hmem hfilt
+  simp only [σN] at hmem
   rw [lookup_prefix hmem]
-  simp only [withParams, List.isEmpty_nil, ite_true, hfilt]
-  have hk : x ∈ ((M.definedSeq mods n N (M.σN mods n i N ρ)).map (·.2)).map (·.1) := by
-    rw [List.map_map]; exact ((defined_plain (M := M) (σ := M.σN mods n i N ρ) hN).2 x).2 hx
+  congr 2
+  funext ρ'
+  have := h.agree ρ' x hx hH
+  simp only [σN] at this
+  rw [this]
+  rfl
+
+/-- What a named instance without parameters adds: `I!x` for each `x`
+its module exports, meaning what `x` does there. -/
+theorem instEntries_lookup_nil {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
+    {H : List _root_.String} (hp : i.params = []) (h : M.FlatAt mods n i N n' H) {x : _root_.String}
+    (hx : x ∈ n'.defs.map (·.1)) (hH : x ∉ H) :
+    (M.instEntries mods n i N ρ).lookup (instPre i ++ x) = (M.scopeOf (M.σN mods n i N ρ) n'.defs).lookup x := by
+  rw [instEntries_lookup h hx hH, hp]
+  simp only [withParams, List.isEmpty_nil, ite_true]
+  have hk : x ∈ (M.scopeOf (M.σN mods n i N ρ) n'.defs).map (·.1) := by
+    rw [scopeOf_names (M := M), List.mem_append, List.mem_reverse]; exact .inl hx
   obtain ⟨μ, hμ⟩ := lookup_some_of_mem hk
-  rw [hfl]
-  simp only [σN] at hμ ⊢
   rw [hμ]; rfl
 
 omit M in
@@ -585,7 +605,7 @@ theorem instInner_subst {i : Instance} {n : Module} {c : _root_.String} (h : c �
 module, nor a substitution's: neither the draft nor the flattening gives
 it, so both read it beneath. -/
 theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
-    (hp : i.params = []) (hN : Plain mods n N) (hdefs : n'.defs = flatPlain mods n N)
+    {H : List _root_.String} (hp : i.params = []) (hf : M.FlatAt mods n i N n' H)
     (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
     (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
     (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
@@ -596,9 +616,8 @@ theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : 
   have hnot : (M.instEntries mods n i N ρ).lookup y = none := by
     unfold instEntries
     refine lookup_prefix_not fun x hxl e => hx ⟨x, ?_, e⟩
-    rw [List.mem_reverse, List.mem_eraseDups,
-      List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) hN).1 q hq] at hxl
-    rw [hdefs]; exact ((defined_plain (M := M) hN).2 x).1 hxl
+    rw [List.mem_reverse, List.mem_eraseDups] at hxl
+    exact ((hf.names _ x).1 hxl).1
   rw [List.lookup_append, hnot, Option.none_or, scopeOf_lookup]
   rw [List.map_append, List.mem_append, not_or, List.map_map, List.map_map]
   refine ⟨fun h => hy ?_, fun h => hx ?_⟩
@@ -609,9 +628,7 @@ theorem inst_other {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : 
 the draft defines and what the flattening does agree, but on the
 flattening's names of the substitutions. -/
 theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : Module} {ρ : Scope U}
-    (hp : i.params = []) (hN : Plain mods n N)
-    (hs : Scoped mods ((flatPlain mods n N).map (·.1)) n N)
-    (hdefs : n'.defs = flatPlain mods n N) (hdecl : ∀ c, c ∈ declared mods n N ↔ c ∈ n'.vars ++ n'.consts)
+    {H : List _root_.String} (hp : i.params = []) (hf : M.FlatAt mods n i N n' H)
     (har : ∀ v ∈ n'.vars ++ n'.consts, (n'.arities.lookup v).getD 0 = 0)
     (hlam : ∀ v ∈ n'.vars ++ n'.consts, ∀ qs b, instEs i v ≠ .lambda qs b)
     (hen : (∀ q ∈ n'.defs, q.2.2.enabledActs = []) ∨ ∀ v ∈ n'.vars, instKept i v)
@@ -632,13 +649,13 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     (hc : Untouched (instR i n') ["@", "$self", "$any", "SelectSeq"])
     (hq : ∀ q ∈ n'.defs, Untouched (instR i n') q.2.2.binders ∧ Untouched (instR i n') q.2.1 ∧
       ∀ z, Mentions z q.2.2 → instR i n' z = none → ∀ y, instR i n' y ≠ some z)
-    (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n')) :
+    (y : _root_.String) (hy : y ∉ ((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n'))
+    (hyH : y ∉ H.map (instPre i ++ ·)) :
     (M.instEntries mods n i N ρ ++ ρ).lookup y = (M.scopeOf ρ (instanceDefs i n')).lookup y := by
-  have hnd' : ((flatPlain mods n N).map (·.1)).Nodup := hdefs ▸ hnd
   by_cases hx : ∃ x ∈ n'.defs.map (·.1), y = instPre i ++ x
   · rw [instanceDefs_simple hp har hlam hen]
     obtain ⟨x, hx, rfl⟩ := hx
-    have hxf : x ∈ (flatPlain mods n N).map (·.1) := hdefs ▸ hx
+    have hH : x ∉ H := fun h => hyH (List.mem_map_of_mem h)
     have hin : (((n'.vars ++ n'.consts).filter (!instKept i ·)).map (instInner i n')).Nodup := by
       rw [List.Nodup, List.pairwise_map]
       refine (List.Pairwise.sublist List.filter_sublist hdn).imp_of_mem fun {a b} ha hb hab e => hab ?_
@@ -656,17 +673,13 @@ theorem inst_base {mods : List Module} {n : _root_.Nat} {i : Instance} {N n' : M
     rw [hstep]
     have hkey : instPre i ++ x ∈ (M.instEntries mods n i N ρ).map (·.1) := Decidable.byContradiction fun hc => by
       have h0 := lookup_of_not_mem hc
-      rw [instEntries_lookup hp hN hs hnd' hxf] at h0
-      have hk : x ∈ (M.scopeOf (M.σN mods n i N ρ) (flatPlain mods n N)).map (·.1) := by
-        rw [scopeOf_names (M := M), List.mem_append, List.mem_reverse]; exact .inl hxf
-      obtain ⟨_, ha⟩ := lookup_some_of_mem hk
-      rw [ha] at h0; cases h0
-    rw [lookup_app_mem hkey, instEntries_lookup hp hN hs hnd' hxf, ← hdefs]
+      rw [instEntries_lookup hf hx hH] at h0; cases h0
+    rw [lookup_app_mem hkey, instEntries_lookup_nil hp hf hx hH]
     refine (scopeOf_agree_later (fun _ => True) n'.defs (fun z _ => ?_) (fun _ _ _ _ _ _ => .inl trivial) x
       (.inl trivial)).symm
     unfold σN
-    rw [List.lookup_append, List.lookup_append, lookup_map_congr (l := declared mods n N) hdecl]
+    rw [List.lookup_append, List.lookup_append, lookup_map_congr (l := declared mods n N) hf.decl]
     rfl
-  · exact inst_other hp hN hdefs har hlam hen y hy hx
+  · exact inst_other hp hf har hlam hen y hy hx
 
 end Ref.Spec.Model

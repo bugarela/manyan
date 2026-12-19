@@ -514,26 +514,4 @@ theorem instanceDefs_params {i : Instance} {n : Module} (hp : i.params ≠ [])
       simp only [instKept, instPre, instEs] at this
       exact if_pos this
 
-/-- What a named instance of a plain module adds: `I!x` for each `x` the
-module defines, meaning `x` under the instance's parameters. -/
-theorem instEntries_lookup_params {mods : List Module} {n : _root_.Nat} {i : Instance} {N : Module} {ρ : Scope U}
-    (hN : Plain mods n N)
-    (hs : Scoped mods ((flatPlain mods n N).map (·.1)) n N) (hnd : ((flatPlain mods n N).map (·.1)).Nodup)
-    {x : _root_.String} (hx : x ∈ (flatPlain mods n N).map (·.1)) :
-    (M.instEntries mods n i N ρ).lookup (instPre i ++ x) = some (M.withParams i.params ρ fun ρ' =>
-      ((M.scopeOf (M.σN mods n i N ρ') (flatPlain mods n N)).lookup x).getD (.exp fun _ => M.default)) := by
-  have hnames := (defined_plain (M := M) (σ := M.σN mods n i N []) hN).2
-  have hfilt : ∀ σ : Scope U, (M.definedSeq mods n N σ).filter (·.1) = M.definedSeq mods n N σ := fun σ =>
-    List.filter_eq_self.2 fun q hq => by simpa using (defined_plain (M := M) (σ := σ) hN).1 q hq
-  have hmem : x ∈ ((((M.definedSeq mods n N (M.σN mods n i N [])).filter (·.1)).map (·.2.1)).eraseDups).reverse := by
-    rw [List.mem_reverse, List.mem_eraseDups, hfilt]; exact (hnames x).2 hx
-  unfold instEntries instPre
-  simp only [σN] at hmem hfilt
-  rw [lookup_prefix hmem]
-  congr 2
-  funext ρ'
-  have hfl := flat_lookup (M := M) (σ := M.σN mods n i N ρ') hN hs hnd (fun _ h => h) (fun _ _ => rfl) (fun _ _ => rfl) x hx
-  rw [hfilt, hfl]
-  rfl
-
 end Ref.Spec.Model

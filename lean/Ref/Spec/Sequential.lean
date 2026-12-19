@@ -38,6 +38,69 @@ noncomputable def definedSeq (mods : List Module) : _root_.Nat → Module → Sc
       [] ++ ext.map ((true, ·))
 
 omit M in
+/-- The names `definedSeq` gives, each with whether the module exports
+it: they do not depend on what anything means. -/
+def namesSeq (mods : List Module) : _root_.Nat → Module → List (Bool × _root_.String)
+  | 0, _ => []
+  | n + 1, m =>
+    let ext : List _root_.String := m.extends_.foldl (fun l x => match mods.find? (·.name == x) with
+      | some e => l ++ ((namesSeq mods n e).filter (·.1)).map (·.2)
+      | none => l) []
+    (units m).foldl (fun out u => match u with
+      | .inl (x, _, _) => (!m.locals.contains x, x) :: out
+      | .inr i => match mods.find? (·.name == i.module) with
+        | none => out
+        | some N =>
+          let pre := if i.name.isEmpty then "" else i.name ++ "!"
+          let names := (((namesSeq mods n N).filter (·.1)).map (·.2)).eraseDups
+          let seen := out.map (·.2) ++ ext
+          (names.reverse.filter fun x => !seen.contains (pre ++ x)).map (fun x => (!i.isLocal, pre ++ x)) ++ out)
+      [] ++ ext.map ((true, ·))
+
+omit M in
+theorem foldl_rel {α β γ : Type _} (R : α → β → Prop) {f : α → γ → α} {g : β → γ → β}
+    (h : ∀ a b u, R a b → R (f a u) (g b u)) : ∀ (l : List γ) {a b}, R a b → R (l.foldl f a) (l.foldl g b)
+  | [], _, _, r => r
+  | u :: l, _, _, r => foldl_rel R h l (h _ _ u r)
+
+theorem namesSeq_eq {mods : List Module} : ∀ (n : _root_.Nat) (m : Module) (σ : Scope U),
+    (M.definedSeq mods n m σ).map (fun p => (p.1, p.2.1)) = namesSeq mods n m
+  | 0, _, _ => rfl
+  | n + 1, m, σ => by
+    have ih : ∀ e : Module, ∀ σ' : Scope U, (((M.definedSeq mods n e σ').filter (·.1)).map (·.2.1)) =
+        ((namesSeq mods n e).filter (·.1)).map (·.2) := fun e σ' => by
+      rw [← namesSeq_eq n e σ', List.filter_map, List.map_map]
+      rfl
+    have hext : (extWith mods (fun e => M.definedSeq mods n e σ) m).map (·.1) =
+        m.extends_.foldl (fun l x => match mods.find? (·.name == x) with
+          | some e => l ++ ((namesSeq mods n e).filter (·.1)).map (·.2)
+          | none => l) [] := by
+      unfold extWith
+      refine foldl_rel (fun (ρ : Scope U) (l : List _root_.String) => ρ.map (·.1) = l)
+        (fun a b x r => ?_) m.extends_ (by rfl)
+      split
+      · next e he => simp only [he, List.map_append, r, List.map_map]; rw [← ih e σ]; rfl
+      · next he => simp only [he]; exact r
+    unfold definedSeq namesSeq
+    simp only []
+    rw [List.map_append, List.map_map, ← hext]
+    congr 1
+    · refine foldl_rel (fun (out : List (Bool × _root_.String × Meaning U)) (out' : List (Bool × _root_.String)) =>
+        out.map (fun p => (p.1, p.2.1)) = out') (fun a b u r => ?_) (units m) (by rfl)
+      match u with
+      | .inl (x, ps, d) => simp only [List.map_cons, r]
+      | .inr i =>
+        dsimp only
+        cases he : mods.find? (·.name == i.module) with
+        | none => exact r
+        | some N =>
+          dsimp only
+          have hseen : a.map (·.2.1) = b.map (·.2) := by rw [← r, List.map_map]; rfl
+          rw [List.map_append, r, List.map_map, ih N, hseen]
+          congr 1
+    · simp only [List.map_map]; rfl
+
+omit M in
 /-- Each definition mentions none made after it, nor itself unless an operator. -/
 def Later (defs : List (_root_.String × List _root_.String × Expr)) : Prop :=
   ∀ pre q post, defs = pre ++ q :: post → (∀ y ∈ post.map (·.1), ¬ Uses y q) ∧ (q.2.1 = [] → ¬ Mentions q.1 q.2.2)
