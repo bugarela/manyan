@@ -34811,9 +34811,9 @@ static void live_print(int fp) {
 }
 static int live_report(int fp) {
     handler = NULL;
-    /* TLC's tableau stops at a finite counterexample in the states before,
-       as an initial state that falsifies the property, first */
-    if (live_cut_in(live_at)) return cut_reported(MANYAN_VIOLATION_SAFETY);
+    /* TLC's tableau stops at a finite counterexample once the state is
+       expanded, as an initial state that falsifies the property, first */
+    if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
     if (!fp) evaluating_left_out();
     live_print(fp);
     print_counts_after(live_at);

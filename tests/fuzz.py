@@ -1206,6 +1206,11 @@ def judge(out, code, ref, reference, directory, name, cfg, length=None, simulate
         # TLC checks a state's invariants and safety properties as it finds it, deadlock as it expands it,
         # and temporal properties once the graph is complete.
         before = len(trace) if kind == "safety" else float("inf")
+        # lean/ explores the universe alone: an ENABLED there sees no step out of it, so an invariant
+        # that uses one may fail where TLA+'s holds, as a deadlock may.
+        text = (Path(directory) / f"{name}.tla").read_text()
+        first_inv = min((d for n, d in ref["invariants"].items()
+                         if not re.search(rf"^{n} ==.*\bENABLED\b", text, re.M)), default=None)
         if not simulated and ((first_inv or before) < before or (not apalache and (dead or before) < before - 1)):
             return f"a violation of a property, but lean/ has another first: {ref}"
         if not violated:
