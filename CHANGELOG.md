@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-20 0.31.1:
 
 - More of `make fuzz-grid`, as TLC: membership in a set written as one,
   which TLC has not sorted, compares each element in turn, as written,
