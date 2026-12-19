@@ -390,6 +390,17 @@ where
   hit (x : String) : Bool := written x && !x.startsWith "@" && sc.contains x
   dup (ps : List String) : Option String := ps.find? fun x => written x && ps.count x > 1
 
+/-- Whether `e` binds `y` somewhere: a quantifier, `LAMBDA`, `LET` or its parameters. -/
+partial def Expr.binds (y : String) : Expr → Bool
+  | .op _ args => args.any (·.binds y)
+  | .bind _ x s b => x == y || s.binds y || b.binds y
+  | .lambda ps b => ps.contains y || b.binds y
+  | .letIn x ps d b => x == y || ps.contains y || d.binds y || b.binds y
+  | .record fs | .recordSet fs => fs.any (·.2.binds y)
+  | .except f us => f.binds y || us.any fun (p, e) => p.any (·.binds y) || e.binds y
+  | .case arms o => arms.any (fun (p, e) => p.binds y || e.binds y) || o.any (·.binds y)
+  | _ => false
+
 /-- The level of a built-in operator (*Specifying Systems* 17.2): 1 a
 state's, 2 an action's, 3 a temporal formula's; 0 one of its operands. -/
 def opLevel : String → Nat
@@ -628,10 +639,12 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
   -- The instance's parameters, passed on under names no module uses.
   let fresh := (List.range i.params.length).map (s!"#{p}{·}")   -- apart from those of instances in `N`
   let pre := fresh.map Expr.name
-  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module, of an operator constant `Op`
+  -- `Op(a)` where `Op <- D`: `D(a)`, D a name of the instancing module, of an operator
+  -- constant `Op`, where no name of `N` nor anything it binds is `D` (it would capture it)
+  let bound (y : String) := own.contains y || n.defs.any fun (_, ps, e) => (Expr.lambda ps e).binds y
   let named (x : String) : Option String :=
     if !declared.contains x || (n.arities.lookup x).getD 0 == 0 then none else match (i.substs.lookup x).getD (.name x) with
-      | .name y => if i.params.contains y then none else some y
+      | .name y => if i.params.contains y || bound y then none else some y
       | _ => none
   let f (x : String) : Option (Option (List Expr) → Expr) :=
     if !own.contains x then none else some fun

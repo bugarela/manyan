@@ -21,7 +21,8 @@ failed = []
 for out in sorted(spec.rglob("*.out")):
     text = out.read_text(errors="replace")
     tla = out.with_suffix(".tla")
-    if not re.search(r"^State 1:", text, re.M) or not tla.exists():
+    # NAME_tlc pins what TLC does where -strict (and ref) follow the book
+    if not re.search(r"^State 1:", text, re.M) or not tla.exists() or tla.stem.endswith("_tlc"):
         continue
     lines = tla.read_text(errors="replace").split("\n")
     ends = [i for i, l in enumerate(lines) if re.match(r"^\s*={4,}", l)]

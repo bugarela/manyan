@@ -60,6 +60,8 @@ def in_module(path, i, e, v):
 ref = Path(sys.argv[1]).resolve()
 counts, failed = collections.Counter(), []
 for path in sorted(spec_runner.SPEC.rglob("*.tla")):
+    if path.stem.endswith("_tlc"):   # what TLC does where -strict (and ref) follow the book
+        continue
     pairs = cases(path)
     if not pairs:
         continue

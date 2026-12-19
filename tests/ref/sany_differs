@@ -10,6 +10,7 @@ test-model/Github807.tla	ref counts a tab as one column in aligning a /\ or \/ l
 test-model/KSubsetTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/ModuleSemanticsTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/MongoReplBenchmark/MongoReplBenchmark.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+test-model/NormalizationTheorems.tla	SANY cannot find FiniteSetTheorems (a TLAPS library module); ref only parses
 test-model/PlusCalOptions.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/PrimedFcnApplySemanticsProof.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/TESpecTest/TESpecDependencyTest.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
@@ -137,6 +138,7 @@ tla2sany/corpus/unicode/sets-unicode/set_map_with_multiple_generators.tla	ref re
 tla2sany/corpus/unicode/tuples-unicode/tuple_literal.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
 tla2sany/corpus/unicode/tuples-unicode/tuple_literal_with_jlist.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
 tla2sany/corpus/unit/instance_with_jlist_substitutions.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
+tla2sany/corpus/unit/instance_with_operator_substitutions.tla	SANY cannot find M; ref only parses (with M, ref too rejects SUBSET <- and an undeclared * <-)
 tla2sany/corpus/unit/local_declarations.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 tla2sany/corpus/use_or_hide/complicated_use_hide.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 tla2sany/corpus/use_or_hide/hide_multiple_definitions.tla	a proof, USE or HIDE of TLA+2, which ref does not read

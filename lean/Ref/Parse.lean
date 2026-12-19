@@ -1027,7 +1027,9 @@ partial def instanceP (name : String) (params : List String := []) : P Instance 
   if ← isId "WITH" then
     let _ ← next
     repeat
-      let x ← ident
+      let x ← match ← peek with   -- `<= <- G`: an operator constant, by its symbol
+        | .sym o => do let _ ← next; pure o
+        | _ => ident
       expect "<-"
       substs := substs ++ [(x, lower (← expr))]
       if !(← isSym ",") then break
@@ -1075,11 +1077,18 @@ def arity : P Nat := do
   let _ ← next
   pure k
 
+/-- A declared name and how many arguments it takes: `_ <= _` two, `_ ^+` and `-. _` one. -/
+def decl : P (String × Nat) := do
+  let anon ← isId "_"
+  let x ← declName
+  if anon then pure (x, if postfixes.contains x then 1 else 2)
+  else if x == "-." then pure (x, 1) else pure (x, ← arity)
+
 def decls : P (List (String × Nat)) := do
-  let mut out := #[(← declName, ← arity)]
+  let mut out := #[← decl]
   while ← isSym "," do
     let _ ← next
-    out := out.push (← declName, ← arity)
+    out := out.push (← decl)
   pure out.toList
 
 def names : P (List String) := return (← decls).map (·.1)

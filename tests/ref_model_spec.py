@@ -27,7 +27,6 @@ DIFFERS = {
     "config/spec_constant_true": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
     "config/spec_true_literal": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
     "errors/alias_format_width_continue": "TLC runs out of memory printing the behavior to the violation, and prints its initial state alone",
-    "liveness/mult_under_eventually": "Specifying Systems 17.2: <>(1 * x' = 2) is <> of an action, no formula; TLC's Naturals writes a * b with a body using neither, so SANY finds it constant",
 }
 
 # Options that leave the verdict as it is; a test with any other is left out. With
@@ -151,7 +150,8 @@ def one(path):
 
 
 ref, only = pathlib.Path(sys.argv[1]).resolve(), [a for a in sys.argv[2:] if a != "-v"]   # only: the tests whose names hold one of these
-tests = [p for p in sorted(spec_runner.SPEC.rglob("*.tla")) if not only or any(o in str(p) for o in only)]
+# NAME_tlc pins what TLC does where -strict (and ref) follow the book
+tests = [p for p in sorted(spec_runner.SPEC.rglob("*.tla")) if not p.stem.endswith("_tlc") and (not only or any(o in str(p) for o in only))]
 counts, failed = collections.Counter(), []
 with ThreadPoolExecutor(2) as pool:
     for path, how, why in pool.map(one, tests):
