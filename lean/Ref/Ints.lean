@@ -50,24 +50,26 @@ theorem divmod (c : Ctx) (a b : Int) :
 `-1` is a real that is not an integer, which the evaluator cannot give;
 `0` to a power not positive is outside the domain. -/
 theorem pow_int (c : Ctx) (a b : Int) : c.strict2 "^" (.int a) (.int b) =
-    if b > 0 || (b == 0 && a != 0) then pure (.int (a ^ b.toNat))
+    if powTooLarge a b then unknown "a power too large to compute"
+    else if b > 0 || (b == 0 && a != 0) then pure (.int (a ^ b.toNat))
     else if a == 1 || a == -1 then pure (.int (a ^ b.natAbs))
     else if a == 0 then undef "0 ^ b for b <= 0, outside ^'s domain"
     else unknown "a negative power, a real number that is not an integer" := rfl
 
-/-- `+`, `-`, `*`, `^` (to a positive power) and the comparisons, of the
-evaluator at any depth and for any oracle, are Lean's `Int`'s. -/
+/-- `+`, `-`, `*`, `^` (to a positive power, of at most 2^24 bits) and
+the comparisons, of the evaluator at any depth and for any oracle, are
+Lean's `Int`'s. -/
 theorem arith_int (c : Ctx) (a b : Int) :
     c.strict2 "+" (.int a) (.int b) = .ok (.int (a + b)) ∧
     c.strict2 "-" (.int a) (.int b) = .ok (.int (a - b)) ∧
     c.strict2 "*" (.int a) (.int b) = .ok (.int (a * b)) ∧
-    (b > 0 → c.strict2 "^" (.int a) (.int b) = .ok (.int (a ^ b.toNat))) ∧
+    (b > 0 → powTooLarge a b = false → c.strict2 "^" (.int a) (.int b) = .ok (.int (a ^ b.toNat))) ∧
     c.strict2 "<" (.int a) (.int b) = .ok (.bool (decide (a < b))) ∧
     c.strict2 ">" (.int a) (.int b) = .ok (.bool (decide (a > b))) ∧
     c.strict2 "<=" (.int a) (.int b) = .ok (.bool (decide (a ≤ b))) ∧
     c.strict2 ">=" (.int a) (.int b) = .ok (.bool (decide (a ≥ b))) := by
-  refine ⟨rfl, rfl, rfl, fun hb => ?_, rfl, rfl, rfl, rfl⟩
-  rw [pow_int, ite_eq_left (by simp [hb])]; rfl
+  refine ⟨rfl, rfl, rfl, fun hb hl => ?_, rfl, rfl, rfl, rfl⟩
+  rw [pow_int, if_neg (by simp [hl]), ite_eq_left (by simp [hb])]; rfl
 
 /-- `a..b`, of fewer elements than a set may enumerate: the integers from
 `a` to `b`, each once. -/

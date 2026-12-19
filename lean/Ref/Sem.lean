@@ -271,6 +271,10 @@ theorem mapRange_eq {α} (f : Nat → M α) : ∀ i k, mapRange f i k = (List.ra
   | i, k + 1 => by
     rw [mapRange, List.range'_succ, List.mapM_cons, mapRange_eq f (i + 1) k]
 
+/-- Whether `a ^ b` has more than 2^24 bits (2 MB), which the evaluator
+does not compute: `2^2147483647` is `unknown`. -/
+def powTooLarge (a b : Int) : Bool := a.natAbs > 1 && (a.natAbs.log2 + 1) * b.toNat > 2 ^ 24
+
 /-- How many elements an enumeration may have. -/
 def limit : Nat := 100000
 
@@ -751,7 +755,8 @@ def arith (o : String) : Option (Int → Int → M Val) :=
   | "\\div" => some fun a b => if b > 0 then pure (.int (a / b)) else undef "\\div by a number that is not positive"
   | "%" => some fun a b => if b > 0 then pure (.int (a % b)) else undef "% by a number that is not positive"
   -- ProtoReals' `^`: of `a # 0` to any integer power, of `0` to a positive one
-  | "^" => some fun a b => if b > 0 || (b == 0 && a != 0) then pure (.int (a ^ b.toNat))
+  | "^" => some fun a b => if powTooLarge a b then unknown "a power too large to compute"
+            else if b > 0 || (b == 0 && a != 0) then pure (.int (a ^ b.toNat))
             else if a == 1 || a == -1 then pure (.int (a ^ b.natAbs))
             else if a == 0 then undef "0 ^ b for b <= 0, outside ^'s domain"
             else unknown "a negative power, a real number that is not an integer"

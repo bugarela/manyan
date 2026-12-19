@@ -1480,7 +1480,8 @@ theorem card_rep (hι : M.Fresh ι) {k : _root_.Nat} {a r : Val} {A : U} (ra : R
 
 omit h in
 theorem strict2_pow (c : Ctx) (a b : Val) : c.strict2 "^" a b =
-    (do (fun x y => (if y > 0 || (y == 0 && x != 0) then pure (.int (x ^ y.toNat))
+    (do (fun x y => (if powTooLarge x y then unknown "a power too large to compute"
+            else if y > 0 || (y == 0 && x != 0) then pure (.int (x ^ y.toNat))
             else if x == 1 || x == -1 then pure (.int (x ^ y.natAbs))
             else if x == 0 then undef "0 ^ b for b <= 0, outside ^'s domain"
             else unknown "a negative power, a real number that is not an integer" : Ref.M Val))
@@ -1495,6 +1496,8 @@ theorem pow_rep {k : _root_.Nat} {a b r : Val} {A B : U} (ra : Rep M ι a A) (rb
   obtain ⟨-, -, rfl⟩ := ra
   obtain ⟨-, -, rfl⟩ := rb
   rw [ofVal_int, ofVal_int]
+  split at e2
+  · simp [unknown, throw, throwThe, MonadExceptOf.throw] at e2
   split at e2
   · rename_i hc
     cases e2
