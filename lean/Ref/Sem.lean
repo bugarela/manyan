@@ -260,6 +260,17 @@ decreasing_by
     | (have := List.sizeOf_lt_of_mem ‹_ ∈ l›; omega)
     | (have := List.sizeOf_lt_of_mem ‹p ∈ g›; cases p; simp at *; omega)
 
+/-- `(List.range' i k).mapM f`, without making the list first: it stops
+at the first error, however large `k` is (`mapRange_eq`). -/
+def mapRange {α} (f : Nat → M α) (i : Nat) : Nat → M (List α)
+  | 0 => pure []
+  | k + 1 => do let x ← f i; let xs ← mapRange f (i + 1) k; pure (x :: xs)
+
+theorem mapRange_eq {α} (f : Nat → M α) : ∀ i k, mapRange f i k = (List.range' i k).mapM f
+  | _, 0 => rfl
+  | i, k + 1 => by
+    rw [mapRange, List.range'_succ, List.mapM_cons, mapRange_eq f (i + 1) k]
+
 /-- How many elements an enumeration may have. -/
 def limit : Nat := 100000
 
@@ -868,7 +879,7 @@ def strict (o : String) (vs : List Val) : M Val :=
     let m ← asInt m
     let n ← asInt n
     let k := (1 + n - m).toNat
-    tuple <$> (List.range k).mapM fun (i : Nat) => part (c.app s (.int (i + m)))
+    tuple <$> mapRange (fun (i : Nat) => part (c.app s (.int (i + m)))) 0 k
   | _, _ => unknown s!"the operator {o} with {vs.length} arguments"
 
 /-- A state variable's value: in the next state, under a prime. -/

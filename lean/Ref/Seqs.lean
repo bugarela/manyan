@@ -245,7 +245,9 @@ theorem mapM_ok {f : Nat → M Val} {g : Nat → Val} :
 
 /-- `SubSeq`, as the evaluator gives it. -/
 theorem subseq_int (c : Ctx) (s : Val) (m p : Int) : c.strict "SubSeq" [s, .int m, .int p] =
-    tuple <$> (List.range (1 + p - m).toNat).mapM (fun (i : Nat) => part (c.app s (.int (i + m)))) := rfl
+    tuple <$> (List.range (1 + p - m).toNat).mapM (fun (i : Nat) => part (c.app s (.int (i + m)))) := by
+  show tuple <$> mapRange _ 0 _ = _
+  rw [mapRange_eq, List.range_eq_range']
 
 /-- `SubSeq(s, m, n) == [i \in 1..(1 + n - m) |-> s[i + m - 1]]`, for `m` and `n` in `s`'s
 domain, or `m` past `n`. -/

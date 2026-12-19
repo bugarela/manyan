@@ -414,6 +414,7 @@ theorem strict_rel (o vs) : r.R (c1.strict o vs) (c2.strict o vs) := by
     | exact mkSet_rel h _
     | exact strict1_rel h _ _
     | exact strict2_rel h _ _ _
+    | (simp only [mapRange_eq]; walk; done)
     | walk
 
 theorem unchanged_rel {σ1 σ2} (hσ : E σ1 σ2) (ρ e) : r.R (c1.unchanged σ1 ρ e) (c2.unchanged σ2 ρ e) := by

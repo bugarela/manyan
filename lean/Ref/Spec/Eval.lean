@@ -535,7 +535,7 @@ theorem strict_subseq (s : Val) : c.strict "SubSeq" [s, a, b] = (do
     let m ← asInt a
     let n ← asInt b
     Ref.tuple <$> (List.range (1 + n - m).toNat).mapM fun (i : _root_.Nat) => part (c.app s (.int (i + m)))) := by
-  unfold Ctx.strict; rfl
+  unfold Ctx.strict; simp only [mapRange_eq, List.range_eq_range']
 theorem strict1_tail : c.strict1 "Tail" a = (do
     match ← Ctx.seqArg a with
     | [] => undef "Tail of the empty sequence"
