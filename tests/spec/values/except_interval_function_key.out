@@ -1,0 +1,3 @@
+Error: Evaluating assumption line 6, col 8 to line 6, col 53 of module except_interval_function_key failed.
+Attempted to apply function with integer domain to the non-integer argument "x"
+exit 10

@@ -1284,7 +1284,7 @@ static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
 /* A function whose domain is 1..n prints as a tuple. */
 static int fcn_is_tuple(Value *f) {
     if (f->kind == V_TUPLE) return 1;
-    if (f->range && f->made != MADE_RECORD) return f->u.fcn.keys[0]->u.i == 1;   /* an interval */
+    if (f->range && f->made != MADE_RECORD) return !f->n || f->u.fcn.keys[0]->u.i == 1;   /* an interval */
     for (int i = 0; i < f->n; i++)
         if (f->u.fcn.keys[i]->kind != V_INT || f->u.fcn.keys[i]->u.i != i + 1) return 0;
     return 1;
@@ -2918,7 +2918,7 @@ static Value *fcn_apply(Value *f, Value *a, Expr *where) {
 static Value *fcn_domain(Value *f) {
     if (f->kind == V_LAMBDA) return f->u.l.a;
     if (f->kind == V_TUPLE) return mk_interval(1, f->n);
-    if (f->range && f->made != MADE_RECORD) return mk_interval(f->u.fcn.keys[0]->u.i, f->u.fcn.keys[f->n - 1]->u.i);
+    if (f->range && f->made != MADE_RECORD && f->n) return mk_interval(f->u.fcn.keys[0]->u.i, f->u.fcn.keys[f->n - 1]->u.i);
     Value *s = mk_set(f->n);
     for (int i = 0; i < f->n; i++) s->u.set.elems[i] = f->u.fcn.keys[i];
     return s;
@@ -11729,7 +11729,7 @@ static __attribute__((cold)) Value *realize_lambda(Value *f) {
     }
     keep_lazy = keep;
     g->made = MADE_LAMBDA;
-    g->range = interval_domain(f->u.l.a, d ? d->bounds : f->u.l.expr->bounds, d ? d->nb : f->u.l.expr->nb) && dom->n;
+    g->range = interval_domain(f->u.l.a, d ? d->bounds : f->u.l.expr->bounds, d ? d->nb : f->u.l.expr->nb);
     if (may_keep(f)) { *f = *g; g = f; }
     arena = saved;
     return g;
@@ -12402,7 +12402,7 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
     }
     fp_leave(where);
     if (!d) f->made = e->nb == 1 && e->bounds[0].n == 1 && e->bounds[0].set->kind == X_SETENUM ? MADE_WRITTEN : MADE_LAMBDA;
-    f->range = range && dom->n;
+    f->range = range;   /* empty too: TLC's error naming its integer domain */
     return f;
 }
 
@@ -12554,8 +12554,9 @@ static Value *except_update(Value *f, Path *p, int i, Expr *val, Ctx c, Expr *wh
     /* <<>>, as TLC's empty function, has no key to compare with: the key is outside its domain */
     if (f->kind == V_TUPLE && key->kind != V_INT && f->n) fail("Attempted to access tuple at a non integral index: %s", pretty(key));
     if (f->kind == V_FCN && f->made == MADE_RECORD && key->kind != V_STR) fail("Attempted to access record by a non-string argument: %s", pretty(key));
+    if (f->kind == V_FCN && f->range && f->made != MADE_RECORD && key->kind != V_INT)   /* TLC's EXCEPT makes it a function over the interval */
+        fail("Attempted to apply function with integer domain to the non-integer argument %s", pretty(key));
     int k = f->kind == V_LAMBDA ? -1 : fcn_index(f, key);
-    if (k < 0) interval_arg(f, key);
     if (f->kind == V_LAMBDA ? !set_member(key, f->u.l.a) : k < 0) { warn_except(where->args[0]); return f; }
     Value *old = k >= 0 ? f->u.fcn.vals[k] : fcn_apply(f, key, where);
     Value *nv;
@@ -19937,7 +19938,7 @@ FRUN(fr_fcn) {
         if (fast_fits(f, s[f->i]) < 0 || !(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
     }
     g->made = MADE_LAMBDA;
-    g->range = range && dom->n;
+    g->range = range;
     return g;
 }
 
