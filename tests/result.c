@@ -75,13 +75,19 @@ static void check_states(const char *t, const ManyanResult *r) {
     char stutter[48];
     snprintf(stutter, sizeof stutter, "State %zu: Stuttering", r->length + 1);
     const char *s = first ? line_at(t, p, end, stutter) : NULL, *back = first ? line_at(t, p, end, "Back to state ") : NULL;
+    if (first && !s) {   /* TLC numbers a lasso back into its first state's stuttering otherwise */
+        const char *q = strstr(p, ": Stuttering\n");
+        if (q && (!end || q < end)) s = q;
+    }
     if (s && r->loop != r->length) mismatch("the last state stutters, but the loop is to %zu", r->loop);
     else if (back && (size_t)atol(back + 14) != r->loop) mismatch("%.20s, but the loop is to %zu", back, r->loop);
     else if (back) check_action(strchr(back, ':') + 2, r->actions[r->length], r->length);
     else if (!s && r->loop) mismatch("a loop to %zu, but none is printed", r->loop);
 }
 
-/* The first violation or deadlock printed names what the result does as violated. */
+/* The first violation or deadlock printed names what the result does as
+   violated; one printed after another error, as a tableau's after an
+   evaluation error, may name nothing. */
 static void check_violated(const char *t, const ManyanResult *r) {
     const char *e = NULL;
     for (const char *p = t; !e && (p = line_at(t, p, NULL, "Error: ")); p++)
@@ -90,7 +96,7 @@ static void check_violated(const char *t, const ManyanResult *r) {
     for (; r->violated[n]; n++)
         if (!e || !strstr(e, r->violated[n]) || strstr(e, r->violated[n]) > strchr(e, '\n'))
             mismatch("%s is violated, but not printed so", r->violated[n]);
-    if (e && !n && strncmp(e, "Error: Temporal properties were violated.", 41) && strncmp(e, "Error: Deadlock reached.", 24))
+    if (e && !n && e == line_at(t, t, NULL, "Error: ") && strncmp(e, "Error: Temporal properties were violated.", 41) && strncmp(e, "Error: Deadlock reached.", 24))
         mismatch("nothing is violated, but %.60s", e);
 }
 

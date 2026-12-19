@@ -1,7 +1,7 @@
 ---- MODULE except_at_primed ----
 \* @' is (f[d])': here x', so from x = FALSE the next f[1] is TRUE
 \* (tlaplus#1521).
-\* options: -length 2
+\* options: -length 2 -strict
 VARIABLES
     \* @type: Bool;
     x,

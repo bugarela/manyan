@@ -23,6 +23,14 @@ Unreleased:
   TLC's values `DOMAIN "ab"` (an error), `Seq({})` (an error) and
   `7 \div -2` (an error). With `-strict`, each as *Specifying Systems*
   gives it: `{1, 2}`, `{<<>>}`, `-4`.
+- By default `CHOOSE <<a, b>> \in S` and a function `[<<a, b>> \in S |-> e]`
+  applied take a function on `1..2` in `S` for the pair it equals, as TLC
+  does; `\E` and `\A` stay TLC's error.
+- `-symbolic` refuses `\E S \in SUBSET T` with `T` of more than 24
+  elements again, as Apalache does; 0.30.1 checked it explicitly.
+- A second check in one process (the library, the Python and Rust
+  bindings) starts from a clean state: three values 0.30.1 added, and
+  `-strict`, were kept from the first.
 - A non-Boolean operand of `/\`, `\/`, `=>` or an `IF`'s condition is named
   by TLC's kind string ("a tuple", "a set of the form i..j"), where Manyan
   said "a function" or "a set".

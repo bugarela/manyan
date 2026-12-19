@@ -1304,6 +1304,12 @@ static int tuple_fits(Value *v, int n) {
     return 0;
 }
 
+/* As tuple_fits, where TLC takes a function on 1..n for a tuple (toTuple):
+   CHOOSE's, and a function's argument. */
+static int tlc_tuple_fits(Value *v, int n) {
+    return !strict && is_fcn(v) && fcn_is_tuple(v) && v->n == n ? 1 : tuple_fits(v, n);
+}
+
 static int fcn_is_record(Value *f) {
     if (f->kind != V_FCN || f->n == 0) return 0;
     for (int i = 0; i < f->n; i++)
@@ -11553,7 +11559,7 @@ static int bind_key(Bound *bs, int nb, Value *key, Expr *body, Env **env, int *a
             Value *part = total == 1 ? key : key->u.fcn.vals[k];
             if (total > 1) *argno = k + 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            int fit = tuple_fits(part, b->n);
+            int fit = tlc_tuple_fits(part, b->n);
             if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
             for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
@@ -12168,9 +12174,10 @@ static Value *bound_set(Bound *b, Ctx c) { return enumerate(bound_value(b, c)); 
 
 static int gen_bound_fn(Ctx c, void *data), exists_fn(Ctx c, void *data), forall_fn(Ctx c, void *data);
 /* The elements of SUBSET s, s too large for its subsets to be made at
-   once (enumerate_lazy), where they can be taken one at a time; or NULL. */
+   once (enumerate_lazy), where they can be taken one at a time; or NULL,
+   and in symbolic checking, which refuses it as Apalache does. */
 static Value *subset_streamed(Value *s) {
-    if (s->kind != V_LAZY || s->lazy != L_SUBSET || set_is_infinite(s->u.l.a)) return NULL;
+    if (symbolic_mode || s->kind != V_LAZY || s->lazy != L_SUBSET || set_is_infinite(s->u.l.a)) return NULL;
     Value *base = enumerate(s->u.l.a);
     return base->n > 24 ? base : NULL;
 }
@@ -13308,7 +13315,7 @@ static __attribute__((noinline)) Value *ev_choose(Expr *e, Ctx c) {
         if (!b->tuple) {
             env = mk_binding(b->defs[0], x, env);
         } else {
-            int fit = tuple_fits(x, b->n);
+            int fit = tlc_tuple_fits(x, b->n);
             if (fit < 0)
                 fail_at(e, "Attempted to compute the value of an expression of form\n"
                            "CHOOSE <<x1, ... , xN>> \\in S: P, but S was not a set\nof N-tuples.");
@@ -15869,7 +15876,7 @@ static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **e
             if (total > 1) *argno = k + 1;
             if (!set_member(part, set)) return b->tuple && total > 1 ? 3 : 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
-            int fit = tuple_fits(part, b->n);
+            int fit = tlc_tuple_fits(part, b->n);
             if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;
             for (int m = 0; fit && m < b->n; m++) *env = mk_binding(b->defs[m], part->u.fcn.vals[m], *env);
         }
@@ -44255,14 +44262,14 @@ static void reset_check(void) {
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(at_value); Z(keep_lazy); Z(cur_level);
-    Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(enabled_mark); Z(nowarning); Z(as_errors); Z(suppressed);
+    Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
     Z(eval_tracking); Z(effects); Z(format_msg); Z(user_file); Z(reprinting); Z(expansion_printed); Z(w_printed); Z(settling);
     Z(starting); Z(registers); Z(nregisters); Z(as_worker); Z(undos); Z(nundos); Z(level_counts); Z(progress_ms); Z(progress_generated); Z(progress_expanded); Z(progress_distinct); Z(progress_noted); Z(given_back); Z(tallies_at); Z(checking_posts); Z(sim_traces); Z(sim_seed); Z(sim_aril); Z(sim_reporting); Z(props); Z(nprops);
     Z(draw_model); Z(draw_behaviors); Z(draw_seed); Z(draw_from); Z(draw_due); Z(init_draws); Z(tlc_primes);
     Z(tlc_cache); Z(ntlc_cache); Z(sim_initial); Z(post_trace); Z(npicked_explored); Z(fp_poly);
-    Z(fp_bytes); Z(sim_defer); Z(rng); Z(rng_aril); Z(gen_emit); Z(generated); Z(initials); Z(found);
+    Z(fp_bytes); Z(sim_defer); Z(rng); Z(rng_aril); Z(gen_emit); Z(gen_emits); Z(generated); Z(initials); Z(found);
     Z(generating); Z(slicing); Z(drawn); Z(ndrawn); Z(names_bound); Z(nnames_bound); Z(slice_counting); Z(slice_deeper); Z(slice_depth); Z(choice_depth);
     Z(slice_seq); Z(slice_lo); Z(slice_hi); Z(enabled_names); Z(nenabled_names); Z(cdot_middle);
     Z(cdot_from); Z(cdot_emit); Z(enabled_out); Z(enabled_now); Z(prime_inst); Z(enabled_seen); Z(actions); Z(nactions); Z(index_hash);
@@ -44279,7 +44286,7 @@ static void reset_check(void) {
     Z(ioff); Z(own_interned); Z(intern_region); Z(intern_frozen); Z(intern_region_used);
     Z(intern_region_size); Z(enc_tries); Z(enc_saved); Z(enc_whole); Z(enc_last); Z(enc_last_resets);
     Z(enc_last_id); Z(add_one); Z(expanded); Z(view_trace); Z(cur_action); Z(replay_target); Z(replay_fp);
-    Z(replay_found); Z(replay_match); Z(replay_checks); Z(replay_counting); Z(replay_violated); Z(dfid_outside); Z(replay_invariant); Z(replay_action); Z(replay_dumped); Z(replay_fresh); Z(replay_queued); Z(live_init_failed); Z(init_seq); Z(ninit_seq); Z(diff_trace); Z(alias_name);
+    Z(replay_found); Z(replay_match); Z(replay_checks); Z(replay_counting); Z(replay_violated); Z(dfid_outside); Z(replay_invariant); Z(replay_action); Z(replay_nexts); Z(replay_dumped); Z(replay_fresh); Z(replay_queued); Z(live_init_failed); Z(live_init_fp); Z(init_seq); Z(ninit_seq); Z(diff_trace); Z(alias_name);
     Z(shown_record); Z(shown_state); Z(numbered_text); Z(trace_failure); Z(trace_failure_own); Z(trace_failure_code);
     Z(trace_failure_java); Z(posts); Z(nposts); Z(possibles); Z(npossibles); Z(possible_counts); Z(possibles_before);
     Z(expanding_depth); Z(expanding_state); Z(succ); Z(succ_count); Z(violation); Z(error_check);

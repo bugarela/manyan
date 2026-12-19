@@ -6,7 +6,8 @@ A test is NAME.tla, a module and then its model configuration, as in
 tests/spec; a line `\\* options: -length N -deadlock -cinit C` gives the
 length (10 by default), turns deadlock checking off, names the
 operator that chooses the constants and how many errors to find (the
-configuration's VIEW tells them apart). NAME.out is the outcome
+configuration's VIEW tells them apart); -strict there is Manyan's, where
+it replays a behavior as TLA+ defines it and TLC does not. NAME.out is the outcome
 Apalache gives: NoError, Error with the violated invariant or property,
 or Deadlock, then the number of states in the (first) counterexample
 and, if more than one is found, how many; then the exit status; or Refused, where Apalache stops without a verdict (exit
@@ -45,7 +46,7 @@ def options(path):
     length = words[words.index("-length") + 1] if "-length" in words else "10"
     cinit = words[words.index("-cinit") + 1] if "-cinit" in words else None
     errors = words[words.index("-max-error") + 1] if "-max-error" in words else None
-    return length, "-deadlock" in words, cinit, errors
+    return length, "-deadlock" in words, cinit, errors, "-strict" in words
 
 
 def named(config, keyword):
@@ -125,7 +126,7 @@ def apalache_outcome(output, code, directory, config, module):
 
 
 def run(command, path, oracle, memory):
-    length, no_deadlock, cinit, max_error = options(path)
+    length, no_deadlock, cinit, max_error, strict = options(path)
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve()
         stage(path, directory)
@@ -141,6 +142,7 @@ def run(command, path, oracle, memory):
             args = command + ["-symbolic", "-length", length] + (["-deadlock"] if no_deadlock else [])
             args += ["-cinit", cinit] if cinit else []
             args += ["-max-error", max_error] if max_error else []
+            args += ["-strict"] if strict else []   # TLA+'s answer, as Apalache's, where TLC's differs
             args += ["-run-dir", f"{directory}/run"] if path.with_suffix(".itf.json").exists() else []
             args += ["-config", cfg, path.stem]
         _, output, code, killed = guarded(args, directory, 600, memory, b"")

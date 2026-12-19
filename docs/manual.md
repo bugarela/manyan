@@ -821,7 +821,8 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 - a tuple of names, `<<a, b>> \in S`: TLC binds only a tuple of as many
   parts and fails on any other element ("Argument mismatch in operator
   application"), but a filter it computes at once binds a longer tuple's
-  first parts, and so does Manyan. With `-strict`, `\A`, `\E`, `CHOOSE`
+  first parts, and `CHOOSE` and a function's argument take a function on
+  `1..n` for the tuple it equals; so does Manyan. With `-strict`, `\A`, `\E`, `CHOOSE`
   and a filter range over the pairs of `S` (Specifying Systems 16.1): a
   function on `1..n` binds its values, as the tuple it equals; a tuple of
   another length or a record of other than two fields is left out. In
