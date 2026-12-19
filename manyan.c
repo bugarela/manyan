@@ -4193,11 +4193,11 @@ static Expr *parse_primary(void) {
                     at |= is_op(peek_at(k), "@");
                     if (!(k % 2 ? is_name(peek_at(k)) : is_op(peek_at(k), ","))) names = 0;
                 }
-                if (is_op(peek_at(k + 1), "\\in") && !at && (!names || k % 2)) syntax_error("expected an identifier");
+                if (!strict && is_op(peek_at(k + 1), "\\in") && !at && (!names || k % 2)) syntax_error("expected an identifier");
             } else {
                 while (is_name(peek_at(k)) && is_op(peek_at(k + 1), ",")) k += 2;
-                if (k && is_name(peek_at(k)) && is_op(peek_at(k + 1), "\\in")) syntax_error("expected :");
-            }
+                if (!strict && k && is_name(peek_at(k)) && is_op(peek_at(k + 1), "\\in")) syntax_error("expected :");
+            }   /* with -strict, as TLA+: {a, e \in S} and {<<1, 2>> \in S} enumerate */
             Tok *tuple = NULL;   /* {<<a, b>> \in S}: the tuple taken for a binder, SANY's error as it resolves it */
             int in_set = 0;      /* {a \in S} or {a \in S, ...}: SANY's a \in (S), with -strict where TLA+'s grouping fails */
             if (binder_ahead()) {
@@ -4258,8 +4258,12 @@ static Expr *parse_primary(void) {
             } else if (!first) {
                 first = parse_expr();
             }
-            if (tuple && first->n == 2 && first->args[0]->kind == X_TUPLE && first->args[0]->pos == tuple->pos) first->args[0]->field = 1;
+            if (!strict && tuple && first->n == 2 && first->args[0]->kind == X_TUPLE && first->args[0]->pos == tuple->pos) first->args[0]->field = 1;
             if (is_op(peek(), ":")) {
+                /* SANY's: {1 \in S : x \in T} is not allowed, {(1 \in S) : x \in T} is;
+                   with -strict, as TLA+, both are the set of all 1 \in S */
+                if (!strict && first->kind == X_OP && !first->pl1 && first->op == intern("\\in"))
+                    parse_error(P->file, t->line, t->col, "Form {a \\in b : c \\in d }, at line %d, is not allowed", t->line);
                 next();
                 e = mk_expr(X_MAP, t);
                 parse_bounds(e, 0);
@@ -4667,6 +4671,12 @@ static Def *parse_definition(int local) {
         } while (is_op(peek(), ",") && next());
         expect_op(")");
     } else if (is_name(t) && is_op(peek_at(1), "[")) {
+        /* SANY takes the first == for the definition's, so it rejects
+           f[x \in LET y == 1 IN {y}] == e; with -strict, as TLA+, it is f's */
+        for (int k = 2, depth = 1; !strict && depth && peek_at(k)->kind != T_EOF; k++) {
+            depth += is_op(peek_at(k), "[") - is_op(peek_at(k), "]");
+            if (is_op(peek_at(k), "==")) syntax_error("==== or more Module body");
+        }
         d = new_def(D_FCN, t->id, t);
         next();
         next();
@@ -4734,7 +4744,8 @@ static Def *parse_instance(Tok *start, int name) {
             Tok *t = peek();
             int pname;
             if (is_name(t)) pname = t->id;   /* as SANY, STRING <- e, an error as it resolves */
-            else if (op_info(t, INFIX) || op_info(t, PREFIX) || op_info(t, POSTFIX)) pname = canonical(t->id);
+            /* SANY looks the target up as spelled: <= <- G misses CONSTANT _ <= _, declared as \leq; -strict, as TLA+, finds it */
+            else if (op_info(t, INFIX) || op_info(t, PREFIX) || op_info(t, POSTFIX)) pname = strict ? canonical(t->id) : t->id;
             else syntax_error("expected a parameter");
             next();
             expect_op("<-");
@@ -31129,6 +31140,36 @@ static Value *constant_value(Expr *e) {
    specification, a constant definition named is its value, and so is
    TRUE or FALSE written there: TRUE is dropped, anything else TLC's
    error. */
+/* What an instance on call's path substitutes for the constant e, and in
+   *at the path the substitute is written in; NULL if none does. */
+static Expr *substitute_of(Expr *e, Expr *call, Expr **at) {
+    if (!call || e->kind != K_DECL || e->def->kind != D_CONST) return NULL;
+    for (int k = call->ndefs - 1; k >= 0; k--)
+        for (int j = 0; j < call->defs[k]->nsubst; j++)
+            if (call->defs[k]->subst_decl[j] == e->def) {
+                *at = NULL;
+                if (k) {
+                    *at = NEW(Expr);
+                    **at = *call;
+                    (*at)->ndefs = k;
+                    (*at)->nseg = call->nseg < k ? call->nseg : k;
+                }
+                return call->defs[k]->subst_expr[j];
+            }
+    return NULL;
+}
+
+/* A part of a specification or property that is an instance's constant
+   substituted by more than a constant: TLC's error, as it looks the
+   constant up without its substitute; with -strict, as TLA+, the
+   substitute, in *at. */
+static Expr *substituted_part(Expr *e, Expr *call, Expr **at, const char *as) {
+    Expr *x = substitute_of(e, call, at);
+    if (!x || !expr_level(x)) return NULL;
+    if (!strict) config_error("The operator %s, which equals %s,\ncannot be used as a %s", S(e->def->name), loc_str(e->def->where), as);
+    return x;
+}
+
 static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
     Value *v;
     if (spec && e->kind == X_BOOL) {
@@ -31155,6 +31196,11 @@ static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
         }
         call = through(call, e), e = e->def->body;   /* an initial predicate kept whole, as a definition's */
     }
+    Expr *at, *x = spec ? substituted_part(e, call, &at, "spec") : NULL;
+    if (x) {
+        conjuncts(x, at, out, n, spec);
+        return;
+    }
     *out = xrealloc(*out, sizeof(Expr *) * (size_t)(*n + 2));
     (*out)[(*n)++] = e;
     (*out)[(*n)++] = call;
@@ -31177,9 +31223,11 @@ static Expr *conjoin(Expr **parts, int n) {
    an operator's parameter stands for its argument, and an instance's
    variable for what it substitutes, which TLC reads as if in the root
    module: through two instances, it finds the middle one's variables.
+   That is for the nout instances the next-state relation is in; one the
+   subscript names, as I!J!v, TLC reads as SANY binds it.
    exact: read each substitution in the module of its instance instead. */
 typedef struct Args { Def *d; Expr **args; struct Args *up; } Args;
-static void subscript_vars(Expr *e, Args *a, Def **path, Seg *segs, int npath, char *in, int exact, int depth) {
+static void subscript_vars(Expr *e, Args *a, Def **path, Seg *segs, int npath, int nout, char *in, int exact, int depth) {
     if (depth > 1000) {   /* a cycle through substitutions: TLC's stack overflows */
         message(1005, M_ERROR, "%s\n", stack_overflow);
         stop(MANYAN_ERROR);
@@ -31191,32 +31239,33 @@ static void subscript_vars(Expr *e, Args *a, Def **path, Seg *segs, int npath, c
             for (int j = 0; j < path[k]->nsubst; j++)
                 if (path[k]->subst_decl[j] == e->def) {
                     Args b = {path[k], segs[k].args, NULL};   /* a parameter of the instance stands for its argument */
-                    subscript_vars(path[k]->subst_expr[j], path[k]->nparams ? &b : NULL, exact ? path : NULL, exact ? segs : NULL,
-                                   exact ? k : 0, in, exact, depth + 1);
+                    int root = k < nout;   /* TLC's: in the root module */
+                    subscript_vars(path[k]->subst_expr[j], path[k]->nparams ? &b : NULL, root ? NULL : path, root ? NULL : segs,
+                                   root ? 0 : k, root ? 0 : nout, in, exact, depth + 1);
                     return;
                 }
         return;
     case X_TUPLE:
-        for (int i = 0; i < e->n; i++) subscript_vars(e->args[i], a, path, segs, npath, in, exact, depth + 1);
+        for (int i = 0; i < e->n; i++) subscript_vars(e->args[i], a, path, segs, npath, nout, in, exact, depth + 1);
         return;
     case X_LET:
-        subscript_vars(e->args[0], a, path, segs, npath, in, exact, depth + 1);
+        subscript_vars(e->args[0], a, path, segs, npath, nout, in, exact, depth + 1);
         return;
     case K_BOUND:
         for (; a; a = a->up)
             for (int i = 0; i < a->d->nparams; i++)
-                if (a->d->params[i] == e->def) { subscript_vars(a->args[i], a->up, path, segs, npath, in, exact, depth + 1); return; }
+                if (a->d->params[i] == e->def) { subscript_vars(a->args[i], a->up, path, segs, npath, nout, in, exact, depth + 1); return; }
         return;
     case K_CALL: {
         Def *d = e->def->replacement ? e->def->replacement : e->def;
         if (d->kind != D_OP || d->native || d->nparams != e->n) return;
         Args b = {d, e->args, a};
-        subscript_vars(d->body, &b, path, segs, npath, in, exact, depth + 1);
+        subscript_vars(d->body, &b, path, segs, npath, nout, in, exact, depth + 1);
         return;
     }
     case K_INSTCALL:
         if (e->def->kind == D_OP && !e->def->native && !e->n && !npath)
-            subscript_vars(e->def->body, NULL, e->defs, e->segs, e->ndefs, in, exact, depth + 1);
+            subscript_vars(e->def->body, NULL, e->defs, e->segs, e->ndefs, e->made && !exact ? e->ndefs : 0, in, exact, depth + 1);
         return;
     default: return;
     }
@@ -31277,7 +31326,7 @@ static void use_specification(Expr *spec) {
             next_expr = in_instance(call, sq->args[0]);
             Expr *sub = in_instance(call, sq->args[1]);
             char *in = xcalloc((size_t)nvars + 1, 1);
-            subscript_vars(sub, NULL, NULL, NULL, 0, in, 0, 0);
+            subscript_vars(sub, NULL, NULL, NULL, 0, 0, in, 0, 0);
             if (warns(2140)) {
                 for (int v = 0; v < nvars; v++)
                     if (!in[v]) {
@@ -31292,7 +31341,7 @@ static void use_specification(Expr *spec) {
                nor does Manyan; with -strict it stops. Only a tuple of every
                variable makes those steps stuttering. */
             memset(in, 0, (size_t)nvars);
-            subscript_vars(sub, NULL, NULL, NULL, 0, in, 1, 0);
+            subscript_vars(sub, NULL, NULL, NULL, 0, 0, in, 1, 0);
             for (int v = 0; v < nvars && strict; v++)
                 if (!in[v])
                     config_error("[][Next]_v lets %s change in a step that leaves v unchanged, as Manyan\n"
@@ -31439,6 +31488,12 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         eval_depth++;
         property_parts(d->body, call, at, e->def->name, out, n);
         eval_depth--;
+        return;
+    }
+    case K_DECL: {
+        Expr *at, *x = substituted_part(e, call, &at, "property");
+        if (!x) break;
+        property_parts(x, at, c, name, out, n);
         return;
     }
     case K_INSTCALL: {

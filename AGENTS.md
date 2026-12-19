@@ -47,6 +47,11 @@ a wrong reference passes wrong checkers.
 * When the two disagree, neither wins by default: find which one is wrong
   against TLA⁺'s semantics and SANY/TLC's documented behavior, then fix
   that one and add a case that pins it.
+* Where TLC is wrong against TLA⁺, Manyan answers as TLC by default and
+  as `manyan-sem` with `-strict`; TLC's crashes are not copied. Such a
+  case is two tests in `tests/spec`: `NAME.tla` with `\* options:
+  -strict` and a `\* semantics: WHY` line, and its twin `NAME_tlc.tla`,
+  which must match TLC. List it in the manual's "TLA⁺ or TLC: -strict".
 * A feature lands in both, or the gap is written down where readers will
   see it (`lean/README.md`).
 * `manyan-sem` answers `unknown` rather than guess. Its tests (`tests/ref`,

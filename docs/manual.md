@@ -841,6 +841,29 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   clauses are not yet implemented"), as Manyan does; with `-strict`
   Manyan takes it, as TLA⁺ does
   ([#131](https://github.com/soasme/manyan/issues/131)).
+- `{e : x \in S}` whose `e` is a membership, as `{1 \in T : x \in S}`:
+  the set of all `e`, `{TRUE}` there. SANY does not allow the form ("Form
+  {a \in b : c \in d }") unless `e` is parenthesized, and nor does Manyan
+  but with `-strict`.
+- `{a, e \in S}` and `{<<1, 2>> \in S}`, with no colon: SANY takes them
+  for binders and rejects them, as Manyan does; with `-strict` they are
+  set enumerations whose last element is a membership, as is `{<<a, e>>
+  \in S}` of names already defined.
+- a `LET` in a function definition's bound, `f[x \in LET y == 1 IN {y}] ==
+  e`: SANY takes the `LET`'s `==` for the definition's and rejects it, as
+  Manyan does; with `-strict` it defines `f`.
+- `INSTANCE M WITH <= <- G` for `CONSTANT _ <= _`: SANY looks the target
+  up as it is spelled, misses `\leq`, and rejects it ("not a legal target
+  of a substitution"), as Manyan does; with `-strict` `<=` and `\leq` are
+  one operator. `manyan-sem` does not read the form yet
+  ([lean/README.md](../lean/README.md)).
+- an instance's constant named as a conjunct of the specification or a
+  property, as `I!D` with `D == c` in `I == INSTANCE M WITH c <-
+  WF_x(Next)`: TLC looks `c` up without its substitute and stops ("The
+  operator c ... cannot be used as a spec", or "as a property"), and so
+  does Manyan where the substitute is more than a constant. With
+  `-strict` the conjunct is the substitute: a fairness condition, a
+  property, or a state predicate checked in the initial states.
 
 ## Limitations
 
