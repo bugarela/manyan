@@ -14242,13 +14242,13 @@ static void deep_normalize(Value *v) {
 }
 
 /* v, as TLC prints it: it sorts the sets that make it, then enumerates an
-   infinite S \cup T or S \ T inside, or counts an infinite set it would
+   infinite S \cup T or S \ T inside and a filter, or counts an infinite set it would
    print as written, which fails, and meets a variable a step left out
    (NULL), which fails in Java as null says. */
 static Value *printable(Value *v, const char *null) {
     if (!v) fail("%s", null);
     sort_parts(v);
-    if (!terse && v->kind == V_LAZY && v->lazy >= L_UNION) enumerate(v);   /* as its toString, which -terse leaves */
+    if (!terse && v->kind == V_LAZY && (v->lazy >= L_UNION || v->lazy == L_FILTER)) enumerate(v);   /* as its toString, which -terse leaves */
     else if (!terse && v->kind == V_LAZY && !user_set(v) && (set_is_infinite(v) || (v->lazy == L_FCNSET && set_is_infinite(v->u.l.a))))
         count_infinite(v);   /* [Nat -> {}] too */
     if (v->kind == V_SET) for (int i = 0; i < v->n; i++) printable(v->u.set.elems[i], null);
