@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 39 of module seq_written_error failed.
+Attempted to check equality of the set {1} with the value:
+1
+exit 10

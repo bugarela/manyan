@@ -990,8 +990,10 @@ enum {
    record, or [x \in S |-> e] not yet stored in a state or a constant. */
 /* MADE_LAMBDA: computed by [x \in S |-> e];
    MADE_HELD: a V_SET that TLC keeps as its definition, a UNION or a \cup, \cap
-   or \ of such sets, so that a filter or function over it is lazy (§6.5) */
-enum Made { MADE_PLAIN, MADE_RECORD, MADE_LAMBDA, MADE_HELD };
+   or \ of such sets, so that a filter or function over it is lazy (§6.5);
+   MADE_WRITTEN: a MADE_LAMBDA whose S is written as a set, which TLC seeks
+   an argument in as it does in that set */
+enum Made { MADE_PLAIN, MADE_RECORD, MADE_LAMBDA, MADE_HELD, MADE_WRITTEN };
 
 enum LazyKind {
     L_NAT, L_INT, L_STRING, L_SUBSET, L_FCNSET, L_RCDSET, L_SEQ, L_FILTER, L_TIMES, L_ANY,
@@ -2852,6 +2854,10 @@ static int fcn_index(Value *f, Value *a) {
         /* A domain of consecutive numbers or model values: index it. */
         int64_t i = a->u.i - f->u.fcn.keys[0]->u.i;
         if (i >= 0 && i < f->n && f->u.fcn.keys[i]->kind == a->kind && f->u.fcn.keys[i]->u.i == a->u.i) return (int)i;
+    }
+    if (f->made == MADE_WRITTEN && f->n && a->kind != f->u.fcn.keys[0]->kind) {
+        for (int i = 0; i < f->n; i++) if (veq(f->u.fcn.keys[i], a)) return i;   /* as literal_member */
+        return -1;
     }
     if (f->made == MADE_PLAIN && f->n && a->kind != f->u.fcn.keys[0]->kind) {
         if (f->range) return -1;   /* an interval holds numbers only */
@@ -12395,7 +12401,7 @@ static Value *fcn_in_full(Value *dom, Expr *e, Def *d, Ctx c, Expr *where) {
         f->u.fcn.vals[i] = eval(e->args[0], (Ctx){env, c.inst});
     }
     fp_leave(where);
-    if (!d) f->made = MADE_LAMBDA;
+    if (!d) f->made = e->nb == 1 && e->bounds[0].n == 1 && e->bounds[0].set->kind == X_SETENUM ? MADE_WRITTEN : MADE_LAMBDA;
     f->range = range && dom->n;
     return f;
 }
@@ -12821,6 +12827,23 @@ static void written_elements(List *l, Expr *set, Value *s, Ctx c) {
     else for (int i = 0; i < s->n; i++) list_add(l, s->u.set.elems[i]);
 }
 
+/* Whether x is in set s, the value of sx, as TLC seeks it: in a set
+   written as one, which TLC has not normalized, each element in turn, as
+   written, compared for equality with x (SetEnumValue.member); as written
+   in c, or without c of a literal. */
+static int member_as_held(Value *x, Expr *sx, Value *s, Ctx *c) {
+    if (sx->kind != X_SETENUM || s->kind != V_SET || !s->n || (x->kind == s->u.set.elems[0]->kind && x->kind <= V_MODEL))
+        return set_member(x, s);
+    List l = {0};
+    if (c || literal(sx)) written_elements(&l, sx, s, c ? *c : (Ctx){0});
+    else for (int i = 0; i < s->n; i++) list_add(&l, s->u.set.elems[i]);
+    int in = 0;
+    fp_enter(source(sx));
+    for (int i = 0; i < l.n && !in; i++) in = veq(l.v[i], x);
+    fp_leave(source(sx));
+    return in;
+}
+
 /* v \in S \cup T, S written as a set: TLC's union of it is a set it has
    not sorted either (SetEnumValue.cup), S's elements then those of T not
    among them, each compared for equality; and so is v sought in it. */
@@ -12847,14 +12870,27 @@ static int cup_member(Value *v, Expr *e, Ctx c) {
     return in;
 }
 
+static Value *n_seq(Expr *call, Value **a, Ctx c);
+
+/* v \in Seq(S), S written as a set: each of v's elements sought in S as
+   TLC seeks it there. */
+static int seq_member(Value *v, Expr *seq, Ctx c) {
+    Value *s = eval(seq, c);
+    if (s->kind != V_LAZY || s->lazy != L_SEQ || !is_fcn(v) || !fcn_is_tuple(v)) return set_member(v, s);
+    for (int i = 0; i < v->n; i++) if (!member_as_held(v->u.fcn.vals[i], seq->args[0], s->u.l.a, &c)) return 0;
+    return 1;
+}
+
 static __attribute__((noinline)) Value *ev_in(Expr *e, Ctx c) {
-    Expr *x = e->args[0];
+    Expr *x = e->args[0], *t = e->args[1];
     Value *v = NULL, *s = NULL, *xs[4];   /* in >= 0 where they are not set */
     int in = -1;
     if (e->args[1]->kind == X_SETENUM) {
         in = literal_member(eval(x, c), e->args[1], c);
     } else if (e->args[1]->kind == K_CUP) {
         in = cup_member(eval(x, c), e->args[1], c);
+    } else if (t->kind == K_CALL && t->def->native == n_seq && !t->def->replacement && t->args[0]->kind == X_SETENUM) {
+        in = seq_member(eval(x, c), t, c);
     } else if (x->kind == X_TUPLE && x->n <= 4) {
         int atoms = 1;
         for (int i = 0; i < x->n; i++) atoms &= (xs[i] = eval(x->args[i], c))->kind <= V_MODEL;
@@ -12874,21 +12910,38 @@ static __attribute__((noinline)) Value *ev_in(Expr *e, Ctx c) {
     return BOOLV(e->kind == K_IN ? in : !in);
 }
 
+/* The kind of the elements of finite set s, as elem_kind finds it. */
+static int held_kind(Value *s) { return s->kind == V_INTERVAL ? (s->n ? V_INT : -1) : elem_kind(enumerate(s)); }
+
+/* S \cup T, S \cap T, S \ T or S \subseteq T of sets TLC holds as their
+   elements, one written as a set (S of S \cup T), whose elements may not
+   compare: TLC's error, where it meets them. It seeks each of T's in S for
+   \cup, each of S's in T for the others, those of a set written as one as
+   written, of S \subseteq T sorted. Of S \cup T, a function over an
+   interval and one over other keys do not compare either. */
+static void set_op_error(Expr *e, Value *a, Value *b, Ctx c) {
+    int ka = held_kind(a), kb = held_kind(b), cup = e->kind == K_CUP;
+    if (ka < 0 || kb < 0 || (ka == kb && !(cup && ka == V_FCN))) return;
+    Value *ea = enumerate(a), *eb = enumerate(b);
+    if (ka == kb) {
+        int da = fcn_domains(ea), db = da ? fcn_domains(eb) : 0;
+        if (!(da & 1 && db & 2) && !(da & 2 && db & 1)) return;
+    }
+    Expr *from = e->args[cup], *in = e->args[!cup];
+    Value *held = cup ? eb : ea;
+    List l = {0};
+    if (e->kind == K_SUBSETEQ) for (int i = 0; i < held->n; i++) list_add(&l, held->u.set.elems[i]);
+    else written_elements(&l, from, held, c);
+    for (int i = 0; i < l.n; i++) member_as_held(l.v[i], in, cup ? a : b, &c);
+}
+
 static __attribute__((noinline)) Value *ev_cup(Expr *e, Ctx c) {
     Value *a = eval(e->args[0], c), *b = eval(e->args[1], c);
+    int sub = e->kind == K_SUBSETEQ, s = e->args[0]->kind == X_SETENUM, t = e->args[1]->kind == X_SETENUM;
+    if ((e->kind == K_CUP ? s : sub ? t : s || t) && (sub ? enumerable(a) : reducible(a)) && reducible(b) && !unsorted(a) && !unsorted(b)) set_op_error(e, a, b, c);
     if (e->kind == K_SUBSETEQ) {
         if (!is_set(a) || user_set(a)) fail_at(e, "Attempted to evaluate an expression of form S \\subseteq T, but S was not enumerable.");
         return BOOLV(subseteq(a, b));
-    }
-    /* S written as a set TLC has not normalized: it seeks each of T's
-       elements in it by equality (SetEnumValue.member), which fails
-       between a function over an interval and one over other keys */
-    if (e->kind == K_CUP && e->args[0]->kind == X_SETENUM && reducible(a) && reducible(b) && !unsorted(a) && !unsorted(b)) {
-        Value *ea = enumerate(a), *eb = enumerate(b);
-        int da = fcn_domains(ea), db = da ? fcn_domains(eb) : 0;
-        if ((da & 1 && db & 2) || (da & 2 && db & 1))
-            for (int j = 0; j < eb->n; j++)
-                for (int i = 0; i < ea->n && !veq(ea->u.set.elems[i], eb->u.set.elems[j]); i++) ;
     }
     Value *r = e->kind == K_CUP ? set_union(a, b) : e->kind == K_CAP ? set_inter(a, b) : set_minus(a, b);
     if (r != a && r != b && r->kind == V_LAZY && r->lazy >= L_CUP) r->u.l.expr = source(e);
@@ -15881,7 +15934,7 @@ static int bind_arg(Bound *bs, int nb, Value *dom, Value *a, Expr *body, Env **e
         for (int j = 0; j < (b->tuple ? 1 : b->n); j++, k++) {
             Value *part = parts[k], *set = total == 1 ? dom : dom->u.l.names[total + k];
             if (total > 1) *argno = k + 1;
-            if (!set_member(part, set)) return b->tuple && total > 1 ? 3 : 1;
+            if (!(total == 1 && b->set && b->set->kind == X_SETENUM ? member_as_held(part, b->set, set, NULL) : set_member(part, set))) return b->tuple && total > 1 ? 3 : 1;
             if (!b->tuple) { *env = mk_binding(b->defs[j], part, *env); continue; }
             int fit = tlc_tuple_fits(part, b->n);
             if (fit < 0 || (!fit && tuple_names_used(b, body))) return 2;

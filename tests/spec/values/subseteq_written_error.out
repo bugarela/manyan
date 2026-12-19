@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 42 of module subseteq_written_error failed.
+Attempted to check equality of integer 1 with non-integer:
+{}
+exit 10

@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 33 of module cup_written_error failed.
+Attempted to check equality of the set {1} with the value:
+2
+exit 10
