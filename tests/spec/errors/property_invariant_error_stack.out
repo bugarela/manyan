@@ -1,0 +1,25 @@
+Error: Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+While working on the initial state:
+/\ x = 0
+/\ y = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 7, column 9 to line 7, column 22 in property_invariant_error_stack
+1. Line 7, column 9 to line 7, column 13 in property_invariant_error_stack
+2. Line 7, column 18 to line 7, column 22 in property_invariant_error_stack
+3. Line 11, column 11 to line 11, column 11 in property_invariant_error_stack
+4. Line 10, column 6 to line 10, column 24 in property_invariant_error_stack
+5. Line 10, column 6 to line 10, column 20 in property_invariant_error_stack
+6. Line 10, column 6 to line 10, column 13 in property_invariant_error_stack
+
+Reason:
+Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+1 states generated, 1 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

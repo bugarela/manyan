@@ -30068,15 +30068,21 @@ static int search(void) {
         }
         if (checking(action_props, naction_props)) {
             /* With -continue TLC reports the error again as an error of the
-               step, and all of it again as it replays the step. */
+               step, and all of it again as it replays the step. An error it
+               cannot fingerprint is its FingerprintException there, which
+               it names, and of which as an error of the step it prints only
+               the behavior. */
             int failed = 0;
             for (int k = 0; k <= keep_going; k++) {
+                int unfingerprinted = k && nfp;
                 begin_message(2113, M_ERROR);
                 printf("Evaluating action property %s failed.\n", S(error_check->name));
-                print_error_text();
+                if (unfingerprinted) printf("tlc2.tool.FingerprintException\n");
+                else print_error_text();
                 end_message(2113);
                 failed = print_trace(expanding, error_state, cur_action);
-                if (keep_going) print_next_failure(expanding, error_state, cur_action, status);
+                if (unfingerprinted) print_trace(expanding, error_state, cur_action);
+                else if (keep_going) print_next_failure(expanding, error_state, cur_action, status);
             }
             if (nfp) replay_action_check(error_check, decode_state(expanding), error_state);
             print_unfingerprinted(fps, nfp);
@@ -31819,7 +31825,7 @@ static void use_parts(Def *d, Part *parts, int n) {
         else if (level == 2) action_property(e, name);
         else if (e->kind == K_ALWAYS && !e->label) {   /* TLC's split sees no [] under a label: its tableau checks it */
             Expr *body = unfold(e->args[0]);
-            if (level_in_bound(in_instance(call, body), c) <= 1) list = &invariants, nlist = &ninvariants, x = body, where = e->args[0];
+            if (level_in_bound(in_instance(call, body), c) <= 1) list = &invariants, nlist = &ninvariants, x = where = e->args[0];
             else if (body->kind == X_SQACT) list = &action_props, nlist = &naction_props, x = where = body;
         }
         add_check(list, nlist, d, in_instance(call, x), c, name);

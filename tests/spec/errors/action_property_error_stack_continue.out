@@ -1,0 +1,66 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Evaluating action property Prop failed.
+Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 10, col 9 to line 10, col 42 of module action_property_error_stack_continue>
+/\ x = 1
+/\ y = 0
+
+Error: TLC threw an unexpected exception.
+This was probably caused by an error in the spec or model.
+See the User Output or TLC Console for clues to what happened.
+The exception was a java.lang.RuntimeException
+: Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 10, col 9 to line 10, col 42 of module action_property_error_stack_continue>
+/\ x = 1
+/\ y = 0
+
+Error: Evaluating action property Prop failed.
+tlc2.tool.FingerprintException
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 10, col 9 to line 10, col 42 of module action_property_error_stack_continue>
+/\ x = 1
+/\ y = 0
+
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 10, col 9 to line 10, col 42 of module action_property_error_stack_continue>
+/\ x = 1
+/\ y = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 13, column 11 to line 13, column 15 in action_property_error_stack_continue
+1. Line 13, column 12 to line 13, column 12 in action_property_error_stack_continue
+2. Line 12, column 6 to line 12, column 24 in action_property_error_stack_continue
+3. Line 12, column 6 to line 12, column 20 in action_property_error_stack_continue
+4. Line 12, column 6 to line 12, column 13 in action_property_error_stack_continue
+
+Reason:
+Attempted to access index 3 of tuple
+<<1, 2>>
+which is out of bounds.
+2 states generated, 2 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+exit 75
