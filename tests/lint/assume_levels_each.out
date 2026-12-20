@@ -1,0 +1,16 @@
+SEMANTIC ERROR
+line 9, col 8 to line 9, col 19 of module assume_levels_each
+Level error in applying operator D:
+The level of argument 1 exceeds the maximum level allowed by the operator.
+line 5, col 1 to line 5, col 12 of module assume_levels_each
+Level error: assumptions must be level 0 (Constant),
+but this one has level 1.
+line 6, col 1 to line 6, col 18 of module assume_levels_each
+Level error: assumptions must be level 0 (Constant),
+but this one has level 2.
+line 7, col 9 to line 7, col 13 of module assume_levels_each
+Level error in applying operator ':
+The level of argument 1 exceeds the maximum level allowed by the operator.
+line 10, col 1 to line 10, col 21 of module assume_levels_each
+Level error: assumptions must be level 0 (Constant),
+but this one has level 3.

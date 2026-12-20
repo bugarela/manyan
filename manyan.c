@@ -11058,16 +11058,20 @@ static void resolve_module(Module *m) {
     }
     /* SANY checks the recursive operators first; their errors, noted once, come before all others */
     for (int i = 0; i < m->nunits; i++) if (m->units[i].kind == 0) primed_args(m->units[i].def);
-    for (int i = 0; i < m->nunits; i++) {
+    for (int i = 0; i < m->nunits; i++) {   /* as SANY, the definitions first */
         Unit *u = &m->units[i];
-        if (u->kind == 2) {
+        if (u->kind == 4 && u->def->kind != D_THM && u->def->body && u->def->body->kind != X_ASSUMEPROVE) check_levels(u->def->body, 3);
+        else if (u->kind == 1 || (u->kind == 0 && u->def->kind != D_CONST && u->def->kind != D_VAR)) check_def_levels(u->def);
+    }
+    for (int i = 0; i < m->nunits; i++) {   /* then the assumptions and theorems */
+        Unit *u = &m->units[i];
+        if (u->kind == 4 && u->def->kind == D_THM && u->def->body && u->def->body->kind != X_ASSUMEPROVE) check_levels(u->def->body, 3);
+        else if (u->kind == 2) {
             check_levels(u->expr, 3);
             int l = expr_level(u->expr);
-            if (l) semantic_error(u->where, "Level error: assumptions must be level 0 (Constant), \nbut this one has level %d.", l);
+            if (l) semantic_note(u->where, "Level error: assumptions must be level 0 (Constant), \nbut this one has level %d.", l);
             cap_constants(u->expr);
         } else if (u->kind == 6) check_theorem_levels(u);
-        else if (u->kind == 4 && u->def->body && u->def->body->kind != X_ASSUMEPROVE) check_levels(u->def->body, 3);
-        else if (u->kind == 1 || (u->kind == 0 && u->def->kind != D_CONST && u->def->kind != D_VAR)) check_def_levels(u->def);
     }
     if (nsemantic_found) {   /* the errors of its levels SANY goes on past */
         m->failed = !m->outer;
