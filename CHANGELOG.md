@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-21 0.32.0:
 
 - Manyanlib: the repository is a Lake package, `manyanlib`, for Lean
   projects that read, evaluate or check TLA⁺ or prove things of its
