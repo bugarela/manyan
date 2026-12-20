@@ -1,42 +1,52 @@
 ------------------------------ MODULE Tableau ---------------------------------
 (* How Manyan simplifies and expands a temporal formula into a tableau
-   (manyan.c, tf_new, particles and tnode_expand) and accepts a behavior
-   with it (accept_component's eventualities). A formula is in negation normal
-   form over literals (a predicate, its negation, or true/false). Simplify
-   folds as tf_new does: a junction with a constant, a repeated conjunct or
-   disjunct that is not [] or <> of something, [][]A and <><>A. A tableau
-   node holds the literals that hold now and the formulas that must hold from
-   the next state on. Expanding runs alpha rules (literals, /\, []) before
-   beta rules (\/, <>), prunes contradictions early, and skips beta formulas
-   already satisfied in lits or next (Manna & Pnueli §5.5). The initial nodes
-   expand Simplify(c.f), a node's successors its next formulas.
+   (manyan.c, tf_new, particles, expand and tnode_expand) and accepts a
+   behavior with it (tnode_admits, tnode_defers, accept_component's
+   eventualities). A formula is in negation normal form over literals (a
+   predicate, its negation, or true/false). Simplify folds as tf_new does:
+   a junction with a constant, a repeated conjunct or disjunct that is not
+   [] or <> of something, [][]A and <><>A.
+
+   A tableau node is a particle, as TLC's TBPar: every formula it holds,
+   ()F among them for F required of the next state. The particles of a set
+   of terms (particles, as TBPar.particleClosure) add the parts of each
+   alpha, A and B of A /\ B, A and ()[]A of []A, and each alpha of the
+   formulas' closure (tf_triples) whose parts are in; a set with a literal
+   and its negation has none, but FALSE is kept, and its node admits no
+   state. Then a beta, A \/ B or <>A (parts A and ()<>A), with neither part
+   in is split, the particles of each part; with none left, each beta of the
+   closure with a part in is added. The initial nodes are the particles of
+   Simplify(phi), a node's successors those of the F of its ()F. A node
+   admits a state where its literals hold, and defers <>A where it has
+   ()<>A and not A.
 
    On a lasso, a behavior that loops back from its last state, a position
-   and a node whose literals hold there make a node of the product, its
+   and a node admitting its state make a node of the product, its
    successors the next position with each successor node. The tableau
    accepts the lasso when a strongly connected component of the product,
    reachable from an initial node at the first position, has an edge
    inside and, for each eventuality <>A, a node that does not defer it.
    It must accept exactly the lassos the unsimplified formula holds on.
+   A product node of the empty particle has nothing left to do: TLC stops
+   at it, without fairness, as at a finite counterexample (live_build_at,
+   live_cuts), so every lasso through it must satisfy the formula.
 
-   Since 1ad42860 manyan.c's node is a particle, TLC's: every formula it
-   holds, closed as TBPar.particleClosure closes it, FALSE kept and the node
-   admitting no state; a beta skipped when a part of it is in the particle;
-   <>A deferred where the particle has <>A and not A. The expansion below
-   is the older lits/next one, not yet redone as particles. *)
+   particles splits the first open beta in the order of its terms, which
+   tf_binary's shape of the formula sets; the model splits the one CHOOSE
+   picks, and other orders, which may give other particles, are not
+   checked. Without a tableau (tf_tableau false) a node is keyed by its
+   literals and ()F only (tnode_quotient); that is not modelled. *)
 EXTENDS Integers, Sequences
 
 CONSTANTS Formulas,   \* [op, args]: op "p", "~p", "q", "~q", "true", "false", or "and", "or", "always", "eventually"
           Lassos      \* [w, loop]: w a sequence of the sets of predicates true in each state
 
-VARIABLE c   \* [f, l], the formula and lasso checked
-vars == <<c>>
+VARIABLE phi   \* the formula checked
+vars == <<phi>>
 
 Lit(op) == [op |-> op, args |-> <<>>]
 IsLit(f) == f.args = <<>>
 Neg(op) == CASE op = "p" -> "~p" [] op = "~p" -> "p" [] op = "q" -> "~q" [] op = "~q" -> "q"
-
-Node(lits, next) == [lits |-> lits, next |-> next]
 
 RECURSIVE Simplify(_)
 Simplify(f) ==
@@ -59,69 +69,110 @@ Simplify(f) ==
                  [] b.op = "false" \/ (a = b /\ a.op \notin {"always", "eventually"}) -> a
                  [] OTHER -> [op |-> "or", args |-> <<a, b>>]
 
-RECURSIVE Expand(_, _, _)
-Expand(todo, lits, next) ==
-    IF todo = {} THEN {Node(lits, next)}
-    ELSE LET alphas == {f \in todo : f.op \notin {"or", "eventually"}}
-             f == CHOOSE f \in (IF alphas # {} THEN alphas ELSE todo) : TRUE
-             rest == todo \ {f}
-         IN CASE f.op = "true" -> Expand(rest, lits, next)
-              [] f.op = "false" -> {}
-              [] IsLit(f) ->
-                    IF Lit(Neg(f.op)) \in lits THEN {} ELSE Expand(rest, lits \cup {f}, next)
-              [] f.op = "and" -> Expand(rest \cup {f.args[1], f.args[2]}, lits, next)
-              [] f.op = "always" -> Expand(rest \cup {f.args[1]}, lits, next \cup {f})
-              [] f.op = "or" ->
-                    IF f.args[1] \in lits \/ f.args[2] \in lits \/ f.args[1] \in next \/ f.args[2] \in next
-                    THEN Expand(rest, lits, next)
-                    ELSE Expand(rest \cup {f.args[1]}, lits, next) \cup Expand(rest \cup {f.args[2]}, lits, next)
-              [] f.op = "eventually" ->
-                    IF f.args[1] \in lits \/ f \in next
-                    THEN Expand(rest, lits, next)
-                    ELSE Expand(rest \cup {f.args[1]}, lits, next) \cup Expand(rest, lits, next \cup {f})
+Nx(f) == [op |-> "next", args |-> <<f>>]
+Alpha(f) == f.op \in {"and", "always"}
+Beta(f) == f.op \in {"or", "eventually"}
+Part(f) == IF f.op \in {"and", "or"} THEN f.args[2] ELSE Nx(f)
 
-Succs(n) == Expand(n.next, {}, {})
+(* The formulas f is made of, f included (tf_triples). *)
+RECURSIVE Sub(_)
+Sub(f) == {f} \cup UNION {Sub(f.args[i]) : i \in DOMAIN f.args}
 
-w == c.l.w
-L == Len(w)
-After(i) == IF i < L THEN i + 1 ELSE c.l.loop
+RECURSIVE Down(_), Up(_, _)
+Down(T) == LET U == T \cup UNION {{f.args[1], Part(f)} : f \in {f \in T : Alpha(f)}}
+           IN IF U = T THEN T ELSE Down(U)
+Up(T, alphas) == LET U == T \cup {f \in alphas : f.args[1] \in T /\ Part(f) \in T}
+                 IN IF U = T THEN T ELSE Up(U, alphas)
+Consistent(T) == \A f \in T : f.op \in {"p", "q"} => Lit(Neg(f.op)) \notin T
 
-Holds(lit, i) == IF lit.op \in {"p", "q"} THEN lit.op \in w[i] ELSE Neg(lit.op) \notin w[i]
-Admits(n, i) == \A lit \in n.lits : Holds(lit, i)
+RECURSIVE Particles(_, _)
+Particles(terms, closure) ==
+    LET T == Up(Down(terms), {g \in closure : Alpha(g)})
+        open == {g \in T : Beta(g) /\ g.args[1] \notin T /\ Part(g) \notin T}
+        met == {g \in closure : Beta(g) /\ g \notin T /\ (g.args[1] \in T \/ Part(g) \in T)}
+    IN CASE ~Consistent(T) -> {}
+         [] open # {} -> LET b == CHOOSE b \in open : TRUE
+                         IN Particles(T \cup {b.args[1]}, closure) \cup Particles(T \cup {Part(b)}, closure)
+         [] met # {} -> Particles(T \cup met, closure)
+         [] OTHER -> {T}
 
-Step(x) == {<<After(x[1]), m>> : m \in {m \in Succs(x[2]) : Admits(m, After(x[1]))}}
+(* The nodes of the formulas F (expand). *)
+Expand(F) == Particles(F, UNION {Sub(f) : f \in F})
+Lits(n) == {f \in n : IsLit(f)}
+Succs(n) == Expand({f.args[1] : f \in {f \in n : f.op = "next"}})
 
-(* The product nodes reachable from X, X included. *)
-RECURSIVE Closure(_)
-Closure(X) == LET Y == X \cup UNION {Step(x) : x \in X}
-              IN IF Y = X THEN X ELSE Closure(Y)
-Reach(x) == Closure(Step(x))   \* by one edge or more
+(* The tableau: its nodes reachable from N, each with its successors. *)
+RECURSIVE Grow(_)
+Grow(tab) == LET new == (UNION {tab[n] : n \in DOMAIN tab}) \ DOMAIN tab
+             IN IF new = {} THEN tab
+                ELSE Grow([n \in DOMAIN tab \cup new |-> IF n \in DOMAIN tab THEN tab[n] ELSE Succs(n)])
+Tableau(N) == Grow([n \in N |-> Succs(n)])
 
-Product == Closure({<<1, n>> : n \in {n \in Expand({Simplify(c.f)}, {}, {}) : Admits(n, 1)}})
+Defers(n, e) == Nx(e) \in n /\ e.args[1] \notin n
 
-Defers(x, e) == e \in x[2].next
-Eventualities(C) == {e \in UNION {x[2].next : x \in C} : e.op = "eventually"}
+(* The tableau numbered, for the products: each node's literals, its
+   successors, the eventualities it defers, and whether it is initial or
+   the empty particle. *)
+RECURSIVE ToSeq(_)
+ToSeq(S) == IF S = {} THEN <<>> ELSE LET x == CHOOSE x \in S : TRUE IN <<x>> \o ToSeq(S \ {x})
+Numbered(init, evs) ==
+    LET tab == Tableau(init)
+        ns == ToSeq(DOMAIN tab)
+        Ix(n) == CHOOSE i \in DOMAIN ns : ns[i] = n
+    IN [i \in DOMAIN ns |-> [lits |-> {f.op : f \in Lits(ns[i])}, succ |-> {Ix(m) : m \in tab[ns[i]]},
+                             defers |-> {e \in evs : Defers(ns[i], e)}, init |-> ns[i] \in init,
+                             empty |-> ns[i] = {}]]
 
-(* A component with an edge inside, each of its eventualities met. *)
-Accepting(x) == LET C == {y \in Product : y = x \/ (y \in Reach(x) /\ x \in Reach(y))}
-                IN /\ x \in Reach(x)
-                   /\ \A e \in Eventualities(C) : \E y \in C : ~Defers(y, e)
-Accepts == \E x \in Product : Accepting(x)
+-------------------------------------------------------------------------------
+(* The lasso l: its states l.w, the last followed by the one at l.loop. *)
+After(l, i) == IF i < Len(l.w) THEN i + 1 ELSE l.loop
 
-(* The formula on the lasso from position i. *)
-Future(i) == (i..L) \cup (c.l.loop..L)
-RECURSIVE Sat(_, _)
-Sat(f, i) == CASE f.op = "true" -> TRUE
-               [] f.op = "false" -> FALSE
-               [] IsLit(f) -> Holds(f, i)
-               [] f.op = "and" -> Sat(f.args[1], i) /\ Sat(f.args[2], i)
-               [] f.op = "or" -> Sat(f.args[1], i) \/ Sat(f.args[2], i)
-               [] f.op = "always" -> \A j \in Future(i) : Sat(f.args[1], j)
-               [] f.op = "eventually" -> \E j \in Future(i) : Sat(f.args[1], j)
+Holds(l, op, i) == CASE op \in {"p", "q"} -> op \in l.w[i]
+                     [] op \in {"~p", "~q"} -> Neg(op) \notin l.w[i]
+                     [] OTHER -> op = "true"
+Admits(l, lits, i) == \A op \in lits : Holds(l, op, i)
 
-Init == c \in [f : Formulas, l : Lassos]
+(* The product of the numbered tableau T with l: its nodes a position and
+   a tableau node admitting its state. *)
+Step(T, l, x) == {<<After(l, x[1]), m>> : m \in {m \in T[x[2]].succ : Admits(l, T[m].lits, After(l, x[1]))}}
+RECURSIVE Closure(_, _, _)   \* the product nodes reachable from X, X included
+Closure(T, l, X) == LET Y == X \cup UNION {Step(T, l, x) : x \in X}
+                    IN IF Y = X THEN X ELSE Closure(T, l, Y)
+Product(T, l) == Closure(T, l, {<<1, n>> : n \in {n \in DOMAIN T : T[n].init /\ Admits(l, T[n].lits, 1)}})
+
+(* Whether the product has a component with an edge inside, each
+   eventuality met. *)
+Accepts(T, evs, P, l) ==
+    LET Reach == [x \in P |-> Closure(T, l, Step(T, l, x))]   \* by one edge or more
+        Accepting(x) == LET C == {y \in Reach[x] : x \in Reach[y]}
+                        IN /\ x \in Reach[x]
+                           /\ \A e \in evs : \E y \in C : e \notin T[y[2]].defers
+    IN \E x \in P : Accepting(x)
+
+(* The formula g on the lasso l from position i. *)
+RECURSIVE Sat(_, _, _)
+Sat(l, g, i) ==
+    LET Future == (i..Len(l.w)) \cup (l.loop..Len(l.w))
+    IN CASE g.op = "true" -> TRUE
+         [] g.op = "false" -> FALSE
+         [] IsLit(g) -> Holds(l, g.op, i)
+         [] g.op = "and" -> Sat(l, g.args[1], i) /\ Sat(l, g.args[2], i)
+         [] g.op = "or" -> Sat(l, g.args[1], i) \/ Sat(l, g.args[2], i)
+         [] g.op = "always" -> \A j \in Future : Sat(l, g.args[1], j)
+         [] g.op = "eventually" -> \E j \in Future : Sat(l, g.args[1], j)
+
+Init == phi \in Formulas
 Next == UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 
-Same == Accepts = Sat(c.f, 1)
+(* The tableau of phi accepts exactly the lassos phi holds on; and a
+   product that reaches the empty particle, which TLC takes as a finite
+   counterexample (live_build_at), is on a lasso phi holds on. *)
+Same == LET evs == {e \in Sub(Simplify(phi)) : e.op = "eventually"}
+            T == Numbered(Expand({Simplify(phi)}), evs)
+        IN \A l \in Lassos :
+               LET P == Product(T, l)
+                   sat == Sat(l, phi, 1)
+               IN /\ Accepts(T, evs, P, l) = sat
+                  /\ (\E x \in P : T[x[2]].empty) => sat
 ================================================================================
