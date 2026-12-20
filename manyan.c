@@ -32824,7 +32824,7 @@ static void tf_constants(Expr *e, Ctx c) {
         break;
     default: break;
     }
-    if (!level_in_bound(e, c) && eval(e, c)->kind != V_BOOL) not_boolean_formula(e);
+    if (!level_in(e, c) && !level_in_bound(e, c) && eval(e, c)->kind != V_BOOL) not_boolean_formula(e);
 }
 
 static TF *to_tf(Expr *e, Ctx c, int neg) {

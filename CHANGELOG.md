@@ -1,5 +1,11 @@
 Unreleased:
 
+- A temporal property that applies a `RECURSIVE` operator, `ApaFoldSet`
+  or `ApaFoldSeqLeft` to a state-level operator argument is checked
+  again, as TLC checks it (#132): without `-strict` Manyan evaluated it
+  as a constant before the search and failed on the variable. A part of
+  a property is evaluated as a constant only when SANY's level and TLC's
+  bound on it are both constant, as TLC's `Liveness.astToLive` does.
 - `-strict`: a string differs from a record, or any function whose
   domain is not `1..Len`, as manyan-sem decides: `"a" = [a |-> 1, b |-> 2]`
   is `FALSE`; only functions on numbers were before.
