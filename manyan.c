@@ -2088,6 +2088,21 @@ static int same_product(Value *a, Value *b) {
     return 1;
 }
 
+/* As TLC's equals of a set of functions, records or tuples p, which an
+   error in it names: with another of its form, or enumerating both. */
+static __attribute__((noinline)) int in_product(Value *p, Value *b, Value *a) {
+    fp_enter(p->u.l.expr);
+    int same = a ? 0 : same_product(p, b);
+    if (a) {
+        a = enumerate(a);
+        b = enumerate(b);
+        same = a->n == b->n;
+        for (int i = 0; i < a->n && same; i++) same = veq(a->u.set.elems[i], b->u.set.elems[i]);
+    }
+    fp_leave(p->u.l.expr);
+    return same;
+}
+
 static int veq(Value *a, Value *b) {
     if (a == b) return 1;
     if (a->kind == V_LAMBDA || b->kind == V_LAMBDA) realize_both(&a, &b);
@@ -2111,12 +2126,7 @@ static int veq(Value *a, Value *b) {
         if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy <= L_STRING) return 1;
         if (number_set(a) && number_set(b)) return 0;
         Value *pa = product_of(a), *pb = product_of(b);
-        if (pa && pb && pa->lazy == pb->lazy) {   /* in TLC's equals of the first, named in an error */
-            fp_enter(pa->u.l.expr);
-            same = same_product(pa, pb);
-            fp_leave(pa->u.l.expr);
-            return same;
-        }
+        if (pa && pb && pa->lazy == pb->lazy) return in_product(pa, pb, NULL);
         if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == L_SUBSET && b->lazy == L_SUBSET) return veq(a->u.l.a, b->u.l.a);
         if (set_is_infinite(a) || set_is_infinite(b)) {
             if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy == L_SEQ)
@@ -2124,13 +2134,14 @@ static int veq(Value *a, Value *b) {
             if (strict_finite_first(a, b)) return 0;
             incomparable(a, b, 1);
         }
-        if (pa) src = pa->u.l.expr;
-        fp_enter(src);   /* as TLC's a.equals(b), which enumerates both */
+        if (pa) return in_product(pa, b, a);
         a = enumerate(union_cache(a));
         b = enumerate(b);
-        for (int i = 0; i < a->n && a->n == b->n && same; i++) same = veq(a->u.set.elems[i], b->u.set.elems[i]);
+        if (a->n != b->n) return 0;
+        fp_enter(src);
+        for (int i = 0; i < a->n && same; i++) same = veq(a->u.set.elems[i], b->u.set.elems[i]);
         fp_leave(src);
-        return same && a->n == b->n;
+        return same;
     }
     if (a->kind != b->kind || a->kind >= V_OPER) {
         int c = a->kind == V_BIG || b->kind == V_BIG ? big_vcmp(a, b) : NOT_ATOMS;
