@@ -1181,9 +1181,10 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
           throw s!"LOCAL {k}: only a definition or an instance is local"
       if ← isId "INSTANCE" then   -- seen in this module only
         m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true, after := m.defs.length }] }
-      -- as SANY: an operator a RECURSIVE that is not LOCAL declares is not LOCAL
-      else if let .id x ← peek then
-        if !recursive.contains x then m := { m with locals := m.locals ++ [x] }
+      -- a RECURSIVE declaration lets an operator be used before its
+      -- definition, nothing more: one defined LOCAL is local. SANY exports
+      -- it, which Manyan follows but under -strict
+      else if let .id x ← peek then m := { m with locals := m.locals ++ [x] }
     | .id "RECURSIVE" => let _ ← next; recursive := recursive ++ (← names)
     | .id "INSTANCE" => m := { m with instances := m.instances ++ [{ ← instanceP "" with after := m.defs.length }] }
     | _ =>
