@@ -239,7 +239,9 @@ strategies. A model check covers one finite configuration; a proof covers
 every one: any number of processes, any quorums, logs and counters over
 `Nat`.
 
-The goal for `manyanlib` is to become the best TLA⁺ library in Lean, held
+`manyanlib` aims to provide a machine-checked mathematical foundation for
+TLA⁺, from set theory to temporal logic and executable model checking.
+Its goal is to become the best TLA⁺ library in Lean, held
 to the same bar as `mathlib`, `cslib`, `physlib`, `SciLean`, and
 `numlean`: idiomatic and composable Lean APIs, thorough lemma coverage
 over TLA⁺'s logic and standard modules, strict axiom hygiene (no axioms
