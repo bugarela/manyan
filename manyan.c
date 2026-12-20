@@ -11892,6 +11892,16 @@ static int made_here(Value *f) {
     return !cur_state || !memcmp(m->cur, cur_state, sizeof *cur_state * (size_t)nvars);
 }
 
+/* The states lazy f was made in, or NULL if they are the ones being read.
+   Read in a copy, it keeps nothing it finds (shifted); read in place, it
+   keeps what it finds, as the same lazy read again would find it. */
+static MadeIn *made_elsewhere(Value *f) {
+    MadeIn *m = f->u.l.made_in;
+    size_t n = sizeof(Value *) * (size_t)nvars;
+    if (!m || (made_here(f) && !m->next == !next_state && (!next_state || !memcmp(m->next, next_state, n)))) return NULL;
+    return m;
+}
+
 /* A function kept as its definition: [x \in S |-> e] (expr) or a
    function definition (def), over an infinite domain or made lazy (§6.6). */
 static Value *mk_lambda(Value *dom, Expr *e, Def *d, Ctx c) {
@@ -11941,13 +11951,14 @@ static Value *lambda_apply(Value *f, Value *a) {
         }
     }
     Value *v;
-    if (!f->u.l.made_in) v = lambda_body(f, a);
+    MadeIn *made = made_elsewhere(f);
+    if (!made) v = lambda_body(f, a);
     else {
         Value **cur = cur_state, **next = next_state;
         int64_t level = cur_level;
-        cur_state = f->u.l.made_in->cur;
-        next_state = f->u.l.made_in->next;
-        cur_level = f->u.l.made_in->level;
+        cur_state = made->cur;
+        next_state = made->next;
+        cur_level = made->level;
         shifted++;
         v = lambda_body(f, a);
         shifted--;
@@ -12617,7 +12628,8 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
     Ctx c = {env, s->u.l.inst};
     Value **cur = cur_state, **next = next_state;
     int64_t level = cur_level;
-    if (s->u.l.made_in) cur_state = s->u.l.made_in->cur, next_state = s->u.l.made_in->next, cur_level = s->u.l.made_in->level, shifted++;
+    MadeIn *made = made_elsewhere(s);
+    if (made) cur_state = made->cur, next_state = made->next, cur_level = made->level, shifted++;
     Region *r = region_open();
     Value *holds = eval(e->args[0], c);
     if (holds->kind != V_BOOL && reducible(s->u.l.a))   /* a filter TLC computes at once */
@@ -12626,7 +12638,7 @@ static Value *filter_member_test(Value *s, Value *v, int member) {
         fail(member ? "The evaluation of predicate %s yielded non-Boolean value." : "Evaluating predicate %s yielded non-Boolean value.",
              node_str(e->args[0]));
     region_close(r);
-    if (s->u.l.made_in) shifted--;
+    if (made) shifted--;
     cur_level = level;
     cur_state = cur;
     next_state = next;
