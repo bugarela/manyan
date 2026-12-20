@@ -25,10 +25,9 @@
       line (LineCommentsEnd). A one-item list on the left of =>, or of its
       own junction, the code prints bare, and SANY reads its item as taking
       the operator in: (/\ x) => y as /\ (x => y). Those are left out
-      (MCFmt's Absorbs); the meaning is kept, as /\ x is x. Left out too is a
-      label of a labelled expression, l :: m :: x, which the code prints as
-      l :: x, losing m (MCFmt's Relabels). tla_check prints each
-      expression's Text and checks that manyan -fmt prints it the same.
+      (MCFmt's Absorbs); the meaning is kept, as /\ x is x. tla_check
+      prints each expression's Text and checks that manyan -fmt prints it
+      the same.
 
    2. Comment-stream preservation: given a sequence of non-overlapping AST
       spans and any sorted stream of comments before, between, trailing, or
@@ -65,7 +64,8 @@ Junctions == {"/\\", "\\/"}
 
 Var(n) == [kind |-> "var", name |-> n, tc |-> FALSE]
 
-Core(e) == IF e.kind = "label" THEN e.args[1] ELSE e   \* a label is a flag on its expression
+RECURSIVE Core(_)
+Core(e) == IF e.kind = "label" THEN Core(e.args[1]) ELSE e   \* labels are flags on their expression
 IsList(e) == Core(e).kind = "list" /\ Len(Core(e).args) >= 2    \* is_bullet_list
 IsJunction(e) == Core(e).kind \in {"op", "list"} /\ Core(e).op \in Junctions
 IsOpenEnded(e) == e.kind \in {"label", "if", "case", "let", "exists", "choose"}

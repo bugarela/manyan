@@ -32,13 +32,7 @@ Absorbs(e) == /\ e.kind # "var"
                     /\ e.args[1].kind = "list" /\ Len(e.args[1].args) = 1
                     /\ ~NeedsParens(e.args[1], OpInfo(e.op), FALSE, TRUE, FALSE)
                  \/ \E i \in DOMAIN e.args : Absorbs(e.args[i])
-(* A label of a labelled expression, l :: m :: x, of which the code keeps
-   one label only. *)
-RECURSIVE Relabels(_)
-Relabels(e) == /\ e.kind # "var"
-               /\ \/ e.kind = "label" /\ e.args[1].kind = "label"
-                  \/ \E i \in DOMAIN e.args : Relabels(e.args[i])
-AllExprs == {e \in Grow(Grow(Atoms)) : ~Absorbs(e) /\ ~Relabels(e)}
+AllExprs == {e \in Grow(Grow(Atoms)) : ~Absorbs(e)}
 
 (* Two spans on lines 2 and 4 (positions 10 and 20), with 0..3 comments at
    distinct sorted positions before, between, trailing, or after the spans. *)

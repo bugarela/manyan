@@ -3260,8 +3260,10 @@ typedef struct {
 typedef struct { int name; int sel; Expr **args; int n; int line, col; } Seg;   /* line, col: where it is written */
 enum { SEL_LL = -1, SEL_GG = -2, SEL_COLON = -3, SEL_AT = -4, SEL_NULL = -5 };
 
-/* lab(x, y) :: e names e, with the bound identifiers x and y, for selectors. */
-typedef struct { int name; int n; int *names; Expr **at; Def **defs; int line, col; } Label;   /* line, col: where it starts; at: each name's */
+/* lab(x, y) :: e names e, with the bound identifiers x and y, for
+   selectors; in, the label written inside it on the same expression, as m
+   in l :: m :: e. */
+typedef struct Label { int name; int n; int *names; Expr **at; Def **defs; int line, col; struct Label *in; } Label;   /* line, col: where it starts; at: each name's */
 
 /* An EXCEPT path: fields[i] >= 0 for .f; line and col of its !; at what @
    stands for in its value, the function before it applied along it. */
@@ -4774,6 +4776,7 @@ static Expr *parse_unary(int bound, const OpInfo **prefix) {
         Expr *e = parse_binary(bound);
         if (bound && op_info(peek(), INFIX))   /* as SANY: a * l :: b + c */
             parse_error(P->file, peek()->line, peek()->col, "Precedence conflict between a label's expression and %s", S(peek()->id));
+        l->in = e->label;
         e->label = l;
         e->pos = t->pos;
         return e;
@@ -9560,11 +9563,20 @@ static void primed_args(Def *d) {
             }
 }
 
-/* The expression labeled `name` in x, but not in another label in it or
-   in a LET definition, which have labels of their own (§5.7). */
+/* x's labels past the first own, as m of l :: m :: e past one. */
+static Label *label_past(Expr *x, int own) {
+    Label *l = x->label;
+    while (l && own--) l = l->in;
+    return l;
+}
+
+/* The expression labeled `name` in x past its first own labels, but not
+   in another label in it or in a LET definition, which have labels of
+   their own (§5.7). */
 static Expr *find_label(Expr *x, int name, int own) {
     if (!x) return NULL;
-    if (x->label && !own) return x->label->name == name ? x : NULL;
+    Label *at = label_past(x, own);
+    if (at) return at->name == name ? x : NULL;
     if (x->kind == X_LET) return find_label(x->args[0], name, 0);
     Expr *l = NULL;
     for (int i = 0; i < x->n && !l; i++) l = find_label(x->args[i], name, 0);
@@ -9666,7 +9678,7 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
     }
     Expr *cur = root;
     if (cur->kind == X_STEP && (cur->op == S_PICK || cur->op == S_TAKE)) cur = cur->args[0];
-    int names = 1, own = 0;   /* a name next is a label, else a LET definition */
+    int names = 1, own = 0;   /* a name next is a label, else a LET definition; own: cur's labels taken */
     for (int k = i + 1; k < e->nseg; k++) {
         Seg *s = &e->segs[k];
         resolve_args(s->args, s->n, sc);   /* as SANY, once the path reaches them */
@@ -9674,13 +9686,14 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
             Expr *in = cur;
             cur = find_label(cur, s->name, own);
             if (!cur) { semantic_note(seg_at(e, s), "Cannot find label `%s'.", S(s->name)); return NULL; }
+            Label *lab = label_past(cur, cur == in ? own : 0);
+            own = cur == in ? own + 1 : 1;
             if (!declared_in_scope(in, cur, sc))
                 { semantic_note(seg_at(e, s), "Accessing subexpression labeled `%s' of ASSUME/PROVE clause within the scope of a declaration\n from outside that declaration's scope.", S(s->name)); return NULL; }
-            if (cur->label->n && !cur->label->defs) { semantic_note(e, "Cannot take subexpression of `%s'.", S(d->name)); return NULL; }
-            if ((s->n || !op) && s->n != cur->label->n)
+            if (lab->n && !lab->defs) { semantic_note(e, "Cannot take subexpression of `%s'.", S(d->name)); return NULL; }
+            if ((s->n || !op) && s->n != lab->n)
                 { semantic_note(seg_at(e, s), "Label `%s' used with wrong number of arguments.", S(s->name)); return NULL; }
-            take(&sel, e, cur->label->defs, cur->label->n, s);
-            own = 1;
+            take(&sel, e, lab->defs, lab->n, s);
         } else if (s->sel == 0) {
             Def *x = NULL;
             if (cur->kind != X_LET) { semantic_note(seg_at(e, s - 1), "A name selector here must be from a LET clause."); return NULL; }
@@ -10178,12 +10191,13 @@ static Expr *label_span(Expr *e) {
 
 static void check_dup_labels(Expr *e, int *seen, int *nseen, int own) {
     if (!e) return;
-    if (e->label && !own) {
+    Label *l = label_past(e, own);
+    if (l) {
         for (int i = 0; i < *nseen; i++)
-            if (seen[i] == e->label->name) semantic_error(label_span(e), "Duplicate label `%s'.", S(e->label->name));
-        if (*nseen < 64) seen[(*nseen)++] = e->label->name;
+            if (seen[i] == l->name) semantic_error(label_span(e), "Duplicate label `%s'.", S(l->name));
+        if (*nseen < 64) seen[(*nseen)++] = l->name;
         int inner[64], ninner = 0;
-        check_dup_labels(e, inner, &ninner, 1);
+        check_dup_labels(e, inner, &ninner, own + 1);
         return;
     }
     if (e->kind == X_LET) {
@@ -10204,28 +10218,17 @@ static void check_dup_labels(Expr *e, int *seen, int *nseen, int own) {
 
 static void resolve_expr_body(Expr *e, Scope *sc);
 
-static void resolve_expr(Expr *e, Scope *sc) {
-    Scope *saved_lb = label_bounds;
-    int labeled = 0;
-    Expr *at = NULL;   /* the label's span, taken before its expression may be left unresolved */
-    if (e->label && !e->label->defs) {
-        at = label_span(e);
-        /* as SANY, an illegal label's expression is left unresolved */
-        const char *bad = !in_def_body ? "Label not in definition or proof step."
-                        : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE."
-                        : except_fcn && !strict ? "Labels inside EXCEPT clauses are not yet implemented." : NULL;   /* as SANY */
-        if (bad) {
-            semantic_note(at, "%s", bad);
-            unresolved(e);
-            return;
-        }
-        label_bounds = NULL;
-        labeled = 1;
+/* The parameters of label l, at its span, as SANY once its expression is
+   resolved, going on past each error; bounds are the identifiers bound
+   between it and the label outside it, which it must have. The labels
+   inside it on the same expression first, with none bound between. */
+static void resolve_label(Label *l, Scope *sc, Scope *bounds, Expr *at) {
+    if (l->in) {
+        Expr *in = NEW(Expr);
+        *in = *at;
+        in->l1 = l->in->line, in->c1 = l->in->col;
+        resolve_label(l->in, sc, NULL, in);
     }
-    resolve_expr_body(e, sc);
-    if (!labeled) return;
-    label_bounds = saved_lb;
-    Label *l = e->label;   /* its parameters, as SANY, once its expression is resolved; it goes on past each error */
     Def **defs = NEWN(Def *, l->n);
     for (int i = 0; i < l->n; i++)
         if (!(defs[i] = scope_lookup(sc, l->names[i]))) {
@@ -10240,7 +10243,7 @@ static void resolve_expr(Expr *e, Scope *sc) {
     }
     Scope *bound[64];   /* as SANY, in the order they are bound */
     int nbound = 0;
-    for (Scope *s = label_bounds; s && nbound < 64; s = s->next) bound[nbound++] = s;
+    for (Scope *s = bounds; s && nbound < 64; s = s->next) bound[nbound++] = s;
     while (nbound--) {
         int found = 0;
         for (int i = 0; i < l->n && !found; i++) found = defs[i] == bound[nbound]->def;   /* as SANY, the same node */
@@ -10248,12 +10251,34 @@ static void resolve_expr(Expr *e, Scope *sc) {
     }
     Buf extra = {0};   /* as SANY, all of them */
     for (int i = 0; i < l->n; i++) {
-        Scope *s = label_bounds;
+        Scope *s = bounds;
         while (s && s->def != defs[i]) s = s->next;
         if (!s) buf_printf(&extra, " %s ", S(l->names[i]));
     }
     if (extra.s) semantic_note(at, "Label %s declares extra parameter(s) %s ", S(l->name), extra.s);
     l->defs = defs;
+}
+
+static void resolve_expr(Expr *e, Scope *sc) {
+    if (!e->label || e->label->defs) {
+        resolve_expr_body(e, sc);
+        return;
+    }
+    Expr *at = label_span(e);   /* the label's span, taken before its expression may be left unresolved */
+    /* as SANY, an illegal label's expression is left unresolved */
+    const char *bad = !in_def_body ? "Label not in definition or proof step."
+                    : in_def_body == 2 ? "Label not allowed within scope of declaration in nested ASSUME/PROVE."
+                    : except_fcn && !strict ? "Labels inside EXCEPT clauses are not yet implemented." : NULL;   /* as SANY */
+    if (bad) {
+        semantic_note(at, "%s", bad);
+        unresolved(e);
+        return;
+    }
+    Scope *saved_lb = label_bounds;
+    label_bounds = NULL;
+    resolve_expr_body(e, sc);
+    label_bounds = saved_lb;
+    resolve_label(e->label, sc, saved_lb, at);
 }
 
 /* The function clause i of EXCEPT e updates: its base with the clauses before. */
@@ -44648,13 +44673,13 @@ static void fmt_expr_body(Fmt *f, Expr *e, int indent, int flat, int open_ok) {
 
 static void fmt_expr(Fmt *f, Expr *e, int indent, int flat, int open_ok) {
     if (f->measure && f->col > FMT_WIDTH) return;
-    if (e->label) {
-        fmt_puts(f, S(e->label->name));
-        if (e->label->n) {
+    for (Label *l = e->label; l; l = l->in) {
+        fmt_puts(f, S(l->name));
+        if (l->n) {
             fmt_puts(f, "(");
-            for (int i = 0; i < e->label->n; i++) {
+            for (int i = 0; i < l->n; i++) {
                 if (i) fmt_puts(f, ", ");
-                fmt_puts(f, S(e->label->names[i]));
+                fmt_puts(f, S(l->names[i]));
             }
             fmt_puts(f, ")");
         }
