@@ -215,19 +215,21 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
+            err = []
             def check(options):   # each its own trace spec and time
                 with joined(engine + options + ["R"]) as command:
-                    out = subprocess.run(command, cwd=tmp, capture_output=True, text=True).stdout
-                    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "TIME", re.sub(r"_TTrace_\d+", "_TTrace_N", out))
+                    p = subprocess.run(command, cwd=tmp, capture_output=True, text=True)
+                    err[:] = [f"exit {p.returncode}", *p.stderr.splitlines()[-3:]]
+                    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", "TIME", re.sub(r"_TTrace_\d+", "_TTrace_N", p.stdout))
             extra = [] if config == "invariant" else ["-deadlock"]
             want = [l for l in check(extra + recovering).splitlines() if not l.startswith("Finished computing initial")]
             command = engine + extra + checkpointing + ["R"]
             run = killed(command, tmp, last) if isinstance(last, int) else gzip_stopped(command, tmp) if last else unwritten(command, tmp)
             got = check(extra + recovering + ["-recover", run]).splitlines() if run else []
-            same = got[1:3] and got[1].startswith("Starting recovery") and got[2].startswith("Recovery completed") and got[:1] + got[3:] == want
+            same = len(got) >= 3 and got[1].startswith("Starting recovery") and got[2].startswith("Recovery completed") and got[:1] + got[3:] == want
             passed += bool(same)
             if not same:
-                print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]}" if run else f"no checkpoint {last}"))
+                print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]} {err}" if run else f"no checkpoint {last}"))
     total = len(cases)
     for name, test in (("damaged", damaged), ("simulated", simulated), ("disk full", disk_full)):
         with tempfile.TemporaryDirectory() as tmp:
