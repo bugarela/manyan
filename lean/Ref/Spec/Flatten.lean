@@ -11,6 +11,51 @@ the module does as written (`Ref/Spec/Instance.lean`).
 
 namespace Ref
 
+theorem flatMap_range_getElem? {α} : ∀ (xs : List α), (List.range xs.length).flatMap (fun j => xs[j]?.toList) = xs
+  | [] => rfl
+  | x :: xs => by
+    rw [List.length_cons, List.range_succ_eq_map, List.flatMap_cons, List.flatMap_map]
+    simp only [List.getElem?_cons_zero, Option.toList_some, List.singleton_append,
+      List.getElem?_cons_succ]
+    rw [flatMap_range_getElem? xs]
+
+theorem interleave_none {α} {adds : List (Nat × List α)} (h : ∀ a ∈ adds, a.2 = []) (xs : List α) :
+    interleave adds xs = xs := by
+  have e : ∀ j, (adds.filter (·.1 == j)).flatMap (·.2) = [] := fun j =>
+    List.flatMap_eq_nil_iff.2 fun a ha => h a ((List.mem_filter.1 ha).1)
+  simp only [interleave, e, List.nil_append]
+  rw [List.range_succ, List.flatMap_append, flatMap_range_getElem?]
+  simp
+
+theorem mem_interleave {α} {adds : List (Nat × List α)} {xs : List α} (h : ∀ a ∈ adds, a.1 ≤ xs.length) (y : α) :
+    y ∈ interleave adds xs ↔ y ∈ xs ∨ ∃ a ∈ adds, y ∈ a.2 := by
+  simp only [interleave, List.mem_flatMap, List.mem_range, List.mem_append, List.mem_filter, beq_iff_eq]
+  constructor
+  · rintro ⟨j, -, h' | h'⟩
+    · obtain ⟨a, ⟨ha, -⟩, hy⟩ := h'
+      exact .inr ⟨a, ha, hy⟩
+    · exact .inl (List.mem_of_getElem? (Option.mem_toList.1 h'))
+  · rintro (hy | ⟨a, ha, hy⟩)
+    · obtain ⟨j, e⟩ := List.getElem?_of_mem hy
+      exact ⟨j, by have := (List.getElem?_eq_some_iff.1 e).1; omega, .inr (Option.mem_toList.2 e)⟩
+    · exact ⟨a.1, by have := h a ha; omega, .inl ⟨a, ⟨ha, rfl⟩, hy⟩⟩
+
+theorem mapM_ok_eq {α β ε} {f : α → Except ε β} {g : α → β} :
+    ∀ {xs : List α} {ys : List β}, (∀ x ∈ xs, ∀ r, f x = .ok r → r = g x) → xs.mapM f = .ok ys → ys = xs.map g
+  | [], ys, _, h => by simp [List.mapM_nil, pure, Except.pure] at h; cases h; rfl
+  | x :: xs, ys, hf, h => by
+    rw [List.mapM_cons] at h
+    cases hx : f x with
+    | error e => rw [hx] at h; cases h
+    | ok r =>
+      rw [hx] at h
+      cases hxs : xs.mapM f with
+      | error e => simp [hxs, bind, Except.bind] at h
+      | ok rs =>
+        simp only [hxs, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
+        subst h
+        rw [hf x (.head _) r hx, mapM_ok_eq (fun y hy => hf y (.tail _ hy)) hxs, List.map_cons]
+
 /-- A renaming that renames none of the free names `e` uses leaves it as it is. -/
 theorem Expr.rename_self (f : String → Option (Option (List Expr) → Expr)) :
     ∀ (e : Expr) (bound : List String), (∀ x ∈ e.uses, x ∉ bound → f x = none) → e.rename f bound = e
@@ -177,7 +222,11 @@ theorem flatten_plain {mods : List Module} : ∀ {n m fm}, Plain mods n m → fl
       · cases hr; rfl
       · split at hr <;> cases hr) ho
     obtain ⟨_, -, h⟩ := ok_bind h
+    obtain ⟨adds, hadds, h⟩ := ok_bind h
     cases h
+    have hnone := mapM_ok_eq (g := fun _ => (0, [])) (fun i hi' r hr => by
+      simp only [hi i hi'] at hr
+      cases hr; rfl) hadds
     obtain ⟨hd, hl'⟩ := forIn_defs (D := fun x => match mods.find? (·.name == x) with
       | some e => flatPlain mods n e
       | none => []) (fun x hx s r hr => by
@@ -197,7 +246,8 @@ theorem flatten_plain {mods : List Module} : ∀ {n m fm}, Plain mods n m → fl
           · simp) hf
     refine ⟨?_, by simpa [hl] using hl'⟩
     simp only at hd ⊢
-    rw [hd, flatPlain, List.nil_append]
+    rw [interleave_none (fun a ha => by rw [hnone] at ha; obtain ⟨_, _, rfl⟩ := List.mem_map.1 ha; rfl),
+      hd, flatPlain, List.nil_append]
     congr 1
     rw [List.map_map]
     conv => rhs; rw [← List.map_id m.defs]

@@ -675,6 +675,11 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
   let defs := n.defs.map fun (d, ps, e) => (p ++ d, fresh ++ ps, e.rename f ps)
   substs ++ defs.map fun (d, ps, e) => (d, ps, e.instEnabled xs defs)
 
+/-- `xs` with each list of `adds` placed before the element at its index
+(after the last at `xs.length`). -/
+def interleave {α} (adds : List (Nat × List α)) (xs : List α) : List α :=
+  (List.range (xs.length + 1)).flatMap fun j => (adds.filter (·.1 == j)).flatMap (·.2) ++ xs[j]?.toList
+
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`
 defines `I!D(p, q)` for each definition `D(q)` of `N`, its variables and
@@ -704,6 +709,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
       let e := hideLocals (← flattenParts mods e over fuel)
       out := { out with consts := e.consts ++ out.consts, vars := e.vars ++ out.vars, arities := e.arities ++ out.arities,
                         defs := out.defs ++ e.defs, assumes := e.assumes ++ out.assumes }
+  let ext := out.defs
   for i in m.instances do
     -- a standard module's operators are the evaluator's own
     if (find i.module).isNone && standardModules.contains i.module then continue
@@ -763,7 +769,13 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
         | none => false
       if used && !same then
         unknown s!"INSTANCE {i.module} in {m.name}, which has {d} already: {i.module}'s definitions use its own {d}"
-  pure { out with defs := out.defs ++ mine, arities := given ++ out.arities }
+  -- each instance's definitions where it is written, so that each name is
+  -- defined before what uses it
+  let adds ← m.instances.mapM fun i => do
+    let some n := find i.module | pure (0, [])
+    let n := hideLocals (← flattenParts mods n over fuel)
+    pure (min i.after m.defs.length, (instanceDefs i n).filter (!((m.defs.take i.after).map (·.1)).contains ·.1))
+  pure { out with defs := ext ++ interleave adds mine, arities := given ++ out.arities }
 
 /-- `m` with each parameter named as one of its definitions, as
 `Ign(P(_)) == FALSE` before `P == ...`, named apart: `P#` (more `#`

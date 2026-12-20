@@ -58,6 +58,8 @@ OpSteps
 invariant Inv proved as written
 OpParams
 invariant Inv proved as written
+OpNest
+invariant Inv proved as written
 Monolith
 property Done proved as written
 Nested

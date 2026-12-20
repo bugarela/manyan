@@ -1199,8 +1199,11 @@ What the proofs rest on but do not cover, each checked another way:
   what its flattening defines (`nestOk?_sound`, `FlatAt`,
   `Ref/Spec/InstanceFlat.lean`), and the names its flattening adds,
   its own instances' substitutions, are named apart from what the
-  outer module mentions (`hiddenOf`, `instNames`). Flattening other
-  instances (of a module with `LOCAL` definitions,
+  outer module mentions (`hiddenOf`, `instNames`); flattening places
+  each instance's definitions where it is written (`interleave`), so a
+  substitution may name a definition before it (`tests/ref/OpNest`).
+  Flattening other instances (an instance with parameters of a module
+  that itself instantiates, of a module with `LOCAL` definitions,
   `ENABLED` where a variable is substituted), a module that extends one
   with an instance of a module of its own, and `LOCAL` definitions
   is not yet proved to keep it:

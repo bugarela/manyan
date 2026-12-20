@@ -133,6 +133,7 @@ theorem flatten_decl {mods : List Module} : ∀ {n N fN}, flattenParts mods N []
           · obtain ⟨_, hu, -⟩ := ok_bind hr; cases hu
           · obtain ⟨_, hu, -⟩ := ok_bind hr; cases hu) ho
     obtain ⟨_, -, h⟩ := ok_bind h
+    obtain ⟨_, -, h⟩ := ok_bind h
     cases h
     have hd := forIn_decl (V := fun x c => match mods.find? (·.name == x) with
       | some e => c ∈ declared mods n e
@@ -789,8 +790,9 @@ its instances' definitions, then its own. -/
 theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
     (hp : ∀ x ∈ m.extends_, ∀ e, mods.find? (·.name == x) = some e → Plain mods k e)
     (hc : ∀ q ∈ m.defs, "$capture" ∉ q.2.2.uses) (h : flattenParts mods m [] (k + 1) = .ok fm) :
-    fm.defs = extFlat mods k m ++ m.instances.flatMap (fun i =>
-      (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1)) ++ m.defs := by
+    fm.defs = extFlat mods k m ++ interleave (m.instances.map fun i =>
+      (if (mods.find? (·.name == i.module)).isSome then min i.after m.defs.length else 0,
+        (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1))) m.defs := by
   unfold flattenParts at h
   simp only [List.forIn_nil, pure, Except.pure] at h
   obtain ⟨_, -, h⟩ := ok_bind h
@@ -816,6 +818,7 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
           · simp) hs0
   obtain ⟨s1, hs1, h⟩ := ok_bind h
   obtain ⟨_, -, h⟩ := ok_bind h
+  obtain ⟨adds, hadds, h⟩ := ok_bind h
   cases h
   have hd := forIn_defs' (D := fun i => (instDefsOf mods k i).filter
       (!((m.defs.take i.after).map (·.1)).contains ·.1)) (fun i _ s r hr => by
@@ -830,11 +833,20 @@ theorem flatten_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
       obtain ⟨fN, hfN, hr⟩ := ok_bind hr
       cases hr
       exact ⟨_, rfl, by simp [instDefsOf, hf, hfN]⟩) hs1
+  have hg := mapM_ok_eq (g := fun i =>
+      (if (mods.find? (·.name == i.module)).isSome then min i.after m.defs.length else 0,
+        (instDefsOf mods k i).filter (!((m.defs.take i.after).map (·.1)).contains ·.1))) (fun i _ r hr => by
+    cases hf : mods.find? (·.name == i.module) with
+    | none => simp only [hf] at hr; cases hr; simp [instDefsOf, hf]
+    | some N =>
+      simp only [hf] at hr
+      obtain ⟨fN, hfN, hr⟩ := ok_bind hr
+      cases hr
+      simp [instDefsOf, hf, hfN]) hadds
   simp only [List.nil_append] at he
-  rw [he] at hd
-  simp only [hd, List.contains_nil, Bool.not_false, ite_true]
+  simp only [he, hg, List.contains_nil, Bool.not_false, ite_true]
   unfold extFlat
-  congr 1
+  congr 2
   rw [List.map_map]
   conv => rhs; rw [← List.map_id m.defs]
   apply List.map_congr_left
@@ -933,18 +945,18 @@ theorem flatten_agree {mods : List Module} {k : _root_.Nat} {m fm : Module} {κ 
   have hp : ∀ q, q ∈ extFlat mods k m ++ (units m).flatMap (unitDefs mods k m) ↔ q ∈ D := by
     refine fun q => (?_ : _ ↔ _).trans (hD q).symm
     have hnu := (List.nodup_append.1 (List.map_append ▸ hnw)).2.1
-    rw [flatten_parts hpe hmc hfl,
-      List.append_assoc, List.mem_append, List.mem_append, List.mem_append,
-      List.mem_flatMap, List.mem_flatMap]
+    rw [flatten_parts hpe hmc hfl, List.mem_append, List.mem_append, mem_interleave (fun a ha => by
+        obtain ⟨i, -, rfl⟩ := List.mem_map.1 ha; dsimp only; split <;> omega), List.mem_flatMap]
     refine or_congr Iff.rfl ?_
     constructor
     · rintro ⟨u, hu', hq⟩
       rcases (mem_units ha u).1 hu' with ⟨q', hq', rfl⟩ | ⟨i, hi, rfl⟩
-      · simp only [unitDefs, List.mem_singleton] at hq; subst hq; exact .inr hq'
-      · exact .inl ⟨i, hi, hq⟩
-    · rintro (⟨i, hi, hq⟩ | hq)
-      · exact ⟨.inr i, (mem_units ha _).2 (.inr ⟨i, hi, rfl⟩), hq⟩
+      · simp only [unitDefs, List.mem_singleton] at hq; subst hq; exact .inl hq'
+      · exact .inr ⟨_, List.mem_map_of_mem hi, hq⟩
+    · rintro (hq | ⟨a, ha', hq⟩)
       · exact ⟨.inl q, (mem_units ha _).2 (.inl ⟨q, hq, rfl⟩), by simp [unitDefs]⟩
+      · obtain ⟨i, hi, rfl⟩ := List.mem_map.1 ha'
+        exact ⟨.inr i, (mem_units ha _).2 (.inr ⟨i, hi, rfl⟩), hq⟩
   intro y hy
   rw [defined_units, ← scopeOf_reorder hnw hnd hp hlw hlf y, scopeOf_append]
   have hne := (List.nodup_append.1 (List.map_append ▸ hnw)).1
