@@ -1,5 +1,9 @@
 Unreleased:
 
+- An invariant violated while a temporal property is checked through an
+  instance with a parameter: the trace's last state was lost ("Attempted
+  to fingerprint an operator"), since 0.31.1's finite-counterexample
+  check reset the arena the successor was in.
 - `-strict`: integers go on past 64 bits, as TLA+'s and manyan-sem's do,
   to 480 bits, past which is TLC's overflow error rather than a wrong
   value: `+`, `-`, `*`, `\div`, `%`, `^` and the comparisons compute

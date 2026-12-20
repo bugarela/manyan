@@ -27894,15 +27894,20 @@ static void note_expanded(int idx) {
 static int live_cut_in(int n) {
     int saved_expanded = expanded;
     expanded = n;
-    Arena *saved = arena;
+    /* Mid-search, the step's values are in the scratch arena, which the
+       checks reset: they have one of their own. */
+    EvalState es = eval_save();
+    Arena step = scratch_arena;
+    scratch_arena = (Arena){0};
     arena = &perm_arena;
     collect_fairnesses();
     sigjmp_buf live;
     handler = &live;
     volatile int found = 0;
     if (!sigsetjmp(live, 0)) found = live_cut_violated() != 0;
-    handler = NULL;
-    arena = saved;
+    arena_free(&scratch_arena);
+    scratch_arena = step;
+    eval_restore(es);
     expanded = saved_expanded;
     return found;
 }
