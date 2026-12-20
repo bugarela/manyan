@@ -21,6 +21,11 @@ Unreleased:
   as a constant before the search and failed on the variable. A part of
   a property is evaluated as a constant only when SANY's level and TLC's
   bound on it are both constant, as TLC's `Liveness.astToLive` does.
+- In a simulated behavior (`-simulate`, `-generate`), "Argument mismatch
+  in operator application." of a tuple `<<a, b>>` bound to a value of
+  another length is printed plainly, as TLC prints its
+  TLCRuntimeException there; model checking still prints it as an
+  unexpected exception (#133).
 - As TLC, an operator passed in and called in `ENABLED` is evaluated in
   the context of the call: an instance's variables it primes are taken
   by name, as those the call primes are. In `I!Try(Op(_)) == ENABLED

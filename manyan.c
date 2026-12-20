@@ -12504,7 +12504,7 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
             if (!b->tuple) { env = mk_binding(b->defs[slot[k]], v, env); continue; }
             int fit = tuple_fits(v, b->n);
             if (fit < 0 || (!fit && map && tuple_names_used(b, map)))
-                fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* where the pattern's first name is */
+                fail_runtime(NULL, MANYAN_ERROR, "Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* TLC_ARGUMENT_MISMATCH, where the pattern's first name is */
             if (!fit && !map) break;   /* not one of the n-tuples the quantifier ranges over */
             for (int j = 0; fit && j < b->n; j++) env = mk_binding(b->defs[j], v->u.fcn.vals[j], env);
         }
@@ -16454,7 +16454,7 @@ static int gen_exists_random(Expr *e, Ctx c, Cont *k) {
             Value *v = cur[j];
             if (!b->tuple) { env = mk_binding(b->defs[slot[j]], v, env); continue; }
             int fit = tuple_fits(v, b->n);
-            if (fit < 0) fail("Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
+            if (fit < 0) fail_runtime(NULL, MANYAN_ERROR, "Argument mismatch in operator application.\n%s", loc_str(b->at[0]));   /* as for_bindings */
             if (!fit) break;
             for (int m = 0; m < b->n; m++) env = mk_binding(b->defs[m], v->u.fcn.vals[m], env);
         }
