@@ -53,7 +53,7 @@ Early == x + y + w < 2
 Post == PrintT(<<"expansions", TLCGet(1)>>)
 \\* -strict's integers past 64 bits, in the states and their fingerprints
 BInit == x \\in {2^70, 0 - 2^90} /\\ y = 0 /\\ w = 0 /\\ z = {}
-BNext == /\\ y < 60 /\\ w < 60
+BNext == /\\ y < 200 /\\ w < 200
          /\\ \\/ y' = y + 1 /\\ UNCHANGED <<x, w, z>>
             \\/ w' = w + 1 /\\ x' = x * 3 /\\ UNCHANGED <<y, z>>
 ====
@@ -74,7 +74,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
     ("invariant", EVERY + ["-gzip"], "gzip", []),   # or one gzip stops compressing
     ("counted", EVERY, 40, []),
-    ("big", EVERY + ["-strict", "-metadir", "meta", "-workers", "2"], 3, ["-strict", "-metadir", "meta"]),
+    ("big", EVERY + ["-strict", "-metadir", "meta", "-workers", "2"], 10, ["-strict", "-metadir", "meta"]),
     ("deadlock", EVERY + ["-coverage", "1"], 40, ["-coverage", "1"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
