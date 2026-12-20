@@ -1,0 +1,7 @@
+Error: Evaluating assumption line 6, col 8 to line 6, col 64 of module fcnset_union_interval_nat_cardinality failed.
+Attempted to apply the operator overridden by the Java method
+public static tlc2.value.impl.IntValue tlc2.module.FiniteSets.Cardinality(tlc2.value.impl.Value),
+but it produced the following error:
+Attempted to compare overridden value Nat with non-overridden value:
+2..4
+exit 10
