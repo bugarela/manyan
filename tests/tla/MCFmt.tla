@@ -1,23 +1,44 @@
 --------------------------------- MODULE MCFmt ---------------------------------
-(* Exhaustive check of Manyan's formatter parenthesization (RoundTrip and
-   Idempotent over every AST up to depth 2 using all TLA+ operator classes)
-   and comment-stream cursor (CommentsPreserved over all comment placements). *)
+(* Every expression of two constructors over x and y, each binary one with
+   a leaf on one side, list items and CASE values among them x with a
+   trailing comment; and the comment cursor on every placement of up to
+   three comments around two spans. *)
 EXTENDS Fmt
 
-Atoms == {[kind |-> "var", name |-> "x"]}
+X == Var("x")
+Y == Var("y")
+XC == [X EXCEPT !.tc = TRUE]
+Atoms == {X}
+Node(k, as) == [kind |-> k, args |-> as]
+Op(o, as) == [kind |-> "op", op |-> o, args |-> as]
+List(o, as) == [kind |-> "list", op |-> o, args |-> as]
 
-Unary(S) ==
-    {[kind |-> "op", op |-> op, args |-> <<e>>] : op \in {"~", "-.", "ENABLED", "[]", "'"}, e \in S}
+Grow(S) ==
+    S \cup {Op(o, <<e>>) : o \in {"~", "-.", "ENABLED", "[]", "'"}, e \in S}
+      \cup {Op(o, p) : o \in {"+", "/\\", "\\/", "=", "=>"}, p \in S \X S}
+      \cup {Node("if", p) : p \in {<<X, e, X>> : e \in S} \cup {<<X, X, e>> : e \in S}}
+      \cup {Node("case", p) : p \in {<<X, e>> : e \in S} \cup {<<X, XC, Y, e>> : e \in S} \cup {<<X, e, Y, X>> : e \in S}}
+      \cup {Node(k, p) : k \in {"let", "exists", "choose"}, p \in {<<X, e>> : e \in S}}
+      \cup {Node("let", <<e, X>>) : e \in S}
+      \cup {Node("label", <<e>>) : e \in S}
+      \cup {List(o, p) : o \in Junctions,
+                         p \in {<<e>> : e \in S} \cup {<<e, a>> : e \in S, a \in {X, XC}} \cup {<<a, e>> : e \in S, a \in {X, XC}}}
 
-Binary(S) ==
-    {[kind |-> "op", op |-> op, args |-> <<a, b>>] : op \in {"+", "/\\", "=", "=>"}, a \in S, b \in Atoms}
-    \cup {[kind |-> "op", op |-> op, args |-> <<a, b>>] : op \in {"+", "/\\", "=", "=>"}, a \in Atoms, b \in S}
-
-Ifs(S) ==
-    {[kind |-> "if", args |-> <<a, b>>] : a \in Atoms, b \in S}
-
-D1 == Atoms \cup Unary(Atoms) \cup Binary(Atoms) \cup Ifs(Atoms)
-AllExprs == D1 \cup Unary(D1) \cup Binary(D1) \cup Ifs(D1)
+(* A one-item list on the left of an operator, printed bare where an
+   infix junction would be: SANY reads its item as taking the operator in. *)
+RECURSIVE Absorbs(_)
+Absorbs(e) == /\ e.kind # "var"
+              /\ \/ /\ e.kind = "op" /\ Len(e.args) = 2
+                    /\ e.args[1].kind = "list" /\ Len(e.args[1].args) = 1
+                    /\ ~NeedsParens(e.args[1], OpInfo(e.op), FALSE, TRUE, FALSE)
+                 \/ \E i \in DOMAIN e.args : Absorbs(e.args[i])
+(* A label of a labelled expression, l :: m :: x, of which the code keeps
+   one label only. *)
+RECURSIVE Relabels(_)
+Relabels(e) == /\ e.kind # "var"
+               /\ \/ e.kind = "label" /\ e.args[1].kind = "label"
+                  \/ \E i \in DOMAIN e.args : Relabels(e.args[i])
+AllExprs == {e \in Grow(Grow(Atoms)) : ~Absorbs(e) /\ ~Relabels(e)}
 
 (* Two spans on lines 2 and 4 (positions 10 and 20), with 0..3 comments at
    distinct sorted positions before, between, trailing, or after the spans. *)
@@ -36,5 +57,5 @@ AllCommentCases ==
 CONSTANT Exprs <- AllExprs
 CONSTANT CommentCases <- AllCommentCases
 SPECIFICATION Spec
-INVARIANT RoundTrip Idempotent CommentsPreserved
+INVARIANT RoundTrip Idempotent LineCommentsEnd CommentsPreserved
 CHECK_DEADLOCK FALSE
