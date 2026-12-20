@@ -35351,50 +35351,53 @@ static int neval_groups;
    expanded before s, by tableau nodes consistent with each. TLC replays
    an error there as it was, but of an earlier group with s in its graph
    it meets no call stack, and prints no nested expressions. */
+static char *graph_seen;   /* group_has's, by state and node; freed as live_graph_has ends */
+
+static int group_has(LiveGroup *x, int s) {
+    size_t n = (size_t)nstates * (size_t)x->nnodes;
+    char *seen = graph_seen = xrealloc(graph_seen, n);
+    memset(seen, 0, n);
+    Ints todo = {0};
+    for (int i = 0; i < nstates && i <= s; i++)
+        if (states[i].parent < 0)
+            for (int k = 0; k < x->ninit; k++) {
+                int u = x->init[k], ok = 1;
+                for (int l = 0; l < x->nodes[u].n && ok; l++) ok = !lit_fails(x->nodes[u].v[l], state_values(i));
+                if (ok && !seen[(size_t)i * x->nnodes + u]) seen[(size_t)i * x->nnodes + u] = 1, PUSH(todo.v, todo.n, i * x->nnodes + u);
+            }
+    while (todo.n) {
+        int at = todo.v[--todo.n], q = at / x->nnodes, u = at % x->nnodes;
+        if (q == s) return 1;
+        if (q > s) continue;   /* not expanded before s */
+        Edges *r = &state_edges[q];
+        for (int e = 0; e <= r->nedges; e++) {
+            int to = e < r->nedges ? r->edges[2 * e] : q;
+            for (int k = 0; k < x->next[u].n; k++) {
+                int w = x->next[u].v[k], ok = 1;
+                if (seen[(size_t)to * x->nnodes + w]) continue;
+                for (int l = 0; l < x->nodes[w].n && ok; l++) ok = !lit_fails(x->nodes[w].v[l], state_values(to));
+                if (ok) seen[(size_t)to * x->nnodes + w] = 1, PUSH(todo.v, todo.n, to * x->nnodes + w);
+            }
+        }
+    }
+    return 0;
+}
+
 static int live_graph_has(int g, int s) {
-    volatile int found = 0;
-    char *volatile seen = NULL;
-    static Ints todo;
+    volatile int found = 0, h = 0;
     EvalState es = eval_save();
     ErrorState er = error_save();
     const char *java = error_java;
     sigjmp_buf here, *outer = handler;
     handler = &here;
     if (sigsetjmp(here, 0)) found = 1;   /* TLC met no error there */
-    for (int h = 0; h < g && !found; h++) {
-        LiveGroup *x = &eval_groups[h];
-        if (!x->nnodes) { found = 1; break; }   /* no tableau: each state reached is a node */
-        seen = xrealloc(seen, (size_t)nstates * (size_t)x->nnodes);
-        memset(seen, 0, (size_t)nstates * (size_t)x->nnodes);
-        todo.n = 0;
-        for (int i = 0; i < nstates && i <= s; i++)
-            if (states[i].parent < 0)
-                for (int k = 0; k < x->ninit; k++) {
-                    int u = x->init[k], ok = 1;
-                    for (int l = 0; l < x->nodes[u].n && ok; l++) ok = !lit_fails(x->nodes[u].v[l], state_values(i));
-                    if (ok && !seen[(size_t)i * x->nnodes + u]) seen[(size_t)i * x->nnodes + u] = 1, PUSH(todo.v, todo.n, i * x->nnodes + u);
-                }
-        while (todo.n && !found) {
-            int at = todo.v[--todo.n], q = at / x->nnodes, u = at % x->nnodes;
-            if (q == s) { found = 1; break; }
-            if (q > s) continue;   /* not expanded before s */
-            Edges *r = &state_edges[q];
-            for (int e = 0; e <= r->nedges; e++) {
-                int to = e < r->nedges ? r->edges[2 * e] : q;
-                for (int k = 0; k < x->next[u].n; k++) {
-                    int w = x->next[u].v[k], ok = 1;
-                    if (seen[(size_t)to * x->nnodes + w]) continue;
-                    for (int l = 0; l < x->nodes[w].n && ok; l++) ok = !lit_fails(x->nodes[w].v[l], state_values(to));
-                    if (ok) seen[(size_t)to * x->nnodes + w] = 1, PUSH(todo.v, todo.n, to * x->nnodes + w);
-                }
-            }
-        }
-    }
+    for (; h < g && !found; h++) found = !eval_groups[h].nnodes || group_has(&eval_groups[h], s);   /* no tableau: each state reached is a node */
     handler = outer;
     eval_restore(es);
     error_restore(&er);
     error_java = java;
-    xfree(seen);
+    xfree(graph_seen);
+    graph_seen = NULL;
     return found;
 }
 
