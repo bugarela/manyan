@@ -246,7 +246,7 @@ over TLA⁺'s logic and standard modules, strict axiom hygiene (no axioms
 beyond Lean's core three), and ergonomics that serve both interactive
 proving and proof automation.
 
-What exists: `lean/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, and
+What exists: `lean/Manyanlib/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, and
 proves it consistent (`Spec/Models.lean`); lemmas of every model of it
 are proved there already (`Peano`, `Arith`, `Tuples`, `Card`). `manyan-sem proof`
 says a finite verdict holds in every model of those axioms, for that

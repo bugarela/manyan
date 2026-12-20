@@ -1,5 +1,13 @@
 Unreleased:
 
+- Manyanlib: the repository is a Lake package, `manyanlib`, for Lean
+  projects that read, evaluate or check TLA⁺ or prove things of its
+  meaning: `parseExpr`, `eval`, `load`, `check`, the trusted semantics
+  (`Manyanlib.Model`) and the theorems of each answer (`eval_sound`,
+  `written_*`); each release carries its build for Lake to download
+  (`lean/README.md`). `manyan-sem` is built on it, and builds at the
+  root: `.lake/build/bin/manyan-sem`, no longer `lean/.lake/...`. The
+  modules are `Manyanlib.Ref.*`, once `Ref.*`.
 - An invariant violated while a temporal property is checked through an
   instance with a parameter: the trace's last state was lost ("Attempted
   to fingerprint an operator"), since 0.31.1's finite-counterexample
