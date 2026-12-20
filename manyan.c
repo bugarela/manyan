@@ -12619,28 +12619,49 @@ static int eval_bool(Expr *e, Ctx c) {
 }
 
 
-/* With -strict, whether a junct after the i-th decides e as TLA+'s /\ and
-   \/ (TLAPS: IF A THEN (IF B THEN TRUE ELSE FALSE) ELSE FALSE) where the
-   i-th is not a Boolean: a FALSE one decides /\, a TRUE one \/. */
-static __attribute__((cold, noinline)) int decided_after(Expr *e, Ctx c, int i, int and) {
-    while (strict && ++i < e->n) {
+static Value *junction_from(Expr *e, Ctx c, int and, int i) {
+    for (; i < e->n; i++) {
         Value *v = eval(e->args[i], c);
-        if (v->kind == V_BOOL && v->u.i != and) return 1;
+        if (v->kind != V_BOOL)
+            fail_at(e, "Attempted to evaluate an expression of form %s when %s was\n%s.",
+                    and ? "P /\\ Q" : "P \\/ Q", i == 0 ? "P" : "Q", kind_string(v));
+        if (v->u.i != and) return v;
+    }
+    return BOOLV(and);
+}
+
+static Value *try_eval(Expr *x, Ctx c);
+
+/* Whether a Boolean b, not and, is among x's juncts from the i-th. */
+static int decides_from(Expr *x, Ctx c, int i, int and) {
+    for (; i < x->n; i++) {
+        Value *v = try_eval(x->args[i], c);
+        if (v && v->kind == V_BOOL && v->u.i != and) return 1;
     }
     return 0;
 }
 
-static Value *junction(Expr *e, Ctx c, int and) {
+/* With -strict, e as TLA+'s /\ (and) or \/: TLAPS defines A /\ B as IF A
+   THEN (IF B THEN TRUE ELSE FALSE) ELSE FALSE, so a later FALSE decides it
+   whatever comes before, a value of another kind or an error, as a later
+   TRUE decides \/. Else TLC's error, the junct that failed evaluated again
+   to raise it. A worker leaves it to the search, as try_realize. */
+static __attribute__((noinline)) Value *strict_junction(Expr *e, Ctx c, int and) {
     for (int i = 0; i < e->n; i++) {
-        Value *v = eval(e->args[i], c);
-        if (v->kind != V_BOOL) {
-            if (decided_after(e, c, i, and)) return BOOLV(!and);
-            fail_at(e, "Attempted to evaluate an expression of form %s when %s was\n%s.",
-                    and ? "P /\\ Q" : "P \\/ Q", i == 0 ? "P" : "Q", kind_string(v));
+        Value *v = try_eval(e->args[i], c);
+        if (v && v->kind == V_BOOL) {
+            if (v->u.i != and) return v;
+            continue;
         }
-        if (v->u.i != and) return v;
+        if (decides_from(e, c, i + 1, and)) return BOOLV(!and);
+        return junction_from(e, c, and, i);
     }
     return BOOLV(and);
+}
+
+static Value *junction(Expr *e, Ctx c, int and) {
+    if (strict && !in_worker) return strict_junction(e, c, and);
+    return junction_from(e, c, and, 0);
 }
 
 /* The instances an instance call goes through, each with its parameters. */
@@ -12799,11 +12820,12 @@ static __attribute__((noinline)) Value *ev_not(Expr *e, Ctx c) {
 }
 
 static __attribute__((noinline)) Value *ev_implies(Expr *e, Ctx c) {
-    Value *a = eval(e->args[0], c);
-    if (a->kind != V_BOOL) {
-        if (strict && eval(e->args[1], c) == TRUEV) return TRUEV;   /* TLA+'s: a TRUE Q decides */
-        fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
+    if (strict && !in_worker) {   /* TLA+'s: a TRUE Q decides whatever P is, as strict_junction */
+        Value *p = try_eval(e->args[0], c);
+        if ((!p || p->kind != V_BOOL) && decides_from(e, c, 1, 0)) return TRUEV;
     }
+    Value *a = eval(e->args[0], c);
+    if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
     if (!a->u.i) return TRUEV;
     Value *b = eval(e->args[1], c);
     if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", kind_string(b));
@@ -15789,6 +15811,18 @@ static void eval_restore(EvalState s) {
     java_depth = s.java_depth; eval_depth = s.eval_depth; keep_lazy = s.keep_lazy; fp_depth = s.fp_depth;
     nregions = s.nregions; nframes = s.nframes; silent_errors = s.silent_errors; reprinting = s.reprinting; unchanged_enabled = s.unchanged_enabled;
     cov_at = s.cov_at;
+}
+
+/* x's value, or NULL where it fails, its error forgotten. */
+static Value *try_eval(Expr *x, Ctx c) {
+    EvalState es = eval_save();
+    Value *volatile v = NULL;
+    sigjmp_buf here;
+    handler = &here;
+    silent_errors = 1;
+    if (!sigsetjmp(here, 0)) v = eval(x, c);
+    eval_restore(es);
+    return v;
 }
 
 /* The set of l's values, sorted, or NULL where they do not compare. */

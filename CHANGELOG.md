@@ -1,5 +1,10 @@
 Unreleased:
 
+- `-strict`: a later `FALSE` decides `/\`, and a later `TRUE` `\/` and
+  `=>`, after an operand that fails as well as after one of another
+  kind, nested or not: `(0 /\ 1) /\ FALSE` and `(1 \div 0 = 1) /\ FALSE`
+  are `FALSE`, as manyan-sem decides. With nothing later to decide it,
+  TLC's error, as before.
 - `-strict`: a `LOCAL` definition of an operator declared `RECURSIVE` is
   hidden from a module that extends or instantiates its module, as
   `LOCAL` says; SANY, and Manyan by default, export it.

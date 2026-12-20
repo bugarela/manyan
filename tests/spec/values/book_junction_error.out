@@ -1,0 +1,6 @@
+<<FALSE, FALSE, FALSE, TRUE, TRUE>>
+Error: Evaluating assumption line 10, col 8 to line 10, col 37 of module book_junction_error failed.
+Attempted to access index 2 of tuple
+<<1>>
+which is out of bounds.
+exit 10

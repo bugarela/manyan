@@ -892,9 +892,11 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 - a non-Boolean operand of `/\`, `\/` or `=>`: TLC fails, as Manyan does.
   TLAPS defines `A /\ B` as `IF A THEN (IF B THEN TRUE ELSE FALSE) ELSE
   FALSE`, so with `-strict` a later `FALSE` decides `/\` whatever comes
-  before it, and a later `TRUE` decides `\/` and `=>`: `0 /\ FALSE` is
-  `FALSE`, `0 \/ TRUE` and `0 => TRUE` are `TRUE`. `TRUE /\ 0` and `0 <=>
-  TRUE` TLA⁺ leaves open, and stay TLC's error.
+  before it, a value of another kind or an error, and a later `TRUE`
+  decides `\/` and `=>`: `0 /\ FALSE`, `(0 /\ 1) /\ FALSE` and
+  `(1 \div 0 = 1) /\ FALSE` are `FALSE`, `0 \/ TRUE` and `0 => TRUE` are
+  `TRUE`. `TRUE /\ 0` and `0 <=> TRUE` TLA⁺ leaves open, and stay TLC's
+  error, as does an error nothing later decides.
 - a finite set and an infinite one: TLC fails comparing them, as Manyan
   does. With `-strict` they are unequal, the finite one first: `{} = Nat`
   is `FALSE` and `{{}, Nat}` a set of two. The infinite ones it knows are
@@ -906,11 +908,7 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   keeps TLC's 32.
 
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
-error (`make fuzz-grid` finds each): an integer past 2^63 - 1; and a
-non-Boolean operand decided by an operand outside its own junction, as in
-`(TRUE /\ 0) /\ FALSE` or `0 /\ 1 /\ FALSE`, which parse with the first
-`/\` innermost: within one `/\` or `\/`, or one bulleted list, a later
-operand decides.
+error (`make fuzz-grid` finds each): an integer past 2^63 - 1.
 
 ## Limitations
 
