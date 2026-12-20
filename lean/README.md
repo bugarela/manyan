@@ -17,6 +17,9 @@ undefined: a function applied outside its domain
 
 ## Manyanlib: the semantics as a Lean library
 
+[docs/manyanlib.md](../docs/manyanlib.md) is a guide to using it from a
+Lean project; this section is its summary.
+
 The same code is a library, `Manyanlib`, for Lean projects that read,
 evaluate or check TLA⁺, or prove things of what it means. The package
 is the repository's root (`lakefile.toml`, its sources in `lean/`); a

@@ -78,7 +78,8 @@ git = "https://github.com/soasme/manyan"
 rev = "v0.32.1"
 ```
 
-Its API is in [lean/README.md](lean/README.md);
+[docs/manyanlib.md](docs/manyanlib.md) is its guide: adding it to a
+project, evaluating, checking a model, and what is proved.
 [docs/reference.md](docs/reference.md) checks another checker's
 counterexamples with `manyan-sem`.
 
@@ -281,6 +282,7 @@ crates/                     Rust crates (`manyan` and `manyan-sys`) on crates.io
 lean/, lakefile.toml        manyan-sem and Manyanlib: TLA⁺'s semantics in Lean 4, with proofs
 docs/standards/             the language standard Manyan conforms to
 docs/manual.md              how to use Manyan
+docs/manyanlib.md           Manyanlib, the Lean library: using it from a Lean project
 docs/reference.md           checking a model checker's output with manyan-sem
 docs/std.md                 the standard modules, and writing an operator in C
 docs/benchmark.md           Manyan against TLC

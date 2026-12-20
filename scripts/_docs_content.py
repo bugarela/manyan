@@ -73,6 +73,9 @@ MD_PAGES = [
     ("manual/testing", "Testing", "Manual", "manual",
      "How Manyan is tested against TLC and Apalache: conformance suites, fuzzing, and reference semantics.",
      "manual.md", "Testing"),
+    ("manual/strict", "TLA⁺ or TLC: -strict", "Manual", "manual",
+     "By default Manyan answers as TLC; with -strict, as TLA⁺ and manyan-sem do, in each case listed here.",
+     "manual.md", "TLA⁺ or TLC: -strict"),
     ("manual/limitations", "Limitations", "Manual", "manual",
      "What Manyan leaves out of TLC by decision, and why.",
      "manual.md", "Limitations"),
@@ -85,6 +88,12 @@ MD_PAGES = [
     ("reference/std", "Standard Modules", "Reference", "reference",
      "The operators of TLC's standard modules and CommunityModules that Manyan computes in C, and how to write one.",
      "std.md", None),
+    ("reference/manyanlib", "Manyanlib: the Lean Library", "Reference", "reference",
+     "TLA⁺'s semantics as a Lean 4 library: evaluate expressions, check models as TLC does, and the theorems behind the answers.",
+     "manyanlib.md", None),
+    ("reference/manyan-sem", "manyan-sem: Checking a Checker", "Reference", "reference",
+     "manyan-sem, the reference semantics as a program, checks any model checker's counterexamples against TLA⁺.",
+     "reference.md", None),
     ("benchmarks", "Benchmark", "Benchmarks", "benchmarks",
      "Manyan against TLC on the bench specs, with 1 worker and with 8: wall-clock seconds and speedups.",
      "benchmark.md", None),
@@ -308,6 +317,8 @@ npm install @soasme/manyan    # compiled to WebAssembly, for a web page or Node.
     <tr><td><strong>Symbolic checking</strong>, as Apalache (experimental)</td><td><code>-symbolic</code></td><td><a href="{{ROOT}}manual/symbolic/">Symbolic Checking</a></td></tr>
     <tr><td><strong>Type checking</strong>, as Apalache (experimental)</td><td><code>-typecheck</code></td><td><a href="{{ROOT}}manual/typecheck/">Type Checking</a></td></tr>
     <tr><td><strong>Formatting and linting</strong></td><td><code>-fmt</code>, <code>-lint</code></td><td><a href="{{ROOT}}manual/running/">Running</a></td></tr>
+    <tr><td><strong>TLA⁺'s answers</strong> where TLC's differ</td><td><code>-strict</code></td><td><a href="{{ROOT}}manual/strict/">TLA⁺ or TLC</a></td></tr>
+    <tr><td><strong>TLA⁺'s semantics in Lean</strong>, proved</td><td>Manyanlib, <code>manyan-sem</code></td><td><a href="{{ROOT}}reference/manyanlib/">Manyanlib</a></td></tr>
   </tbody>
 </table>
 
@@ -317,6 +328,7 @@ npm install @soasme/manyan    # compiled to WebAssembly, for a web page or Node.
   <li><strong>Ready to install?</strong> Follow <a href="{{ROOT}}get-started/install/">Installation</a> and the <a href="{{ROOT}}get-started/quickstart/">Quick Start</a>.</li>
   <li><strong>Coming from TLC?</strong> Read <a href="{{ROOT}}manual/running/">Running</a> and <a href="{{ROOT}}manual/limitations/">Limitations</a>.</li>
   <li><strong>Want the exact rules?</strong> Read <a href="{{ROOT}}reference/standard/">The Manyan TLA⁺ Standard</a>.</li>
+  <li><strong>Working in Lean?</strong> Add <a href="{{ROOT}}reference/manyanlib/">Manyanlib</a>, TLA⁺'s semantics as a library.</li>
 </ul>
 
 <h2 id="name">The Name</h2>
@@ -390,6 +402,14 @@ make install                  # installs to /usr/local/bin
 make install PREFIX=~/.local  # or to ~/.local/bin''')}
 <p><a href="{{ROOT}}manual/building/">Building</a> says how <code>make</code> builds it profile-guided, and what it needs.</p>
 
+<h2 id="lean">5. The Lean Library</h2>
+<p>Manyanlib, the reference semantics <code>-strict</code> follows, is a Lean 4 library. A Lean project requires it at a release's tag, in <code>lakefile.toml</code>:</p>
+{_code("toml", f'''[[require]]
+name = "manyanlib"
+git = "{REPO}"
+rev = "v{version}"''')}
+<p><a href="{{ROOT}}reference/manyanlib/">Manyanlib</a> says which toolchain to use and how to evaluate and check with it. Each release also has <code>manyan-sem</code>, the same semantics as a program, for Linux and macOS.</p>
+
 <h2 id="check">Check the Install</h2>
 {_code("bash", f'''$ manyan -version
 manyan version {version}''')}
@@ -454,6 +474,7 @@ $ manyan -lint DieHard       # SANY's checks, without a model''')}
         md["manual/workers"],
         md["manual/library"],
         md["manual/testing"],
+        md["manual/strict"],
         md["manual/limitations"],
         # =====================================================================
         # SECTION 3: REFERENCE
@@ -461,6 +482,8 @@ $ manyan -lint DieHard       # SANY's checks, without a model''')}
         md["reference/standard"],
         md["reference/output"],
         md["reference/std"],
+        md["reference/manyanlib"],
+        md["reference/manyan-sem"],
         # =====================================================================
         # SECTION 4: BENCHMARKS
         # =====================================================================
