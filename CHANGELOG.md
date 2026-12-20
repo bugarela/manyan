@@ -5,11 +5,14 @@ Unreleased:
   its class path: `CommunityModules-deps.jar` is passed as it is, not
   unzipped first (#135). Only the archive's index and the module are
   read, each module checked by its CRC.
+- Rust's `Options::allow_io`, as `-allow-io` (#137), and
+  `Options::strict`, as `-strict` (#138). JavaScript's `run` and
+  `Model.load` take `-allow-io` in their command line, as the executable
+  does.
 - `IOExec` and `IOEnvExec` fail where no process can start, as in the
   WebAssembly build, which gave `exitValue |-> 0` as if one had run.
-- Rust's `Options::allow_io`, as `-allow-io` (#137), and
-  `Options::strict`, as `-strict` (#138). JavaScript's `run`
-  and `Model.load` take it in their command line, as the executable does.
+- `--version` prints the version and exits 0, as `-version` does; it
+  was an unknown option, exit 255, to tools that ask every checker.
 
 2026-12-21 0.32.1:
 
