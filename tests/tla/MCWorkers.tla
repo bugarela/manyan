@@ -1,12 +1,13 @@
 -------------------------------- MODULE MCWorkers -------------------------------
 (* Levels of three states, in batches of two, expanded by one worker and the
    search: each state with no successor, one, or two in either order, of
-   two fingerprints; each fingerprint known before the level or not, its
+   two states, each its own fingerprint; each fingerprint known before the level or not, its
    invariant failing or not; the second state's expansion failing or not;
    deadlock checked or not. *)
 EXTENDS Workers
 Lists == {<<>>, <<1>>, <<1, 2>>, <<2, 1>>}
-AllCases == [succ : [1..3 -> Lists], known : {{}, {2}}, bad : SUBSET {1, 2}, error : {{}, {2}}, deadlock : BOOLEAN]
+AllCases == [succ : [1..3 -> Lists], fp : {[s \in {1, 2} |-> s]}, known : {{}, {2}}, bad : SUBSET {1, 2},
+             error : {{}, {2}}, deadlock : BOOLEAN]
 ================================================================================
 CONSTANT Cases <- AllCases
 CONSTANT Workers = {w}

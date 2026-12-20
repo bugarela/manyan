@@ -15,12 +15,21 @@
    being settled; any other it expands again itself, as one process does. It stops at the
    first error and lets the processes finish their batches.
 
+   Under a VIEW or SYMMETRY a fingerprint is a class of states, and the
+   state kept for it must be the first that one process finds. A claim
+   then has an owner, the state whose expansion made it, and a process
+   finding the class from an earlier state takes the claim over (own) and
+   settles it again with its own successor; a process settling a claim
+   taken from it meanwhile leaves it (settle's compare and swap). The
+   search merges the state of the claim, its owner's successor.
+
    The level must end as one process expanding the states in order ends
    it: the same new states, in the same order, from the same parents, and
-   the same error. *)
+   the same error. Not here: -coordinator, whose protocol is another. *)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Cases,    \* a set of [succ, known, bad, error, deadlock]: one level each
+CONSTANTS Cases,    \* a set of [succ, fp, known, bad, error, deadlock]: one level each;
+                    \* succ[i] the successors of state i, fp each successor's class
           Workers,  \* the processes but the search
           B         \* the batch size
 
@@ -32,7 +41,8 @@ VARIABLES c,        \* the case
           owner,    \* each batch's process, or "back" when given back
           done,     \* the batches expanded
           results,  \* each state's expansion: clean, and what it found
-          claims,   \* each fingerprint's claim: none, claimed, settled, failed
+          claims,   \* each fingerprint's claim: its owner (0 none), its state, and
+                    \* its status: none, claimed, settled, failed
           pc, bat, idx, k, found,   \* each process's place in its batch
           sb, si,   \* the batch and the state the search merges next
           acc,      \* what the search has done: the states added, its status, at which state
@@ -43,7 +53,8 @@ L == Len(c.succ)
 NB == (L + B - 1) \div B
 First(b) == (b - 1) * B + 1
 Last(b) == IF b * B < L THEN b * B ELSE L
-Fps(a) == c.known \cup {a.added[j][1] : j \in DOMAIN a.added}
+Fps(a) == c.known \cup {c.fp[a.added[j][1]] : j \in DOMAIN a.added}
+View == \E s, t \in DOMAIN c.fp : s # t /\ c.fp[s] = c.fp[t]
 Dead(i) == c.deadlock /\ c.succ[i] = <<>>
 
 (* One process expanding state i after the states before it, from the
@@ -51,10 +62,10 @@ Dead(i) == c.deadlock /\ c.succ[i] = <<>>
 RECURSIVE Expand(_, _, _)
 Expand(a, i, j) ==
     IF a.status # "ok" \/ j > Len(c.succ[i]) THEN a
-    ELSE LET fp == c.succ[i][j] IN
-         IF fp \in Fps(a) THEN Expand(a, i, j + 1)
-         ELSE IF fp \in c.bad THEN [a EXCEPT !.status = "invariant", !.at = i]
-         ELSE Expand([a EXCEPT !.added = Append(@, <<fp, i>>)], i, j + 1)
+    ELSE LET s == c.succ[i][j] IN
+         IF c.fp[s] \in Fps(a) THEN Expand(a, i, j + 1)
+         ELSE IF s \in c.bad THEN [a EXCEPT !.status = "invariant", !.at = i]
+         ELSE Expand([a EXCEPT !.added = Append(@, <<s, i>>)], i, j + 1)
 Step(a, i) ==
     IF a.status # "ok" THEN a
     ELSE IF i \in c.error THEN [a EXCEPT !.status = "error", !.at = i]
@@ -64,7 +75,7 @@ Start == [added |-> <<>>, status |-> "ok", at |-> 0]
 RECURSIVE Sequential(_)
 Sequential(i) == IF i = 0 THEN Start ELSE Step(Sequential(i - 1), i)
 
-AllFps == UNION {{c.succ[i][j] : j \in DOMAIN c.succ[i]} : i \in DOMAIN c.succ}
+AllFps == UNION {{c.fp[c.succ[i][j]] : j \in DOMAIN c.succ[i]} : i \in DOMAIN c.succ}
 
 Init ==
     /\ c \in Cases
@@ -72,7 +83,7 @@ Init ==
     /\ owner = [b \in 1..NB |-> "none"]
     /\ done = [b \in 1..NB |-> FALSE]
     /\ results = [i \in 1..L |-> [clean |-> FALSE, found |-> <<>>]]
-    /\ claims = [fp \in AllFps |-> "none"]
+    /\ claims = [fp \in AllFps |-> [owner |-> 0, state |-> 0, status |-> "none"]]
     /\ pc = [p \in Procs |-> "idle"]
     /\ bat = [p \in Procs |-> 0]
     /\ idx = [p \in Procs |-> 0]
@@ -124,8 +135,10 @@ NextState(p) ==
 Successor(p) ==
     /\ pc[p] = "succ"
     /\ LET i == idx[p]
-           fp == c.succ[i][k[p]]
+           s == c.succ[i][k[p]]
+           fp == c.fp[s]
            Record(kind) == found' = [found EXCEPT ![p] = Append(@, [fp |-> fp, kind |-> kind])]
+           mine == claims[fp].owner = 0 \/ (View /\ claims[fp].owner > i)   \* own
        IN IF k[p] > Len(c.succ[i])
           THEN Finish(p, ~Dead(i)) /\ UNCHANGED <<claims, k, found>>   \* the search reports a deadlock
           ELSE \/ Finish(p, FALSE) /\ UNCHANGED <<claims, k, found>>   \* gives up
@@ -133,8 +146,8 @@ Successor(p) ==
                   /\ Record("seen") /\ k' = [k EXCEPT ![p] = @ + 1]
                   /\ UNCHANGED <<claims, results, idx, pc>>
                \/ /\ fp \notin c.known
-                  /\ IF claims[fp] = "none"
-                     THEN /\ claims' = [claims EXCEPT ![fp] = "claimed"]
+                  /\ IF mine
+                     THEN /\ claims' = [claims EXCEPT ![fp] = [owner |-> i, state |-> s, status |-> "claimed"]]
                           /\ pc' = [pc EXCEPT ![p] = "settle"]
                           /\ UNCHANGED k
                      ELSE k' = [k EXCEPT ![p] = @ + 1] /\ UNCHANGED <<claims, pc>>
@@ -142,11 +155,15 @@ Successor(p) ==
                   /\ UNCHANGED <<results, idx>>
     /\ UNCHANGED <<c, next, owner, done, bat, sb, si, acc, phase>>
 
-(* The process that claimed the successor checks its invariant. *)
+(* The process that claimed the successor checks its invariant, and
+   settles the claim if it is still its own. *)
 Settle(p) ==
     /\ pc[p] = "settle"
-    /\ LET fp == c.succ[idx[p]][k[p]]
-       IN claims' = [claims EXCEPT ![fp] = IF fp \in c.bad THEN "failed" ELSE "settled"]
+    /\ LET s == c.succ[idx[p]][k[p]]
+           fp == c.fp[s]
+       IN claims' = IF claims[fp].owner = idx[p]
+                    THEN [claims EXCEPT ![fp].status = IF s \in c.bad THEN "failed" ELSE "settled"]
+                    ELSE claims
     /\ k' = [k EXCEPT ![p] = @ + 1]
     /\ pc' = [pc EXCEPT ![p] = "succ"]
     /\ UNCHANGED <<c, next, owner, done, results, bat, idx, found, sb, si, acc, phase>>
@@ -156,13 +173,13 @@ Merge ==
     /\ phase = "merging" /\ acc.status = "ok" /\ sb <= NB /\ done[sb] /\ pc[Search] = "idle"
     /\ LET r == results[si]
            news == {r.found[j].fp : j \in {j \in DOMAIN r.found : r.found[j].kind = "new"}}
-           usable == owner[sb] # "back" /\ r.clean /\ \A fp \in news : claims[fp] # "failed"
+           usable == owner[sb] # "back" /\ r.clean /\ \A fp \in news : claims[fp].status # "failed"
            Add(a, j) == IF j > Len(r.found) THEN a
                         ELSE LET fp == r.found[j].fp IN
-                             IF fp \in Fps(a) THEN a ELSE [a EXCEPT !.added = Append(@, <<fp, si>>)]
+                             IF fp \in Fps(a) THEN a ELSE [a EXCEPT !.added = Append(@, <<claims[fp].state, si>>)]
            RECURSIVE Merged(_, _)
            Merged(a, j) == IF j > Len(r.found) THEN a ELSE Merged(Add(a, j), j + 1)
-       IN /\ usable => \A fp \in news : claims[fp] # "claimed"   \* waits for its claims
+       IN /\ usable => \A fp \in news : claims[fp].status # "claimed"   \* waits for its claims
           /\ acc' = IF usable THEN Merged(acc, 1) ELSE Step(acc, si)
     /\ IF si = Last(sb) THEN sb' = sb + 1 /\ si' = si + 1 ELSE si' = si + 1 /\ UNCHANGED sb
     /\ UNCHANGED <<c, next, owner, done, results, claims, pc, bat, idx, k, found, phase>>
@@ -185,6 +202,6 @@ Spec == Init /\ [][Next]_vars /\ \A p \in Procs : WF_vars(Proc(p)) /\ WF_vars(Me
 
 -------------------------------------------------------------------------------
 Same == phase = "stopped" => acc = Sequential(L)
-OneClaim == \A fp \in DOMAIN claims : claims[fp] # "none" => fp \notin c.known
+OneClaim == \A fp \in DOMAIN claims : claims[fp].status # "none" => fp \notin c.known
 Ends == <>(phase = "stopped")
 ================================================================================
