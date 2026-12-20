@@ -1,3 +1,9 @@
+2026-12-21 0.32.1:
+
+- 0.32.0 did not reach crates.io: native Windows' recover test killed its
+  `-strict` integers case after the check had ended. The test's model is
+  larger; Manyan is as 0.32.0.
+
 2026-12-21 0.32.0:
 
 - Manyanlib: the repository is a Lake package, `manyanlib`, for Lean
