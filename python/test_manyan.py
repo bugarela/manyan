@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -163,6 +164,26 @@ Init == AssertError("x", TLCSet(1, Nat)) = FALSE /\\ x = TLCGet(1)
 Next == x' = x""", "INIT Init\nNEXT Next\n"))
         self.assertEqual(run.status, 75)
         self.assertIn("TLCGet(1) was undefined", run.output)
+
+    def test_library_jar(self):
+        # #135: a jar or zip of -DTLA-Library is searched as a directory, in order, its top-level modules only
+        with tempfile.TemporaryDirectory() as d:
+            module = lambda name, body: f"---- MODULE {name} ----\n{body}\n====\n"
+            with zipfile.ZipFile(Path(d, "a.zip"), "w") as z:
+                z.writestr("Helper.tla", module("Helper", "Val == 2"), zipfile.ZIP_DEFLATED)
+            with zipfile.ZipFile(Path(d, "b.jar"), "w") as z:
+                z.writestr("Helper.tla", module("Helper", "Val == 3"), zipfile.ZIP_STORED)
+                z.writestr("Other.tla", module("Other", "OtherVal == TRUE\nPad == \"" + "ab" * 300 + '"'), zipfile.ZIP_DEFLATED)
+                z.writestr("sub/Deep.tla", module("Deep", "D == 1"), zipfile.ZIP_DEFLATED)
+            for name, text in {**spec("T", "EXTENDS Helper, Other\nVARIABLE x\nInit == x = Val\nNext == x' = x\nInv == x = 2 /\\ OtherVal",
+                                      "INIT Init\nNEXT Next\nINVARIANT Inv\n"),
+                               **spec("U", "EXTENDS Deep\nVARIABLE x\nInit == x = D\nNext == x' = x", "INIT Init\nNEXT Next\n")}.items():
+                Path(d, name).write_text(text)
+            library = "-DTLA-Library=" + os.pathsep.join(["missing", "a.zip", "b.jar"])
+            self.assertEqual(manyan.run([library, "T"], cwd=d).status, 0)
+            run = manyan.run([library, "U"], cwd=d)
+            self.assertEqual(run.status, 150)
+            self.assertIn("Cannot find source file for module Deep", run.output)
 
     def test_io_needs_allow_io(self):
         # #11: a spec reaches the host only with -allow-io, even through a module of its own named IOUtils

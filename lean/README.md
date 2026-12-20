@@ -132,7 +132,8 @@ behavior Manyan prints, it also says whether that is a behavior of the
 specification that shows the error. Modules beside `M.tla` that it
 extends or instantiates are read too, and then, as TLC finds
 CommunityModules on its class path, those of a directory of
-`-DTLA-Library=d1:d2...` that are not SANY's own; one not found is an
+`-DTLA-Library=d1:d2...` that are not SANY's own (a directory only: a
+`.jar` or `.zip` there, which Manyan reads, is not read here); one not found is an
 error, as SANY has it, and so is a module that uses a definition or
 instance before it writes it, or one in itself that `RECURSIVE` does not
 declare, or that defines or declares a name twice, again after what it

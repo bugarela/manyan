@@ -6298,6 +6298,175 @@ static char *read_file(const char *path) {
     return b.s;
 }
 
+/* Inflate (RFC 1951) of n bytes at in into out's size bytes, which it
+   must fill exactly. */
+typedef struct { const unsigned char *in; size_t n, at; unsigned bits, nbits; unsigned char *out; size_t size, put; int bad; } Inflate;
+typedef struct { short count[16], symbol[288]; } Huffman;
+
+static unsigned z_bits(Inflate *z, unsigned need) {
+    while (z->nbits < need) {
+        if (z->at == z->n) return z->bad = 1, 0;
+        z->bits |= (unsigned)z->in[z->at++] << z->nbits, z->nbits += 8;
+    }
+    unsigned v = z->bits & ((1u << need) - 1);
+    z->bits >>= need, z->nbits -= need;
+    return v;
+}
+
+static void z_code(Huffman *h, const unsigned char *lengths, int n) {
+    short offset[16] = {0};
+    memset(h->count, 0, sizeof h->count);
+    for (int s = 0; s < n; s++) h->count[lengths[s]]++;
+    for (int len = 1; len < 15; len++) offset[len + 1] = (short)(offset[len] + h->count[len]);
+    for (int s = 0; s < n; s++) if (lengths[s]) h->symbol[offset[lengths[s]]++] = (short)s;
+}
+
+/* The next symbol of h: canonical codes, first bit most significant. */
+static int z_symbol(Inflate *z, const Huffman *h) {
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len < 16 && !z->bad; len++) {
+        code |= (int)z_bits(z, 1);
+        if (code - h->count[len] < first) return h->symbol[index + code - first];
+        index += h->count[len], first = (first + h->count[len]) << 1, code <<= 1;
+    }
+    return z->bad = 1, 256;
+}
+
+static void z_block(Inflate *z, const Huffman *lit, const Huffman *dist) {
+    static const short lbase[] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+    static const short lext[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+    static const unsigned short dbase[] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+                                           1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+    static const short dext[] = {0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+    for (int s; !z->bad && (s = z_symbol(z, lit)) != 256;) {
+        if (s < 256) {
+            if (z->put == z->size) { z->bad = 1; return; }
+            z->out[z->put++] = (unsigned char)s;
+            continue;
+        }
+        if ((s -= 257) >= 29) { z->bad = 1; return; }
+        size_t len = (size_t)lbase[s] + z_bits(z, (unsigned)lext[s]);
+        int d = z_symbol(z, dist);
+        if (d >= 30) { z->bad = 1; return; }
+        size_t back = dbase[d] + z_bits(z, (unsigned)dext[d]);
+        if (z->bad || back > z->put || len > z->size - z->put) { z->bad = 1; return; }
+        for (; len; len--, z->put++) z->out[z->put] = z->out[z->put - back];
+    }
+}
+
+static int inflate(Inflate *z) {
+    static const unsigned char order[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
+    Huffman lit, dist;
+    unsigned char lengths[320];
+    for (int last = 0; !last && !z->bad;) {
+        last = (int)z_bits(z, 1);
+        unsigned type = z_bits(z, 2);
+        if (type == 0) {   /* stored */
+            z->bits = z->nbits = 0;
+            if (z->n - z->at < 4) return 0;
+            size_t len = z->in[z->at] | (size_t)z->in[z->at + 1] << 8;
+            if ((len ^ (z->in[z->at + 2] | (size_t)z->in[z->at + 3] << 8)) != 0xffff) return 0;
+            z->at += 4;
+            if (len > z->n - z->at || len > z->size - z->put) return 0;
+            memcpy(z->out + z->put, z->in + z->at, len), z->at += len, z->put += len;
+        } else if (type == 1) {   /* fixed codes */
+            for (int s = 0; s < 288; s++) lengths[s] = s < 144 ? 8 : s < 256 ? 9 : s < 280 ? 7 : 8;
+            z_code(&lit, lengths, 288);
+            memset(lengths, 5, 30);
+            z_code(&dist, lengths, 30);
+            z_block(z, &lit, &dist);
+        } else if (type == 2) {   /* dynamic codes */
+            int nlit = (int)z_bits(z, 5) + 257, ndist = (int)z_bits(z, 5) + 1, ncode = (int)z_bits(z, 4) + 4;
+            if (nlit > 286 || ndist > 30) return 0;
+            memset(lengths, 0, 19);
+            for (int i = 0; i < ncode; i++) lengths[order[i]] = (unsigned char)z_bits(z, 3);
+            z_code(&lit, lengths, 19);
+            for (int i = 0; i < nlit + ndist && !z->bad;) {
+                int s = z_symbol(z, &lit), repeat = 1, value = s;
+                if (s == 16) {
+                    if (!i) return 0;
+                    value = lengths[i - 1], repeat = 3 + (int)z_bits(z, 2);
+                } else if (s == 17) value = 0, repeat = 3 + (int)z_bits(z, 3);
+                else if (s == 18) value = 0, repeat = 11 + (int)z_bits(z, 7);
+                if (i + repeat > nlit + ndist) return 0;
+                while (repeat--) lengths[i++] = (unsigned char)value;
+            }
+            if (z->bad) return 0;
+            z_code(&dist, lengths + nlit, ndist);
+            z_code(&lit, lengths, nlit);
+            z_block(z, &lit, &dist);
+        } else return 0;
+    }
+    return !z->bad && z->put == z->size;
+}
+
+static uint32_t crc32_of(const unsigned char *p, size_t n) {
+    uint32_t c = 0xffffffff;
+    while (n--) {
+        c ^= *p++;
+        for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c;
+}
+
+static uint32_t le16(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 8; }
+static uint32_t le32(const unsigned char *p) { return le16(p) | le16(p + 2) << 16; }
+
+/* n bytes at offset at of f, of size bytes, or NULL. */
+static unsigned char *read_at(FILE *f, long size, long at, size_t n) {
+    if (at < 0 || at > size || n > (size_t)(size - at) || fseek(f, at, SEEK_SET)) return NULL;
+    unsigned char *s = xmalloc(n + 1);
+    if (fread(s, 1, n, f) != n) return xfree(s), NULL;
+    return s;
+}
+
+/* The file of central directory entry c of f, of size bytes, checked by
+   its CRC; NULL where it cannot be read. */
+static char *jar_entry(FILE *f, long size, const unsigned char *c) {
+    size_t csize = le32(c + 20), usize = le32(c + 24);
+    long at = (long)le32(c + 42);
+    if (usize / 1032 > csize) return NULL;   /* more than deflate makes of it */
+    unsigned char *local = read_at(f, size, at, 30), *data = NULL;
+    if (local && le32(local) == 0x04034b50) data = read_at(f, size, at + 30 + (long)le16(local + 26) + (long)le16(local + 28), csize);
+    char *text = xmalloc(usize + 1);
+    Inflate z = {data, csize, 0, 0, 0, (unsigned char *)text, usize, 0, 0};
+    int ok = data && (le16(c + 10) == 0 ? csize == usize && memcpy(text, data, usize) : le16(c + 10) == 8 && inflate(&z));
+    if (ok && crc32_of((unsigned char *)text, usize) == le32(c + 16)) text[usize] = 0;
+    else xfree(text), text = NULL;
+    xfree(local), xfree(data);
+    return text;
+}
+
+/* A file of a jar or zip, as TLC finds one on its class path: path is
+   the archive's n bytes, a slash, and the entry's name. Only its index
+   and that entry are read. NULL where it has none, or none it can read. */
+static char *read_jar(const char *path, size_t n) {
+    char *jar = xstrndup(path, n), *text = NULL;
+    const char *name = path + n + 1;
+    FILE *f = fopen(jar, "rb");
+    xfree(jar);
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f), tail = size < 65557 ? size : 65557;   /* the end record and its longest comment */
+    unsigned char *end = read_at(f, size, size - tail, (size_t)tail), *index = NULL, *e = NULL;
+    for (long i = tail - 22; end && i >= 0 && !e; i--) if (le32(end + i) == 0x06054b50) e = end + i;
+    size_t isize = e ? le32(e + 12) : 0;
+    if (e) index = read_at(f, size, (long)le32(e + 16), isize);
+    for (size_t at = 0; index && at + 46 <= isize && le32(index + at) == 0x02014b50;) {
+        const unsigned char *c = index + at;
+        size_t nname = le16(c + 28);
+        if (at + 46 + nname <= isize && nname == strlen(name) && !memcmp(c + 46, name, nname)) {
+            text = jar_entry(f, size, c);
+            break;
+        }
+        at += 46 + nname + le16(c + 30) + le16(c + 32);
+    }
+    xfree(end), xfree(index);
+    fclose(f);
+    if (text && dist_port) dist_keep(path, text, strlen(text));
+    return text;
+}
+
 static void collect_nested(Module *m) {
     for (int i = 0; i < m->nunits; i++)
         if (m->units[i].kind == 3) {
@@ -6466,8 +6635,8 @@ static Module *read_module(int name, Module *from) {
     char *path = xmalloc(strlen(spec_dir) + strlen(S(name)) + 8);
     sprintf(path, "%s%s.tla", spec_dir, S(name));
     char *file = read_file(path);
-    /* then, as TLC, each directory of -DTLA-Library in order, before the
-       standard modules; separated as Java's File.pathSeparator */
+    /* then, as TLC, each directory, jar or zip of -DTLA-Library in order,
+       before the standard modules; separated as Java's File.pathSeparator */
     int *dirs = prop("-DTLA-Library");
     for (const char *d = *dirs == intern("-DTLA-Library") ? "" : S(*dirs); !file && *d; ) {
 #if defined(__CYGWIN__) || defined(_WIN32)
@@ -6477,7 +6646,7 @@ static Module *read_module(int name, Module *from) {
 #endif
         path = xrealloc(path, n + strlen(S(name)) + 8);
         sprintf(path, "%.*s/%s.tla", n ? (int)n : 1, n ? d : ".", S(name));
-        file = read_file(path);
+        file = n > 4 && (!strncmp(d + n - 4, ".jar", 4) || !strncmp(d + n - 4, ".zip", 4)) ? read_jar(path, n) : read_file(path);
         d += n + !!d[n];
     }
     int standard = 0;

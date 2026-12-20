@@ -102,7 +102,7 @@ those given, read and written in memory).
 | `-dfid N` | search depth-first, as TLC's iterative deepening: from the initial states to depth 2, then 3, and so on up to N, each iteration expanding again the states it meets above the depth it found them at, and printing TLC's `Starting level L:` with the counts so far. Its counts are of the states each iteration generates; a trace is the search's stack, its states labeled `State n:` (an invariant's `State n: `). As TLC, it ends with `No error has been found.` only once an iteration finds no state deeper, checks no temporal property, and takes one worker; nor does it apply the `ALIAS` or check `POSTCONDITION`s. Not with `-dump`, `-checkpoint` or `-recover` |
 | `-terse` | print a value TLC keeps unevaluated as it is written, as TLC does: `SUBSET S`, `[S -> T]`, `[a: S]`, `(S \X T)`, `UNION(S)`, `{x \in S : <expression ...> }`, `\cup`, `\cap` and `\` of such sets, and a function TLC keeps lazy, as `[x \in S \|-> <expression ...>]`; in `Print`, an `Assert`'s message and a trace's states. A set or function TLC computes prints in full |
 | `-view` | print each state an error reports as the value of the configuration's `VIEW`, as TLC does: a tuple as long as the constants and variables the VIEW uses as `/\ name = value` lines, its values paired with them in the order of the state, one constant first |
-| `-Dk=v` | set Java's system property `k`, which `TLCGet("-Dk")` reads, as `java -Dk=v` does; `-Dtlc2.tool.impl.Tool.cdot=true` turns on TLC's incomplete action composition `A \cdot B`; `-DTLA-Library=DIR:DIR` names the directories, `;`-separated on Windows, where a module not beside the spec is looked for, in order, before the standard modules, as TLC's |
+| `-Dk=v` | set Java's system property `k`, which `TLCGet("-Dk")` reads, as `java -Dk=v` does; `-Dtlc2.tool.impl.Tool.cdot=true` turns on TLC's incomplete action composition `A \cdot B`; `-DTLA-Library=DIR:DIR` names the directories, `;`-separated on Windows, where a module not beside the spec is looked for, in order, before the standard modules, as TLC's; a `.jar` or `.zip` among them is looked in as a directory, its top-level files only, as TLC finds a jar's on its class path, so `CommunityModules-deps.jar` needs no unzipping |
 | `-stack N` | let expressions nest and definitions call at most N deep, and report TLC's `StackOverflowError` past that (exit 255 while parsing, 75 while evaluating); TLC's own depth depends on its Java stack. Without it calls go 5000 deep and parsing as deep as the C stack goes; either stops with the same error short of the stack's end, on a library caller's thread too, where the system tells it (macOS, glibc Linux, Windows) |
 | `-integers 64` | integers of 64 bits instead of TLC's 32, for models of code whose integers are wider, as Rust's `u64` or TypeScript's `number`: numerals, the configuration's numbers and every result from −2^63 to 2^63 − 1, past which is TLC's overflow error at that bound. `-integers 32` is TLC's, as without it. The CommunityModules operators TLC computes in Java, as `atoi`, `Bits`' and `Json`'s, keep Java's 32-bit `int` |
 | `-userFile FILE` | write the output of `Print` and `PrintT` to FILE instead of standard output |
@@ -165,7 +165,8 @@ for it, the first of:
 1. a module inside the one that names it, or inside one around that,
    ended before the name: not one inside those, and not, for `EXTENDS`,
    one after it;
-2. its file beside the spec, then in each directory of `-DTLA-Library`;
+2. its file beside the spec, then in each directory, `.jar` or `.zip`
+   of `-DTLA-Library`;
 3. a standard module;
 4. a module after the spec's own in the spec's file.
 

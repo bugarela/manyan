@@ -1,5 +1,10 @@
 Unreleased:
 
+- A `.jar` or `.zip` of `-DTLA-Library` is looked in for modules as a
+  directory is, its top-level files only, as TLC finds those of a jar on
+  its class path: `CommunityModules-deps.jar` is passed as it is, not
+  unzipped first (#135). Only the archive's index and the module are
+  read, each module checked by its CRC.
 - `IOExec` and `IOEnvExec` fail where no process can start, as in the
   WebAssembly build, which gave `exitValue |-> 0` as if one had run.
 - Rust's `Options::allow_io`, as `-allow-io` (#137). JavaScript's `run`
