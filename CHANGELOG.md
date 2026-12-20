@@ -1,5 +1,12 @@
 Unreleased:
 
+- `-strict`: integers go on past 64 bits, as TLA+'s and manyan-sem's do,
+  to 480 bits, past which is TLC's overflow error rather than a wrong
+  value: `+`, `-`, `*`, `\div`, `%`, `^` and the comparisons compute
+  them, `Nat` and `Int` hold them, sets order them with the others, and
+  states, workers, checkpoints and a trace's `#bigint` keep them. A
+  numeral past 2^63 - 1 is one. Without `-strict`, TLC's overflow, as
+  before.
 - `-strict`: a property's safety parts, `[]P`, `[][A]_v` and a state
   predicate, are checked with the specification's fairness, on the
   state graph as its other parts are, as manyan-sem decides them. Where

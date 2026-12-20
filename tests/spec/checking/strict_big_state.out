@@ -1,0 +1,39 @@
+Finished computing initial states: 2 distinct states generated.
+Error: Invariant Inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ s = {}
+/\ x = 4611686018427387904
+
+State 2: <Next line 9, col 9 to line 9, col 75 of module strict_big_state>
+/\ s = {1537228672809129301}
+/\ x = 9223372036854775809
+
+State 3: <Next line 9, col 9 to line 9, col 75 of module strict_big_state>
+/\ s = {1537228672809129301, 3074457345618258603}
+/\ x = 18446744073709551619
+
+State 4: <Next line 9, col 9 to line 9, col 75 of module strict_big_state>
+/\ s = {1537228672809129301, 3074457345618258603, 6148914691236517206}
+/\ x = 36893488147419103239
+
+State 5: <Next line 9, col 9 to line 9, col 75 of module strict_big_state>
+/\ s = { 1537228672809129301,
+  3074457345618258603,
+  6148914691236517206,
+  12297829382473034413 }
+/\ x = 73786976294838206479
+
+State 6: <Next line 9, col 9 to line 9, col 75 of module strict_big_state>
+/\ s = { 1537228672809129301,
+  3074457345618258603,
+  6148914691236517206,
+  12297829382473034413,
+  24595658764946068826 }
+/\ x = 147573952589676412959
+
+Error: Evaluating postcondition _TLCTraceSilent at line 28, col 5 to line 28, col 21 of module _TLCTrace failed.
+Cannot convert value: unsupported value type tlc2.value.impl.IntValue
+12 states generated, 12 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 6.
+exit 12

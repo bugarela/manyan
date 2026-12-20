@@ -913,10 +913,13 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   is `FALSE` and `{{}, Nat}` a set of two. The infinite ones it knows are
   `Nat`, `Int`, `STRING` and `Seq(S)` of `S` not empty.
 - integers past 2^31 - 1: TLC reports an overflow, as Manyan does; with
-  `-strict` they are of 64 bits, as with `-integers 64`, so
-  `2147483647 + 2` is `2147483649`. Past 64 bits is still the
-  overflow error, where TLA⁺'s integers go on; `-strict -integers 32`
-  keeps TLC's 32.
+  `-strict` they go on as TLA⁺'s do, so `2147483647 + 2` is `2147483649`
+  and `2^64 - 1` is `18446744073709551615`, written so too. Past 64 bits
+  `+`, `-`, `*`, `\div`, `%`, `^`, the comparisons, `Nat`, `Int` and the
+  sets, functions and states that hold them take them, and so does a
+  trace's `#bigint`; another operator, as `..` or `Len`, stops there. Past
+  480 bits (`2^480 - 1` is the largest) `-strict` gives TLC's overflow
+  error, never a wrong value. `-strict -integers 32` keeps TLC's 32.
 
 - a property's safety parts, `[]P`, `[][A]_v` and a state predicate, of
   a specification with fairness: TLC checks them of `Init /\
@@ -930,7 +933,8 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   cycle one the fairness allows.
 
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
-error (`make fuzz-grid` finds each): an integer past 2^63 - 1.
+error (`make fuzz-grid` finds each): an integer past 480 bits, or one past
+64 bits given to an operator that is not arithmetic or a comparison.
 
 ## Limitations
 

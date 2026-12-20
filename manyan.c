@@ -983,7 +983,8 @@ enum {
     V_BOOL, V_INT, V_STR, V_MODEL, V_TUPLE, V_FCN, V_SET, V_INTERVAL,
     V_LAZY,     /* a set kept as its definition: see LazyKind */
     V_LAMBDA,   /* a function over an infinite domain, kept as its definition */
-    V_OPER      /* an operator passed as an argument; never a TLA+ value */
+    V_OPER,     /* an operator passed as an argument; never a TLA+ value */
+    V_BIG       /* -strict: an integer past 64 bits, which sorts with V_INT (vcmp) */
 };
 
 /* How a function was made, which decides TLC's errors applying it: a
@@ -1025,6 +1026,7 @@ struct ManyanValue {
     int n;                   /* elements of a set, tuple, or function */
     union {
         int64_t i;           /* V_BOOL, V_INT, V_STR, V_MODEL (string id) */
+        struct { int neg; uint32_t w[15]; } big;   /* V_BIG: its magnitude in n limbs, least first, the last not 0 */
         struct { Value **elems; uint64_t hash; Expr *source; Value *product; } set;   /* V_SET, sorted, distinct */
         /* product: the s1 \X ... \X sn TLC keeps, held enumerated */
         struct { Value **keys, **vals; uint64_t hash; Expr *source; } fcn;
@@ -1063,6 +1065,175 @@ static Value *mk_int(int64_t i) {
     v->kind = V_INT;
     v->u.i = i;
     return v;
+}
+
+/* -strict's integers past 64 bits, as TLA+'s go on: to BIG_LIMBS limbs of
+   32 bits (480), past which is TLC's overflow error, never a wrong value.
+   A BigInt is one being computed, with room for a product. */
+#define BIG_LIMBS 15
+typedef struct { int neg, n; uint32_t w[2 * BIG_LIMBS + 1]; } BigInt;
+
+static void big_trim(BigInt *a) {
+    while (a->n && !a->w[a->n - 1]) a->n--;
+    if (!a->n) a->neg = 0;
+}
+
+static BigInt big_of(Value *v) {
+    BigInt a = {0};
+    if (v->kind == V_BIG) {
+        a.neg = v->u.big.neg, a.n = v->n;
+        memcpy(a.w, v->u.big.w, sizeof(uint32_t) * (size_t)v->n);
+        return a;
+    }
+    uint64_t m = v->u.i < 0 ? -(uint64_t)v->u.i : (uint64_t)v->u.i;
+    a.neg = v->u.i < 0, a.w[0] = (uint32_t)m, a.w[1] = (uint32_t)(m >> 32), a.n = 2;
+    big_trim(&a);
+    return a;
+}
+
+/* a as a value, a V_INT where it fits; NULL past BIG_LIMBS. */
+static Value *big_value(BigInt a) {
+    big_trim(&a);
+    if (a.n > BIG_LIMBS) return NULL;
+    if (a.n <= 2) {
+        uint64_t m = (uint64_t)a.w[0] | (a.n > 1 ? (uint64_t)a.w[1] << 32 : 0);
+        if (m <= (uint64_t)INT64_MAX) return mk_int(a.neg ? -(int64_t)m : (int64_t)m);
+        if (a.neg && m == (uint64_t)INT64_MAX + 1) return mk_int(INT64_MIN);
+    }
+    Value *v = NEW(Value);
+    v->kind = V_BIG;
+    v->n = a.n;
+    v->u.big.neg = a.neg;
+    memcpy(v->u.big.w, a.w, sizeof(uint32_t) * (size_t)a.n);
+    return v;
+}
+
+static int mag_cmp(const BigInt *a, const BigInt *b) {
+    if (a->n != b->n) return a->n < b->n ? -1 : 1;
+    for (int i = a->n - 1; i >= 0; i--) if (a->w[i] != b->w[i]) return a->w[i] < b->w[i] ? -1 : 1;
+    return 0;
+}
+
+static int big_cmp(const BigInt *a, const BigInt *b) {
+    if (a->neg != b->neg) return a->neg ? -1 : 1;
+    int c = mag_cmp(a, b);
+    return a->neg ? -c : c;
+}
+
+/* |a| + |b| into r, or |a| - |b| where |a| >= |b|. */
+static void mag_add(const BigInt *a, const BigInt *b, BigInt *r) {
+    uint64_t c = 0;
+    int n = a->n > b->n ? a->n : b->n;
+    for (int i = 0; i < n; i++) {
+        c += (uint64_t)(i < a->n ? a->w[i] : 0) + (i < b->n ? b->w[i] : 0);
+        r->w[i] = (uint32_t)c, c >>= 32;
+    }
+    r->w[n] = (uint32_t)c, r->n = n + 1, r->neg = 0;
+}
+
+static void mag_sub(const BigInt *a, const BigInt *b, BigInt *r) {
+    int64_t c = 0;
+    for (int i = 0; i < a->n; i++) {
+        c += (int64_t)a->w[i] - (i < b->n ? b->w[i] : 0);
+        r->w[i] = (uint32_t)c, c = c < 0 ? -1 : 0;
+    }
+    r->n = a->n, r->neg = 0;
+}
+
+static BigInt big_add(BigInt a, BigInt b) {
+    BigInt r = {0};
+    if (a.neg == b.neg) mag_add(&a, &b, &r), r.neg = a.neg;
+    else if (mag_cmp(&a, &b) >= 0) mag_sub(&a, &b, &r), r.neg = a.neg;
+    else mag_sub(&b, &a, &r), r.neg = b.neg;
+    big_trim(&r);
+    return r;
+}
+
+/* A number past the cap. */
+static BigInt big_past(void) {
+    BigInt r = {.n = BIG_LIMBS + 1};
+    r.w[BIG_LIMBS] = 1;
+    return r;
+}
+
+static BigInt big_mul(BigInt a, BigInt b) {
+    BigInt r = {0};
+    if (a.n + b.n > 2 * BIG_LIMBS) return big_past();
+    for (int i = 0; i < a.n; i++) {
+        uint64_t c = 0;
+        for (int j = 0; j < b.n; j++) {
+            c += (uint64_t)a.w[i] * b.w[j] + r.w[i + j];
+            r.w[i + j] = (uint32_t)c, c >>= 32;
+        }
+        r.w[i + b.n] = (uint32_t)c;
+    }
+    r.n = a.n + b.n, r.neg = a.neg != b.neg;
+    big_trim(&r);
+    return r;
+}
+
+/* a \div b and a % b, b > 0, floored as Integers defines them. */
+static void big_divmod(BigInt a, BigInt b, BigInt *q, BigInt *r) {
+    *q = (BigInt){0}, *r = (BigInt){0};
+    for (int i = a.n * 32 - 1; i >= 0; i--) {
+        BigInt t = *r;   /* r = 2r + bit i of |a| */
+        uint32_t c = a.w[i / 32] >> (i % 32) & 1;
+        for (int k = 0; k < t.n; k++) { r->w[k] = t.w[k] << 1 | c; c = t.w[k] >> 31; }
+        r->n = t.n;
+        if (c) r->w[r->n++] = c;
+        big_trim(r);
+        if (mag_cmp(r, &b) >= 0) {
+            BigInt d;
+            mag_sub(r, &b, &d);
+            *r = d;
+            big_trim(r);
+            q->w[i / 32] |= 1u << (i % 32);
+        }
+    }
+    q->n = a.n;
+    big_trim(q);
+    if (a.neg && r->n) {   /* floored: q = -(q + 1), r = b - r */
+        BigInt one = {.n = 1, .w = {1}};
+        *q = big_add(*q, one);
+        BigInt d;
+        mag_sub(&b, r, &d);
+        *r = d;
+        big_trim(r);
+    }
+    q->neg = a.neg && q->n;
+}
+
+/* The decimal digits of a. */
+static void big_print(Buf *b, BigInt a) {
+    uint32_t parts[64];   /* of 9 digits, least first */
+    int np = 0;
+    while (a.n) {
+        uint64_t rem = 0;
+        for (int i = a.n - 1; i >= 0; i--) {
+            uint64_t cur = rem << 32 | a.w[i];
+            a.w[i] = (uint32_t)(cur / 1000000000u), rem = cur % 1000000000u;
+        }
+        parts[np++] = (uint32_t)rem;
+        while (a.n && !a.w[a.n - 1]) a.n--;
+    }
+    buf_printf(b, "%s%u", a.neg ? "-" : "", np ? parts[np - 1] : 0);
+    for (int i = np - 2; i >= 0; i--) buf_printf(b, "%09u", parts[i]);
+}
+
+/* The integer written in digits s, of base, where -strict takes it past
+   64 bits; NULL past the cap. */
+static Value *big_parse(const char *s, int base, int neg) {
+    BigInt a = {0}, d = {.n = 1};
+    BigInt m = {.n = 1, .w = {(uint32_t)base}};
+    for (; *s; s++) {
+        int c = *s >= '0' && *s <= '9' ? *s - '0' : (*s | 32) - 'a' + 10;
+        if (c < 0 || c >= base) continue;
+        d.w[0] = (uint32_t)c;
+        a = big_add(big_mul(a, m), d);
+        if (a.n > BIG_LIMBS) return NULL;
+    }
+    a.neg = neg && a.n;
+    return big_value(a);
 }
 
 /* One value for each string, and each model value, outside the arenas. */
@@ -1184,7 +1355,7 @@ static int may_keep(Value *s) {
 static const char *kind_name(Value *v) {
     switch (v->kind) {
     case V_BOOL: return "boolean";
-    case V_INT: return "integer";
+    case V_INT: case V_BIG: return "integer";
     case V_STR: return "string";
     case V_MODEL: return "model value";
     case V_TUPLE: case V_FCN: return "function";
@@ -1203,7 +1374,7 @@ static const char *kind_string(Value *v) {
     if (v->kind == V_SET && v->u.set.product) v = v->u.set.product;   /* S \X T, kept */
     switch (v->kind) {
     case V_BOOL: return "a Boolean value";
-    case V_INT: return "an integer";
+    case V_INT: case V_BIG: return "an integer";
     case V_STR: return "a string";
     case V_MODEL: return "a model value";
     case V_TUPLE: return "a tuple";
@@ -1372,6 +1543,7 @@ static void print_value(Buf *b, Value *v) {
     switch (v->kind) {
     case V_BOOL: buf_puts(b, v->u.i ? "TRUE" : "FALSE"); return;
     case V_INT: buf_printf(b, "%lld", (long long)v->u.i); return;
+    case V_BIG: big_print(b, big_of(v)); return;
     case V_STR: print_string(b, (int)v->u.i); return;
     case V_MODEL: buf_puts(b, S(v->u.i)); return;
     case V_INTERVAL:
@@ -1740,6 +1912,14 @@ static _Noreturn void incomparable(Value *a, Value *b, int eq) {
 /* x and y, n atoms each, in order, as vcmp compares the parts of sets and
    tuples; NOT_ATOMS when it meets a pair that are not atoms of one kind. */
 enum { NOT_ATOMS = 2 };
+
+/* -strict: a and b's order where one is an integer past 64 bits and the
+   other an integer; NOT_ATOMS if the other is not. */
+static __attribute__((cold)) int big_vcmp(Value *a, Value *b) {
+    if ((a->kind != V_INT && a->kind != V_BIG) || (b->kind != V_INT && b->kind != V_BIG)) return NOT_ATOMS;
+    BigInt x = big_of(a), y = big_of(b);
+    return big_cmp(&x, &y);
+}
 static inline int atoms_cmp(Value **x, Value **y, int n) {
     for (int i = 0; i < n; i++) {
         if (x[i]->kind != y[i]->kind || x[i]->kind > V_MODEL) return NOT_ATOMS;
@@ -1852,7 +2032,8 @@ static int vcmp(Value *a, Value *b) {
         fp_leave(src);
         return c;
     }
-    if (a->kind != b->kind || a->kind == V_OPER) {
+    if (a->kind != b->kind || a->kind >= V_OPER) {
+        if ((a->kind == V_BIG || b->kind == V_BIG) && (c = big_vcmp(a, b)) != NOT_ATOMS) return c;
         if ((c = strict_unequal(a, b))) return c;
         compare_error(a, b);
     }
@@ -1946,7 +2127,9 @@ static int veq(Value *a, Value *b) {
         fp_leave(src);
         return same;
     }
-    if (a->kind != b->kind || a->kind == V_OPER) {
+    if (a->kind != b->kind || a->kind >= V_OPER) {
+        int c = a->kind == V_BIG || b->kind == V_BIG ? big_vcmp(a, b) : NOT_ATOMS;
+        if (c != NOT_ATOMS) return !c;
         if (strict_unequal(a, b)) return 0;
         equality_error(a, b);
     }
@@ -2613,7 +2796,7 @@ static int set_member(Value *v, Value *s) {
     }
     case V_INTERVAL:
         if (v->kind != V_INT) {
-            if (v->kind == V_MODEL || !s->n) return 0;   /* TLC finds nothing in an empty interval */
+            if (v->kind == V_MODEL || v->kind == V_BIG || !s->n) return 0;   /* TLC finds nothing in an empty interval */
             fail("Attempted to check if the value:\n%s\nis in the integer interval %s", pretty(v), pretty(s));
         }
         return v->u.i >= s->u.range.lo && v->u.i <= s->u.range.hi;
@@ -2621,9 +2804,11 @@ static int set_member(Value *v, Value *s) {
         switch (s->lazy) {
         case L_NAT: case L_INT: case L_STRING:
             if (v->kind == V_MODEL) return 0;
-            if (v->kind != (s->lazy == L_STRING ? V_STR : V_INT))
+            if (v->kind != (s->lazy == L_STRING ? V_STR : V_INT)) {
+                if (v->kind == V_BIG && s->lazy != L_STRING) return s->lazy != L_NAT || !v->u.big.neg;
                 fail_module("Attempted to check if the value:\n%s\nis an element of %s.", pretty(v),
                             s->lazy == L_NAT ? "Nat" : s->lazy == L_INT ? "Int" : "STRING");
+            }
             return s->lazy != L_NAT || v->u.i >= 0;
         case L_ANY: return 1;
         case L_SUBSET:
@@ -2659,7 +2844,7 @@ static int set_member(Value *v, Value *s) {
         case L_TIMES: {
             if (!is_fcn(v) || !fcn_is_tuple(v)) {   /* a function of numbers is not in it */
                 int numbers = is_fcn(v);
-                for (int i = 0; numbers && i < v->n; i++) numbers = v->u.fcn.keys[i]->kind == V_INT;
+                for (int i = 0; numbers && i < v->n; i++) numbers = v->u.fcn.keys[i]->kind == V_INT || v->u.fcn.keys[i]->kind == V_BIG;
                 if (!numbers) fail("Attempted to check if non-tuple\n%s\nis in the set of tuples:\n%s", pretty(v), pretty(s));
                 return 0;
             }
@@ -2768,7 +2953,7 @@ static _Noreturn void sort_error(Value *a, Value *b) {
 static int elem_kind(Value *s) {
     for (int i = 0; i < s->n; i++) {
         Value *e = s->u.set.elems[i];
-        if (e->kind != V_MODEL) return is_fcn(e) || e->kind == V_LAMBDA ? V_FCN : is_set(e) ? V_SET : e->kind;
+        if (e->kind != V_MODEL) return is_fcn(e) || e->kind == V_LAMBDA ? V_FCN : is_set(e) ? V_SET : e->kind == V_BIG ? V_INT : e->kind;
     }
     return -1;
 }
@@ -4061,6 +4246,16 @@ static Expr *parse_subscript(int applied) {
 
 static int unit_section;   /* the part of the module being parsed, as Module.odd counts them */
 
+/* A numeral past 64 bits, \h1F or 123, as -strict's integer; NULL past the cap. */
+static Value *huge_literal(const char *text) {
+    Arena *saved = arena;
+    arena = &perm_arena;
+    int base = text[0] != '\\' ? 10 : strchr("bB", text[1]) ? 2 : strchr("oO", text[1]) ? 8 : 16;
+    Value *v = big_parse(text + (base == 10 ? 0 : 2), base, 0);
+    arena = saved;
+    return v;
+}
+
 static Expr *parse_primary(void) {
     Tok *t = peek();
     Expr *e;
@@ -4081,7 +4276,8 @@ static Expr *parse_primary(void) {
             xfree(text.s);
             finish(e);
         }
-        if ((e->num < 0 || !int_fits(e->num)) && !P->mod->odd[unit_section]) P->mod->odd[unit_section] = e;
+        if (e->num == NUM_HUGE && strict && wide_ints) e->value = huge_literal(S(e->op));   /* -strict: past 64 bits, to the cap */
+        if ((e->num < 0 || !int_fits(e->num)) && !e->value && !P->mod->odd[unit_section]) P->mod->odd[unit_section] = e;
         return e;
     case T_STR:
         next();
@@ -11945,7 +12141,7 @@ static const char *java_class(Value *v) {
     if (v->kind == V_SET && v->u.set.product) v = v->u.set.product;   /* S \X T, kept */
     switch (v->kind) {
     case V_BOOL: return "BoolValue";
-    case V_INT: return "IntValue";
+    case V_INT: case V_BIG: return "IntValue";
     case V_STR: return "StringValue";
     case V_MODEL: return "ModelValue";
     case V_TUPLE: return "TupleValue";
@@ -11973,7 +12169,10 @@ static const char *java_class(Value *v) {
 
 /* An argument of an arithmetic operator, which TLC casts to an integer. */
 static int64_t int_cast(Value *v) {
-    if (v->kind != V_INT) fail("Cannot cast tlc2.value.impl.%s to tlc2.value.impl.IntValue", java_class(v));
+    if (v->kind != V_INT) {
+        if (v->kind == V_BIG) fail("Manyan computes an integer past 64 bits only by +, -, *, \\div, %%, ^ and comparing it:\n%s", pretty(v));
+        fail("Cannot cast tlc2.value.impl.%s to tlc2.value.impl.IntValue", java_class(v));
+    }
     return v->u.i;
 }
 
@@ -13525,7 +13724,7 @@ static __attribute__((noinline)) Value *ev_sqact(Expr *e, Ctx c) {
 
 #define EVAL(name) static Value *name(Expr *e, Ctx c)
 #define UNUSED_C (void)c
-EVAL(ev_num) { UNUSED_C; return mk_int(e->num); }   /* larger ones are rejected before checking */
+EVAL(ev_num) { UNUSED_C; return e->num == NUM_HUGE ? e->value : mk_int(e->num); }   /* larger ones are rejected before checking, but with -strict */
 EVAL(ev_str) { UNUSED_C; return mk_str((int)e->num); }
 EVAL(ev_bool) { UNUSED_C; return BOOLV(e->num); }
 EVAL(ev_boolean) { UNUSED_C; (void)e; return boolean_set; }
@@ -13725,7 +13924,7 @@ static Value *copy_value(Value *v, long *budget) {
     Value *c = alloc_raw(sizeof(Value));
     *c = *v;
     switch (v->kind) {
-    case V_INT: case V_MODEL: case V_INTERVAL: return c;
+    case V_INT: case V_MODEL: case V_INTERVAL: case V_BIG: return c;
     case V_SET:
         if (!(c->u.set.elems = copy_values(v->u.set.elems, v->n, budget))) return NULL;
         if (v->u.set.product && !(c->u.set.product = copy_value(v->u.set.product, budget))) return NULL;
@@ -14127,23 +14326,94 @@ void manyan_throw(ManyanCall *call, const char *fmt, ...) {
 
 NATIVE(n_nat) { UNUSED; return mk_lazy(L_NAT); }
 NATIVE(n_int) { UNUSED; return mk_lazy(L_INT); }
-NATIVE(n_plus) { UNUSED; int64_t x = int_cast(a[0]), y = int_cast(a[1]); return mk_int(int_op(x, y, '+')); }
-NATIVE(n_minus) { UNUSED; int64_t x = int_cast(a[0]), y = int_cast(a[1]); return mk_int(int_op(x, y, '-')); }
-NATIVE(n_times) { UNUSED; int64_t x = int_cast(a[0]), y = int_cast(a[1]); return mk_int(int_op(x, y, '*')); }
-NATIVE(n_lt) { UNUSED; int64_t x = int_arg(a[0], 1, "<"), y = int_arg(a[1], 2, "<"); return BOOLV(x < y); }
-NATIVE(n_gt) { UNUSED; int64_t x = int_arg(a[0], 1, ">"), y = int_arg(a[1], 2, ">"); return BOOLV(x > y); }
-NATIVE(n_leq) { UNUSED; int64_t x = int_arg(a[0], 1, "<="), y = int_arg(a[1], 2, "<="); return BOOLV(x <= y); }
-NATIVE(n_geq) { UNUSED; int64_t x = int_arg(a[0], 1, ">="), y = int_arg(a[1], 2, ">="); return BOOLV(x >= y); }
+/* -strict's x op y where an operand or the result is past 64 bits: '+',
+   '-', '*', 'd' (\div), 'm' (%), '^', and 'n', -x; TLC's overflow error
+   past BIG_LIMBS. */
+static __attribute__((cold)) Value *big_op(Value *x, Value *y, char op) {
+    if (x->kind != V_BIG) int_cast(x);   /* TLC's error for a value of another kind */
+    if (y && y->kind != V_BIG) int_cast(y);
+    BigInt a = big_of(x), b = y ? big_of(y) : (BigInt){0}, r = {0}, q;
+    switch (op) {
+    case '-': b.neg = b.n && !b.neg;   /* fall through */
+    case '+': r = big_add(a, b); break;
+    case '*': r = big_mul(a, b); break;
+    case 'n': r = a, r.neg = r.n && !r.neg; break;
+    case 'd': case 'm':
+        if (op == 'd' && !b.n) fail_module("The second argument of \\div is 0.");
+        if (b.neg || !b.n) fail_module("The second argument of %s should be a positive number, but instead it is:\n%s", op == 'd' ? "\\div" : "%", pretty(y));
+        big_divmod(a, b, &q, &r);
+        if (op == 'd') r = q;
+        break;
+    case '^':
+        if (b.neg) fail_module("The second argument of ^ should be a natural number, but instead it is:\n%s", pretty(y));
+        r = (BigInt){.n = 1, .w = {1}};
+        if (a.n == 1 && a.w[0] == 1) { r.neg = a.neg && b.w[0] & 1; break; }   /* 1 or -1, to any power */
+        if (!a.n) { r.n = 0; break; }   /* 0^0 is 64 bits' */
+        if (y->kind == V_BIG) { r = big_past(); break; }
+        for (int64_t e = y->u.i;; e >>= 1) {   /* by squaring, as n_pow */
+            if (e & 1) r = big_mul(r, a);
+            if (e <= 1 || r.n > BIG_LIMBS) break;
+            a = big_mul(a, a);
+            if (a.n > BIG_LIMBS) { r = big_past(); break; }
+        }
+        break;
+    }
+    Value *v = big_value(r);
+    if (!v) {
+        char *px = pretty(x), *py = y ? pretty(y) : NULL;
+        if (op == 'n') fail_module("Overflow when computing -%s", px);
+        fail_module("Overflow when computing %s%s%s", px, op == 'd' ? " \\div " : op == 'm' ? "%" : (char[]){op, 0}, py);
+    }
+    return v;
+}
+
+/* a[0] and a[1] in *x and *y where both are V_INT; else 0, for big_op,
+   which takes integers past 64 bits and fails on any other value. */
+static inline int int_pair(Value **a, int64_t *x, int64_t *y) {
+    if (__builtin_expect(a[0]->kind != V_INT || a[1]->kind != V_INT, 0)) return 0;
+    *x = a[0]->u.i, *y = a[1]->u.i;
+    return 1;
+}
+
+static Value *int_arith(Value **a, char op) {
+    int64_t x, y, v;
+    if (!int_pair(a, &x, &y)) return big_op(a[0], a[1], op);
+    int over = op == '+' ? __builtin_add_overflow(x, y, &v) : op == '-' ? __builtin_sub_overflow(x, y, &v) : __builtin_mul_overflow(x, y, &v);
+    if (over && strict && wide_ints) return big_op(a[0], a[1], op);
+    if (over || !int_fits(v)) int_overflow(x, y, op);
+    return mk_int(v);
+}
+
+/* x < y, its sign: past 64 bits too. */
+static int int_order(Value **a, const char *op) {
+    int64_t x, y;
+    if (int_pair(a, &x, &y)) return (x > y) - (x < y);
+    if (a[0]->kind != V_BIG) int_arg(a[0], 1, op);
+    if (a[1]->kind != V_BIG) int_arg(a[1], 2, op);
+    BigInt p = big_of(a[0]), q = big_of(a[1]);
+    return big_cmp(&p, &q);
+}
+
+NATIVE(n_plus) { UNUSED; return int_arith(a, '+'); }
+NATIVE(n_minus) { UNUSED; return int_arith(a, '-'); }
+NATIVE(n_times) { UNUSED; return int_arith(a, '*'); }
+NATIVE(n_lt) { UNUSED; return BOOLV(int_order(a, "<") < 0); }
+NATIVE(n_gt) { UNUSED; return BOOLV(int_order(a, ">") > 0); }
+NATIVE(n_leq) { UNUSED; return BOOLV(int_order(a, "<=") <= 0); }
+NATIVE(n_geq) { UNUSED; return BOOLV(int_order(a, ">=") >= 0); }
 NATIVE(n_neg) {
     UNUSED;
-    int64_t x = int_cast(a[0]);
+    if (a[0]->kind != V_INT) return big_op(a[0], NULL, 'n');
+    int64_t x = a[0]->u.i;
+    if (x == INT64_MIN && strict && wide_ints) return big_op(a[0], NULL, 'n');
     if (x == INT64_MIN || !int_fits(-x)) fail_module("Overflow when computing -%lld", (long long)x);
     return mk_int(-x);
 }
 
 NATIVE(n_pow) {
     UNUSED;
-    int64_t x = int_cast(a[0]), y = int_cast(a[1]);
+    int64_t x, y;
+    if (!int_pair(a, &x, &y)) return big_op(a[0], a[1], '^');
     if (y < 0) fail_module("The second argument of ^ should be a natural number, but instead it is:\n%lld", (long long)y);
     if (x == 0 && y == 0) fail_module("0^0 is undefined.");
     /* By squaring: a square is taken only while the power is as large,
@@ -14151,15 +14421,18 @@ NATIVE(n_pow) {
     int64_t r = 1, b = x;
     for (int64_t e = y;; e >>= 1) {
         if ((e & 1 && (__builtin_mul_overflow(r, b, &r) || !int_fits(r))) ||
-            (e > 1 && (__builtin_mul_overflow(b, b, &b) || !int_fits(b))))
+            (e > 1 && (__builtin_mul_overflow(b, b, &b) || !int_fits(b)))) {
+            if (strict && wide_ints) return big_op(a[0], a[1], '^');
             fail_module("Overflow when computing %lld^%lld", (long long)x, (long long)y);
+        }
         if (e <= 1) return mk_int(r);
     }
 }
 
 NATIVE(n_div) {
     UNUSED;
-    int64_t x = int_cast(a[0]), y = int_cast(a[1]);
+    int64_t x, y;
+    if (!int_pair(a, &x, &y)) return big_op(a[0], a[1], 'd');
     if (y == 0) fail_module("The second argument of \\div is 0.");
     /* TLC floors; Specifying Systems defines a \div b only for b > 0 */
     if (y < 0 && strict) fail_module("The second argument of \\div should be a positive number, but instead it is:\n%lld", (long long)y);
@@ -14171,7 +14444,8 @@ NATIVE(n_div) {
 
 NATIVE(n_mod) {
     UNUSED;
-    int64_t x = int_cast(a[0]), y = int_cast(a[1]);
+    int64_t x, y;
+    if (!int_pair(a, &x, &y)) return big_op(a[0], a[1], 'm');
     if (y <= 0) fail_module("The second argument of %% should be a positive number, but instead it is:\n%lld", (long long)y);
     int64_t r = x % y;
     if (r < 0) r += y;
@@ -14310,10 +14584,10 @@ static int64_t finite_size(Value *s) {
 /* TLC's isFinite, which IsFiniteSet asks: a function is a finite set,
    another value an error, and some sets cannot tell. */
 static int tlc_finite(Value *s) {
-    static const char *what[] = {[V_BOOL] = "boolean", [V_INT] = "integer", [V_STR] = "string", [V_MODEL] = "model value"};
+    static const char *what[] = {[V_BOOL] = "boolean", [V_INT] = "integer", [V_STR] = "string", [V_MODEL] = "model value", [V_BIG] = "integer"};
     Value *a = s->u.l.a, *b = s->u.l.b;
     switch (s->kind) {
-    case V_BOOL: case V_INT: case V_STR: case V_MODEL:
+    case V_BOOL: case V_INT: case V_STR: case V_MODEL: case V_BIG:
         fail("Attempted to check if the %s %s is a finite set.", what[s->kind], pretty(s));
     case V_LAMBDA: fail("Attempted to check if the function:\n%s\nis a finite set.", pretty(s));
     case V_LAZY: break;
@@ -14738,7 +15012,10 @@ static int64_t bag_count(Value *v) {
 }
 
 static int is_bag(Value *f) {
-    for (int i = 0; i < f->n; i++) if (f->u.fcn.vals[i]->kind != V_INT || f->u.fcn.vals[i]->u.i <= 0) return 0;
+    for (int i = 0; i < f->n; i++) {
+        Value *n = f->u.fcn.vals[i];
+        if (n->kind == V_BIG ? n->u.big.neg : n->kind != V_INT || n->u.i <= 0) return 0;
+    }
     return 1;
 }
 
@@ -15275,7 +15552,12 @@ static Value *trace_read(Value *e, Value *v) {
     if (e->kind != V_FCN) return e;
     const char *tag = e->n == 1 && e->u.fcn.keys[0]->kind == V_STR ? S(e->u.fcn.keys[0]->u.i) : "";
     Value *x = e->u.fcn.vals[0];
-    if (!strcmp(tag, "#bigint") && x->kind == V_STR) return mk_int(strtoll(S(x->u.i), NULL, 10));
+    if (!strcmp(tag, "#bigint") && x->kind == V_STR) {
+        const char *d = S(x->u.i);
+        Value *n = big_parse(d + (*d == '-'), 10, *d == '-');
+        if (!n || (n->kind == V_BIG && !(strict && wide_ints))) fail("Overflow when computing %s", d);   /* past 64 bits but with -strict */
+        return n;
+    }
     if ((!strcmp(tag, "#set") || !strcmp(tag, "#tup")) && x->kind == V_TUPLE) return trace_read(x, tag[1] == 's' ? mk_set(0) : NULL);
     if (!strcmp(tag, "#map") && x->kind == V_TUPLE) {
         for (int i = 0; i < x->n; i++) {
@@ -15398,6 +15680,13 @@ static uint64_t fp_integer(uint64_t fp, int64_t x) {
     return fp_int(fp_int(fp_byte(fp, FP_LONG), x), x >> 32);
 }
 
+/* -strict's past 64 bits: a tag no TLC value has, the sign, then n limbs. */
+static uint64_t fp_big(uint64_t fp, int neg, int n, const uint32_t *w) {
+    fp = fp_int(fp_byte(fp, FP_LONG + 64), neg ? -n : n);
+    for (int i = 0; i < n; i++) fp = fp_int(fp, w[i]);
+    return fp;
+}
+
 /* A string as Java's: its length and each char in UTF-16, of which TLC
    takes the low byte. */
 static uint64_t fp_string(uint64_t fp, const char *s) {
@@ -15433,6 +15722,7 @@ static uint64_t fp_value(uint64_t fp, Value *v) {
     switch (v->kind) {
     case V_BOOL: return fp_byte(fp_byte(fp, FP_BOOL), v->u.i ? 't' : 'f');
     case V_INT: return fp_integer(fp, v->u.i);
+    case V_BIG: return fp_big(fp, v->u.big.neg, v->n, v->u.big.w);
     case V_STR: return fp_string(fp, S(v->u.i));
     case V_MODEL: return fp_int(fp_byte(fp, FP_MODEL), v->u.i + 1);   /* its name's index in TLC's table of them, one after ours */
     case V_TUPLE: case V_FCN:
@@ -17495,6 +17785,11 @@ static uint64_t value_hash(Value *v) {
     uint64_t sum = 0;
     switch (v->kind) {
     case V_BOOL: case V_INT: case V_STR: case V_MODEL: return elem_hash(v);
+    case V_BIG: {
+        uint64_t h = fmix(0x3c6ef372fe94f82bULL ^ (uint64_t)(v->u.big.neg ? -v->n : v->n));
+        for (int i = 0; i < v->n; i++) h = wymix(h ^ v->u.big.w[i], 0x9e3779b97f4a7c15ULL);
+        return h;
+    }
     case V_INTERVAL: {
         uint64_t n = (uint64_t)interval_size(v);
         for (int64_t i = v->u.range.lo; i <= v->u.range.hi; i++) sum += fmix(atom_word(V_INT, i));
@@ -17565,6 +17860,10 @@ static void encode(Buf *b, Value *v) {
     switch (v->kind) {
     case V_BOOL: buf_add(b, v->u.i ? "b\1" : "b\0", 2); return;
     case V_INT: put_tagged(b, 'i', v->u.i); return;
+    case V_BIG:
+        put_tagged(b, 'B', v->u.big.neg ? -v->n : v->n);
+        for (int i = 0; i < v->n; i++) put_int(b, v->u.big.w[i]);
+        return;
     case V_STR: put_tagged(b, 's', v->u.i); return;
     case V_MODEL: put_tagged(b, 'm', v->u.i); return;
     case V_INTERVAL: put_tagged(b, 'I', v->u.range.lo); put_int(b, v->u.range.hi); return;
@@ -17666,6 +17965,13 @@ static Value *decode(const char **p) {
     switch (tag) {
     case 'b': return BOOLV(*(*p)++);
     case 'i': return mk_int(get_int(p));
+    case 'B': {
+        BigInt a = {0};
+        int n = (int)get_int(p);
+        a.neg = n < 0, a.n = abs(n);
+        for (int i = 0; i < a.n; i++) a.w[i] = (uint32_t)get_int(p);
+        return big_value(a);
+    }
     case 's': return mk_str(get_int(p));
     case 'm': return mk_model(get_int(p));
     case 'I': { int64_t lo = get_int(p); int64_t hi = get_int(p); return mk_interval(lo, hi); }
@@ -17707,6 +18013,12 @@ static uint64_t fp_encoded(uint64_t fp, const char **p) {
     switch (tag) {
     case 'b': return fp_byte(fp_byte(fp, FP_BOOL), *(*p)++ ? 't' : 'f');
     case 'i': return fp_integer(fp, get_int(p));
+    case 'B': {
+        int n = (int)get_int(p);
+        uint32_t w[BIG_LIMBS];
+        for (int i = 0; i < abs(n); i++) w[i] = (uint32_t)get_int(p);
+        return fp_big(fp, n < 0, abs(n), w);
+    }
     case 's': return fp_string(fp, S(get_int(p)));
     case 'm': return fp_int(fp_byte(fp, FP_MODEL), get_int(p) + 1);
     case 'I': { int64_t lo = get_int(p); return fp_interval(fp, lo, get_int(p)); }
@@ -18191,7 +18503,7 @@ static int nfairness;
 
 static void add_check(Check **list, int *n, Def *d, Expr *e, Ctx c, int name) {
     *list = xrealloc(*list, sizeof(Check) * (size_t)(*n + 1));
-    (*list)[*n] = (Check){d, e, c, name, 0, NULL, NULL, NULL};
+    (*list)[*n] = (Check){d, e, c, name, 0, NULL, NULL, NULL, 0};
     (*n)++;
 }
 
@@ -21523,7 +21835,7 @@ static Fast *gform(GNode *g) {
    definition, which fingerprinting may fail on. */
 static int fg_plain(Value *v) {
     switch (v->kind) {
-    case V_BOOL: case V_INT: case V_STR: case V_MODEL: case V_INTERVAL: return 1;
+    case V_BOOL: case V_INT: case V_STR: case V_MODEL: case V_INTERVAL: case V_BIG: return 1;
     case V_FCN: for (int i = 0; i < v->n; i++) if (!fg_plain(v->u.fcn.keys[i])) return 0;   /* fall through */
     case V_TUPLE: for (int i = 0; i < v->n; i++) if (!fg_plain(v->u.fcn.vals[i])) return 0; return 1;
     case V_SET: for (int i = 0; i < v->n; i++) if (!fg_plain(v->u.set.elems[i])) return 0; return 1;
@@ -28586,6 +28898,7 @@ static const char *plain_end(const char *p) {
     switch (*p++) {
     case 'b': return p + 1;
     case 'i': case 's': case 'm': get_int(&p); return p;
+    case 'B': { int64_t n = get_int(&p); for (int64_t i = 0; i < llabs(n); i++) get_int(&p); return p; }
     case 'I': get_int(&p); get_int(&p); return p;
     case 'S': case 'T': { int64_t n = get_int(&p); while (n-- > 0) p = plain_end(p); return p; }
     default: { int64_t n = get_int(&p); while (n-- > 0) p = plain_end(plain_end(p)); return p; }   /* a function's keys and values */
@@ -37467,12 +37780,15 @@ static SVal *sv_int_const(int64_t i) { return sv_const(mk_int(i)); }
 static int64_t atom_code(Value *v) { return 2 * v->u.i + (v->kind == V_MODEL); }
 static Value *atom_value(int64_t code) { return code & 1 ? mk_model((int)(code >> 1)) : mk_str((int)(code >> 1)); }
 
+static _Noreturn void sv_no_big(void) { fail("Symbolic checking cannot take an integer past 64 bits."); }
+
 static int sv_class(SVal *s) {
     switch (s->kind) {
     case SV_CONST:
         switch (s->value->kind) {
         case V_BOOL: return C_BOOL;
         case V_INT: return C_INT;
+        case V_BIG: sv_no_big();
         case V_STR: case V_MODEL: return C_ATOM;
         case V_TUPLE: case V_FCN: case V_LAMBDA: return C_FCN;
         case V_OPER: return C_NONE;
@@ -37500,6 +37816,7 @@ static SVal *sv_open(SVal *s) {
     switch (v->kind) {
     case V_BOOL: return sv_bool(v->u.i ? L_TRUE : L_FALSE);
     case V_INT: return sv_bits(SV_INT, bv_const(v->u.i));
+    case V_BIG: sv_no_big();
     case V_STR: case V_MODEL: return sv_bits(SV_ATOM, bv_const(atom_code(v)));
     case V_TUPLE: case V_FCN:
         o = sv_fcn(v->n, v->kind == V_FCN && v->made == MADE_RECORD);
@@ -43031,7 +43348,7 @@ static Expr *sym_refused(void) {
 static Type *value_type(Value *v) {
     switch (v->kind) {
     case V_BOOL: return &ty_bool;
-    case V_INT: return &ty_int;
+    case V_INT: case V_BIG: return &ty_int;
     case V_STR: case V_MODEL: return str_type((int)v->u.i);
     case V_INTERVAL: return ty_of(TY_SET, &ty_int);
     case V_SET: {
@@ -43201,10 +43518,12 @@ static void itf_value(Buf *b, Value *v, Type *t, int depth) {
     int fcn = v->kind == V_FCN || v->kind == V_TUPLE, count = 0;
     switch (t ? (t = ty_zonk(t))->kind : -1) {
     case TY_INT:
-        if (v->kind != V_INT) break;
+        if (v->kind != V_INT && v->kind != V_BIG) break;
         buf_puts(b, "{");
         itf_key(b, &count, depth, "#bigint");
-        buf_printf(b, "\"%lld\"", (long long)v->u.i);
+        buf_puts(b, "\"");
+        print_value(b, v);
+        buf_puts(b, "\"");
         itf_close(b, count, depth, '}');
         return;
     case TY_BOOL:
@@ -44631,7 +44950,7 @@ static int check_model(const ManyanOptions *o) {
         fprintf(stderr, "manyan: -integers takes 32 or 64\n");
         return MANYAN_ERROR;
     }
-    wide_ints = o->integers == 64 || o->symbolic || (o->strict && o->integers != 32);   /* -strict: TLA+'s integers, as far as 64 bits go */
+    wide_ints = o->integers == 64 || o->symbolic || (o->strict && o->integers != 32);   /* -strict: TLA+'s integers, past 64 bits as V_BIG */
     set_bound = o->max_set_size_given ? o->max_set_size : 1000000;
     coverage = o->coverage_given ? o->coverage : -1;
     tlc_nworkers = o->workers > 1 && !o->simulate ? o->workers : 1;   /* a simulation is TLC's with one worker */

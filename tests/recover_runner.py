@@ -7,7 +7,8 @@ Each case checks MODEL with checkpoints (-checkpoint), is killed after
 one, and goes on from it (-recover), with the options of each
 side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
-(-coordinator, two joining for each run), and what it counted (-coverage). The model's strings are made as it is checked, so the
+(-coordinator, two joining for each run), what it counted (-coverage),
+and -strict's integers past 64 bits. The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 A checkpoint whose counts are damaged is refused, as -simulate's -recover
 is, and a check whose
@@ -50,11 +51,16 @@ CInit == Init /\\ TLCSet(1, 0)
 CNext == Next /\\ TLCSet(1, TLCGet(1) + 1)
 Early == x + y + w < 2
 Post == PrintT(<<"expansions", TLCGet(1)>>)
+\\* -strict's integers past 64 bits, in the states and their fingerprints
+BInit == x \\in {2^70, 0 - 2^90} /\\ y = 0 /\\ w = 0 /\\ z = {}
+BNext == /\\ y < 60 /\\ w < 60
+         /\\ \\/ y' = y + 1 /\\ UNCHANGED <<x, w, z>>
+            \\/ w' = w + 1 /\\ x' = x * 3 /\\ UNCHANGED <<y, z>>
 ====
 """
 CONFIGS = {"invariant": "INIT Init\nNEXT Next\nINVARIANT Inv\n", "deadlock": "INIT Init\nNEXT Next\n",
            "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n",
-           "given": "INIT GInit\nNEXT GNext\n",
+           "given": "INIT GInit\nNEXT GNext\n", "big": "INIT BInit\nNEXT BNext\n",
            "counted": "INIT CInit\nNEXT CNext\n_POSSIBLE Early\nPOSTCONDITION Post\n"}
 EVERY = ["-checkpoint", "0.000001"]   # each 256 states and level
 COORD = ["-coordinator", "PORT"]
@@ -68,6 +74,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("invariant", EVERY, None, []),   # not killed: a checkpoint it cannot write ends it
     ("invariant", EVERY + ["-gzip"], "gzip", []),   # or one gzip stops compressing
     ("counted", EVERY, 40, []),
+    ("big", EVERY + ["-strict", "-metadir", "meta", "-workers", "2"], 10, ["-strict", "-metadir", "meta"]),
     ("deadlock", EVERY + ["-coverage", "1"], 40, ["-coverage", "1"]),
     ("holds", ["-checkpoint", "0.002"], 3, []),   # past the checks of liveness at 2^16 states and 2^17
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
