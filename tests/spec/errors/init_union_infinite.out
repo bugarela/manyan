@@ -1,0 +1,17 @@
+Error: Attempted to enumerate S \ T when S:
+Int
+is not enumerable.
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 6, column 9 to line 6, column 34 in init_union_infinite
+1. Line 6, column 15 to line 6, column 34 in init_union_infinite
+2. Line 6, column 25 to line 6, column 33 in init_union_infinite
+
+Reason:
+Attempted to enumerate S \ T when S:
+Int
+is not enumerable.
+0 states generated, 0 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 0.
+exit 75
