@@ -131,6 +131,8 @@ pub struct Options {
     /// The spec may run programs, read the environment, and read and write
     /// files, through CommunityModules' IOUtils, Json and CSV, as `-allow-io`.
     pub allow_io: bool,
+    /// Where TLC's answer is not TLA⁺'s, TLA⁺'s, as `-strict`.
+    pub strict: bool,
 }
 
 impl Default for Options {
@@ -143,6 +145,7 @@ impl Default for Options {
             simulate: None,
             validate_trace: None,
             allow_io: false,
+            strict: false,
         }
     }
 }
@@ -243,6 +246,7 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     }
     opts.validate_trace = trace_c.as_ref().map_or(ptr::null(), |s| s.as_ptr());
     opts.allow_io = options.allow_io as c_int;
+    opts.strict = options.strict as c_int;
     opts.result = &mut result;
 
     let capture = Capture::start()?;

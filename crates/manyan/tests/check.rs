@@ -449,3 +449,22 @@ fn io_only_with_allow_io() {
     assert_eq!(out.status, Status::Ok, "{}", out.output);
     assert_eq!(out.distinct, Some(1));
 }
+
+#[test]
+fn strict_gives_tla_s_answer() {
+    // TLC's integers are of 32 bits; TLA⁺'s are not
+    let dir = tempfile::tempdir().unwrap();
+    let spec = write_spec(
+        dir.path(),
+        "I",
+        "EXTENDS Integers\nVARIABLE x\nInit == x = 2147483647 + 2\nNext == x' = x\nInv == x < 0",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    );
+    let out = check(&spec, &Options::default()).unwrap();
+    assert_eq!(out.status, Status::Eval, "{}", out.output);
+    assert!(out.output.contains("Overflow"), "{}", out.output);
+
+    let out = check(&spec, &Options { strict: true, ..Options::default() }).unwrap();
+    assert_eq!(out.status, Status::Safety, "{}", out.output);
+    assert_eq!(out.states, [rec(&[("x", Value::Int(2147483649))])]);
+}
