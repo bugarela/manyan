@@ -21,6 +21,12 @@ Unreleased:
   as a constant before the search and failed on the variable. A part of
   a property is evaluated as a constant only when SANY's level and TLC's
   bound on it are both constant, as TLC's `Liveness.astToLive` does.
+- As TLC, whether `UNION S` is empty is asked of its sets sorted, so
+  `Cardinality([(UNION {{0}, Nat}) -> {}])` and `[(UNION {{0}, Nat}) ->
+  {}] = {}` fail as `{0}` and `Nat` do not compare; Manyan gave 0 and
+  `TRUE`. `-strict` still gives them (manyan-sem leaves them unknown). A
+  set of functions compared names itself in the fingerprint stack trace
+  before its parts, as TLC's `equals` does (#133).
 - A simulation's counterexample to a temporal property is printed as
   TLC's simulator prints it (its StateTraceResolver): the behavior's
   first states, as many as the lasso found has, stuttering or back to

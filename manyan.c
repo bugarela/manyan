@@ -2111,7 +2111,12 @@ static int veq(Value *a, Value *b) {
         if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy <= L_STRING) return 1;
         if (number_set(a) && number_set(b)) return 0;
         Value *pa = product_of(a), *pb = product_of(b);
-        if (pa && pb && pa->lazy == pb->lazy) return same_product(pa, pb);
+        if (pa && pb && pa->lazy == pb->lazy) {   /* in TLC's equals of the first, named in an error */
+            fp_enter(pa->u.l.expr);
+            same = same_product(pa, pb);
+            fp_leave(pa->u.l.expr);
+            return same;
+        }
         if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == L_SUBSET && b->lazy == L_SUBSET) return veq(a->u.l.a, b->u.l.a);
         if (set_is_infinite(a) || set_is_infinite(b)) {
             if (a->kind == V_LAZY && b->kind == V_LAZY && a->lazy == b->lazy && a->lazy == L_SEQ)
@@ -2119,13 +2124,13 @@ static int veq(Value *a, Value *b) {
             if (strict_finite_first(a, b)) return 0;
             incomparable(a, b, 1);
         }
+        if (pa) src = pa->u.l.expr;
+        fp_enter(src);   /* as TLC's a.equals(b), which enumerates both */
         a = enumerate(union_cache(a));
         b = enumerate(b);
-        if (a->n != b->n) return 0;
-        fp_enter(src);
-        for (int i = 0; i < a->n && same; i++) same = veq(a->u.set.elems[i], b->u.set.elems[i]);
+        for (int i = 0; i < a->n && a->n == b->n && same; i++) same = veq(a->u.set.elems[i], b->u.set.elems[i]);
         fp_leave(src);
-        return same;
+        return same && a->n == b->n;
     }
     if (a->kind != b->kind || a->kind >= V_OPER) {
         int c = a->kind == V_BIG || b->kind == V_BIG ? big_vcmp(a, b) : NOT_ATOMS;
@@ -2217,8 +2222,8 @@ static int tlc_empty(Value *s) {
         for (int i = 0; i < s->n; i++) if (tlc_empty(s->u.l.names[s->n + i])) return 1;
         return 0;
     }
-    if (s->lazy == L_UNION && is_set(s->u.l.a) && !set_is_infinite(s->u.l.a)) {   /* TLC looks for a first element */
-        Value *sets = enumerate(s->u.l.a);
+    if (s->lazy == L_UNION && is_set(s->u.l.a) && !set_is_infinite(s->u.l.a)) {   /* TLC looks for a first element, its sets sorted */
+        Value *sets = enumerate(union_sets(s));
         int i = 0;
         for (; i < sets->n && is_set(sets->u.set.elems[i]) && !user_set(sets->u.set.elems[i]); i++) if (!tlc_empty(sets->u.set.elems[i])) return 0;
         if (i == sets->n) return 1;   /* else enumerating fails as TLC's */
