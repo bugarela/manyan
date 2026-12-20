@@ -811,10 +811,13 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   P)}` and `{y \in S = T}` parses, and so does Manyan. With `-strict` it
   follows TLA⁺'s precedence: the first is `{(y \in S) /\ P}`, the second
   a conflict.
-- `{<< ... >> ...}` whose tuple holds `<<A>>_v` when `\in` follows a later
-  `>>`: SANY's lookahead for a bound tuple does not count `>>_` as a
-  closer, and it rejects it, as Manyan does; with `-strict` Manyan
-  accepts it.
+- `{<< ... >> ...}` and `[<< ... >> ...]` whose tuple holds `<<A>>_v`
+  when `\in` follows a later `>>`: SANY's lookahead for a bound tuple
+  does not count `>>_` as a closer, and it rejects it, as Manyan does;
+  with `-strict` Manyan accepts it.
+- `f[x \in S]` and `f[<<x>> \in S]`, `f` applied to a Boolean: SANY takes
+  `x \in S` after `[` for a function constructor's bound and rejects
+  them, as Manyan does; with `-strict` Manyan applies `f`.
 - `UNCHANGED e` in `ENABLED`, `e` neither a variable nor a tuple of them,
   as `x + 1`: TLC reads a variable not yet primed and fails, with the
   message of a `WF_v(A)` whose `A` does not prime `v`, and so does

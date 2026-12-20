@@ -3956,6 +3956,21 @@ static int binder_ahead(void) {
     return is_name(peek_at(k)) && is_op(peek_at(k + 1), "\\in");
 }
 
+/* After [ or {, SANY takes <<...>> \in for a bound, its >> found counting
+   << and >> but not the >>_ of <<A>>_v (sany-004), and fails unless the
+   tuple is of names; a tuple with @ in it is no binding. With -strict, as
+   TLA+, such a tuple is an expression. */
+static void sany_bound_tuple(void) {
+    if (strict || !is_op(peek(), "<<")) return;
+    int k, names = 1, depth = 0, at = 0;
+    for (k = 1; peek_at(k)->kind != T_EOF && (depth || !is_op(peek_at(k), ">>")); k++) {
+        depth += is_op(peek_at(k), "<<") - is_op(peek_at(k), ">>");
+        at |= is_op(peek_at(k), "@");
+        if (!(k % 2 ? is_name(peek_at(k)) : is_op(peek_at(k), ","))) names = 0;
+    }
+    if (is_op(peek_at(k + 1), "\\in") && !at && (!names || k % 2)) syntax_error("expected an identifier");
+}
+
 static _Noreturn void semantic_error(Expr *where, const char *fmt, ...);
 static const char *sany_name(int op);
 static Expr **parse_args(int *n);
@@ -4239,17 +4254,10 @@ static Expr *parse_primary(void) {
                 finish(e);
                 return e;
             }
-            /* As SANY, { a, b \in and { <<...>> \in begin a filter, of one
-               name or a tuple of names; a tuple with @ in it is no binding. */
-            int k = 0, names = 1, depth = 0, at = 0;
-            if (is_op(peek(), "<<")) {
-                for (k = 1; peek_at(k)->kind != T_EOF && (depth || !is_op(peek_at(k), ">>")); k++) {
-                    depth += is_op(peek_at(k), "<<") - is_op(peek_at(k), ">>") - (strict && is_op(peek_at(k), ">>_"));   /* <<A>>_v closes too, but to SANY */
-                    at |= is_op(peek_at(k), "@");
-                    if (!(k % 2 ? is_name(peek_at(k)) : is_op(peek_at(k), ","))) names = 0;
-                }
-                if (!strict && is_op(peek_at(k + 1), "\\in") && !at && (!names || k % 2)) syntax_error("expected an identifier");
-            } else {
+            /* As SANY, { a, b \in and { <<...>> \in begin a filter. */
+            sany_bound_tuple();
+            int k = 0;
+            if (!is_op(peek(), "<<")) {
                 while (is_name(peek_at(k)) && is_op(peek_at(k + 1), ",")) k += 2;
                 if (!strict && k && is_name(peek_at(k)) && is_op(peek_at(k + 1), "\\in")) syntax_error("expected :");
             }   /* with -strict, as TLA+: {a, e \in S} and {<<1, 2>> \in S} enumerate */
@@ -4363,6 +4371,7 @@ static Expr *parse_primary(void) {
                 finish(e);
                 return e;
             }
+            sany_bound_tuple();
             if (binder_ahead()) {
                 e = mk_expr(X_FCN, t);
                 parse_bounds(e, 0);
@@ -4480,6 +4489,9 @@ static Expr *parse_postfix_on(Expr *e) {
         } else if (is_op(t, "[")) {
             Tok *start = t;
             next();
+            /* As SANY, f[x \in S] and f[<<x>> \in S] begin a function. */
+            sany_bound_tuple();
+            if (!strict && binder_ahead()) syntax_error("expected an expression");
             int saved = P->limit;
                     Expr *app = mk_expr(X_APPLY, start);
             PUSH(app->args, app->n, e);
@@ -12887,7 +12899,10 @@ static __attribute__((noinline)) int literal_member(Value *v, Expr *set, Ctx c) 
         if (s->u.set.elems[0]->kind == v->kind) return set_member(v, s);
     }
     List l = {0};
+    int n = nframes;
+    if (tracking == 1) frame_push(set);   /* TLC evaluates the set */
     for (int i = 0; i < set->n; i++) list_add(&l, eval(set->args[i], c));
+    nframes = n;
     int in = 0;
     fp_enter(set);
     for (int i = 0; i < l.n && !in; i++) in = veq(l.v[i], v);
@@ -12924,11 +12939,15 @@ static int member_as_held(Value *x, Expr *sx, Value *s, Ctx *c) {
 static int cup_member(Value *v, Expr *e, Ctx c) {
     Expr *sx = e->args[0], *tx = e->args[1];
     if (sx->kind != X_SETENUM || !sx->n || (literal(sx) && literal(tx))) return set_member(v, eval(e, c));
+    int frames = nframes;
+    if (tracking == 1) frame_push(e);   /* TLC evaluates the union, then each set */
     Value *t = eval(tx, c);
-    if (!reducible(t) || unsorted(t)) return set_member(v, eval(e, c));
+    if (!reducible(t) || unsorted(t)) return nframes = frames, set_member(v, eval(e, c));
     t = enumerate(t);
     List l = {0};
+    if (tracking == 1) frame_push(sx);
     written_elements(&l, sx, NULL, c);
+    nframes = frames;
     int n = l.n;
     List tl = {0};
     written_elements(&tl, tx, t, c);
@@ -17144,8 +17163,10 @@ static int memo_candidate(Def *d) {
 }
 
 /* The arguments not yet evaluated, each that can have no effect; 0 if one
-   fails or might have one. */
+   fails or might have one, or while replaying an error: an argument that
+   fails there fails where the body needs it, in TLC's call stack. */
 static __attribute__((noinline)) int memo_args(Expr *e, Ctx c, Value **a) {
+    if (tracking == 1) return 0;
     for (int i = 0; i < e->n; i++) if (!a[i] && !arg_pure(e->args[i], c.env)) return 0;
     EvalState saved = eval_save();
     sigjmp_buf here;
@@ -18859,7 +18880,7 @@ static int replay_emit(void) {
         /* reported again, as -continue reports it; a property failing on an
            initial state fails again on it first */
         if (keep_going && !live_init_failed) check_initial(gen_target);
-        else check_list(invariants, ninvariants, gen_target);
+        else if (check_list(invariants, ninvariants, gen_target) < 0) check_list(implied_inits, nimplied_inits, gen_target);
     }
     return 0;
 }
@@ -20324,13 +20345,13 @@ FRUN(fr_record) {
 }
 
 /* \A and \E over bounds of names, f->n sets then the body, iterated as
-   for_bindings does: the sets in order, an empty one ending it, the first
-   name the fastest. */
+   for_bindings does: every set first (with -strict, up to an empty one),
+   the first name the fastest. */
 static Value *fast_quant(Fast *f, Value **s, int all) {
     int nb = f->n - 1;
     Value *sets[16];
-    int index[16];
-    for (int k = 0; k < nb; k++) {
+    int index[16], empty = 0;
+    for (int k = 0; k < nb && !(empty && strict); k++) {
         Value *t = RUN(f->a[k]);
         if (!t || !is_set(t) || user_set(t)) return NULL;
         if (nb == 1 && t->kind == V_INTERVAL) {   /* one by one, as the interpreter */
@@ -20346,8 +20367,9 @@ static Value *fast_quant(Fast *f, Value **s, int all) {
         }
         sets[k] = enumerate(t);
         index[k] = 0;
-        if (!sets[k]->n) return BOOLV(all);
+        empty |= !sets[k]->n;
     }
+    if (empty) return BOOLV(all);
     for (;;) {
         for (int k = 0; k < nb; k++) s[f->slot[k]] = sets[k]->u.set.elems[index[k]];
         Value *v = RUN(f->a[nb]);
@@ -30085,6 +30107,10 @@ static int search(void) {
                 if (again && keep_going && !replay_invariant) print_next_failure(expanding, NULL, 0, failed = eval_failure_status()), again = 0;
             }
             if (failed) evaluating_left_out();
+            /* As after an error of a step, TLC adds the state to its
+               temporal checks, which may stop at a finite counterexample
+               there: printed. */
+            if (!keep_going && ntemporal_props && expanding >= 0) note_expanded(expanding), live_cut_in(expanding + 1);
             print_counts(nstates - expanded - violation_fresh);
             if (again) return error_module == 1 ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
             return failed ? failed : keep_going ? MANYAN_ERROR : MANYAN_FAILURE_SAFETY_EVAL;
@@ -31729,8 +31755,8 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         xfree(b.s);
         return;
     }
-    case X_FORALL: {
-        if (call || !bounds_constant(e)) break;
+    case X_FORALL: {   /* as TLC, its bounds evaluated without a state, whatever their level */
+        if (call) break;
         List each = {0};
         EvalState es = eval_save();
         ErrorState er = error_save();
@@ -32764,7 +32790,7 @@ static TF *to_tf_call(Expr *call, Def *d, Expr *body, Ctx at, int neg) {
     return t;
 }
 
-/* TLC's tableau splits /\, \/, ~, =>, <=> and IF, and evaluates each
+/* TLC's tableau splits /\, \/, ~, => and IF, not <=>, and evaluates each
    constant part, whatever the others are: a part that fails fails it.
    An IF whose guard evaluates without a state is its branch (to_tf). */
 static Value *stateless_value(Expr *e, Ctx c);
@@ -32774,7 +32800,7 @@ static void tf_constants(Expr *e, Ctx c) {
         Value *g = e->label ? NULL : stateless_value(e->args[0], c);
         if (g && g->kind == V_BOOL) { tf_constants(e->args[g->u.i ? 1 : 2], c); return; }
     }   /* fall through */
-    case K_AND: case K_OR: case K_NOT: case K_IMPLIES: case K_EQUIV:
+    case K_AND: case K_OR: case K_NOT: case K_IMPLIES:
         if (!e->label) {
             for (int i = 0; i < e->n; i++) tf_constants(e->args[i], c);
             return;
@@ -32834,7 +32860,8 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
     case X_IF: {
         /* As TLC, a guard that evaluates without a state chooses its branch,
            at any level, which ends a recursion; else IF p THEN A ELSE B is
-           (p /\ A) \/ (~p /\ B), negated in A and B, or one predicate. */
+           (p /\ A) \/ (~p /\ B), its negation (~p \/ ~A) /\ (p \/ ~B), or
+           one predicate. */
         Value *g = stateless_value(e->args[0], c);
         if (g && g->kind == V_BOOL) {   /* counted as a call: a recursion passes here, a level of it deeper than the call's */
             deeper();
@@ -32843,9 +32870,10 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
             return t;
         }
         if (level <= 2) return tf_atom(e, c, neg);
-        TF *then = tf_new(TF_AND, to_tf(e->args[0], c, 0), to_tf(e->args[1], c, neg));
-        TF *other = tf_new(TF_AND, to_tf(e->args[0], c, 1), to_tf(e->args[2], c, neg));
-        return tf_new(TF_OR, then, other);
+        int conj = neg ? TF_OR : TF_AND, disj = neg ? TF_AND : TF_OR;
+        TF *then = tf_new(conj, to_tf(e->args[0], c, neg), to_tf(e->args[1], c, neg));
+        TF *other = tf_new(conj, to_tf(e->args[0], c, !neg), to_tf(e->args[2], c, neg));
+        return tf_new(disj, then, other);
     }
     case K_IMPLIES: {
         TF *a = to_tf(e->args[0], c, !neg), *b = to_tf(e->args[1], c, neg);
@@ -35020,6 +35048,9 @@ static int live_fails(int own) {
 static void live_first(void) {
     int failed = live_fails(0);
     if (failed) stop(live_report(failed == 2));
+    /* or a finite counterexample in the states expanded before, as
+       [](~<>P) false on one */
+    if (ntemporal_props && expanding > 0 && live_cut_in(expanding)) stop(cut_reported(MANYAN_VIOLATION_SAFETY));
 }
 
 /* TLC evaluates the properties on each state it expands and stops at an

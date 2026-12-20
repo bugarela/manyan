@@ -5,6 +5,24 @@ Unreleased:
   kind, nested or not: `(0 /\ 1) /\ FALSE` and `(1 \div 0 = 1) /\ FALSE`
   are `FALSE`, as manyan-sem decides. With nothing later to decide it,
   TLC's error, as before.
+- As TLC, from the FuzzTLA findings against other checkers: an
+  invariant's `\A a \in {}, b \in S : P` evaluates `S` too (tla-rs-009);
+  a property's `\A q \in S : P` is split whenever `S` evaluates without
+  a state, whatever its level (tlx-011); the constant operands of `<=>`
+  in a property are not evaluated as the search starts (tlx-012);
+  `[](~<>P)` false on a state stops the search before an invariant's
+  violation or error on a later state, and after an invariant's error
+  on a successor of an initial state is printed too (warpspec-007); the
+  negation of `IF p THEN A ELSE B` in a property is `(~p \/ ~A) /\ (p \/
+  ~B)`, so `B` is evaluated on an initial state where `p` holds
+  (tla-rs-006); and the call stack of an error has the frames of `S` in
+  `x \in S`, `S` a set written as one or a union with one (irontla-014),
+  of `Init` for a state-level property that fails on an initial state
+  (irontla-002), and of the operator's body for an argument that fails
+  only where the body needs it (everystate-007, tlx-014).
+- As SANY, `f[x \in S]`, `f[<<x>> \in S]` and `[<< <<A>>_v >> ...] >>
+  \in S` are parse errors (sany-004); with `-strict` they parse as TLA⁺
+  reads them.
 - `-strict`: a `LOCAL` definition of an operator declared `RECURSIVE` is
   hidden from a module that extends or instantiates its module, as
   `LOCAL` says; SANY, and Manyan by default, export it.

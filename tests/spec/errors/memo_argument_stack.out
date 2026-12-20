@@ -1,0 +1,27 @@
+Error: Attempted to evaluate a CASE with no conditions true.
+line 10, col 28 to line 10, col 46 of module memo_argument_stack
+While working on the initial state:
+x = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 8, column 9 to line 8, column 13 in memo_argument_stack
+1. Line 10, column 8 to line 10, column 66 in memo_argument_stack
+2. Line 10, column 8 to line 10, column 62 in memo_argument_stack
+3. Line 10, column 12 to line 10, column 61 in memo_argument_stack
+4. Line 7, column 19 to line 7, column 56 in memo_argument_stack
+5. Line 7, column 22 to line 7, column 37 in memo_argument_stack
+6. Line 7, column 30 to line 7, column 37 in memo_argument_stack
+7. Line 7, column 37 to line 7, column 37 in memo_argument_stack
+8. Line 10, column 21 to line 10, column 47 in memo_argument_stack
+9. Line 6, column 16 to line 6, column 36 in memo_argument_stack
+10. Line 6, column 33 to line 6, column 35 in memo_argument_stack
+11. Line 10, column 28 to line 10, column 46 in memo_argument_stack
+
+Reason:
+Attempted to evaluate a CASE with no conditions true.
+line 10, col 28 to line 10, col 46 of module memo_argument_stack
+1 states generated, 1 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

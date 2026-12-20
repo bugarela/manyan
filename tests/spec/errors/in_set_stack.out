@@ -1,0 +1,23 @@
+Error: Attempted to access index 2 of tuple
+<<1>>
+which is out of bounds.
+While working on the initial state:
+x = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 6, column 9 to line 6, column 13 in in_set_stack
+1. Line 8, column 8 to line 8, column 38 in in_set_stack
+2. Line 8, column 14 to line 8, column 38 in in_set_stack
+3. Line 8, column 14 to line 8, column 30 in in_set_stack
+4. Line 8, column 18 to line 8, column 29 in in_set_stack
+5. Line 8, column 18 to line 8, column 22 in in_set_stack
+
+Reason:
+Attempted to access index 2 of tuple
+<<1>>
+which is out of bounds.
+1 states generated, 1 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75
