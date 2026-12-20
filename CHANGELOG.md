@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-21 0.32.2:
 
 - A `.jar` or `.zip` of `-DTLA-Library` is looked in for modules as a
   directory is, its top-level files only, as TLC finds those of a jar on
