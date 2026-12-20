@@ -19,6 +19,11 @@ Apalache 0.63.0 for symbolic checking (`-symbolic`) and type checking
 (`-typecheck`). Compatibility tests compare results, output, and exit
 statuses against them.
 
+Where TLC's answer is not what TLA⁺ means, `-strict` gives TLA⁺'s, as
+`manyan-sem` decides it: a reference semantics of TLA⁺ in Lean 4
+(`lean/`) that follows *Specifying Systems*, its evaluation proved sound
+against TLAPS's object logic.
+
 **Naming:** Manyan (曼衍, *màn yǎn*, said "mahn-yen") comes from Zhuangzi's Qi Wu Lun (齐物论):
 “和之以天倪，因之以曼衍.” It evokes continuous unfolding and transformation—a
 fitting image for exploring the possible states of a system.
@@ -51,6 +56,32 @@ make install PREFIX=~/.local  # installs ~/.local/bin/manyan
 See [the manual](docs/manual.md) for the options, the configuration file,
 exit statuses and the C API.
 
+### The reference semantics in Lean
+
+`manyan-sem`, the reference semantics as a program, comes with each
+release for Linux (x86-64) and macOS (arm64). To build it, with
+[elan](https://github.com/leanprover/elan):
+
+```sh
+lake build                    # .lake/build/bin/manyan-sem, and the proofs
+echo '{x \in 1..5 : x % 2 = 1}' | .lake/build/bin/manyan-sem
+{1, 3, 5}
+```
+
+The same code is a Lean library, Manyanlib, for Lean projects that read,
+evaluate or check TLA⁺, or prove things about what it means:
+
+```toml
+[[require]]
+name = "manyanlib"
+git = "https://github.com/soasme/manyan"
+rev = "v0.32.1"
+```
+
+Its API is in [lean/README.md](lean/README.md);
+[docs/reference.md](docs/reference.md) checks another checker's
+counterexamples with `manyan-sem`.
+
 ## Example Usage
 
 Try it out:
@@ -77,6 +108,12 @@ To enable multi-worker mode:
 manyan -workers auto examples/DieHard   # one worker per core
 ```
 
+To get TLA⁺'s answer where TLC's differs from it:
+
+```
+manyan -strict examples/DieHard
+```
+
 ## Why Manyan?
 
 **Compatible with TLC and Apalache.** Manyan accepts TLC-style TLA⁺ modules
@@ -86,6 +123,13 @@ features are left out by decision; see [limitations](docs/manual.md#limitations)
 `-symbolic` and `-typecheck` give the outcomes of Apalache's `check` and
 `typecheck`, its counterexamples in ITF, and its type errors; what they
 do not do yet is in [docs/apalache-gaps.md](docs/apalache-gaps.md).
+
+**TLC's answers, or TLA⁺'s.** By default Manyan answers as TLC does,
+even where TLC departs from TLA⁺. With `-strict` it answers as TLA⁺ and
+*Specifying Systems* define, as `manyan-sem` does: integers past
+2^63 - 1, fairness that leaves no behavior, errors a later conjunct
+decides, and every other case the
+[manual](docs/manual.md#tla-or-tlc--strict) lists, each tested both ways.
 
 **Fast startup and checking.** A small native executable avoids Java startup
 overhead. Benchmarks on the included models show substantial speedups over
@@ -102,22 +146,24 @@ Java, on that same API.
 
 ## Performance
 
-Wall-clock seconds, best of 10 runs, on an Apple M2 (4 performance and 4
-efficiency cores). TLC is tla2tools 1.8.0 (40a7882). Every run prints the same
-report as TLC with one worker.
+Wall-clock seconds, best of 10 runs, on x86_64 Linux (`bench.yml` on
+GitHub's runners, for 0.32.0), with one worker and with four. TLC is
+tla2tools 1.8.0 (7c00e6c). Every run prints the same report as TLC with
+one worker.
 
-| spec | distinct states | TLC | Manyan | speedup | TLC (8) | Manyan (8) | speedup |
+| spec | distinct states | TLC | Manyan | speedup | TLC (4) | Manyan (4) | speedup |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| closure | 65536 | 2.20 | 0.48 | 4.5x | 0.92 | 0.11 | 8.3x |
-| counters | 823543 | 3.54 | 0.69 | 5.1x | 2.75 | 0.18 | 15.1x |
-| liveness | 38880 | 4.32 | 0.18 | 24.4x | 2.91 | 0.10 | 29.0x |
-| log | 31501 | 0.65 | 0.05 | 12.7x | 0.57 | 0.02 | 25.3x |
-| mutex | 11365 | 0.47 | 0.03 | 16.1x | 0.42 | 0.02 | 22.9x |
-| partition | 21147 | 0.91 | 0.18 | 5.1x | 0.68 | 0.05 | 12.9x |
-| queue | 183680 | 0.95 | 0.16 | 5.9x | 0.82 | 0.06 | 14.4x |
-| recursion | 78125 | 1.20 | 0.23 | 5.3x | 0.83 | 0.06 | 13.8x |
-| refinement | 30618 | 0.64 | 0.07 | 9.3x | 0.54 | 0.03 | 21.4x |
-| symmetry | 21123 | 1.22 | 0.18 | 6.7x | 0.67 | 0.05 | 13.4x |
+| closure | 65536 | 2.44 | 0.46 | 5.4x | 1.63 | 0.21 | 7.7x |
+| counters | 823543 | 4.16 | 0.92 | 4.5x | 3.83 | 0.60 | 6.3x |
+| liveness | 38880 | 4.37 | 0.26 | 16.7x | 2.95 | 0.16 | 18.6x |
+| log | 31501 | 0.94 | 0.06 | 15.2x | 0.92 | 0.04 | 20.9x |
+| mutex | 11365 | 0.75 | 0.03 | 27.1x | 0.72 | 0.02 | 42.2x |
+| partition | 21147 | 1.25 | 0.21 | 5.9x | 1.11 | 0.11 | 10.5x |
+| queue | 183680 | 1.27 | 0.17 | 7.3x | 1.21 | 0.12 | 10.2x |
+| recursion | 78125 | 1.51 | 0.33 | 4.6x | 1.30 | 0.18 | 7.3x |
+| refinement | 30618 | 0.92 | 0.06 | 15.6x | 0.90 | 0.03 | 28.4x |
+| symmetry | 21123 | 1.61 | 0.18 | 9.1x | 1.22 | 0.09 | 13.7x |
+| walk | 768 | 1.31 | 0.23 | 5.6x | 1.30 | 0.11 | 12.2x |
 
 `make bench` reproduces these numbers in [docs/benchmark.md](docs/benchmark.md);
 [docs/optimizations.md](docs/optimizations.md) records how they were reached.
@@ -152,6 +198,9 @@ report as TLC with one worker.
   compresses it).
 - TLC's error messages and exit statuses for evaluation errors, parse
   errors and configuration errors.
+- `-strict`: TLA⁺'s meaning where TLC's differs, as `manyan-sem` decides
+  it, including integers past 64 bits (to 480 bits), and a property's
+  safety parts checked under the specification's fairness.
 - Formatting and linting: `-fmt` formats a TLA⁺ module in one canonical
   layout while preserving comments, proofs and meaning; `-lint` runs
   SANY's syntax, semantic, level and warning checks without a model.
@@ -185,7 +234,7 @@ and Apalache 0.63.0 for symbolic checking and type checking. The tests
 follow it; they need python3, and those that run TLC or Apalache also need
 Java (they download tla2tools 1.8.0 and Apalache 0.63.0 themselves):
 
-- `tests/spec`: over 800 models, each with TLC's output and exit status.
+- `tests/spec`: over 1,700 models, each with TLC's output and exit status.
   `make test-spec-oracle` runs TLC on every one of them as well, so a test
   can't drift from what TLC does. `tests/spec/tlc` holds models imported
   from TLC's own test suite, `tests/spec/validation` models ported from
@@ -205,6 +254,10 @@ Java (they download tla2tools 1.8.0 and Apalache 0.63.0 themselves):
   verdict. What they find becomes a test. `manyan-sem`, the reference
   semantics' checker, checks other checkers' counterexamples too
   ([docs/reference.md](docs/reference.md)).
+- `lean/`'s proofs: `make test-sem` builds them and checks
+  `manyan-sem` on `tests/ref`; `lean/Manyanlib/Ref/Audit.lean` fails if a
+  headline theorem rests on an axiom beyond Lean's three, and `make
+  mutants-sem` checks that the tests catch changes to `manyan-sem`.
 - `tests/tla` models parts of `manyan`'s algorithms in TLA⁺, for TLC and `manyan` to
   check.
 - `tests/symbolic`: 290 models for `-symbolic`, 226 of them from Apalache's
@@ -225,8 +278,10 @@ Java (they download tla2tools 1.8.0 and Apalache 0.63.0 themselves):
 manyan.c, manyan.h          the checker and its C API
 manyan-std.c, manyan-std.h  the operators TLC computes in Java, on that API
 crates/                     Rust crates (`manyan` and `manyan-sys`) on crates.io
+lean/, lakefile.toml        manyan-sem and Manyanlib: TLA⁺'s semantics in Lean 4, with proofs
 docs/standards/             the language standard Manyan conforms to
 docs/manual.md              how to use Manyan
+docs/reference.md           checking a model checker's output with manyan-sem
 docs/std.md                 the standard modules, and writing an operator in C
 docs/benchmark.md           Manyan against TLC
 docs/fullbench.md           tlaplus/Examples, Manyan against TLC
@@ -236,6 +291,7 @@ docs/etcd.md                etcd's trace validation, Manyan against TLC
 docs/optimizations.md       what made Manyan fast, and what did not
 docs/roadmap.md             where Manyan is going
 tests/spec/                 conformance tests, by chapter of the standard
+tests/ref/                  manyan-sem's tests
 tests/symbolic/, typecheck/ -symbolic's and -typecheck's tests, against Apalache
 tests/tla/                  TLA⁺ models of Manyan's algorithms
 examples/                   a spec and its configuration to try Manyan on

@@ -39,6 +39,12 @@ and no `IOExec` (javascript/README.md). The
 Rust, `crates/` provides `manyan` and `manyan-sys` on crates.io, building
 `manyan.c` and `manyan-std.c` from source (`make test-rust`).
 
+`manyan-sem`, the reference semantics `-strict` follows, is built from
+`lean/` with [elan](https://github.com/leanprover/elan): `lake build` at
+the repository's root gives `.lake/build/bin/manyan-sem` and checks the
+proofs. Releases carry it for Linux (x86-64) and macOS (arm64), and the
+same code is the Lean library Manyanlib (lean/README.md).
+
 ## Running
 
 ```sh
