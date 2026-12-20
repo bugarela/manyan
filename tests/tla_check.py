@@ -10,6 +10,8 @@ Then the engine runs on N random state graphs, and the search it did must
 be one the model BFS allows: the model (checked by TLC when given, else by
 the engine) must reach the engine's result. A violation fixes the length
 of its trace; a search without error fixes the counts and the depth.
+Last, manyan -fmt must print each of MCFmt's expressions as Fmt's Text
+does.
 The models, then the graphs, are checked as many at once as keep each
 TLC's JVM, as 1000 MB, to half the machine's memory.
 """
@@ -135,6 +137,33 @@ def graphs(engine, tlc, count, seed):
     return failed
 
 
+def fmt_texts(engine):
+    """Whether manyan -fmt prints each of MCFmt's expressions as the model does."""
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        for path in TLA.glob("*.tla"):
+            (directory / path.name).write_text(path.read_text())
+        spec_runner.stage(TLA / "MCFmt.tla", directory)
+        (directory / "FmtTexts.tla").write_text("---- MODULE FmtTexts ----\nEXTENDS MCFmt, TLC\n"
+                                                "ASSUME \\A e \\in AllExprs : PrintT(Text(e))\n====\n")
+        (directory / "FmtTexts.cfg").write_text((directory / "MCFmt.cfg").read_text().split("SPECIFICATION")[0]
+                                                + "INIT Init\nNEXT Next\n")
+        printed = subprocess.run(engine + ["-config", "FmtTexts.cfg", "FmtTexts"], cwd=directory,
+                                 stdout=subprocess.PIPE, text=True).stdout
+        unquote = lambda s: re.sub(r"\\(.)", lambda m: "\n" if m.group(1) == "n" else m.group(1), s[1:-1])
+        texts = sorted(unquote(line) for line in printed.splitlines() if line.startswith('"'))
+        texts = [t.replace("Op ==", f"Op{k} ==", 1) for k, t in enumerate(texts)]
+        (directory / "Texts.tla").write_text("---- MODULE Texts ----\nVARIABLES x, y\n\n" + "\n\n".join(texts) + "\n====\n")
+        out = subprocess.run(engine + ["-fmt", "Texts.tla"], cwd=directory, stdout=subprocess.PIPE, text=True).stdout
+    body = out.partition("VARIABLES x, y\n\n")[2].rpartition("\n====")[0]
+    got = re.split(r"\n\n(?=Op\d+ ==)", body)
+    failed = [(t, g) for t, g in zip(texts, got) if t != g] if len(got) == len(texts) else [("", out)]
+    for want, have in failed[:5]:
+        print("FAIL fmt: the model prints\n" + want + "\nmanyan -fmt\n" + have)
+    print(f"{len(texts) - len(failed)}/{len(texts)} expressions formatted as the model formats them")
+    return len(failed)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("engine")
@@ -143,7 +172,7 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     engine = [str(Path(args.engine).resolve())]
-    failed = models(engine, args.tlc) + graphs(engine, args.tlc, args.graphs, args.seed)
+    failed = models(engine, args.tlc) + graphs(engine, args.tlc, args.graphs, args.seed) + fmt_texts(engine)
     return 1 if failed else 0
 
 
