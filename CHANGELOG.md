@@ -21,6 +21,14 @@ Unreleased:
   as a constant before the search and failed on the variable. A part of
   a property is evaluated as a constant only when SANY's level and TLC's
   bound on it are both constant, as TLC's `Liveness.astToLive` does.
+- An error in a temporal property's later group (error model) is
+  reported as in the first, with the expressions TLC was evaluating, or
+  as a value it cannot fingerprint, where no earlier group's behavior
+  graph has the state; TLC, replaying it, meets no call stack only where
+  one has. Before, Manyan reported only the first group's so (#133).
+- With `-continue`, the Java stack of a successor TLC cannot compare with
+  its copy names `RecordValue.equals` at TLC 7c00e6c's lines (373, 380),
+  not an older TLC's (#133).
 - As TLC, whether `UNION S` is empty is asked of its sets sorted, so
   `Cardinality([(UNION {{0}, Nat}) -> {}])` and `[(UNION {{0}, Nat}) ->
   {}] = {}` fail as `{0}` and `Nat` do not compare; Manyan gave 0 and

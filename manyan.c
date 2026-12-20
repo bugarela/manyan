@@ -29635,7 +29635,7 @@ static int comparable(Value *v) {
 static void compare_stack(Buf *b, Value *v) {
     static const struct { const char *cls; int line; } caught[] = {
         {"SetEnumValue", 154}, {"SetCupValue", 57}, {"SetCapValue", 51}, {"SetDiffValue", 51},
-        {"TupleValue", 113}, {"RecordValue", 370}, {"FcnRcdValue", 337}, {"FcnLambdaValue", 120},
+        {"TupleValue", 113}, {"RecordValue", 380}, {"FcnRcdValue", 337}, {"FcnLambdaValue", 120},
         {"SubsetValue", 88}, {"SetOfFcnsValue", 99}, {"SetOfRcdsValue", 86}, {"SetOfTuplesValue", 96},
         {"SetPredValue", 102}, {"UnionValue", 63}, {"IntervalValue", 69}};
     int anew = (v->kind == V_FCN || v->kind == V_TUPLE) && !value_source(v) && v->n, line = 0;
@@ -29643,7 +29643,7 @@ static void compare_stack(Buf *b, Value *v) {
         int i = 0;
         while (i < v->n - 1 && comparable(v->u.fcn.vals[i])) i++;
         compare_stack(b, v->u.fcn.vals[i]);
-        line = v->kind == V_TUPLE ? 107 : v->made == MADE_RECORD ? 363 : v->range ? 278 : 327;   /* the call of its part's */
+        line = v->kind == V_TUPLE ? 107 : v->made == MADE_RECORD ? 373 : v->range ? 278 : 327;   /* the call of its part's */
     }
     const char *cls = java_class(v);
     for (size_t i = 0; !line && i < sizeof caught / sizeof *caught; i++) if (!strcmp(caught[i].cls, cls)) line = caught[i].line;
@@ -35220,7 +35220,7 @@ static void add_init_lits(TF **v, int n) {
    whether it has nothing left to do (accepts), the initial nodes (init),
    and whether an error model has no condition (empty), where TLC stops
    at a finite counterexample. */
-typedef struct { TFList act, st, *tab; Ints *next; unsigned char *accepts; int *init; int ntab, ninit, empty; } LiveGroup;
+typedef struct { TFList act, st, *tab, *nodes; Ints *next; unsigned char *accepts; int *init; int ntab, nnodes, ninit, empty; } LiveGroup;
 
 static int live_groups(LiveGroup **out);
 
@@ -35315,10 +35315,13 @@ static void live_init(Value **st) {
 static int live_at;   /* the state live_eval is at; read after an error jumps back */
 static int live_group;   /* the group it is at */
 
+static int live_graph_has(int g, int s);
+
 /* Whether the error live_eval met is one TLC reports as a value it cannot
-   fingerprint, with only the behavior: in the first group only. In
-   another, TLC reports the error itself, and no expressions. */
-static int live_unfingerprinted(void) { return fp_depth > 0 && live_group == 0; }
+   fingerprint, with only the behavior: unless an earlier group has the
+   state in its graph, where TLC reports the error itself, and no
+   expressions (live_graph_has). */
+static int live_unfingerprinted(void) { return fp_depth > 0 && !live_graph_has(live_group, live_at); }
 
 /* TLC's report of the error live_eval met at live_at: of a value it
    cannot fingerprint (fp), only the behavior. */
@@ -35329,12 +35332,67 @@ static void live_print(int fp) {
     }
     print_trace(live_at, NULL, 0);
 }
+static LiveGroup *eval_groups;
+static int neval_groups;
+
+/* Whether a group before g has state s in its behavior graph as TLC
+   builds it to there: reached from an initial state, through the states
+   expanded before s, by tableau nodes consistent with each. TLC replays
+   an error there as it was, but of an earlier group with s in its graph
+   it meets no call stack, and prints no nested expressions. */
+static int live_graph_has(int g, int s) {
+    volatile int found = 0;
+    char *volatile seen = NULL;
+    static Ints todo;
+    EvalState es = eval_save();
+    ErrorState er = error_save();
+    const char *java = error_java;
+    sigjmp_buf here, *outer = handler;
+    handler = &here;
+    if (sigsetjmp(here, 0)) found = 1;   /* TLC met no error there */
+    for (int h = 0; h < g && !found; h++) {
+        LiveGroup *x = &eval_groups[h];
+        if (!x->nnodes) { found = 1; break; }   /* no tableau: each state reached is a node */
+        seen = xrealloc(seen, (size_t)nstates * (size_t)x->nnodes);
+        memset(seen, 0, (size_t)nstates * (size_t)x->nnodes);
+        todo.n = 0;
+        for (int i = 0; i < nstates && i <= s; i++)
+            if (states[i].parent < 0)
+                for (int k = 0; k < x->ninit; k++) {
+                    int u = x->init[k], ok = 1;
+                    for (int l = 0; l < x->nodes[u].n && ok; l++) ok = !lit_fails(x->nodes[u].v[l], state_values(i));
+                    if (ok && !seen[(size_t)i * x->nnodes + u]) seen[(size_t)i * x->nnodes + u] = 1, PUSH(todo.v, todo.n, i * x->nnodes + u);
+                }
+        while (todo.n && !found) {
+            int at = todo.v[--todo.n], q = at / x->nnodes, u = at % x->nnodes;
+            if (q == s) { found = 1; break; }
+            if (q > s) continue;   /* not expanded before s */
+            Edges *r = &state_edges[q];
+            for (int e = 0; e <= r->nedges; e++) {
+                int to = e < r->nedges ? r->edges[2 * e] : q;
+                for (int k = 0; k < x->next[u].n; k++) {
+                    int w = x->next[u].v[k], ok = 1;
+                    if (seen[(size_t)to * x->nnodes + w]) continue;
+                    for (int l = 0; l < x->nodes[w].n && ok; l++) ok = !lit_fails(x->nodes[w].v[l], state_values(to));
+                    if (ok) seen[(size_t)to * x->nnodes + w] = 1, PUSH(todo.v, todo.n, to * x->nnodes + w);
+                }
+            }
+        }
+    }
+    handler = outer;
+    eval_restore(es);
+    error_restore(&er);
+    error_java = java;
+    xfree(seen);
+    return found;
+}
+
 static int live_report(int fp) {
     handler = NULL;
     /* TLC's tableau stops at a finite counterexample once the state is
        expanded, as an initial state that falsifies the property, first */
     if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
-    if (!fp && live_group == 0) evaluating_left_out();
+    if (!fp && !live_graph_has(live_group, live_at)) evaluating_left_out();
     live_print(fp);
     print_counts_after(live_at);
     dump_again(live_at);
@@ -35638,12 +35696,13 @@ static int live_groups(LiveGroup **out) {
             g->init = memcpy(NEWN(int, ninit + 1), init, sizeof(int) * (size_t)ninit);
             xfree(init);
             for (int u = 0; u < ntnodes; u++) tnode_expand(u);
-            g->ntab = ntnodes;
+            g->ntab = g->nnodes = ntnodes;
             g->tab = NEWN(TFList, ntnodes + 1);
+            g->nodes = NEWN(TFList, ntnodes + 1);
             g->next = NEWN(Ints, ntnodes + 1);
             g->accepts = NEWN(unsigned char, ntnodes + 1);
             for (int u = 0; u < ntnodes; u++) {
-                g->tab[u] = (TFList){tnodes[u].lits, tnodes[u].nlits};
+                g->nodes[u] = g->tab[u] = (TFList){tnodes[u].lits, tnodes[u].nlits};
                 g->next[u] = (Ints){tnodes[u].succ, tnodes[u].nsucc};
                 g->accepts[u] = !tnodes[u].npar;   /* the empty particle */
             }
@@ -35661,8 +35720,7 @@ static int pem_holds(TF *f, int s, int e, int to);
    kept for the check after. */
 /* The groups live_eval evaluates, and whether a worker left an evaluation
    to the search (shared). */
-static LiveGroup *eval_groups;
-static int neval_groups, *evals_missed;
+static int *evals_missed;
 
 /* What TLC evaluates as it expands state s, once for the check after: for
    each of the n groups its formulas on each step from s and on s, then
