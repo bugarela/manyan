@@ -246,14 +246,7 @@ fn options_config_deadlock_workers_invariants() {
     for workers in [0, 1, 4] {
         let out = check(
             &dir.path().join("D"),
-            &Options {
-                config: Some(custom_cfg.clone()),
-                check_deadlock: false,
-                workers,
-                invariants: Vec::new(),
-                simulate: None,
-                validate_trace: None,
-            },
+            &Options { config: Some(custom_cfg.clone()), check_deadlock: false, workers, invariants: Vec::new(), ..Options::default() },
         )
         .unwrap();
         assert_eq!(out.status, Status::Ok, "workers={workers}: {}", out.output);
@@ -268,8 +261,7 @@ fn options_config_deadlock_workers_invariants() {
             check_deadlock: false,
             workers: 4,
             invariants: vec!["small <= 3".into(), "NotSolved".into()],
-            simulate: None,
-            validate_trace: None,
+            ..Options::default()
         },
     )
     .unwrap();
@@ -436,4 +428,24 @@ fn trace_validation_finds_the_behavior_or_the_trace_s_first_state_none_has() {
     let jugs: Vec<_> = o.states.iter().map(|s| (s.field("small").cloned(), s.field("big").cloned())).collect();
     let some = |s, b| (Some(Value::Int(s)), Some(Value::Int(b)));
     assert_eq!(jugs, [some(0, 0), some(0, 5), some(3, 5)]);
+}
+
+#[test]
+fn io_only_with_allow_io() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("d.json"); // a relative path is the working directory's, as TLC's
+    std::fs::write(&json, r#"{"a": 1}"#).unwrap();
+    let spec = write_spec(
+        dir.path(),
+        "J",
+        &format!("EXTENDS Json\nVARIABLE x\nInit == x = JsonDeserialize({:?})\nNext == x' = x", json.to_str().unwrap()),
+        "INIT Init\nNEXT Next\n",
+    );
+    let out = check(&spec, &Options::default()).unwrap();
+    assert_eq!(out.status, Status::Eval, "{}", out.output);
+    assert!(out.output.contains("only with -allow-io"), "{}", out.output);
+
+    let out = check(&spec, &Options { allow_io: true, ..Options::default() }).unwrap();
+    assert_eq!(out.status, Status::Ok, "{}", out.output);
+    assert_eq!(out.distinct, Some(1));
 }

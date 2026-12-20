@@ -220,6 +220,11 @@ static ManyanValue *run_process(ManyanCall *call, char **argv, ManyanValue *env)
     fflush(stdout);
     if (pipe(out) || pipe(err)) manyan_fail(call, "Cannot run program \"%s\": %s", argv[0], strerror(errno));
     pid_t pid = fork();
+    if (pid < 0) {   /* as WebAssembly's always does */
+        int e = errno;
+        close(out[0]), close(out[1]), close(err[0]), close(err[1]);
+        manyan_fail(call, "Cannot run program \"%s\": %s", argv[0], strerror(e));
+    }
     if (pid == 0) {
         int in = open("/dev/null", O_RDONLY);
         dup2(in, 0), dup2(out[1], 1), dup2(err[1], 2);

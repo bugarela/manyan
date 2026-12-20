@@ -80,7 +80,9 @@ gives random behaviors, and `fromItf` reads a test back.
 
 - One worker: WebAssembly cannot fork. `-workers` is accepted and the
   output is the same, as it is with any number of workers.
-- `IOExec` and `IOEnvExec` cannot run a process.
+- `-allow-io` reads and writes the files given, in memory, and `IOEnv`
+  is Emscripten's fixed one (`USER` is `web_user`), not the host's; `IOExec` and
+  `IOEnvExec` cannot run a process, and fail.
 - Memory is at most 4 GB.
 - A browser gives a Worker about 1 MB of stack, where Node.js gives each
   run 64 MB: it holds a recursion about a thousand calls deep (1,600 of

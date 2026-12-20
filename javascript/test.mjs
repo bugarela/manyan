@@ -95,6 +95,30 @@ await test("a usage error", ["-workers"], {}, (r) => {
   assert.equal(r, null);
 });
 
+// -allow-io reads and writes the files given; IOExec cannot run a process.
+const io = (init) => ({ ...spec("IO", `EXTENDS Json, IOUtils\nVARIABLE x\nInit == x = ${init}\nNext == x' = x`, "INIT Init\nNEXT Next\n"),
+  "IOUtils.tla": "---- MODULE IOUtils ----\nIOExec(cmd) == [exitValue |-> 0, stdout |-> \"\", stderr |-> \"\"]\n====\n",
+  "d.json": '{"a": 1}' });
+await test("io only with -allow-io", ["IO"], io('JsonDeserialize("d.json")'), (r, { status, output }) => {
+  assert.equal(status, 75);
+  assert.match(output, /only with -allow-io/);
+});
+await test("-allow-io", ["-allow-io", "IO"], io('JsonDeserialize("d.json") /\\ JsonSerialize("out.json", <<x>>)'), (r, { status, files }) => {
+  assert.deepEqual([status, r.distinct], [0, 1]);
+  assert.equal(JSON.parse(new TextDecoder().decode(files["out.json"]))[0].a, 1);
+});
+await test("IOExec", ["-allow-io", "IO"], io('IOExec(<<"ls">>)'), (r, { status, output }) => {
+  assert.equal(status, 75);
+  assert.match(output, /Cannot run program "ls"/);
+});
+const loaded = await Model.load(["-allow-io", "IO"], { files: io('JsonDeserialize("d.json")') });
+try {
+  assert.deepEqual((await loaded.initial()).map((s) => s.state), [{ x: { a: 1 } }]);
+} finally {
+  loaded.close();
+}
+console.log("PASS a model with -allow-io");
+
 // Model-based testing (mbt.js): a spec of a queue, and a system it models.
 const queue = spec("Q", `EXTENDS Naturals, Sequences
 VARIABLES q, got

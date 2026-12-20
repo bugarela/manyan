@@ -128,11 +128,22 @@ pub struct Options {
     /// variables: check that the spec has a behavior with those states,
     /// as `-validateTrace`; `None` to check the spec.
     pub validate_trace: Option<PathBuf>,
+    /// The spec may run programs, read the environment, and read and write
+    /// files, through CommunityModules' IOUtils, Json and CSV, as `-allow-io`.
+    pub allow_io: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { config: None, check_deadlock: true, workers: 1, invariants: Vec::new(), simulate: None, validate_trace: None }
+        Self {
+            config: None,
+            check_deadlock: true,
+            workers: 1,
+            invariants: Vec::new(),
+            simulate: None,
+            validate_trace: None,
+            allow_io: false,
+        }
     }
 }
 
@@ -231,6 +242,7 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
         opts.seed_given = sim.seed.is_some() as c_int;
     }
     opts.validate_trace = trace_c.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+    opts.allow_io = options.allow_io as c_int;
     opts.result = &mut result;
 
     let capture = Capture::start()?;

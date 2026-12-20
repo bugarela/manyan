@@ -1,3 +1,10 @@
+Unreleased:
+
+- `IOExec` and `IOEnvExec` fail where no process can start, as in the
+  WebAssembly build, which gave `exitValue |-> 0` as if one had run.
+- Rust's `Options::allow_io`, as `-allow-io` (#137). JavaScript's `run`
+  and `Model.load` take it in their command line, as the executable does.
+
 2026-12-21 0.32.1:
 
 - 0.32.0 did not reach crates.io: native Windows' recover test killed its

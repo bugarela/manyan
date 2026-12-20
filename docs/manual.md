@@ -65,7 +65,10 @@ it, `IOExec`, `IOEnvExec` and `IOEnv`, and the operators of IOUtils, Json
 and CSV that read or write a file, fail (exit 75), so checking a spec you
 did not write cannot run a program or touch your files. TLC with
 CommunityModules on its class path always lets them; `-dumpTrace` writes
-its file without it.
+its file without it. The bindings take it as `allow_io` (C's
+`ManyanOptions`, Python's `check`, Rust's `Options`) or in the command
+line (Python's `run`, JavaScript's `run` and `Model.load`, whose files are
+those given, read and written in memory).
 
 | option | meaning |
 |---|---|
