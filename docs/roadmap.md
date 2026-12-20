@@ -4,8 +4,11 @@ Manyan aims to be the TLC people run every day. It should give the answers
 TLA⁺ means and the output people know from TLC, start instantly, need
 nothing installed, and be easy to embed. Past that, it can check what TLC
 cannot: TLA⁺ that TLC leaves out, and properties that are not TLA⁺-shaped,
-opt-in, on the same core. And with `manyan-sem` it can prove what no finite model
-shows: a TLAPS alternative, shipped with each release.
+opt-in, on the same core. And with `lean/` (`manyan-sem` and `manyanlib`),
+it grows into a foundational verification framework for TLA⁺: one
+specification language, one formal semantics, and multiple verification
+strategies, from explicit and symbolic model checking to invariant
+synthesis and Lean-checked proofs.
 
 The goals come in order. A later goal never costs an earlier one.
 
@@ -221,53 +224,69 @@ The core's API (goal 3) is where they meet: a language compiles to states,
 actions and the properties the core checks, as tanny's models of Rust and
 TypeScript code already do through `manyan.h`.
 
-## 5. Proofs, by `manyan-sem`
+## 5. Verification and proofs, in Lean
 
-`manyan-sem` grows from a reference into a prover: an alternative to TLAPS,
-written and checked in Lean 4, in each Manyan release as `manyan-sem` is now. A
-model check covers one finite configuration; a proof covers every one:
-any number of processes, any quorums, logs and counters over `Nat`.
+Make Manyan a foundational verification framework for TLA⁺, unifying:
+
+- High-performance explicit and symbolic model checking.
+- Automated invariant discovery and inductive verification.
+- Machine-checked proofs of safety, liveness, and refinement.
+- Interactive theorem proving powered by Lean.
+- A reusable library of formalized TLA⁺ semantics (`manyanlib`).
+
+One specification language, one formal semantics, multiple verification
+strategies. A model check covers one finite configuration; a proof covers
+every one: any number of processes, any quorums, logs and counters over
+`Nat`.
+
+The goal for `manyanlib` is to become the best TLA⁺ library in Lean, held
+to the same bar as `mathlib`, `cslib`, `physlib`, `SciLean`, and
+`numlean`: idiomatic and composable Lean APIs, thorough lemma coverage
+over TLA⁺'s logic and standard modules, strict axiom hygiene (no axioms
+beyond Lean's core three), and ergonomics that serve both interactive
+proving and proof automation.
 
 What exists: `lean/Ref/Spec` ports TLAPS's own logic, Isabelle/TLA⁺, and
 proves it consistent (`Spec/Models.lean`); lemmas of every model of it
 are proved there already (`Peano`, `Arith`, `Tuples`, `Card`). `manyan-sem proof`
 says a finite verdict holds in every model of those axioms, for that
-configuration only. So the prover and the checkers agree on what an
-obligation means from the start. Manyan parses and resolves proof syntax
-as SANY does, and `-fmt` and `-lint` handle proofs.
+configuration only. So the prover and the checkers share one formal
+semantics from the start. Manyan parses and resolves proof syntax as SANY
+does, and `-fmt` and `-lint` handle proofs.
 
 In order:
 
-1. **Obligations, conformant with tlapm.** `tlapm -N --toolbox 0 0
-   --printallobs` prints the obligations without proving them, so they
-   can be tested against `tlapm` as Manyan's output is tested against
-   TLC.
-2. **Counterexamples to obligations on finite instances.** Find a false
-   step before spending hours proving it. `manyan-sem` says precisely when an
-   obligation is false in some model, and its concrete models give the
-   witnesses. Neither TLC nor TLAPS does this well today.
-3. **Obligations as Lean theorems.** Each stated over `Spec.Model`, with
-   the meaning of the module it is in: `INSTANCE`, `DEF`, `USE` and
-   `HIDE` as tlapm takes them. It needs `INSTANCE`'s meaning in the
-   trusted spec, reviewed before it lands.
-4. **Steps proved by tactics.** Lean's (`simp`, `omega`, `grind`,
-   `decide`) and SMT through lean-smt, on the untyped encoding; each
-   result a proof Lean's kernel checks, never a solver's word. A step
-   left unproved says so, as in TLAPS.
-5. **Temporal rules.** TLA1, TLA2, INV1, WF1, SF1 and the lattice rule as
-   theorems of the spec (Lentil's are worth borrowing), so liveness is
-   proved for every model, not checked on one.
-6. **Shipped.** `manyan-sem prove M.tla` beside `manyan-sem model` and `manyan-sem trace`, in
-   each release's `manyan-sem` archive, its proofs built by the release.
+1. **Semantic API.** Provide user-facing `Spec`, `Action`, `Invariant`,
+   and `Entails` abstractions over `lean/Ref/Spec`, turning the formalized
+   TLA⁺ semantics into `manyanlib`—a reusable, idiomatic Lean library
+   rather than an internal oracle alone.
+2. **Deductive Verification.** Implement inductive proofs and safety proof
+   rules on that API, generating Lean theorems directly over `Spec.Model`
+   with the meaning of the module they come from (`EXTENDS`, `INSTANCE`,
+   `DEF`, `USE`, `HIDE`).
+3. **Proof Automation.** Develop TLA⁺-specific tactics integrating Lean's
+   `simp`, `grind`, `omega`, and SMT (such as `lean-smt`) on the untyped
+   encoding; each discharged step is a proof Lean's kernel checks, never a
+   solver's word. Steps left unproved remain open for interactive theorem
+   proving in Lean.
+4. **Invariant Synthesis.** Use Manyan to find counterexamples—including
+   counterexamples to induction (CTIs)—and combine CTI-guided refinement,
+   IC3/PDR, and AI to discover inductive invariants automatically.
+5. **Temporal Proving.** Implement TLA's `WF1`, `SF1`, leads-to (`~>`),
+   and refinement proof rules as theorems of the semantics (alongside
+   TLA1, TLA2, INV1, and the lattice rule; Lentil's are worth borrowing),
+   so liveness and refinement are proved for every model, not checked on
+   one.
 
-Oracle: tlapm, on the proofs of tlaplus/Examples and TLAPS's library. A
-proof `manyan-sem` accepts and tlapm rejects, or the reverse, is settled against
-the logic, as a difference with TLC is. What a proof rests on is Lean's
-kernel, its three axioms and the trusted spec; nothing else.
+Oracle: `tlapm`, on the proofs of tlaplus/Examples and TLAPS's library. A
+proof accepted here and rejected by `tlapm`, or the reverse, is settled
+against the logic, as a difference with TLC is. What a proof rests on is
+Lean's kernel, its three axioms and the trusted spec; nothing else.
 
-`manyan-sem` stays its own binary: the core keeps its one C file and no
-dependencies. Provers are not rebuilt (Zenon, LS4, Isabelle); where Lean's
-tactics fall short, a solver's answer is checked, not trusted.
+`manyan-sem` and `manyanlib` stay separate from the C checker: the core
+keeps its one C file and no dependencies. Provers are not rebuilt (Zenon,
+LS4, Isabelle); where Lean's tactics fall short, a solver's answer is
+checked, not trusted.
 
 ## Next
 
