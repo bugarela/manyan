@@ -70,24 +70,44 @@ def models(engine, tlc):
     return failed
 
 
-def graph_spec(n, succ, init, bad):
-    sets = lambda s: "{" + ", ".join(map(str, sorted(s))) + "}"
-    return (f"---- MODULE G ----\nEXTENDS Naturals\nVARIABLE s\n"
-            f"Succ == <<{', '.join(sets(x) for x in succ)}>>\n"
-            f"Init == s \\in {sets(init)}\nNext == s' \\in Succ[s]\nInv == s \\notin {sets(bad)}\n====\n",
-            "INIT Init\nNEXT Next\nINVARIANT Inv\n")
+def sets(s):
+    return "{" + ", ".join(map(str, sorted(s))) + "}"
 
 
-def run_graph(engine, n, succ, init, bad):
+def edges(s):
+    return "{" + ", ".join(f"<<{m}, {n}>>" for m, n in sorted(s)) + "}"
+
+
+def graph_spec(g):
+    """The graph g as a spec: each option it has is a check of its own."""
+    spec = (f"---- MODULE G ----\nEXTENDS Naturals\nVARIABLE s\n"
+            f"Succ == <<{', '.join(sets(x) for x in g['succ'])}>>\n"
+            f"Init == s \\in {sets(g['init'])}\nNext == s' \\in Succ[s]\nInv == s \\notin {sets(g['bad'])}\n"
+            f"Constraint == s \\notin {sets(g['out'])}\nCut == <<s, s'>> \\notin {edges(g['cut'])}\n"
+            f"Steps == [][<<s, s'>> \\notin {edges(g['wrong'])}]_s\nFirst == s \\notin {sets(g['badInit'])}\n"
+            f"View == <<{', '.join(map(str, g['fp']))}>>[s]\n====\n")
+    cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n"
+    for key, line in (("out", "CONSTRAINT Constraint"), ("cut", "ACTION_CONSTRAINT Cut"),
+                      ("wrong", "PROPERTY Steps"), ("badInit", "PROPERTY First")):
+        if g[key]:
+            cfg += line + "\n"
+    if len(set(g["fp"])) < g["n"]:
+        cfg += "VIEW View\n"
+    return spec, cfg
+
+
+def run_graph(engine, g):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        spec, cfg = graph_spec(n, succ, init, bad)
+        spec, cfg = graph_spec(g)
         (directory / "G.tla").write_text(spec)
         (directory / "G.cfg").write_text(cfg)
         out = check(engine, "G", directory)
     trace = len(re.findall(r"^State \d+:", out, flags=re.M))
-    if "is violated" in out:
-        return f'result = "invariant" /\\ trace = {trace or 1}'
+    for kind, text in (("action", "Action property"), ("property", "Property First is violated"),
+                       ("invariant", "Invariant Inv is violated")):
+        if text in out:
+            return f'result = "{kind}" /\\ trace = {trace or 1}'
     if "Deadlock reached" in out:
         return f'result = "deadlock" /\\ trace = {trace}'
     generated, distinct = map(int, re.search(r"(\d+) states generated, (\d+) distinct", out).groups())
@@ -96,11 +116,12 @@ def run_graph(engine, n, succ, init, bad):
             f' /\\ level = {depth}')
 
 
-def allowed(checker, n, succ, init, bad, outcome):
+def allowed(checker, g, outcome):
     """Whether the model BFS reaches the outcome on the graph."""
-    sets = lambda s: "{" + ", ".join(map(str, sorted(s))) + "}"
-    graph = (f"[succ |-> <<{', '.join(sets(x) for x in succ)}>>, init |-> {sets(init)}, "
-             f"bad |-> {sets(bad)}, deadlock |-> TRUE]")
+    graph = (f"[succ |-> <<{', '.join(sets(x) for x in g['succ'])}>>, init |-> {sets(g['init'])}, "
+             f"bad |-> {sets(g['bad'])}, deadlock |-> TRUE, out |-> {sets(g['out'])}, cut |-> {edges(g['cut'])}, "
+             f"wrong |-> {edges(g['wrong'])}, badInit |-> {sets(g['badInit'])}, "
+             f"fp |-> <<{', '.join(map(str, g['fp']))}>>]")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         (directory / "BFS.tla").write_text((TLA / "BFS.tla").read_text())
@@ -113,26 +134,35 @@ def allowed(checker, n, succ, init, bad, outcome):
 
 
 def graphs(engine, tlc, count, seed):
+    """Random graphs, each with each option (constraints, action constraints,
+    action and initial properties, a view) half the time."""
     rng = random.Random(seed)
     drawn = []
     for i in range(count):
         n = rng.randint(1, 6)
-        succ = [{m for m in range(1, n + 1) if rng.random() < 0.35} for _ in range(n)]
-        init = {m for m in range(1, n + 1) if rng.random() < 0.3} or {1}
-        bad = {m for m in range(1, n + 1) if rng.random() < 0.15}
-        drawn.append((n, succ, init, bad))
+        nodes = range(1, n + 1)
+        some = lambda p: {m for m in nodes if rng.random() < p}
+        maybe = lambda make: make() if rng.random() < 0.5 else set()
+        succ = [some(0.35) for _ in nodes]
+        steps = {(m, k) for m in nodes for k in succ[m - 1] if k != m}   # [A]_s holds of a self-loop
+        g = {"n": n, "succ": succ, "init": some(0.3) or {1}, "bad": some(0.15),
+             "out": maybe(lambda: some(0.2)), "cut": maybe(lambda: {e for e in steps if rng.random() < 0.2}),
+             "wrong": maybe(lambda: {e for e in steps if rng.random() < 0.1}),
+             "badInit": maybe(lambda: some(0.15)),
+             "fp": [rng.randint(1, n) for _ in nodes] if rng.random() < 0.5 else list(nodes)}
+        drawn.append(g)
 
-    def one(graph):
+    def one(g):
         checker = tlc_command(tlc) if tlc else engine   # TLC needs a fresh metadir for each run
-        outcome = run_graph(engine, *graph)
-        return outcome, allowed(checker, *graph, outcome)
+        outcome = run_graph(engine, g)
+        return outcome, allowed(checker, g, outcome)
 
     failed = 0
     with ThreadPoolExecutor(POOL) as pool:
-        for (n, succ, init, bad), (outcome, ok) in zip(drawn, pool.map(one, drawn)):
+        for g, (outcome, ok) in zip(drawn, pool.map(one, drawn)):
             if not ok:
                 failed += 1
-                print("FAIL graph", succ, init, bad, "->", outcome)
+                print("FAIL graph", g, "->", outcome)
     print(f"{count - failed}/{count} random graphs searched as the model allows")
     return failed
 
@@ -168,7 +198,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("engine")
     parser.add_argument("--tlc")
-    parser.add_argument("--graphs", type=int, default=40)
+    parser.add_argument("--graphs", type=int, default=80)
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     engine = [str(Path(args.engine).resolve())]
