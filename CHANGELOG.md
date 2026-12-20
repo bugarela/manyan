@@ -1,5 +1,13 @@
 Unreleased:
 
+- `-strict`: a property's safety parts, `[]P`, `[][A]_v` and a state
+  predicate, are checked with the specification's fairness, on the
+  state graph as its other parts are, as manyan-sem decides them. Where
+  the fairness leaves no behavior that violates one, as in a
+  specification that is not machine closed (*Specifying Systems*
+  §14.1), it holds; a violation is printed as a temporal property's,
+  with a cycle the fairness allows. Without `-strict`, as TLC, they are
+  checked without the fairness.
 - A temporal property that applies a `RECURSIVE` operator, `ApaFoldSet`
   or `ApaFoldSeqLeft` to a state-level operator argument is checked
   again, as TLC checks it (#132): without `-strict` Manyan evaluated it

@@ -918,13 +918,19 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   overflow error, where TLA⁺'s integers go on; `-strict -integers 32`
   keeps TLC's 32.
 
+- a property's safety parts, `[]P`, `[][A]_v` and a state predicate, of
+  a specification with fairness: TLC checks them of `Init /\
+  [][Next]_v`, the fairness left out, and so does Manyan, which reports
+  a violation even where the fairness leaves no behavior to violate it,
+  as of a specification that is not machine closed (*Specifying Systems*
+  §14.1). With `-strict` they are checked on the state graph with the
+  fairness, as the property's other parts are: `Spec == x = 0 /\
+  [][x' = 1 - x]_x /\ WF_x(x' = 5)` has no behavior, so it satisfies
+  `[](x = 0)`, and a violation is printed as a temporal property's, its
+  cycle one the fairness allows.
+
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
-error (`make fuzz-grid` finds each): an integer past 2^63 - 1. Nor does
-it for a safety property of a specification that is not machine closed
-(*Specifying Systems* §14.1): Manyan, as TLC, checks it of `Init /\
-[][Next]_v`, the fairness left out, and reports a violation where the
-fairness leaves no behavior at all and `manyan-sem` finds that the
-property holds.
+error (`make fuzz-grid` finds each): an integer past 2^63 - 1.
 
 ## Limitations
 

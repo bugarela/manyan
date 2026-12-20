@@ -1,12 +1,5 @@
 Finished computing initial states: 1 distinct state generated.
-Error: Invariant P is violated.
-Error: The behavior up to this point is:
-State 1: <Initial predicate>
-x = 0
-
-State 2: <Action line 9, col 21 to line 9, col 30 of module book_not_machine_closed>
-x = 1
-
-2 states generated, 2 distinct states found, 0 states left on queue.
+Model checking completed. No error has been found.
+3 states generated, 2 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 2.
-exit 12
+exit 0

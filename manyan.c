@@ -18159,7 +18159,8 @@ static Value **decode_state(int idx) {
 
 /* expr, in ctx; possible: 1 + its _POSSIBLE's index; where: a property's
    part's location, as TLCGet("spec") gives it; cov: its coverage */
-typedef struct { Def *def; Expr *expr; Ctx ctx; int name, possible; Expr *where; Cov *cov; void *fast; } Check;   /* fast: its fast_check, once made */
+typedef struct { Def *def; Expr *expr; Ctx ctx; int name, possible; Expr *where; Cov *cov; void *fast; char fair; } Check;
+/* fast: its fast_check, once made; fair: a property's safety part checked with the fairness (use_parts) */
 
 static Expr *init_expr, *next_expr;
 /* The last of the initial predicates, which a simulation names an initial
@@ -31838,8 +31839,13 @@ static void use_parts(Def *d, Part *parts, int n) {
             if (level_in_bound(in_instance(call, body), c) <= 1) list = &invariants, nlist = &ninvariants, x = where = e->args[0];
             else if (body->kind == X_SQACT) list = &action_props, nlist = &naction_props, x = where = body;
         }
+        /* -strict: a safety part on the state graph with the fairness, which
+           may leave no behavior that violates it (§14.1) */
+        int fair = strict && nfairness && list != &temporal_props;
+        if (fair) list = &temporal_props, nlist = &ntemporal_props, x = where = e;
         add_check(list, nlist, d, in_instance(call, x), c, name);
         (*list)[*nlist - 1].where = in ? in->where : where;
+        (*list)[*nlist - 1].fair = (char)fair;
     }
 }
 
@@ -36502,7 +36508,7 @@ static int check_temporal_forms(int simulating) {
         return MANYAN_ERROR;
     }
     for (int p = 0; p < ntemporal_props; p++) {
-        if (tf_wrong_form(negated[p])) {
+        if (!temporal_props[p].fair && tf_wrong_form(negated[p])) {   /* a safety part's actions, -strict, the product takes */
             if (decide_property(p)) {   /* past TLC (tlaplus#1389): its parts, as [][A]_v, it can check */
                 tf_reset();
                 return check_temporal_forms(simulating);

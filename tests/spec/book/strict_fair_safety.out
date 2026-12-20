@@ -1,0 +1,22 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal property Step was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Back line 12, col 9 to line 12, col 18 of module strict_fair_safety>
+x = 1
+
+State 3: <Back line 12, col 9 to line 12, col 18 of module strict_fair_safety>
+x = 0
+
+State 4: <Back line 12, col 9 to line 12, col 18 of module strict_fair_safety>
+x = 1
+
+Back to state 3: <Back line 12, col 9 to line 12, col 18 of module strict_fair_safety>
+
+6 states generated, 4 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 4.
+exit 13
