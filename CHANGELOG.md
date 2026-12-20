@@ -21,6 +21,12 @@ Unreleased:
   as a constant before the search and failed on the variable. A part of
   a property is evaluated as a constant only when SANY's level and TLC's
   bound on it are both constant, as TLC's `Liveness.astToLive` does.
+- As TLC, an operator passed in and called in `ENABLED` is evaluated in
+  the context of the call: an instance's variables it primes are taken
+  by name, as those the call primes are. In `I!Try(Op(_)) == ENABLED
+  Op(u)`, `LAMBDA y : u' = TRUE /\ y' = FALSE` primes one variable `u`,
+  so the `ENABLED` is `FALSE`; before, Manyan substituted the `u` the
+  operator writes and found it `TRUE` (#133).
 - `-strict`: a string differs from a record, or any function whose
   domain is not `1..Len`, as manyan-sem decides: `"a" = [a |-> 1, b |-> 2]`
   is `FALSE`; only functions on numbers were before.

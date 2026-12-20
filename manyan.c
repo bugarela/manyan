@@ -16941,8 +16941,12 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
                 if (d->params[i]->arity) env = mk_binding(d->params[i], eval_operator_arg(e->args[i], c), env);
                 else env = mk_arg(d->params[i], e->args[i], c, env);
             }
+            /* TLC's: in ENABLED, the body in the context of the call, so
+               its variables are by name as the call's are. */
+            Inst *at = op->u.op.inst;
+            if (!strict && enabled_now && (!at || on_chain(at, c.inst))) at = c.inst;
             deeper();
-            int r = gen(d->body, (Ctx){env, op->u.op.inst}, k);
+            int r = gen(d->body, (Ctx){env, at}, k);
             eval_depth--;
             return r;
         }
