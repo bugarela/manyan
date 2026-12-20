@@ -1702,13 +1702,13 @@ static int number_set(Value *v) { return v->kind == V_LAZY && v->lazy <= L_INT; 
 /* With -strict, where TLC fails but TLA+ has a and b of different kinds
    unequal: -1 if a goes first, 1 if b does, 0 if TLA+ leaves it open. A
    string is a sequence (Specifying Systems 16.1.10), so it differs from
-   a function on numbers other than 1..Len, and goes first. */
+   a function whose domain is not 1..Len, a record among them, and goes
+   first. */
 static __attribute__((cold)) int strict_unequal(Value *a, Value *b) {
     Value *s = a->kind == V_STR ? a : b, *f = s == a ? b : a;
     if (!strict || s->kind != V_STR || !is_fcn(f)) return 0;
-    int differ = !fcn_is_tuple(f) || f->n != strs[s->u.i].len;
-    for (int i = 0; i < f->n && differ; i++) differ = fcn_key(f, i)->kind == V_INT;
-    return differ ? (s == a ? -1 : 1) : 0;
+    if (fcn_is_tuple(f) && f->n == strs[s->u.i].len) return 0;   /* their values TLA+ leaves open */
+    return s == a ? -1 : 1;
 }
 
 static int tlc_empty(Value *s);

@@ -888,9 +888,9 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   Manyan, but with `-strict` it stops there, as it does at `b = 0`.
 - a string and a function: TLC fails on any comparison of the two, as
   Manyan does. A string is a sequence (§16.1.10), so with `-strict` it
-  differs from a function on numbers other than `1..Len`: `"a" = <<>>`
-  and `"" = <<1, 2>>` are `FALSE`, and `{"a", <<>>}` is a set of two, the
-  string first. Whether `"a"` equals `<<"a">>`, or `""` equals `<<>>`,
+  differs from a function whose domain is not `1..Len`, a record too:
+  `"a" = <<>>`, `"" = <<1, 2>>` and `"a" = [a |-> 1, b |-> 2]` are
+  `FALSE`, and `{"a", <<>>}` is a set of two, the string first. Whether `"a"` equals `<<"a">>`, or `""` equals `<<>>`,
   TLA⁺ leaves open, and that stays TLC's error.
 - a non-Boolean operand of `/\`, `\/` or `=>`: TLC fails, as Manyan does.
   TLAPS defines `A /\ B` as `IF A THEN (IF B THEN TRUE ELSE FALSE) ELSE

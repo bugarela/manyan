@@ -1,5 +1,8 @@
 Unreleased:
 
+- `-strict`: a string differs from a record, or any function whose
+  domain is not `1..Len`, as manyan-sem decides: `"a" = [a |-> 1, b |-> 2]`
+  is `FALSE`; only functions on numbers were before.
 - `-strict`: a later `FALSE` decides `/\`, and a later `TRUE` `\/` and
   `=>`, after an operand that fails as well as after one of another
   kind, nested or not: `(0 /\ 1) /\ FALSE` and `(1 \div 0 = 1) /\ FALSE`
