@@ -44,7 +44,8 @@ OpInfo(op) ==
 IsOpenEnded(e) == e.kind = "if"
 IsAtomicForPostfix(e) == e.kind = "var"
 
-(* Exact translation of needs_parens in manyan.c (lines 24225-24273). *)
+(* needs_parens in manyan.c, for an expression that is not a bullet list or
+   a label (those it parenthesizes but on the open right of =>, ~>, <=>, -+->). *)
 NeedsParens(ch, p, isRight, openOk) ==
     IF IsOpenEnded(ch) THEN
         ~(p.fix = INFIX /\ isRight /\ openOk)
@@ -61,7 +62,7 @@ NeedsParens(ch, p, isRight, openOk) ==
                        ELSE IF ci.lo > p.hi THEN FALSE
                        ELSE IF ci.name = p.name /\ p.name \in {"~", "[]"} THEN FALSE
                        ELSE TRUE
-                   ELSE FALSE
+                   ELSE p.hi >= 15   \* as SANY, ENABLED x' is a precedence conflict
               [] OTHER ->   \* INFIX parent
                    IF ~isRight THEN
                        IF ci.fix = INFIX THEN
@@ -74,7 +75,7 @@ NeedsParens(ch, p, isRight, openOk) ==
                        IF ci.fix = INFIX THEN ~(ci.lo > p.hi)
                        ELSE IF ci.fix = PREFIX THEN
                            IF ci.name = "-." /\ p.hi >= 12 THEN TRUE
-                           ELSE IF p.left /\ p.hi >= ci.lo THEN TRUE
+                           ELSE IF (~openOk \/ p.left) /\ p.hi >= ci.lo THEN TRUE
                            ELSE FALSE
                        ELSE FALSE
 

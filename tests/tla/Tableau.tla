@@ -1,9 +1,10 @@
 ------------------------------ MODULE Tableau ---------------------------------
 (* How Manyan simplifies and expands a temporal formula into a tableau
-   (manyan.c, tf_simplify, expand, and tnode_expand) and accepts a behavior
+   (manyan.c, tf_new, particles and tnode_expand) and accepts a behavior
    with it (accept_component's eventualities). A formula is in negation normal
    form over literals (a predicate, its negation, or true/false). Simplify
-   folds temporal and boolean constants and idempotent connectives. A tableau
+   folds as tf_new does: a junction with a constant, a repeated conjunct or
+   disjunct that is not [] or <> of something, [][]A and <><>A. A tableau
    node holds the literals that hold now and the formulas that must hold from
    the next state on. Expanding runs alpha rules (literals, /\, []) before
    beta rules (\/, <>), prunes contradictions early, and skips beta formulas
@@ -16,7 +17,13 @@
    accepts the lasso when a strongly connected component of the product,
    reachable from an initial node at the first position, has an edge
    inside and, for each eventuality <>A, a node that does not defer it.
-   It must accept exactly the lassos the unsimplified formula holds on. *)
+   It must accept exactly the lassos the unsimplified formula holds on.
+
+   Since 1ad42860 manyan.c's node is a particle, TLC's: every formula it
+   holds, closed as TBPar.particleClosure closes it, FALSE kept and the node
+   admitting no state; a beta skipped when a part of it is in the particle;
+   <>A deferred where the particle has <>A and not A. The expansion below
+   is the older lits/next one, not yet redone as particles. *)
 EXTENDS Integers, Sequences
 
 CONSTANTS Formulas,   \* [op, args]: op "p", "~p", "q", "~q", "true", "false", or "and", "or", "always", "eventually"
@@ -36,20 +43,20 @@ Simplify(f) ==
     CASE IsLit(f) -> f
       [] f.op \in {"always", "eventually"} ->
             LET a == Simplify(f.args[1])
-            IN IF a.op \in {"true", "false"} THEN a ELSE [op |-> f.op, args |-> <<a>>]
+            IN IF a.op = f.op THEN a ELSE [op |-> f.op, args |-> <<a>>]
       [] f.op = "and" ->
             LET a == Simplify(f.args[1])
                 b == Simplify(f.args[2])
             IN CASE a.op = "false" \/ b.op = "false" -> Lit("false")
                  [] a.op = "true" -> b
-                 [] b.op = "true" \/ a = b -> a
+                 [] b.op = "true" \/ (a = b /\ a.op \notin {"always", "eventually"}) -> a
                  [] OTHER -> [op |-> "and", args |-> <<a, b>>]
       [] f.op = "or" ->
             LET a == Simplify(f.args[1])
                 b == Simplify(f.args[2])
             IN CASE a.op = "true" \/ b.op = "true" -> Lit("true")
                  [] a.op = "false" -> b
-                 [] b.op = "false" \/ a = b -> a
+                 [] b.op = "false" \/ (a = b /\ a.op \notin {"always", "eventually"}) -> a
                  [] OTHER -> [op |-> "or", args |-> <<a, b>>]
 
 RECURSIVE Expand(_, _, _)

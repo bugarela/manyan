@@ -2,12 +2,12 @@
 (* The safety search of Manyan (docs/standards/tla2.md, 10.4) on an explicit
    state graph. States are expanded level by level, in any order within a
    level; the search stops at the first state that violates the invariant
-   or has no successor. It reports the counts Manyan prints: states generated
+   or, when deadlock is checked, has no successor. It reports the counts Manyan prints: states generated
    (with duplicates), distinct states and the depth, or the length of the
    trace to the error. *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANT Graphs   \* a set of [succ, init, bad]: succ[n] are n's successors
+CONSTANT Graphs   \* a set of [succ, init, bad, deadlock]: succ[n] are n's successors
 
 VARIABLES g, seen, cur, nxt, level, generated, result, trace
 vars == <<g, seen, cur, nxt, level, generated, result, trace>>
@@ -27,9 +27,9 @@ Expand(n) ==
         /\ generated' = generated + Cardinality(g.succ[n])
         /\ seen' = [m \in DOMAIN seen \cup new |-> IF m \in new THEN level + 1 ELSE seen[m]]
         /\ nxt' = nxt \cup new
-        /\ CASE g.succ[n] = {}    -> result' = "deadlock" /\ trace' = level
-             [] new \cap g.bad # {} -> result' = "invariant" /\ trace' = level + 1
-             [] OTHER              -> UNCHANGED <<result, trace>>
+        /\ CASE g.succ[n] = {} /\ g.deadlock -> result' = "deadlock" /\ trace' = level
+             [] new \cap g.bad # {}          -> result' = "invariant" /\ trace' = level + 1
+             [] OTHER                        -> UNCHANGED <<result, trace>>
         /\ UNCHANGED <<g, level>>
 
 Advance == /\ cur = {} /\ nxt # {}
@@ -60,14 +60,14 @@ Sum(f, S) == LET s[T \in SUBSET S] == IF T = {} THEN 0 ELSE LET x == CHOOSE x \i
 Complete ==
     result = "ok" =>
         /\ DOMAIN seen = Reach
-        /\ Bad = {} /\ Dead = {}
+        /\ Bad = {} /\ (g.deadlock => Dead = {})
         /\ generated = Cardinality(g.init) + Sum([n \in Reach |-> Cardinality(g.succ[n])], Reach)
         /\ level = 1 + CHOOSE d \in 0..Cardinality(Nodes) : \A n \in Reach : Dist(n) <= d + 1 /\ \E m \in Reach : Dist(m) = d + 1
 
 Shortest ==
     /\ result = "invariant" => /\ \E b \in Bad : Dist(b) = trace
                                /\ \A b \in Bad : Dist(b) >= trace
-                               /\ \A d \in Dead : Dist(d) >= trace - 1
+                               /\ g.deadlock => \A d \in Dead : Dist(d) >= trace - 1
     /\ result = "deadlock" =>  /\ \E d \in Dead : Dist(d) = trace
                                /\ \A d \in Dead : Dist(d) >= trace
                                /\ \A b \in Bad : Dist(b) > trace

@@ -14,8 +14,9 @@
    the number of slices.
 
    The slices, in order, must give the states one process finds, in its
-   order: computed one at a time (the search redoing a slice) or a batch
-   at a time (a worker). *)
+   order, one at a time or in batches from any slice: init_parallel hands
+   the workers batches of total / (16 * workers) slices, and where one is
+   not clean computes that slice itself and batches again from the next. *)
 EXTENDS Integers, Sequences
 
 CONSTANTS Trees,   \* the Inits to check: a leaf [s |-> state], a failure [s |-> 0], or [alts |-> <<tree, ...>>]
@@ -54,17 +55,17 @@ WalkAlts(as, i, d, a, D, lo, hi) ==
 
 Slices(x, D, lo, hi) == Walk(x, 0, [n |-> -1, out |-> <<>>], D, lo, hi).out
 
-RECURSIVE InOrder(_, _, _, _, _)
-InOrder(x, D, s, total, per) ==
-    IF s >= total THEN <<>> ELSE Slices(x, D, s, s + per) \o InOrder(x, D, s + per, total, per)
-
 Init == t \in Trees
 Next == UNCHANGED vars
 Spec == Init /\ [][Next]_vars
 
-(* Sliced Init: the slices one at a time, or two to a batch, give the
-   states in one process's order. *)
+(* Sliced Init: the slices one at a time give the states in one process's
+   order, and two at a time from any slice give the same as one at a time. *)
 Same == \A D \in Depths :
             LET total == Count(t, 0, -1, D) + 1
-            IN total = 0 \/ (InOrder(t, D, 0, total, 1) = Serial(t) /\ InOrder(t, D, 0, total, 2) = Serial(t))
+                one == [s \in 0..total - 1 |-> Slices(t, D, s, s + 1)]
+                RECURSIVE Cat(_)
+                Cat(s) == IF s >= total THEN <<>> ELSE one[s] \o Cat(s + 1)
+            IN total = 0 \/ /\ Cat(0) = Serial(t)
+                            /\ \A s \in 0..total - 2 : Slices(t, D, s, s + 2) = one[s] \o one[s + 1]
 ================================================================================

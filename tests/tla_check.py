@@ -98,7 +98,7 @@ def allowed(checker, n, succ, init, bad, outcome):
     """Whether the model BFS reaches the outcome on the graph."""
     sets = lambda s: "{" + ", ".join(map(str, sorted(s))) + "}"
     graph = (f"[succ |-> <<{', '.join(sets(x) for x in succ)}>>, init |-> {sets(init)}, "
-             f"bad |-> {sets(bad)}]")
+             f"bad |-> {sets(bad)}, deadlock |-> TRUE]")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         (directory / "BFS.tla").write_text((TLA / "BFS.tla").read_text())

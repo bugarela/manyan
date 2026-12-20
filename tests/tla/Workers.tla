@@ -9,10 +9,10 @@
    the search's, which it writes during the level, so a process may or may
    not see a state the search added meanwhile. A process may give a batch
    back, or give up on a state, for any reason: no room, a string it
-   cannot intern, output, an error. The search merges the batches in
-   order: a state whose expansion is clean, all its new successors' claims
-   settled, it merges, waiting while a claim is still being settled; any
-   other it expands again itself, as one process does. It stops at the
+   cannot intern, output, an error, a deadlock. The search merges the
+   batches in order: a state whose expansion is clean, all its new
+   successors' claims settled, it merges, waiting while a claim is still
+   being settled; any other it expands again itself, as one process does. It stops at the
    first error and lets the processes finish their batches.
 
    The level must end as one process expanding the states in order ends
@@ -20,7 +20,7 @@
    the same error. *)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Cases,    \* a set of [succ, known, bad, error]: one level each
+CONSTANTS Cases,    \* a set of [succ, known, bad, error, deadlock]: one level each
           Workers,  \* the processes but the search
           B         \* the batch size
 
@@ -44,6 +44,7 @@ NB == (L + B - 1) \div B
 First(b) == (b - 1) * B + 1
 Last(b) == IF b * B < L THEN b * B ELSE L
 Fps(a) == c.known \cup {a.added[j][1] : j \in DOMAIN a.added}
+Dead(i) == c.deadlock /\ c.succ[i] = <<>>
 
 (* One process expanding state i after the states before it, from the
    successor k on: the reference, and what the search does itself. *)
@@ -57,6 +58,7 @@ Expand(a, i, j) ==
 Step(a, i) ==
     IF a.status # "ok" THEN a
     ELSE IF i \in c.error THEN [a EXCEPT !.status = "error", !.at = i]
+    ELSE IF Dead(i) THEN [a EXCEPT !.status = "deadlock", !.at = i]
     ELSE Expand(a, i, 1)
 Start == [added |-> <<>>, status |-> "ok", at |-> 0]
 RECURSIVE Sequential(_)
@@ -125,7 +127,7 @@ Successor(p) ==
            fp == c.succ[i][k[p]]
            Record(kind) == found' = [found EXCEPT ![p] = Append(@, [fp |-> fp, kind |-> kind])]
        IN IF k[p] > Len(c.succ[i])
-          THEN Finish(p, TRUE) /\ UNCHANGED <<claims, k, found>>
+          THEN Finish(p, ~Dead(i)) /\ UNCHANGED <<claims, k, found>>   \* the search reports a deadlock
           ELSE \/ Finish(p, FALSE) /\ UNCHANGED <<claims, k, found>>   \* gives up
                \/ /\ fp \in Fps(acc)   \* in the table; the search's additions may go unread
                   /\ Record("seen") /\ k' = [k EXCEPT ![p] = @ + 1]
