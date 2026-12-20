@@ -872,6 +872,11 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `-strict` `LOCAL` hides it, as for any other definition. SANY rejects
   `LOCAL RECURSIVE F(_)`, as TLA⁺'s grammar does, with or without
   `-strict`.
+- a specification of no variables whose initial predicate is `TRUE`,
+  as `Init == TRUE` in `Spec == Init /\ [][Next]_<<>>`, or which has
+  none: TLC drops the `TRUE` and finds no initial state, and so does
+  Manyan; with `-strict` there is one, the state of no variables, which
+  `TRUE` holds of, and `Next` and the invariants are checked from it.
 - an instance's constant named as a conjunct of the specification or a
   property, as `I!D` with `D == c` in `I == INSTANCE M WITH c <-
   WF_x(Next)`: TLC looks `c` up without its substitute and stops ("The
@@ -886,6 +891,9 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `CHOOSE` with no value for `b <= 0`, so every such quotient is one
   value no one knows; TLC floors it, `7 \div (-2) = -4`, and so does
   Manyan, but with `-strict` it stops there, as it does at `b = 0`.
+- `BagIn(e, B)` of a function that is no bag: Bags defines it as `e \in
+  DOMAIN B`, so `BagIn(2, 2 :> -1)` is `TRUE`; TLC's Java asks for a
+  count above 0, `FALSE` there, and so does Manyan but with `-strict`.
 - a string and a function: TLC fails on any comparison of the two, as
   Manyan does. A string is a sequence (§16.1.10), so with `-strict` it
   differs from a function whose domain is not `1..Len`, a record too:
@@ -911,7 +919,12 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   keeps TLC's 32.
 
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
-error (`make fuzz-grid` finds each): an integer past 2^63 - 1.
+error (`make fuzz-grid` finds each): an integer past 2^63 - 1. Nor does
+it for a safety property of a specification that is not machine closed
+(*Specifying Systems* §14.1): Manyan, as TLC, checks it of `Init /\
+[][Next]_v`, the fairness left out, and reports a violation where the
+fairness leaves no behavior at all and `manyan-sem` finds that the
+property holds.
 
 ## Limitations
 

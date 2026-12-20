@@ -36,6 +36,13 @@ Unreleased:
 - `-strict`: a `LOCAL` definition of an operator declared `RECURSIVE` is
   hidden from a module that extends or instantiates its module, as
   `LOCAL` says; SANY, and Manyan by default, export it.
+- `-strict`: a specification of no variables whose initial predicate is
+  `TRUE`, or has none, has one initial state, the empty one, as TLA⁺'s
+  `TRUE` holds of it; TLC, and Manyan by default, drop the `TRUE` and
+  find no state.
+- `-strict`: `BagIn(e, B)` is `e \in DOMAIN B`, as Bags defines it, so
+  `BagIn(2, 2 :> -1)` is `TRUE`; TLC, and Manyan by default, ask for a
+  count above 0.
 
 2026-12-20 0.31.1:
 

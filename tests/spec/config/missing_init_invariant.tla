@@ -1,6 +1,7 @@
 ---- MODULE missing_init_invariant ----
-\* The specification's initial predicate is TRUE, so dropped: with an
-\* invariant to check, TLC finds no initial predicate.
+\* options: -strict
+\* semantics: an initial predicate TRUE holds of the one state of no variables, which TLC drops
+\* The invariant is checked in the empty state, and its step to itself.
 EXTENDS Naturals
 Init == TRUE
 Next == TRUE

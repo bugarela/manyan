@@ -23,9 +23,6 @@ import spec_runner
 DIFFERS = {
     "book/book_not_machine_closed": "Specifying Systems 14.1: TLC cannot check a safety property of a spec not machine closed; P holds of its no behaviors",
     "checking/constraint_initial": "TLC counts the level of initial states the constraint drops: depth 1 of none",
-    "config/missing_init_invariant": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
-    "config/spec_constant_true": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
-    "config/spec_true_literal": "TLC drops the initial predicate TRUE, and finds no state; TLA+ has the empty one",
     "errors/alias_format_width_continue": "TLC runs out of memory printing the behavior to the violation, and prints its initial state alone",
 }
 

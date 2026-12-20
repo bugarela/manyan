@@ -1,6 +1,7 @@
 ---- MODULE spec_true_literal ----
-\* TRUE written as a conjunct of a specification is dropped, as a
-\* constant definition is: with no variables, no initial state.
+\* options: -strict
+\* semantics: an initial predicate TRUE holds of the one state of no variables, which TLC drops
+\* TRUE written as a conjunct of a specification: the empty state.
 EXTENDS TLC
 Next == Print("next", TRUE)
 Spec == TRUE /\ [][Next]_<<>>

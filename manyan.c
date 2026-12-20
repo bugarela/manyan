@@ -14797,6 +14797,7 @@ NATIVE(n_bagin) {
     UNUSED;
     Value *f = bag_fcn(a[1]);
     if (!f) fail("Cannot read field \"values\" because \"fcn\" is null");
+    if (strict) return BOOLV(fcn_index(f, a[0]) >= 0);   /* Bags' e \in DOMAIN B; TLC's asks for a count above 0 */
     Value *n = bag_copies(a[0], f, "BagIn");
     return BOOLV(n && n->u.i > 0);
 }
@@ -31563,6 +31564,15 @@ static void use_specification(Expr *spec) {
             fairness = xrealloc(fairness, sizeof(Expr *) * (size_t)(nfairness + 1));
             fairness[nfairness++] = in_instance(call, e);
         }
+    }
+    if (!ninit && strict && !nvars) {   /* TLC drops a TRUE initial predicate and has no state; TLA+'s TRUE has the one */
+        Expr *t = NEW(Expr), *at = spec->def->body;
+        t->kind = X_BOOL, t->num = 1, t->mod = at->mod;
+        t->l1 = at->l1, t->c1 = at->c1, t->l2 = at->l2, t->c2 = at->c2, t->pos = at->pos, t->end = at->end;
+        name_init(t);
+        init = xrealloc(init, sizeof(Expr *));
+        init[ninit++] = t;
+        add_init();
     }
     if (ninit) init_expr = conjoin(init, ninit);
     xfree(parts);

@@ -12,10 +12,7 @@ from pathlib import Path
 import spec_runner
 
 # Expressions whose value ref and the test disagree on, and why.
-DIFFERS = {
-    "stdlib/bag_native: <<CopiesIn(2, 2 :> -1), BagIn(2, 2 :> -1), BagToSet(<<2, 2>>), SetToBag({3, 1, 2})>>":
-        "TLC's BagIn of 2 :> -1, not a bag, is FALSE; Bags defines BagIn(e, B) as e \\in DOMAIN B, TRUE",
-}
+DIFFERS = {}
 
 PRINT = re.compile(r"^ASSUME\s+(?:\w+\s*==\s*)?PrintT\((.*)\)\s*$")
 WARNING = re.compile(r"^line \d+, col \d+ to line")
