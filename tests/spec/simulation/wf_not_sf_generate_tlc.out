@@ -1,0 +1,22 @@
+Finished computing initial states: 4 distinct state generated.
+Error: Temporal property WFimpliesSF was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate line 11, col 23 to line 11, col 32 of module wf_not_sf_generate_tlc>
+/\ x = 1
+/\ y = 0
+
+State 2: <Action line 11, col 40 to line 11, col 65 of module wf_not_sf_generate_tlc>
+/\ x = 0
+/\ y = 1
+
+State 3: <Action line 11, col 40 to line 11, col 65 of module wf_not_sf_generate_tlc>
+/\ x = 1
+/\ y = 0
+
+State 4: Stuttering
+The number of states generated: N
+Simulation using seed N and aril N
+Progress: N states checked, N traces generated (trace length: mean=N, var(x)=N, sd=N)
+exit 13

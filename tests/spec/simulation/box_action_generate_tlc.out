@@ -1,0 +1,19 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Init line 9, col 9 to line 9, col 13 of module box_action_generate_tlc>
+s = 2
+
+State 2: <Next line 10, col 9 to line 10, col 22 of module box_action_generate_tlc>
+s = 1
+
+State 3: <Next line 10, col 9 to line 10, col 22 of module box_action_generate_tlc>
+s = 2
+
+State 4: Stuttering
+The number of states generated: N
+Simulation using seed N and aril N
+Progress: N states checked, N traces generated (trace length: mean=N, var(x)=N, sd=N)
+exit 13

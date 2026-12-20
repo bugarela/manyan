@@ -778,6 +778,12 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 - a `[][Next]_v` whose `v` leaves out a variable: with `-strict` Manyan
   stops (exit 151), as exploring `Next` alone may miss a violation
   ([What is checked](#what-is-checked)).
+- a simulation's counterexample to a temporal property: TLC prints the
+  behavior's first states, as many as the lasso its search finds has,
+  stuttering at the last if the lasso's cycle starts in its state, else
+  back to the cycle's position by the behavior's next step; it names the
+  properties those states violate, or none ("Temporal properties were
+  violated."). So does Manyan; with `-strict` it prints the lasso.
 - a temporal property's counterexample whose cycle comes back into the
   state it starts in: TLC prints it stuttering there, a behavior fairness
   may rule out, and so does Manyan; with `-strict` it goes back to that
@@ -1046,10 +1052,7 @@ Known gaps, not decisions, each to be closed:
   property's finite counterexample, it prints again what the last
   state's actions print, after the behavior up to it; Manyan does not.
 - Where TLC fails with a Java exception or hangs, Manyan reports what
-  the model does instead. A simulation's counterexample is the lasso TLC's
-  search finds; TLC prints the behavior's first states instead, as many
-  as the lasso has, which may not violate the property; it then names
-  none, "Temporal properties were violated."
+  the model does instead.
 - With temporal properties, `-dump dot FILE` writes the state graph as
   TLC does; TLC also writes `FILE_liveness.dot`, its graph of states and
   tableau nodes named by its fingerprints, which Manyan does not. A

@@ -34896,7 +34896,7 @@ static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
         return;
     }
     replay_key = lasso_back ? state_key(lasso_back) : 0;
-    replay(v[n - 1], v[entry], n);
+    if (!simulating || strict) replay(v[n - 1], v[entry], n);   /* TLC's simulator takes it from the behavior */
     replay_key = 0;
     lasso_back = NULL;
     te_end(entry + 1);
@@ -36238,6 +36238,15 @@ static int sim_search(int *roots, int nroots) {
             la[n] = edge_act(cyc.v[i - 1], cyc.v[i]), ls[n++] = pnodes[cyc.v[i]].state;
     xfree(parent);
     xfree(queue);
+    /* TLC's StateTraceResolver: the lasso's nth state printed is the
+       behavior's nth, stuttering where the root's state is the last, else
+       back to the root's position by the behavior's next step. */
+    if (!strict && n <= sim_n && (n < sim_n || pnodes[sim_hit].state == sim_order[n - 1])) {
+        for (int i = 0; i < n; i++) ls[i] = sim_order[i], la[i] = i ? sim_acts[i] : -1;
+        if (pnodes[sim_hit].state == ls[n - 1]) print_lasso(ls, la, n, -1, -2, entry);
+        else print_lasso(ls, la, n, entry, sim_acts[n], entry);
+        return 1;
+    }
     /* by no action, as TLC's simulator; TLC so too where it comes back into that state, -strict going back to it */
     if (n - 1 == entry || (!strict && ls[n - 1] == pnodes[sim_hit].state)) print_lasso(ls, la, n, -1, -2, entry);
     else if (ls[n - 1] == pnodes[sim_hit].state) print_lasso(ls, la, n - 1, entry, la[n - 1], entry);   /* back into it */

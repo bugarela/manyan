@@ -21,6 +21,12 @@ Unreleased:
   as a constant before the search and failed on the variable. A part of
   a property is evaluated as a constant only when SANY's level and TLC's
   bound on it are both constant, as TLC's `Liveness.astToLive` does.
+- A simulation's counterexample to a temporal property is printed as
+  TLC's simulator prints it (its StateTraceResolver): the behavior's
+  first states, as many as the lasso found has, stuttering or back to
+  the cycle's position by the behavior's own step, its header naming
+  the properties those states violate. Before, Manyan printed the lasso
+  itself, which `-strict` still does (#133).
 - In a simulated behavior (`-simulate`, `-generate`), "Argument mismatch
   in operator application." of a tuple `<<a, b>>` bound to a value of
   another length is printed plainly, as TLC prints its
