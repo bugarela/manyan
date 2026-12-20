@@ -22,12 +22,8 @@
       read Format(e) back as e, with each junction the formatter turns into
       a list read as that list (RoundTrip), formatting that again gives the
       same tokens (Idempotent), and no token follows a \* comment on its
-      line (LineCommentsEnd). A one-item list on the left of =>, or of its
-      own junction, the code prints bare, and SANY reads its item as taking
-      the operator in: (/\ x) => y as /\ (x => y). Those are left out
-      (MCFmt's Absorbs); the meaning is kept, as /\ x is x. tla_check
-      prints each expression's Text and checks that manyan -fmt prints it
-      the same.
+      line (LineCommentsEnd). tla_check prints each expression's Text and
+      checks that manyan -fmt prints it the same.
 
    2. Comment-stream preservation: given a sequence of non-overlapping AST
       spans and any sorted stream of comments before, between, trailing, or
@@ -101,6 +97,7 @@ NeedsParens(ch, p, isRight, flat, openOk) ==
     IF ch.kind = "label" THEN TRUE
     ELSE IF IsList(ch) \/ WillBeBullet(ch, flat) THEN ~(p.fix = INFIX /\ isRight /\ openOk /\ p.name = "=>")
     ELSE IF IsOpenEnded(ch) THEN ~(p.fix = INFIX /\ isRight /\ openOk)
+    ELSE IF ch.kind = "list" /\ p.fix = INFIX /\ ~isRight THEN TRUE   \* bare, its item would take the operator in
     ELSE IF ch.kind = "var" THEN FALSE
     ELSE LET ci == OpInfo(ch.op)
          IN CASE p.fix = POSTFIX -> TRUE

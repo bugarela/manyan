@@ -24,15 +24,7 @@ Grow(S) ==
       \cup {List(o, p) : o \in Junctions,
                          p \in {<<e>> : e \in S} \cup {<<e, a>> : e \in S, a \in {X, XC}} \cup {<<a, e>> : e \in S, a \in {X, XC}}}
 
-(* A one-item list on the left of an operator, printed bare where an
-   infix junction would be: SANY reads its item as taking the operator in. *)
-RECURSIVE Absorbs(_)
-Absorbs(e) == /\ e.kind # "var"
-              /\ \/ /\ e.kind = "op" /\ Len(e.args) = 2
-                    /\ e.args[1].kind = "list" /\ Len(e.args[1].args) = 1
-                    /\ ~NeedsParens(e.args[1], OpInfo(e.op), FALSE, TRUE, FALSE)
-                 \/ \E i \in DOMAIN e.args : Absorbs(e.args[i])
-AllExprs == {e \in Grow(Grow(Atoms)) : ~Absorbs(e)}
+AllExprs == Grow(Grow(Atoms))
 
 (* Two spans on lines 2 and 4 (positions 10 and 20), with 0..3 comments at
    distinct sorted positions before, between, trailing, or after the spans. *)

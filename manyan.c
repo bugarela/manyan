@@ -44075,6 +44075,7 @@ static int needs_parens(Fmt *f, Expr *c, const OpInfo *p, int is_right, int flat
         if (p->fix == INFIX && is_right && open_ok) return 0;
         return 1;
     }
+    if (is_junction_op(c) && c->bullet && p->fix == INFIX && !is_right) return 1;   /* /\ x => y: SANY's item would take => in */
     const OpInfo *ci = expr_op_info(c);
     if (!ci) return 0;
     if (p->fix == POSTFIX) return 1;
