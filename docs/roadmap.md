@@ -362,6 +362,35 @@ checked, not trusted.
    four and eight). Set aside until a machine with more cores of one kind
    shows the merge bounding it.
 
+6. **A type annotation standard.** `-typecheck` reads Apalache's
+   `@type:` and `@typeAlias:` comments and checks them as Snowcat 0.63.0
+   does, so what an annotation may say, where it goes and what a type
+   means are Apalache's, in its ADRs and its code. Write them down as
+   `standards/types.md`, the third standard beside
+   the [Standard](standards/tla2.md) and the [Output
+   Specification](standards/output.md):
+   - **Syntax.** Where an annotation goes (before a `CONSTANT`, a
+     `VARIABLE`, an operator, a `LET` and a `RECURSIVE` definition), the
+     grammar of types (`Int`, `Bool`, `Str`, uninterpreted types, sets,
+     sequences, functions, tuples, records and variants with rows,
+     operators, type variables) and aliases. Version 0.1 is Apalache
+     0.63.0's Type System 1.2, so an annotated spec checks in both;
+     where Manyan differs, the standard lists it, as output.md §12 does.
+   - **Meaning.** Each type is a set of TLA⁺ values, defined in
+     `manyanlib`, so `x : T` means `x \in T`, and a spec's `TypeOK` follows
+     from its annotations. That a well-typed operator, given values of
+     its argument types, gives a value of its result type or is
+     undefined is a theorem in Lean, not a property of the checker.
+   - **Oracles.** Apalache's 71 type checking tests for which specs are
+     well typed; `manyan-sem` for what a type means.
+   - **Annotations are comments.** They never change what TLC checks or
+     what Manyan prints without `-typecheck` or `-symbolic`.
+   - **Uses.** `-symbolic`'s encoding, a fixed layout for a GPU kernel
+     (Considering), tanny's models of Rust and TypeScript types, and
+     proofs that start from the types instead of an invariant.
+   It changes by a new version of itself, never by a new version of
+   Apalache.
+
 ## Considering
 
 ### GPU model checking
