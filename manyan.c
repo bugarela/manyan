@@ -11376,11 +11376,10 @@ static void check_levels_of(Expr *e, int max) {
     case X_LAMBDA: check_def_levels(d); return;
     default: {
         const char *op = sany_op(e), *conn = sany_connective(e->kind);
-        int inner = op && max > 2 ? 2 : max;
         for (int i = 0; i < e->nb; i++) {
             Bound *b = &e->bounds[i];
             int found = nsemantic_found;
-            check_levels(b->set, inner);
+            check_levels(b->set, max);   /* as SANY, a range's level bounds no parameter it is */
             if (op && b->set && expr_level(b->set) > 2 && nsemantic_found == found) {   /* as SANY, of a range itself level-correct, going on */
                 Expr at = {.mod = e->mod, .l1 = b->line, .c1 = b->col, .l2 = b->line, .c2 = b->col + width(S(b->names[0])) - 1};
                 semantic_note(e, "Level error in applying operator %s:\nThe level of the range for the bounded variable %s \nexceeds the maximum level allowed by the operator.", op, loc_str(&at));
