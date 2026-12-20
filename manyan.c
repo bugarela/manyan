@@ -13227,6 +13227,16 @@ static int held_kind(Value *s) { return s->kind == V_INTERVAL ? (s->n ? V_INT : 
    \cup, each of S's in T for the others, those of a set written as one as
    written, of S \subseteq T sorted. Of S \cup T, a function over an
    interval and one over other keys do not compare either. */
+static void set_op_seek(Expr *e, Value *a, Value *b, Ctx c) {
+    int cup = e->kind == K_CUP;
+    Expr *from = e->args[cup], *in = e->args[!cup];
+    Value *held = enumerate(cup ? b : a);
+    List l = {0};
+    if (e->kind == K_SUBSETEQ || cup) for (int i = 0; i < held->n; i++) list_add(&l, held->u.set.elems[i]);   /* T enumerated, which sorts it */
+    else written_elements(&l, from, held, c);
+    for (int i = 0; i < l.n; i++) member_as_held(l.v[i], in, cup ? a : b, &c);
+}
+
 static void set_op_error(Expr *e, Value *a, Value *b, Ctx c) {
     int ka = held_kind(a), kb = held_kind(b), cup = e->kind == K_CUP;
     if (ka < 0 || kb < 0 || (ka == kb && !(cup && ka == V_FCN))) return;
@@ -13235,13 +13245,10 @@ static void set_op_error(Expr *e, Value *a, Value *b, Ctx c) {
         int da = fcn_domains(ea), db = da ? fcn_domains(eb) : 0;
         if (!(da & 1 && db & 2) && !(da & 2 && db & 1)) return;
     }
-    Expr *from = e->args[cup], *in = e->args[!cup];
-    Value *held = cup ? eb : ea;
-    List l = {0};
-    if (e->kind == K_SUBSETEQ) for (int i = 0; i < held->n; i++) list_add(&l, held->u.set.elems[i]);
-    else written_elements(&l, from, held, c);
-    for (int i = 0; i < l.n; i++) member_as_held(l.v[i], in, cup ? a : b, &c);
+    set_op_seek(e, a, b, c);
 }
+
+static Value *cup_written(Expr *e, Value *a, Value *b, Ctx c);
 
 static __attribute__((noinline)) Value *ev_cup(Expr *e, Ctx c) {
     Value *a = eval(e->args[0], c), *b = eval(e->args[1], c);
@@ -13251,7 +13258,9 @@ static __attribute__((noinline)) Value *ev_cup(Expr *e, Ctx c) {
         if (!is_set(a) || user_set(a)) fail_at(e, "Attempted to evaluate an expression of form S \\subseteq T, but S was not enumerable.");
         return BOOLV(subseteq(a, b));
     }
-    Value *r = e->kind == K_CUP ? set_union(a, b) : e->kind == K_CAP ? set_inter(a, b) : set_minus(a, b);
+    int ka = e->kind == K_CUP && s ? held_kind(a) : -1;
+    Value *r = ka == V_FCN || ka == V_SET || ka == V_TUPLE ? cup_written(e, a, b, c)
+             : e->kind == K_CUP ? set_union(a, b) : e->kind == K_CAP ? set_inter(a, b) : set_minus(a, b);
     if (r != a && r != b && r->kind == V_LAZY && r->lazy >= L_CUP) r->u.l.expr = source(e);
     return r;
 }
@@ -16229,6 +16238,25 @@ static void error_restore(ErrorState *e) {
     buf_puts(&error_message, e->msg.s);
     xfree(e->msg.s);
     error_expr = e->expr, error_status = e->status, error_module = e->module, stackless = e->stackless;
+}
+
+/* S \cup T, S written as a set of functions, sets or tuples, which TLC
+   has not sorted: it seeks each of T's in S as written, comparing for
+   equality. Where two of their parts do not compare, its error there. */
+static Value *cup_written(Expr *e, Value *a, Value *b, Ctx c) {
+    EvalState es = eval_save();
+    sigjmp_buf here;
+    handler = &here;
+    if (sigsetjmp(here, 0)) {
+        eval_restore(es);
+        ErrorState first = error_save();
+        set_op_seek(e, a, b, c);
+        error_restore(&first);   /* none in seeking: the error of the union */
+        raise_error();
+    }
+    Value *r = set_union(a, b);
+    handler = es.handler;
+    return r;
 }
 
 /* AssertError(err, exp): whether evaluating exp fails

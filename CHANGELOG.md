@@ -7,6 +7,13 @@ Unreleased:
   states, workers, checkpoints and a trace's `#bigint` keep them. A
   numeral past 2^63 - 1 is one. Without `-strict`, TLC's overflow, as
   before.
+- `S \cup T`, `S` written as a set of functions, sets or tuples whose
+  parts do not compare, fails as TLC's: it looks for each of `T`'s
+  elements, sorted, in `S` as written, for equality, so
+  `{{0}} \cup {{"a"}}` is "Attempted to check equality of integer 0
+  with non-integer: "a"", where Manyan compared "a" with 0 (#134). So
+  too where the elements' kinds differ, `T`'s are sought sorted, not as
+  written.
 - `-strict`: a property's safety parts, `[]P`, `[][A]_v` and a state
   predicate, are checked with the specification's fairness, on the
   state graph as its other parts are, as manyan-sem decides them. Where

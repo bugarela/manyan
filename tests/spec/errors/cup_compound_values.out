@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 61 of module cup_compound_values failed.
+Attempted to check equality of integer 1 with non-integer:
+"a"
+exit 10

@@ -1,0 +1,4 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 51 of module cup_compound_fcn_record failed.
+Attempted to check equality of integer 0 with non-integer:
+"a"
+exit 10
