@@ -7,7 +7,8 @@ Unreleased:
 - `\A` over a large set in an action, before a conjunct that fails, crashed
   (segmentation fault, exit 139): the generator nests a conjunct for each
   element. Past the stack it is TLC's StackOverflowError with the
-  behavior, exit 255 (hardening #643).
+  behavior, exit 255; a build whose stack holds it reaches the action's
+  own error, as TLC with a larger stack (hardening #643).
 - A function applied to `Nat`, `Int` or `SUBSET Int` failed with "the
   value of a variable contains Nat": the memo of lazy functions hashed the
   argument. It is found by equality, as TLC does (hardening #641).

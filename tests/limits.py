@@ -7,8 +7,10 @@ STOPPED are checks that would run on: a search, with workers and without,
 one long evaluation wherever the checker may be in one, a simulation. The
 other cases: with -metadir a check keeps within a budget it does not without;
 -recover goes on from the checkpoint of one stopped; a violation already being
-reported is reported whole; and with -coordinator the limit is the
-coordinator's, whose workers end as it does.
+reported is reported whole; with -coordinator the limit is the
+coordinator's, whose workers end as it does; and an action nested past the
+stack ends as TLC's StackOverflowError, or, where the stack holds it, at its
+error, never in a crash.
 """
 import json
 import os
@@ -127,6 +129,14 @@ def recovered(engine, tmp):
     return None
 
 
+def deep(engine, tmp):
+    write(tmp, {"next": "(\\A i \\in 1..100000 : TRUE) /\\ CHOOSE n \\in {} : TRUE"}, 1, "CHECK_DEADLOCK FALSE\n")
+    p, out = run(engine, tmp, [])
+    if (p.returncode, "Java StackOverflowError" in out or "no element of S satisfied P" in out) not in ((255, True), (75, True)):
+        return f"exit {p.returncode}: {out[-300:]!r}"
+    return None
+
+
 def violated(engine, tmp):
     write(tmp, {"inv": "x < 5"}, 10, "ALIAS Alias\n")   # each state printed slowly, the last past the limit
     p, out = run(engine, tmp, ["-timeout", "0.2"])
@@ -170,7 +180,7 @@ def main():
     engine[0] = str(Path(engine[0]).resolve())
     cases = [(f"{name} {' '.join(options)}", lambda e, t, a=(parts, options, status): stopped(e, t, *a))
              for name, parts, options, status in STOPPED]
-    cases += [(f.__name__, f) for f in (spilled, recovered, violated, usage, coordinator)]
+    cases += [(f.__name__, f) for f in (spilled, recovered, deep, violated, usage, coordinator)]
     passed = 0
     for name, case in cases:
         with tempfile.TemporaryDirectory() as tmp:
