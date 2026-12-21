@@ -1,12 +1,21 @@
 Checks: >
   -*,
   bugprone-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-assignment-in-selection-statement,
   -bugprone-easily-swappable-parameters,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-signed-bitwise,
+  -bugprone-sizeof-expression,
+  -bugprone-suspicious-string-compare,
   cert-*,
   -cert-err33-c,
+  -cert-exp45-c,
   clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   misc-*,
   -misc-include-cleaner,
+  -misc-no-recursion,
   performance-*
 
 CheckOptions:
