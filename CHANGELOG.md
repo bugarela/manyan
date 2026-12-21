@@ -153,6 +153,9 @@
     K <- 7`, stops with "The constant parameter K is not assigned a value",
     where TLC checks the model.
   - An expression of some thousands of operators in a row crashes.
+  - The static Linux binary with `-jit` may crash (exit 136, no verdict)
+    where the system's glibc is newer than the one it was linked with
+    (#146); without `-jit` it does not. Earlier releases do too.
   - Under `SYMMETRY` or a `VIEW`, a temporal property's counterexample may
     name an action that did not take the step it prints; its states and
     the verdict are right.
