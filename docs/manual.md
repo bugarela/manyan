@@ -754,6 +754,8 @@ make test-lint-oracle  # also runs SANY on every test
 make bless-lint ONLY=name  # writes a test's expected outcome from SANY
 make test-fmt          # tests/fmt with -fmt (layout and idempotence)
 make test-fmt-oracle   # also validates formatted modules with SANY
+make test-tla          # tests/tla: the TLA⁺ models of the search, the evaluator and its caches, and SYMMETRY, in Manyan and TLC, with the same reports
+make test-tla-slow     # also the MCSlow* models: minutes each
 ```
 
 `tests/lint/sany` is ported from SANY's own tests in tlaplus/tlaplus by

@@ -1,0 +1,45 @@
+----------------------- MODULE MCSlowSemHuntCacheInit -----------------------
+(* Model of Manyan's evaluator and search (slow: tla_check.py --slow); source config MC_hunt_cache_init.cfg of the
+   Specular run on the semantics (2026-12-21). *)
+\* expect: MCHitIsRecompute violated
+EXTENDS SemMC
+================================================================================
+\* Scenario 2: the same without primes, so that MC_hunt_cache.cfg's defect cannot
+\* be what is found. Finds repro/model-4: fr_kept across two values Init assigns.
+
+SPECIFICATION MCSpec
+
+CONSTANTS
+    Vars = {"x"}
+    Vals = {0, 1}
+    Bindings = {}
+    BodyOf <- NoBodies
+    PermBindings = {}
+    InfiniteDomain = FALSE
+    Coverage = FALSE
+    Simulating = FALSE
+    Repairs = {"prime"}
+    Components = {"Eval"}
+    Models <- OneModel
+    ReadForms <- FormsApplied
+    MaxRead = 2
+    MaxFast = 0
+    MaxError = 0
+    MaxLet = 0
+    MaxAssign = 3
+    MaxRegion = 0
+    MaxCheck = 1
+    MaxFp = 0
+    MaxExpand = 1
+    MaxLive = 0
+
+INVARIANTS
+    MCReadIsDenotation
+    MCHitIsRecompute
+    MCPermHoldIsRecompute
+    MCKeptOnlyIfConstant
+    MCEvalStructure
+    MCAbortRestores
+    MCNoDanglingValue
+
+CHECK_DEADLOCK FALSE

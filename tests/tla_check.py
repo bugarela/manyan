@@ -1,10 +1,15 @@
 """Check manyan against the TLA+ models of its algorithms (tests/tla).
 
-usage: tla_check.py ENGINE [--tlc "TLC CMD"] [--graphs N] [--seed S]
+usage: tla_check.py ENGINE [--tlc "TLC CMD"] [--graphs N] [--seed S] [--slow]
 
 Each tests/tla/MCNAME.tla is a model, with its configuration after the
 module as in tests/spec. The engine, and TLC when given, must check it
-without error and print the same report.
+without error and print the same report. A line `\\* expect: NAME violated`
+before the module's EXTENDS says the model must instead violate the
+invariant or property NAME (the Sem models' hunts do: each is a defect the
+model can see, so that its invariant is known not to be vacuous), and the
+two reports must still be the same. The models named MCSlow* take minutes
+and run only with --slow.
 
 Then the engine runs on N random state graphs, and the search it did must
 be one the model BFS allows: the model (checked by TLC when given, else by
@@ -44,6 +49,12 @@ def tlc_command(tlc):
 POOL = spec_runner.workers(1000)
 
 
+def expected(path):
+    """What the model must report: None for no error, else the name violated."""
+    found = re.search(r"^\\\* expect: (\w+) violated$", path.read_text(), flags=re.M)
+    return found.group(1) if found else None
+
+
 def model(engine, tlc, path):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -52,15 +63,19 @@ def model(engine, tlc, path):
             if other != path:
                 (directory / other.name).write_text(other.read_text())
         mine = check(engine, path.stem, directory)
-        ok = "No error has been found" in mine
+        name = expected(path)
+        if name:
+            ok = re.search(rf"^Error: (Invariant|Temporal property|Action property) {name} (is|was) violated", mine, re.M) is not None
+        else:
+            ok = "No error has been found" in mine
         if tlc:
             ok = ok and check(tlc_command(tlc), path.stem, directory) == mine
         return ok, mine
 
 
-def models(engine, tlc):
+def models(engine, tlc, slow=False):
     failed = 0
-    paths = sorted(TLA.glob("MC*.tla"))
+    paths = [p for p in sorted(TLA.glob("MC*.tla")) if slow or not p.name.startswith("MCSlow")]
     with ThreadPoolExecutor(POOL) as pool:
         for path, (ok, mine) in zip(paths, pool.map(lambda p: model(engine, tlc, p), paths)):
             failed += not ok
@@ -200,9 +215,10 @@ def main():
     parser.add_argument("--tlc")
     parser.add_argument("--graphs", type=int, default=80)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--slow", action="store_true", help="also the models named MCSlow*")
     args = parser.parse_args()
     engine = [str(Path(args.engine).resolve())]
-    failed = models(engine, args.tlc) + graphs(engine, args.tlc, args.graphs, args.seed) + fmt_texts(engine)
+    failed = models(engine, args.tlc, args.slow) + graphs(engine, args.tlc, args.graphs, args.seed) + fmt_texts(engine)
     return 1 if failed else 0
 
 

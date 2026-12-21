@@ -79,6 +79,19 @@ reaches: workers, `-coordinator`/`-join`, `-metadir`, checkpoints,
   `tests/worker_death.py`, `make test-jit`) that fails on the last
   release, then fix it. A finding that depends on a choice (TLC's
   behavior against the book's, a limit of the protocol) goes to the user.
+* A second guidance, `docs/specular-guidance-semantics.md`, points Specular at
+  what a specification means (parser, levels, evaluator, modules, config,
+  liveness, `-strict`), with TLC 7c00e6c and `manyan-sem` as its oracles. Run
+  it with plain TLC as the checker (`specular run --confirm-first=continue`),
+  after a change to any of those. The first run (2026-12-21) cost about $140
+  and 13 hours, and found 46 defects.
+* The models it built are in `tests/tla` (`SemEvaluator`, `SemSearch`,
+  `Sem`, `SemMC`; the `MCSem*` files are their configurations). `make
+  test-tla` checks them in Manyan and in TLC. A `\* expect: NAME violated`
+  line marks a hunt: a defect of 0.32.3 that the model must still see, so
+  that its invariant stays non-vacuous. When a defect is fixed in the code,
+  repair the model (`Repairs`) to match, and move the hunt to a repaired
+  configuration. Models drift from `manyan.c` unless someone changes both.
 * Then tune `docs/specular-guidance.md`: add what was fixed to its known
   incidents, drop questions the suites now answer, and add what the run
   missed. Note where `tests/tla` has drifted from `manyan.c`.
