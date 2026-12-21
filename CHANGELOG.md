@@ -11,6 +11,10 @@ Unreleased:
 - A function applied to `Nat`, `Int` or `SUBSET Int` failed with "the
   value of a variable contains Nat": the memo of lazy functions hashed the
   argument. It is found by equality, as TLC does (hardening #641).
+- Under a prime, an operator's argument that reads the state was evaluated
+  again at each use, so `SF_v` with `v` a recursive function of
+  `L!Fib(L!Fib(step + 10))` used gigabytes. It is kept for the rest of the
+  primed evaluation (hardening #644).
 
 2026-12-22 0.33.0:
 

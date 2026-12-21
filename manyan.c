@@ -1895,10 +1895,11 @@ struct Env {
     Inst *ctx_inst;
     Env *next;
     unsigned char perm;   /* allocated in the permanent arena */
-    unsigned short stateful;   /* v was read from a state: 1 + the shifts to it, or MADE_IN */
+    unsigned short stateful;   /* v was read from a state: 1 + the shifts to it, MADE_IN or PRIMED */
     union {
         Value **state;   /* that state's values, where it may change while b lives */
         MadeIn *made_in;   /* MADE_IN: the states a lazy value in v was made in */
+        uint64_t primed;   /* PRIMED: the evaluation of a prime it was read in (prime_now) */
     };
     unsigned char pure;   /* evaluating e can have no effect: 1 yes, 2 no, 0 unknown (arg_pure) */
     unsigned char temporal;   /* a definition of a LET around a temporal formula (temporal_let) */
@@ -12459,9 +12460,13 @@ static Env *mk_arg(Def *d, Expr *e, Ctx c, Env *next) {
    with the values it read there; or, with a lazy value made for it, whose
    body reads what it reads later, the states are those it was made in. */
 #define MADE_IN USHRT_MAX
+#define PRIMED (USHRT_MAX - 1)
+static uint64_t prime_now, primes;   /* the evaluation of a prime under way, and how many began */
+static Inst *enabled_now;
 static int holds(Env *b) {
     if (!b->v || !b->stateful) return !!b->v;
     if (b->stateful == MADE_IN) return made_in_these(b->made_in);
+    if (b->stateful == PRIMED) return b->primed == prime_now;
     if (shifted >= b->stateful) return 0;
     return !b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars));
 }
@@ -12470,6 +12475,7 @@ static int holds(Env *b) {
 static Value *kept_value(Env *b) {
     if (!holds(b)) return NULL;
     if (b->stateful == MADE_IN) lazies_made++;
+    else if (b->stateful == PRIMED) read_state();
     else if (b->stateful) state_reads++;
     return b->v;
 }
@@ -12485,7 +12491,8 @@ static Value *kept_value(Env *b) {
      with a lazy value, whose body reads what it reads later, for the very
      current and next states it was made in (MADE_IN). Primed, the current
      state is another, so the name is evaluated anew, and so is each name
-     its definition uses: a renaming or a parameter needs no case of its own.
+     its definition uses: a renaming or a parameter needs no case of its own;
+     anew once, kept for the rest of that prime (PRIMED), but not in ENABLED.
      So whatever hands over a value that depends on the state says so
      (read_state, kept_value), or what is computed from it is kept for good.
    - compiled, a LET's name has a slot of one state's value, and an
@@ -12511,7 +12518,7 @@ static Value *force(Env *b) {
             b->v = v;
             b->stateful = 1;
             b->state = b->perm || gen_init ? memcpy(NEWN(Value *, nvars), cur_state, sizeof(Value *) * (size_t)nvars) : NULL;
-        }
+        } else if (prime_now && !enabled_now) b->v = v, b->stateful = PRIMED, b->primed = prime_now;   /* for the rest of this prime, one state */
     }
     arena = saved;
     return v;
@@ -12631,7 +12638,7 @@ static Expr *substitute(Def *d, Ctx *c) {
    (prime_inst) and of the ENABLED (enabled_now). One an argument from
    outside primes is the substitution's. */
 static Def enabled_mark;
-static Inst *prime_inst, *enabled_now;
+static Inst *prime_inst;
 static int enabled_slot(Def *d, Def *inst);
 static int enabled_name_slot(Def *d);
 
@@ -13755,9 +13762,12 @@ static __attribute__((noinline)) Value *eval_primed_in(Expr *e, Ctx c) {
     cur_state = next_state;
     next_state = NULL;
     cur_level = enabled_now ? 1 : cur_level + 1;   /* as TLC, ENABLED's state is of no behavior */
+    uint64_t was = prime_now;
+    prime_now = ++primes;
     shifted++;
     Value *v = eval(e, c);
     shifted--;
+    prime_now = was;
     cur_level = saved_level;
     cur_state = saved_cur;
     next_state = saved_next;
@@ -45892,7 +45902,7 @@ static void reset_check(void) {
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
-    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level); Z(depth_last);
+    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level); Z(depth_last); Z(prime_now); Z(primes);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(to_simulate); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
