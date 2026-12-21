@@ -12252,12 +12252,22 @@ static int expr_scan(Expr *e);
 static inline uint64_t elem_hash(Value *v);
 static LambdaMemo lambda_memo[1024];
 
+/* Whether v hashes as it is: not a set kept as its definition, as Nat,
+   which TLC cannot fingerprint, or SUBSET S, which hashing would enumerate. */
+static int hashable(Value *v) {
+    if (v->kind == V_LAZY) return 0;
+    if (v->kind == V_SET || v->kind == V_TUPLE || v->kind == V_FCN)
+        for (int i = 0; i < v->n; i++)
+            if (!hashable(v->kind == V_SET ? v->u.set.elems[i] : v->u.fcn.vals[i]) || (v->kind == V_FCN && !hashable(v->u.fcn.keys[i]))) return 0;
+    return v->kind != V_LAMBDA;
+}
+
 static Value *lambda_apply(Value *f, Value *a) {
     for (int i = f->n - 1; i >= 0; i--)
         if (veq(f->u.l.names[2 * i], a)) return f->u.l.names[2 * i + 1];
     LambdaMemo *m = NULL;
     Expr *e = f->u.l.expr;
-    if (!f->n && !f->u.l.binder && e && coverage < 0 && !tracking) {
+    if (!f->n && !f->u.l.binder && e && coverage < 0 && !tracking && hashable(a)) {
         if (!e->pure) e->pure = expr_scan(e) & (SCAN_IMPURE | SCAN_PRINTS | SCAN_PARAM) ? 2 : 1;   /* an operator it is given, as it is */
         if (e->pure == 1) {
             m = &lambda_memo[(((uintptr_t)f >> 4) ^ (uintptr_t)elem_hash(a)) & 1023];
