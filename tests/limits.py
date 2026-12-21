@@ -114,8 +114,10 @@ def spilled(engine, tmp):
 def recovered(engine, tmp):
     write(tmp, {}, 900, "CHECK_DEADLOCK FALSE\n")
     q, want = run(engine, tmp, [])
-    for limit, options in ((["-timeout", "0.7"], ["-metadir", "meta"]), (["-memory", "25M"], WORKERS)):
-        p, out = run(engine, tmp, ["-checkpoint", "0.0001", *limit, *options])
+    for limits, options in (([["-timeout", t] for t in ("0.7", "0.2", "0.05")], ["-metadir", "meta"]), ([["-memory", "25M"]], WORKERS)):
+        for limit in limits:   # a shorter time where a fast runner ends the check first
+            p, out = run(engine, tmp, ["-checkpoint", "0.0001", *limit, *options])
+            if p.returncode: break
         kept = re.search(r"-recover (\S+) goes on from the last checkpoint", out)
         if p.returncode not in (124, 125) or not kept:
             return f"{options}: exit {p.returncode}, no checkpoint kept: {out[-300:]!r}"
