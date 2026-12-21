@@ -1,3 +1,13 @@
+Unreleased:
+
+- A specification's operator applied to arguments, or its `LET`, is
+  followed into as TLC follows it: `Spec == Init /\ R(x)` with
+  `R(v) == [][Next]_v` is checked, where Manyan found no next-state
+  relation, and `RTnow(<<x>>)` beside a `[][Next]_v` is TLC's error of
+  two next-state relations (exit 151), where Manyan checked on. A step
+  is named by its action as TLC names it, and a fairness condition in a
+  `LET` is kept.
+
 2026-12-21 0.32.2:
 
 - A `.jar` or `.zip` of `-DTLA-Library` is looked in for modules as a

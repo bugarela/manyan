@@ -1,0 +1,13 @@
+*** Warnings: 1
+
+line 6, col 14 to line 6, col 16 of module spec_two_next_realtime
+
+Multiple declarations or definitions for symbol now.
+This duplicates the one at line 8, col 10 to line 8, col 12 of module RealTime.
+
+Warning: The subscript of the next-state relation specified by the specification
+does not seem to contain the state variable x
+(Use the -nowarning option to disable this warning.)
+Error: The specification contains more than one conjunct of the form [][Next]_v,
+but TLC can handle only specifications with one next-state relation.
+exit 151

@@ -17464,6 +17464,12 @@ static void split_action(Expr *e, Ctx c, int name, Def *op) {
     case K_CALL: {
         Def *d = e->def->replacement ? e->def->replacement : e->def;
         if (d->kind != D_OP || d->nparams != e->n) break;
+        if (d->part) {   /* a part of the specification in its operator's scope (rescope): no call of TLC's */
+            Env *env = c.env;
+            for (int i = 0; i < e->n; i++) env = mk_thunk(d->params[i], e->args[i], c, env);
+            split_action(d->body, (Ctx){env, c.inst}, name, op);
+            return;
+        }
         /* As TLC, a call is one action, named by the definition and located
            at the call, if the definition is built in or an argument is not
            constant or fails. */
@@ -31949,6 +31955,41 @@ static Expr *substituted_part(Expr *e, Expr *call, Expr **at, const char *as) {
     return x;
 }
 
+/* part, written in scope (an operator applied to arguments, or a LET), as
+   scope sees it: the operator's parameters, or the LET's definitions,
+   bound there. */
+static Expr *rescope(Expr *scope, Expr *part) {
+    Expr *e = NEW(Expr);
+    *e = *scope;
+    e->made = 1;
+    if (scope->kind == X_LET) {
+        e->args = NEWN(Expr *, 1);
+        e->args[0] = part;
+        return e;
+    }
+    Def *d = NEW(Def);
+    *d = *scope->def;
+    d->body = part;
+    d->part = 1;
+    d->level = -1;
+    d->cache = NULL;
+    e->def = d;
+    return e;
+}
+
+/* A part of a specification without the scopes rescope put it in. */
+static Expr *unscoped(Expr *e) {
+    while ((e->kind == K_CALL && e->def->part) || e->kind == X_LET) e = e->kind == X_LET ? e->args[0] : e->def->body;
+    return e;
+}
+
+/* x in the scopes e is in. */
+static Expr *scoped_like(Expr *e, Expr *x) {
+    if (e->kind == K_CALL && e->def->part) return rescope(e, scoped_like(e->def->body, x));
+    if (e->kind == X_LET) return rescope(e, scoped_like(e->args[0], x));
+    return x;
+}
+
 static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
     Value *v;
     if (spec && e->kind == X_BOOL) {
@@ -31974,6 +32015,26 @@ static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
             return;
         }
         call = through(call, e), e = e->def->body;   /* an initial predicate kept whole, as a definition's */
+    }
+    /* As TLC, a specification's operator applied to arguments, or its
+       LET, is followed into, each part in its scope; not where it reaches
+       an instance. */
+    int scope = (e->kind == K_CALL && e->n && e->def->kind == D_OP && !e->def->native && !e->def->replacement &&
+                 e->def->nparams == e->n) || e->kind == X_LET;
+    if (spec && scope && expr_level(e) > 1 && eval_depth < 5000) {
+        Expr **parts = NULL;
+        int m = 0, same = 1;
+        eval_depth++;
+        conjuncts(e->kind == X_LET ? e->args[0] : e->def->body, call, &parts, &m, spec);
+        eval_depth--;
+        for (int i = 1; i < m; i += 2) same &= parts[i] == call;
+        for (int i = 0; same && i < m; i += 2) {
+            *out = xrealloc(*out, sizeof(Expr *) * (size_t)(*n + 2));
+            (*out)[(*n)++] = rescope(e, parts[i]);
+            (*out)[(*n)++] = call;
+        }
+        xfree(parts);
+        if (same) return;
     }
     Expr *at, *x = spec ? substituted_part(e, call, &at, "spec") : NULL;
     if (x) {
@@ -32100,10 +32161,10 @@ static void use_specification(Expr *spec) {
             if (renames_variable(in)) init_name = 0;
             if (call && call->def->body == e) init_name = name;   /* the whole of I!Init: TLC names it so */
             add_init();
-        } else if (e->kind == K_ALWAYS && unfold(e->args[0])->kind == X_SQACT) {
-            Expr *sq = unfold(e->args[0]);
-            next_expr = in_instance(call, sq->args[0]);
-            Expr *sub = in_instance(call, sq->args[1]);
+        } else if (unscoped(e)->kind == K_ALWAYS && unfold(unscoped(e)->args[0])->kind == X_SQACT) {
+            Expr *sq = unfold(unscoped(e)->args[0]);
+            next_expr = in_instance(call, scoped_like(e, sq->args[0]));
+            Expr *sub = in_instance(call, scoped_like(e, sq->args[1]));
             char *in = xcalloc((size_t)nvars + 1, 1);
             subscript_vars(sub, NULL, NULL, NULL, 0, 0, in, 0, 0);
             if (warns(2140)) {
@@ -34628,6 +34689,13 @@ static void collect_fairness(Expr *e, Ctx c) {
         Env *env = NULL;
         for (int i = 0; i < e->n; i++) env = mk_thunk(e->def->params[i], e->args[i], c, env);
         collect_fairness(e->def->body, (Ctx){env, c.inst});
+        return;
+    }
+    if (e->kind == X_LET) {
+        Env *env = c.env;
+        for (int i = 0; i < e->ndefs; i++) env = mk_thunk(e->defs[i], e->defs[i]->body, c, env);
+        for (Env *b = env; b != c.env; b = b->next) b->ctx_env = env;
+        collect_fairness(e->args[0], (Ctx){env, c.inst});
         return;
     }
     if (e->kind == K_INSTCALL && e->def->kind == D_OP && !e->def->native) {

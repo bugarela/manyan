@@ -1,0 +1,10 @@
+Warning: The subscript of the next-state relation specified by the specification
+does not seem to contain the state variable x
+(Use the -nowarning option to disable this warning.)
+Error: Attempted to check if the value:
+0
+is an element of the string "Reals"
+
+0 states generated, 0 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 0.
+exit 75
