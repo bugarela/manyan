@@ -58,6 +58,12 @@ Unreleased:
 - A specification's fairness, or the whole of it, from an operator with
   parameters defined in a `LET` (`LET Fair(v) == WF_v(Next) IN Fair(x)`)
   crashed with a `PROPERTY`, or was refused.
+- A temporal property that reads a parameter through a `LET`
+  (`o(p) == <>((LET h == p IN h) = 9)`, `o(x)`) was refused, its variable
+  "undefined".
+- `TLCGet("level")` in a fairness condition is the level of the state it
+  is asked of, not of the search's end; primed in an `ENABLED` it is 1, as
+  in TLC.
 - An `AXIOM` is not evaluated, as in TLC: one it cannot evaluate, or a
   false one, ended the check.
 - `WF_` or `SF_` of an action named in a `LET` of an instance

@@ -12406,6 +12406,11 @@ static int level_in(Expr *e, Ctx c) {
         int a = level_in(e->def->body, c);
         return a > l ? a : l;
     }
+    if (e->kind == K_CALL && e->def->local == 2 && e->def->kind == D_OP && e->def->body && !e->def->recursive) {   /* a LET's: its definition's, where it is */
+        Env *b = env_find(c.env, e->def);
+        int a = level_in(e->def->body, b ? (Ctx){b->ctx_env, b->ctx_inst} : c);
+        if (a > l) l = a;
+    }
     if (is_oparg(e) && e->def && e->def->local == 2 && e->def->body) {
         int a = level_in(e->def->body, c);
         return a > l ? a : l;
@@ -13734,7 +13739,7 @@ static __attribute__((noinline)) Value *eval_primed_in(Expr *e, Ctx c) {
     int64_t saved_level = cur_level;
     cur_state = next_state;
     next_state = NULL;
-    cur_level++;
+    cur_level = enabled_now ? 1 : cur_level + 1;   /* as TLC, ENABLED's state is of no behavior */
     shifted++;
     Value *v = eval(e, c);
     shifted--;
@@ -34487,12 +34492,21 @@ static int atom_holds(TF *t, int s, int to) { return atom_holds_on(t, s, state_v
 static signed char *state_atom(TF *t, int s) { return &atom_vals[t->index][s]; }
 static signed char *step_atom(TF *t, int s, int e) { return &atom_vals[t->index][step_atoms[s] + (size_t)e]; }
 
+/* e in c, in state s or on a step from it, at the level of s. */
+static int holds_from(Expr *e, Ctx c, int s, Value **next) {
+    int64_t level = cur_level;
+    cur_level = state_depth(s);
+    int v = holds_in(e, c, state_values(s), next);
+    cur_level = level;
+    return v;
+}
+
 /* t in state s, or on a step from it, with TLCGet's counts as TLC's when
    it checks it: once it has expanded s. */
 static int holds_at(TF *t, int s, Value **next) {
     int saved = live_expanded;
     live_expanded = s;
-    int v = holds_in(t->atom, t->c, state_values(s), next);
+    int v = holds_from(t->atom, t->c, s, next);
     live_expanded = saved;
     return v;
 }
@@ -34533,6 +34547,7 @@ static void worker_atoms(int lo, int hi) {
     for (int s = lo; s < hi; s++) {
         Edges *r = &state_edges[s];
         Value **cur = decode_state(s);
+        cur_level = state_depth(s);
         for (int e = 0; e <= r->nedges; e++) {
             Value **next = e < r->nedges ? decode_state(r->edges[2 * e]) : cur;
             for (int i = 0; i < natoms; i++)
@@ -34608,7 +34623,7 @@ static Successors *real_successors(int s) {
         for (int i = 0; i < natoms; i++)
             if (atoms[i]->action && atoms[i]->index == i) holds[(size_t)k * (size_t)natoms + (size_t)i] = (signed char)(holds_at(atoms[i], s, next) ? 2 : 1);
         for (int f = 0; f < nfairs; f++)
-            fair[(size_t)k * (size_t)nfairs + (size_t)f] = (signed char)holds_in(fairs[f].step, fairs[f].c, state_values(s), next);
+            fair[(size_t)k * (size_t)nfairs + (size_t)f] = (signed char)holds_from(fairs[f].step, fairs[f].c, s, next);
     }
     region_close(region);
     arena = saved;
@@ -35028,7 +35043,7 @@ static Expr **fair_rest;
 static Ctx *fair_rest_c;
 static int nfair_rest;
 
-static int fair_enabled(Fair *f, int s) { return holds_in(f->enabled, f->c, state_values(s), next_state); }
+static int fair_enabled(Fair *f, int s) { return holds_from(f->enabled, f->c, s, next_state); }
 
 /* Whether a step of s to `to`, from tableau node n, is one of f's
    action: under symmetry or a view, some step of s to a state with to's
@@ -35036,7 +35051,7 @@ static int fair_enabled(Fair *f, int s) { return holds_in(f->enabled, f->c, stat
    same step both (another would make a cycle no behavior takes). */
 static int fair_step(Fair *f, int s, int to, int n) {
     if (to == STUTTER) return 0;
-    if (!nsymmetry && !view_expr) return holds_in(f->step, f->c, state_values(s), state_values(to));
+    if (!nsymmetry && !view_expr) return holds_from(f->step, f->c, s, state_values(to));
     Successors *r = real_successors(s);
     for (int k = 0; k < r->n; k++)
         if (r->fp[k] == state_fp(to) && r->fair[(size_t)k * (size_t)nfairs + (size_t)(f - fairs)] && real_step_admits(n, s, r, k)) return 1;

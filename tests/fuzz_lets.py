@@ -214,7 +214,9 @@ def failures(theirs, ours):
     """The modes in which an engine's outcomes are not TLC's."""
     wrong = [" ".join(o) or "default" for o, x in zip(MODES, ours) if verdict(x) != verdict(theirs)
              # with fairness, -strict judges a property once the search is done: a state it cannot expand comes first
-             and not (o == ["-strict"] and verdict(theirs)[0] == "violated" and x[0] == 75)]
+             and not (o == ["-strict"] and verdict(theirs)[0] == "violated" and x[0] == 75)
+             # and it takes P \\/ TRUE for TRUE where P fails, which TLC reports
+             and not (o == ["-strict"] and theirs[0] == 75)]
     return wrong or (["trace"] if theirs[0] == ours[0][0] == 12 and ours[0][2] != theirs[2] else [])
 
 
