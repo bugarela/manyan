@@ -1,3 +1,8 @@
+Unreleased:
+
+- A raw NUL byte in a string literal is a character of it, as in TLC;
+  it ended the module before.
+
 2026-12-22 0.33.1:
 
 - An action's `\E a \in {}, b \in S` and `\A` evaluate `S` as TLC
