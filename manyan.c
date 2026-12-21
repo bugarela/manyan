@@ -5519,7 +5519,7 @@ static Module *parse_module(Module *outer) {
         }
         Def *d = parse_definition(local);
         if (local) d->local_at = mk_expr(X_NAME, first);
-        if (local && !d->notes) d->notes = first->notes;
+        if (local) d->notes = first->notes;   /* as SANY, the comment before LOCAL */
         unit_span(add_unit(m, 0, d, NULL, NULL, local), first, prev_tok(), 0, 0);
     }
     P->mod = saved_mod;
@@ -41377,6 +41377,13 @@ static Type *row_norm(Type *r) {
     return ty_row(n, keys, types, more->tail);
 }
 
+/* How many types t's args are. */
+static int ty_nargs(Type *t) {
+    if (!t->args) return 0;
+    return t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
+         : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
+}
+
 static int ty_occurs(int v, Type *t) {
     if (t->kind == TY_VAR) {
         t = ty_root(t);
@@ -41384,9 +41391,8 @@ static int ty_occurs(int v, Type *t) {
         return ty_bind[t->var] && ty_occurs(v, ty_bind[t->var]);
     }
     if (t->kind == TY_ROW && t->tail && ty_occurs(v, t->tail)) return 1;
-    int n = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    for (int i = 0; i < n && t->args; i++) if (ty_occurs(v, t->args[i])) return 1;
+    int n = ty_nargs(t);
+    for (int i = 0; i < n; i++) if (ty_occurs(v, t->args[i])) return 1;
     return 0;
 }
 
@@ -41567,9 +41573,8 @@ static Type *ty_zonk(Type *t) {
         for (int i = 0; i < r->n; i++) r->args[i] = ty_zonk(r->args[i]);
         return r;
     }
-    int n = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    if (!n || !t->args) return t;
+    int n = ty_nargs(t);
+    if (!n) return t;
     Type *c = NEW(Type);
     *c = *t;
     c->args = NEWN(Type *, n + 1);
@@ -41584,9 +41589,8 @@ static void ty_vars(Type *t, char *mark, int **vars, int *n) {
         return;
     }
     if (t->kind == TY_ROW && t->tail) ty_vars(t->tail, mark, vars, n);
-    int k = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    for (int i = 0; i < k && t->args; i++) ty_vars(t->args[i], mark, vars, n);
+    int k = ty_nargs(t);
+    for (int i = 0; i < k; i++) ty_vars(t->args[i], mark, vars, n);
 }
 
 /* t, zonked, with variables vars[i] renamed to to[i]. */
@@ -41595,8 +41599,7 @@ static Type *ty_rename(Type *t, const int *vars, Type **to, int n) {
         for (int i = 0; i < n; i++) if (vars[i] == t->var) return to[i];
         return t;
     }
-    int k = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
+    int k = ty_nargs(t);
     Type *c = NEW(Type);
     *c = *t;
     if (t->kind == TY_ROW && t->tail) c->tail = ty_rename(t->tail, vars, to, n);
@@ -41631,8 +41634,7 @@ static Type *ty_named_rec(Type *t, int **names, Type ***to, int *n) {
         PUSH(*to, *n, v);
         return v;
     }
-    int k = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
+    int k = ty_nargs(t);
     Type *c = NEW(Type);
     *c = *t;
     if (t->kind == TY_ROW && t->tail) c->tail = ty_named_rec(t->tail, names, to, n);
@@ -42303,13 +42305,40 @@ static Type *tp_parse(const char *text, int alias, int *name, const char **error
 }
 
 /* The annotations in comments, as Apalache's CommentPreprocessor finds
-   them: each @name: text; or @name(args), with its text. */
+   them: each @name: text; or @name("text"), with its text; NULL with other
+   arguments, or none. */
 typedef struct { int name; char *text; } Note;
 
 static int note_start(const char *s, size_t at) { return at == 0 || isspace((unsigned char)s[at - 1]) || s[at - 1] == '*'; }
 static int note_end(char c) { return !c || strchr(" \n\t\r*", c); }
 
 #define INLINE_CHARS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_~!#\\$%^&*-+=|(){}[],:`'<>.?/\r\n \t\f"
+
+/* The arguments after an annotation's (: whether they are strings, numbers
+   and identifiers; *text is the string where there is one argument, else NULL. */
+static int note_args(char *p, char **text) {
+    char *end = NULL;
+    *text = NULL;
+    for (int n = 0;; n++) {
+        p += strspn(p, " \t\f\r\n");
+        if (*p == ')' && !n) break;
+        *text = NULL;
+        if (*p == '"') {
+            if (!(end = strchr(p + 1, '"'))) return 0;
+            if (!n) *text = p + 1;
+            p = end + 1;
+        } else {
+            char *q = p;
+            while (isalnum((unsigned char)*p) || *p == '_' || (*p == '-' && p == q)) p++;
+            if (p == q) return 0;
+        }
+        p += strspn(p, " \t\f\r\n");
+        if (*p == ')') break;
+        if (*p++ != ',') return 0;
+    }
+    if (*text) *end = 0;
+    return 1;
+}
 
 static Note *read_notes(const char *text, int *count) {
     Note *notes = NULL;
@@ -42344,7 +42373,7 @@ static Note *read_notes(const char *text, int *count) {
         else if (at && good) {
             if (look == '(' && !in_note) np = 1, nc = 0, ns = 0;
             else if (look == ':' && !in_note) np = 0, nc = 1, ns = 0;
-            else if (!in_note && note_end(look)) {}
+            else if (!in_note && note_end(look)) { if (!in_string) { Note k = {0, xstrndup(s, len)}; PUSH(notes, *count, k); } }
             else if (!in_string) np = nc = ns = 0;
         }
         int now = np || nc;
@@ -42361,9 +42390,9 @@ static Note *read_notes(const char *text, int *count) {
     }
     if (b.n) { Note k = {0, xstrndup(b.s, b.n)}; PUSH(notes, *count, k); }
     xfree(b.s);
-    /* @name: text;  or  @name("text"); Apalache drops, with a warning, a
-       text that does not end with ; or holds a character its
-       AnnotationLexer does not take. */
+    /* Apalache drops, with a warning, a text that does not end with ; or
+       holds a character its AnnotationLexer does not take, and arguments
+       that do not parse. */
     int kept = 0;
     for (int k = 0; k < *count; k++) {
         char *s = notes[k].text, *p = s + 1;
@@ -42375,12 +42404,10 @@ static Note *read_notes(const char *text, int *count) {
             end--;
             memmove(s, p + 1, (size_t)(end - p - 1));
             s[end - p - 1] = 0;
-        } else if (*p == '(' && strchr(p, '"') && strchr(strchr(p, '"') + 1, '"')) {
-            char *q = strchr(p, '"') + 1, *e = strchr(q, '"');
-            memmove(s, q, (size_t)(e - q));
-            s[e - q] = 0;
+        } else if (*p == '(') {
+            if (!note_args(p + 1, &notes[k].text)) continue;
         } else {
-            s[0] = 0;
+            notes[k].text = NULL;
         }
         notes[kept++] = notes[k];
     }
@@ -42398,7 +42425,7 @@ struct TInst { Def *def; TInst *parent; };
    operator of a type quantified over vars, or another definition (to, in
    frame to_frame) that it gives way to. */
 enum { TE_VALUE, TE_OPER, TE_ALIAS };
-typedef struct { TInst *frame; Def *def; int kind; Type *t; int *q; int nq; Def *to; TInst *to_frame; } TEntry;
+typedef struct { TInst *frame; Def *def; int kind; Type *t; int *q; int nq; Def *to; TInst *to_frame; Type *here; int number; } TEntry;
 
 static TEntry *tc_entries;   /* a hash table, by frame and definition */
 static int tc_nentries, tc_capentries;
@@ -42462,24 +42489,35 @@ typedef struct {
 
 typedef struct { TClause *c; int n; } TSolver;
 
-static TSolver *tc_solver;
+static TSolver tc_root, *tc_solver;   /* the module's, and the definition's being typed */
 static TInst *tc_frame;
 static Type **tc_env;   /* the types of the names bound around: their variables are not quantified */
 static int tc_nenv;
+static int tc_number;   /* the declaration being typed */
+static Type **tc_shared;   /* the types, in it, of the constants and variables whose types have variables */
+static int ntc_shared;
 
 static Type *tc(Expr *e);
+
+/* The file of the module e is in, an outer one's for a nested module's. */
+static const char *tc_path(Expr *e) {
+    Module *m = e ? e->mod : NULL;
+    while (m && !m->path) m = m->outer;
+    return m ? m->path : NULL;
+}
 
 static char *tc_cached;
 static const char *tc_cached_path;
 static const char *tc_source(Expr *e) {
-    if (!e || !e->mod || !e->mod->path) return NULL;
-    if (tc_cached_path != e->mod->path) {
+    const char *path = tc_path(e);
+    if (!path) return NULL;
+    if (tc_cached_path != path) {
         xfree(tc_cached);
-        tc_cached = read_file(e->mod->path);
+        tc_cached = read_file(path);
         if (!tc_cached) {
             for (int i = 0; standard_modules[i].name; i++) if (!strcmp(standard_modules[i].name, S(e->mod->name))) tc_cached = xstrdup(standard_modules[i].text);
         }
-        tc_cached_path = e->mod->path;
+        tc_cached_path = path;
     }
     if (!tc_cached) return NULL;
     const char *p = tc_cached;
@@ -42499,7 +42537,7 @@ static const char *tc_source(Expr *e) {
 
 static const char *tc_where(Expr *e) {
     char *s = xmalloc(512);
-    const char *path = e && e->mod && e->mod->path ? e->mod->path : "?";
+    const char *path = tc_path(e) ? tc_path(e) : "?";
     const char *base = last_slash(path);
     snprintf(s, 512, "%s:%d:%d-%d:%d", base ? base + 1 : path, e ? e->l1 : 0, e ? e->c1 : 0, e ? e->l2 : 0, e ? e->c2 : 0);
     return s;
@@ -42710,8 +42748,9 @@ static int tc_bind(Expr *at, Bound *bs, int nb, Type ***elems, Def ***defs) {
     for (int i = 0; i < nb; i++) {
         Bound *b = &bs[i];
         if (b->tuple) {
+            Type *any = b->set ? NULL : ty_of(TY_SET, ty_fresh());
             for (int k = 0; k < b->n; k++) {
-                Type *set = tc(b->set);
+                Type *set = any ? any : tc(b->set);
                 Type **vars = NEWN(Type *, b->n);
                 for (int j = 0; j < b->n; j++) vars[j] = ty_fresh();
                 Type *tup = ty_tup(b->n, vars), *ts[2] = {tup, set};
@@ -42868,6 +42907,8 @@ static Type *tc_old_value(Expr *at) {
 }
 
 static Type *tc_letdef(Def *d);
+static void tc_let_instance(Def *d);
+static int lib_module(Module *m);
 static Type *lib_type(Def *d, Expr *at);
 static Type *tc_decl(Def *d, Expr *at);
 
@@ -43131,7 +43172,10 @@ static Type *tc_expr(Expr *e) {
         return tc_app(e, ty_oper(n, ps, a), args, n);
     }
     case X_LET: {
-        for (int i = 0; i < e->ndefs; i++) if (e->defs[i]->kind == D_OP || e->defs[i]->kind == D_FCN) tc_letdef(e->defs[i]);
+        for (int i = 0; i < e->ndefs; i++) {
+            if (e->defs[i]->kind == D_OP || e->defs[i]->kind == D_FCN) tc_letdef(e->defs[i]);
+            else if (e->defs[i]->kind == D_INST && !e->defs[i]->nparams && !lib_module(e->defs[i]->target)) tc_let_instance(e->defs[i]);
+        }
         Type *body = tc(e->args[0]);
         a = ty_fresh();
         return tc_app(e, sig1(a, a), &body, 1);
@@ -43215,7 +43259,7 @@ static const char *const lib_types[][3] = {
     {"SequencesExt", "Zip", "(Seq(a), Seq(b)) => Seq(<<a, b>>)"}, {"SequencesExt", "SubSeqs", "Seq(a) => Set(Seq(a))"},
     {"SequencesExt", "IndexFirstSubSeq", "(Seq(a), Seq(a)) => Int"},
     {"SequencesExt", "ReplaceSubSeqAt", "(Int, Seq(a), Seq(a), Seq(a)) => Seq(a)"},
-    {"SequencesExt", "ReplaceFirstSubSeq", "(Seq(a), Seq(a), Seq(a)) => Seq(a)"},
+    {"SequencesExt", "ReplaceAllSubSeqs", "(a, b, c) => d"}, {"SequencesExt", "ReplaceFirstSubSeq", "(Seq(a), Seq(a), Seq(a)) => Seq(a)"},
     {"Folds", "MapThenFoldSet", "((a, b) => b, b, c => a, Set(c) => c, Set(c)) => b"},
     {"__apalache_folds", "__ApalacheFoldSet", "((a, b) => a, a, Set(b)) => a"},
     {"__apalache_folds", "__ApalacheFoldSeq", "((a, b) => a, a, Seq(b)) => a"},
@@ -43233,7 +43277,7 @@ static int lib_module(Module *m) {
                                         "__apalache_folds", "__apalache_internal",
                                         "BagsExt", "Functions", "FiniteSetsExt", "SequencesExt", "Folds", NULL};
     for (int i = 0; names[i]; i++) if (!strcmp(S(m->name), names[i])) return 1;
-    return m->standard;
+    return m->standard && strcmp(S(m->name), "Randomization") && strcmp(S(m->name), "TLCExt");   /* typed from their bodies */
 }
 
 static int lib_index(Def *d) {
@@ -43266,7 +43310,7 @@ static Type *lib_type(Def *d, Expr *at) {
 /* ---------------------------------------------------------------- annotations of declarations */
 
 /* A declaration of the module typed, in order: definitions, constants and variables, in their instances. */
-typedef struct { TInst *frame; Def *def; Expr *assume; Type *annot; int has_annot; } TDecl;
+typedef struct { TInst *frame; Def *def; Expr *assume; Type *annot; int has_annot; Expr *where; int hidden; } TDecl;
 
 static TDecl *tc_decls;
 static int tc_ndecls;
@@ -43297,6 +43341,9 @@ static Def *own_def(Module *m, int name, int depth) {
     return NULL;
 }
 
+/* Whether what is walked is LOCAL to a module that is not the root's: typed only where it is used. */
+static int tc_hidden;
+
 static void tc_walk_instance(Def *inst, TInst *frame, Module *from) {
     Module **seen = NULL;
     int nseen = 0;
@@ -43315,7 +43362,10 @@ static void tc_walk(Module *m, TInst *frame, Module ***seen, int *nseen, Module 
     for (int i = 0; i < m->nunits; i++) {
         Unit *u = &m->units[i];
         if (u->kind == 1 || (u->kind == 0 && u->def->kind == D_INST)) {
+            int hidden = tc_hidden;
+            tc_hidden |= u->local && m != root;
             if (!u->def->nparams && !lib_module(u->def->target)) tc_walk_instance(u->def, frame, m);
+            tc_hidden = hidden;
             continue;
         }
         Def *outer = from && u->kind == 0 && (u->def->kind == D_OP || u->def->kind == D_FCN) ? own_def(from, u->def->name, 0) : NULL;
@@ -43330,13 +43380,13 @@ static void tc_walk(Module *m, TInst *frame, Module ***seen, int *nseen, Module 
         }
         if (u->kind == 2) {
             /* An instance brings its definitions, not its assumptions. */
-            if (!frame) { TDecl d = {frame, u->def, u->expr, NULL, 0}; PUSH(tc_decls, tc_ndecls, d); }
+            if (!frame) { TDecl d = {frame, u->def, u->expr, NULL, 0, u->where, 0}; PUSH(tc_decls, tc_ndecls, d); }
             continue;
         }
         if (u->kind == 4 && u->def->body && u->def->kind != D_RECURSIVE) {   /* ASSUME Name == ...: Name, an operator */
             if (u->def->body->kind == X_ASSUMEPROVE) continue;
             Sym *s = module_lookup(m, u->def->name);
-            if (s && s->def != u->def) { TDecl d = {frame, s->def, NULL, NULL, 0}; PUSH(tc_decls, tc_ndecls, d); }
+            if (s && s->def != u->def) { TDecl d = {frame, s->def, NULL, NULL, 0, NULL, 0}; PUSH(tc_decls, tc_ndecls, d); }
             continue;
         }
         if (u->kind != 0) continue;
@@ -43345,42 +43395,9 @@ static void tc_walk(Module *m, TInst *frame, Module ***seen, int *nseen, Module 
         else if (d->kind != D_OP && d->kind != D_FCN) continue;
         else if (lib_index(d) >= 0) continue;
         if (!strcmp(S(m->name), "Variants") && d->kind == D_OP && d->nparams) continue;
-        TDecl x = {frame, d, NULL, NULL, 0};
+        TDecl x = {frame, d, NULL, NULL, 0, NULL, tc_hidden || (u->local && m != root)};
         PUSH(tc_decls, tc_ndecls, x);
     }
-}
-
-/* Apalache names a declaration without an annotation as it translates
-   SANY's root module, its constants then its variables, each in its
-   Hashtable's order (tlc_constants), from the last: where all are the
-   root module's own. */
-static void tc_unannotated(void) {
-    Def *last = NULL;
-    int cap = root_table_cap();
-    for (int i = 0; i < tc_ndecls; i++) {
-        Def *d = tc_decls[i].def;
-        if (!d || (d->kind != D_CONST && d->kind != D_VAR) || tc_decls[i].has_annot) continue;
-        int own = 0;
-        for (int k = 0; k < root->ndecls && !own; k++) own = root->decls[k] == d;
-        if (tc_decls[i].frame || !own) return;
-        if (!last || d->kind > last->kind || (d->kind == last->kind && java_bucket(d->name, cap) >= java_bucket(last->name, cap))) last = d;
-    }
-    if (last) tc_input_error("Expected a type annotation for %s %s", last->kind == D_CONST ? "CONSTANT" : "VARIABLE", S(last->name));
-}
-
-/* Apalache's ensureTypeSystem12: old records are not types of Type System 1.2. */
-static int ts12(Type *t) {
-    if (t->kind == TY_OLDREC) return 0;
-    int n = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    for (int i = 0; i < n && t->args; i++) if (!ts12(t->args[i])) return 0;
-    return 1;
-}
-
-static void tc_ensure_ts12(Type *t) {
-    if (!ts12(t))
-        tc_input_error("Found imprecise record types, while Type System 1.2 is enabled. "
-                       "Either update the annotations, or use --features=no-rows.");
 }
 
 /* t with aliases expanded recursively, rejecting cycles cleanly. */
@@ -43388,7 +43405,7 @@ static Type *tc_unalias_rec(Type *t, char *visiting, char *done) {
     if (t->kind == TY_CONST) {
         for (int i = 0; i < tc_naliases; i++)
             if (tc_alias_names[i] == t->var) {
-                if (visiting[i]) tc_input_error("Cyclic @typeAlias: %s", S(tc_alias_names[i]) + 1);
+                if (visiting[i]) tc_input_error("Cyclic @typeAlias: %s", S(t->var) + (S(t->var)[0] == '$'));
                 if (!done[i]) {
                     visiting[i] = 1;
                     tc_alias_types[i] = tc_unalias_rec(tc_alias_types[i], visiting, done);
@@ -43400,9 +43417,8 @@ static Type *tc_unalias_rec(Type *t, char *visiting, char *done) {
         if (S(t->var)[0] == '$') tc_input_error("Missing @typeAlias: %s = <type>;", S(t->var) + 1);
         return t;
     }
-    int n = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    if (!n || !t->args) return t;
+    int n = ty_nargs(t);
+    if (!n) return t;
     Type *c = NEW(Type);
     *c = *t;
     c->args = NEWN(Type *, n + 1);
@@ -43410,13 +43426,97 @@ static Type *tc_unalias_rec(Type *t, char *visiting, char *done) {
     return c;
 }
 
-static Type *tc_unalias(Type *t, int *changed) {
-    (void)changed;
+static Type *tc_unalias(Type *t) {
     char *visiting = NEWN(char, tc_naliases + 1), *done = NEWN(char, tc_naliases + 1);
     return tc_unalias_rec(t, visiting, done);
 }
 
+static int tc_is_declared(Def *d) { return d && (d->kind == D_CONST || d->kind == D_VAR); }
+
+/* The error for a constant or variable without an annotation, or whose alias is missing. */
+static void tc_unread(TDecl *x) {
+    if (x->has_annot) tc_unalias(x->annot);
+    else tc_input_error("Expected a type annotation for %s %s", x->def->kind == D_CONST ? "CONSTANT" : "VARIABLE", S(x->def->name));
+}
+
+/* Whether each $alias in t has a type. */
+static int tc_aliased(Type *t) {
+    if (t->kind == TY_CONST) {
+        if (S(t->var)[0] != '$') return 1;
+        for (int i = 0; i < tc_naliases; i++) if (tc_alias_names[i] == t->var) return 1;
+        return 0;
+    }
+    for (int i = 0; i < ty_nargs(t); i++) if (!tc_aliased(t->args[i])) return 0;
+    return 1;
+}
+
+/* Apalache names a declaration without an annotation, or with a missing alias, as it translates
+   SANY's root module, its constants then its variables, each in its
+   Hashtable's order (tlc_constants), from the last: where all are the
+   root module's own. */
+static void tc_unannotated(void) {
+    TDecl *last = NULL;
+    int cap = root_table_cap();
+    for (int i = 0; i < tc_ndecls; i++) {
+        Def *d = tc_decls[i].def;
+        if (!tc_is_declared(d) || (tc_decls[i].has_annot && tc_aliased(tc_decls[i].annot))) continue;
+        int own = 0;
+        for (int k = 0; k < root->ndecls && !own; k++) own = root->decls[k] == d;
+        if (tc_decls[i].frame || !own) return;
+        if (!last || d->kind > last->def->kind || (d->kind == last->def->kind && java_bucket(d->name, cap) >= java_bucket(last->def->name, cap))) last = &tc_decls[i];
+    }
+    if (last) tc_unread(last);
+}
+
+/* Apalache's ensureTypeSystem12: old records are not types of Type System 1.2. */
+static int ts12(Type *t) {
+    if (t->kind == TY_OLDREC) return 0;
+    for (int i = 0; i < ty_nargs(t); i++) if (!ts12(t->args[i])) return 0;
+    return 1;
+}
+
+static void tc_ensure_ts12(Type *t) {
+    if (!ts12(t))
+        tc_input_error("Found imprecise record types, while Type System 1.2 is enabled. "
+                       "Either update the annotations, or use --features=no-rows.");
+}
+
 static const char *decl_name(Def *d) { return d ? S(d->name) : "ASSUME"; }
+
+/* The definitions of an INSTANCE in a LET, each as a LET's. */
+static void tc_let_instance(Def *d) {
+    TInst *frame = tc_frame;
+    int from = tc_ndecls;
+    tc_walk_instance(d, frame, NULL);
+    int n = tc_ndecls - from;
+    TDecl *decls = NEWN(TDecl, n ? n : 1);
+    if (n) memcpy(decls, tc_decls + from, sizeof *decls * (size_t)n);
+    tc_ndecls = from;
+    for (int i = 0; i < n; i++) {
+        tc_frame = decls[i].frame;
+        if (decls[i].def->kind == D_OP || decls[i].def->kind == D_FCN) tc_letdef(decls[i].def);
+    }
+    tc_frame = frame;
+}
+
+/* The type @type gives d, its aliases not yet expanded, or NULL. */
+static Type *tc_note_type(Def *d) {
+    int n, count = 0;
+    Note *notes = read_notes(d ? d->notes : NULL, &n);
+    char *text = NULL;
+    for (int k = 0; k < n; k++) if (!strcmp(S(notes[k].name), "type")) count++, text = notes[k].text;
+    if (!count) return NULL;
+    if (count > 1 || !text) tc_input_error("Found %d @type annotations in front of %s", count, decl_name(d));
+    int name;
+    const char *error;
+    Type *t = tp_parse(text, 0, &name, &error);
+    if (!t) {
+        printf("Parsing error in the type annotation: %s\n", text);
+        tc_input_error("Parser error in type annotation of %s: %s", decl_name(d), error);
+    }
+    tc_ensure_ts12(t);
+    return t;
+}
 
 /* The annotations of the declarations: aliases, then types, as Apalache's TypeCheckerTool reads them. */
 static void tc_annotations(void) {
@@ -43425,6 +43525,7 @@ static void tc_annotations(void) {
         Note *notes = read_notes(tc_decls[i].def ? tc_decls[i].def->notes : NULL, &n);
         for (int k = 0; k < n; k++) {
             if (strcmp(S(notes[k].name), "typeAlias")) continue;
+            if (!notes[k].text) tc_input_error("Unexpected annotation alias in front of %s:", decl_name(tc_decls[i].def));
             int name;
             const char *error;
             Type *t = tp_parse(notes[k].text, 1, &name, &error);
@@ -43433,6 +43534,9 @@ static void tc_annotations(void) {
                 tc_input_error("Parser error in type alias of %s: %s", decl_name(tc_decls[i].def), error);
             }
             tc_ensure_ts12(t);
+            int same = 0;
+            while (same < tc_naliases && tc_alias_names[same] != name) same++;
+            if (same < tc_naliases) { tc_alias_types[same] = t; continue; }   /* the last of a name */
             PUSH(tc_alias_names, tc_naliases, name);
             tc_naliases--;
             PUSH(tc_alias_types, tc_naliases, t);
@@ -43449,41 +43553,20 @@ static void tc_annotations(void) {
         }
     }
     for (int i = 0; i < tc_ndecls; i++) {
-        int n, found = 0;
-        Def *d = tc_decls[i].def;
-        Note *notes = read_notes(d ? d->notes : NULL, &n);
-        for (int k = 0; k < n; k++) {
-            if (strcmp(S(notes[k].name), "type")) continue;
-            if (found++) {
-                int count = 0;
-                for (int j = 0; j < n; j++) count += !strcmp(S(notes[j].name), "type");
-                tc_input_error("Found %d @type annotations in front of %s", count, decl_name(d));
-            }
-            int name;
-            const char *error;
-            Type *t = tp_parse(notes[k].text, 0, &name, &error);
-            if (!t) {
-                printf("Parsing error in the type annotation: %s\n", notes[k].text);
-                tc_input_error("Parser error in type annotation of %s: %s", decl_name(d), error);
-            }
-            tc_ensure_ts12(t);
-            tc_decls[i].annot = t;
-            tc_decls[i].has_annot = 1;
-        }
+        tc_decls[i].annot = tc_note_type(tc_decls[i].def);
+        tc_decls[i].has_annot = tc_decls[i].annot != NULL;
     }
+    for (int i = tc_ndecls - 1; i >= 0; i--)   /* as Apalache translates them, from the last */
+        if (tc_decls[i].has_annot && !tc_is_declared(tc_decls[i].def)) tc_decls[i].annot = tc_unalias(tc_decls[i].annot);
+}
+
+/* The types of the constants and variables, after what annotates a LET's definitions. */
+static void tc_declared(void) {
     tc_unannotated();
-    for (int i = tc_ndecls - 1; i >= 0; i--) {   /* as Apalache translates them, from the last */
-        Def *d = tc_decls[i].def;
-        if (d && (d->kind == D_CONST || d->kind == D_VAR) && !tc_decls[i].has_annot)
-            tc_input_error("Expected a type annotation for %s %s", d->kind == D_CONST ? "CONSTANT" : "VARIABLE", S(d->name));
-        if (tc_decls[i].has_annot) {
-            int changed = 0;
-            for (int k = 0; k < 100; k++) {
-                changed = 0;
-                tc_decls[i].annot = tc_unalias(tc_decls[i].annot, &changed);
-                if (!changed) break;
-            }
-        }
+    for (int i = tc_ndecls - 1; i >= 0; i--) {
+        if (!tc_is_declared(tc_decls[i].def)) continue;
+        if (!tc_decls[i].has_annot) tc_unread(&tc_decls[i]);
+        tc_decls[i].annot = tc_unalias(tc_decls[i].annot);
     }
 }
 
@@ -43492,25 +43575,8 @@ static void tc_annotations(void) {
 static Type *tc_annotation(Def *d) {
     for (int i = 0; i < tc_ndecls; i++)
         if (tc_decls[i].def == d && tc_decls[i].frame == tc_frame) return tc_decls[i].has_annot ? ty_named(tc_decls[i].annot) : NULL;
-    if (!d->notes) return NULL;
-    int n;
-    Note *notes = read_notes(d->notes, &n);   /* a LET definition's */
-    Type *t = NULL;
-    for (int k = 0; k < n; k++) {
-        if (strcmp(S(notes[k].name), "type")) continue;
-        if (t) tc_input_error("Found 2 @type annotations in front of %s", S(d->name));
-        int name;
-        const char *error;
-        t = tp_parse(notes[k].text, 0, &name, &error);
-        if (!t) {
-            printf("Parsing error in the type annotation: %s\n", notes[k].text);
-            tc_input_error("Parser error in type annotation of %s: %s", S(d->name), error);
-        }
-        tc_ensure_ts12(t);
-        int changed = 0;
-        for (int i = 0; i < 100; i++) { changed = 0; t = tc_unalias(t, &changed); if (!changed) break; }
-    }
-    return t ? ty_named(t) : NULL;
+    Type *t = tc_note_type(d);   /* a LET definition's */
+    return t ? ty_named(tc_unalias(t)) : NULL;
 }
 
 /* A constant's or variable's type, or its substitute's. */
@@ -43533,7 +43599,13 @@ static Type *tc_decl(Def *d, Expr *at) {
         tc_error(at, "No annotation found for %s. Make sure that you've put one in front of %s.", S(d->name), S(d->name));
         tc_stop();
     }
-    return tc_instance(t);
+    if (d->arity || !t->nq) return tc_instance(t);
+    if (t->number != tc_number) {   /* one type in a declaration, another in the next */
+        t->here = tc_instance(t);
+        t->number = tc_number;
+        PUSH(tc_shared, ntc_shared, t->here);
+    }
+    return t->here;
 }
 
 /* Types definition d as Apalache types LET d IN ...: in a solver of its own,
@@ -43613,6 +43685,7 @@ static Type *tc_letdef_in(Def *d) {
     mark = xcalloc((size_t)ty_nvars + 1, 1);
     int *around = NULL, naround = 0;
     for (int i = 0; i < tc_nenv; i++) ty_vars(ty_zonk(tc_env[i]), mark, &around, &naround);
+    for (int i = 0; tc_solver != &tc_root && i < ntc_shared; i++) ty_vars(ty_zonk(tc_shared[i]), mark, &around, &naround);
     int *free_vars = NULL, nfree = 0;
     ty_vars(principal, mark, &free_vars, &nfree);
     xfree(mark);
@@ -43637,22 +43710,46 @@ static Type *tc_letdef_in(Def *d) {
     return principal;
 }
 
-/* The declarations e names, marked in uses: Apalache's DeclarationSorter's
-   findExprUses. A LET's or LAMBDA's definitions are walked, not counted. */
+/* The index of the declaration of d in f, or in a frame around it, or -1. */
+static int tc_decl_index(Def *d, TInst *f) {
+    for (;; f = f->parent) {
+        for (int i = 0; i < tc_ndecls; i++) if (tc_decls[i].def == d && tc_decls[i].frame == f) return i;
+        if (!f) return -1;
+    }
+}
+
+/* The declarations e names in tc_frame, marked in uses: Apalache's
+   DeclarationSorter's findExprUses, over an instance's body with its
+   substitutions made. A LET's or LAMBDA's definitions are walked, not
+   counted. */
 static void tc_uses(Expr *e, char *uses) {
     if (!e) return;
     if (e->kind == X_LAMBDA) { tc_uses(e->def->body, uses); return; }
+    TInst *caller = tc_frame, *callee = tc_frame;
+    for (int i = 0; e->kind == K_INSTCALL && i < e->ndefs && !e->defs[i]->nparams; i++) callee = tc_frame_of(e->defs[i], callee);
     Def *d = e->def;
     for (int i = 0; d && i < ntc_gives_way; i += 2) if (tc_gives_way[i] == d) d = tc_gives_way[i + 1];
-    for (int i = 0; d && i < tc_ndecls; i++) if (tc_decls[i].def == d) { uses[i] = 1; break; }
+    int at = d ? tc_decl_index(d, callee) : -1;
+    if (at >= 0) uses[at] = 1;
+    for (TInst *f = d && (d->kind == D_CONST || d->kind == D_VAR) ? caller : NULL; f; f = f->parent) {
+        int i = subst_index(f->def, d);
+        if (i < 0) continue;
+        tc_frame = f->parent;
+        tc_uses(f->def->subst_expr[i], uses);
+        tc_frame = caller;
+        break;
+    }
     for (int i = 0; i < e->n; i++) tc_uses(e->args[i], uses);
     for (int i = 0; i < e->nb; i++) tc_uses(e->bounds[i].set, uses);
     if (e->kind == X_EXCEPT)
         for (int i = 0; i < e->n - 1; i++)
             for (int k = 0; k < e->paths[i].n; k++) if (e->paths[i].fields[k] < 0) tc_uses(e->paths[i].keys[k], uses);
     for (int i = 0; e->kind == X_LET && i < e->ndefs; i++) {
-        tc_uses(e->defs[i]->body, uses);
-        for (int k = 0; k < e->defs[i]->nb; k++) tc_uses(e->defs[i]->bounds[k].set, uses);
+        Def *let = e->defs[i];
+        tc_annotation(let);   /* one that cannot be read is an error before any type error */
+        tc_uses(let->body, uses);
+        for (int k = 0; k < let->nb; k++) tc_uses(let->bounds[k].set, uses);
+        for (int k = 0; let->kind == D_INST && k < let->nsubst; k++) tc_uses(let->subst_expr[k], uses);
     }
     for (int i = 0; i < e->nseg; i++)
         for (int k = 0; k < e->segs[i].n; k++) tc_uses(e->segs[i].args[k], uses);
@@ -43661,19 +43758,29 @@ static void tc_uses(Expr *e, char *uses) {
 /* The declarations in Apalache's order: its DeclarationSorter's stable
    topological sort, layer by layer, each layer in the order before. So a
    definition that uses no other comes first, and of two that fail, Apalache
-   reports that one. */
+   reports that one. A hidden one that nothing uses is left out. */
 static void tc_sort(void) {
     int n = tc_ndecls;
     char *uses = xcalloc((size_t)n * (size_t)n + 1, 1), *done = xcalloc((size_t)n + 1, 1), *layer = xcalloc((size_t)n + 1, 1);
+    char *used = xcalloc((size_t)n + 1, 1);
     for (int i = 0; i < n; i++) {
         char *u = uses + (size_t)i * (size_t)n;
         Def *d = tc_decls[i].def;
+        tc_frame = tc_decls[i].frame;
         if (tc_decls[i].assume) tc_uses(tc_decls[i].assume, u);
         else if (d->kind == D_OP || d->kind == D_FCN) {
             tc_uses(d->body, u);
             for (int k = 0; k < d->nb; k++) tc_uses(d->bounds[k].set, u);
         }
-        u[i] = 0;    }
+        u[i] = 0;
+        used[i] = !tc_decls[i].hidden;
+    }
+    tc_frame = NULL;
+    for (int progress = 1; progress;) {
+        progress = 0;
+        for (int i = 0; i < n; i++)
+            for (int k = 0; used[i] && k < n; k++) if (uses[(size_t)i * (size_t)n + k] && !used[k]) used[k] = 1, progress = 1;
+    }
     TDecl *sorted = NEWN(TDecl, n ? n : 1);
     int m = 0;
     for (int progress = 1; progress;) {
@@ -43685,10 +43792,12 @@ static void tc_sort(void) {
             for (int k = 0; k < n && ready; k++) ready = !uses[(size_t)i * (size_t)n + k] || done[k];
             if (ready) layer[i] = 1, progress = 1;
         }
-        for (int i = 0; i < n; i++) if (layer[i]) done[i] = 1, sorted[m++] = tc_decls[i];
+        for (int i = 0; i < n; i++) if (layer[i]) { done[i] = 1; if (used[i]) sorted[m++] = tc_decls[i]; }
     }
-    for (int i = 0; i < n; i++) if (!done[i]) sorted[m++] = tc_decls[i];   /* a cycle: as they were */
-    memcpy(tc_decls, sorted, sizeof *sorted * (size_t)n);    xfree(uses), xfree(done), xfree(layer);
+    for (int i = 0; i < n; i++) if (!done[i] && used[i]) sorted[m++] = tc_decls[i];   /* a cycle: as they were */
+    memcpy(tc_decls, sorted, sizeof *sorted * (size_t)m);
+    tc_ndecls = m;
+    xfree(uses), xfree(done), xfree(layer), xfree(used);
 }
 
 /* -typecheck: the root module's declarations, as Apalache's TypeCheckerTool checks them. */
@@ -43699,8 +43808,8 @@ static int typecheck(Module *m) {
     tc_unwind = &here;
     tc_status = 0;
     arena = &perm_arena;
-    TSolver root_solver = {NULL, 0};
-    tc_solver = &root_solver;
+    tc_root = (TSolver){NULL, 0};
+    tc_solver = &tc_root;
     tc_frame = NULL;
     if (!setjmp(here)) {
         Module **seen = NULL;
@@ -43708,9 +43817,11 @@ static int typecheck(Module *m) {
         tc_walk(m, NULL, &seen, &nseen, NULL);
         tc_annotations();
         tc_sort();
+        tc_declared();
         for (int i = 0; i < tc_ndecls; i++) {
             TDecl *x = &tc_decls[i];
             tc_frame = x->frame;
+            tc_number = i + 1, ntc_shared = 0;
             Def *d = x->def;
             if (x->assume) {   /* a definition of no parameters: (Bool) => Bool applied to it */
                 TSolver inner = {NULL, 0}, *outer = tc_solver;
@@ -43718,7 +43829,7 @@ static int typecheck(Module *m) {
                 tc_solver = &inner;
                 Type *body = tc(x->assume);
                 tc_app(x->assume, sig1(&ty_bool, &ty_bool), &body, 1);
-                if (!tc_solve(&inner)) { tc_error(x->assume, "Error when computing the type of %s", decl_name(d)); tc_stop(); }
+                if (!tc_solve(&inner)) { tc_error(x->where, "Error when computing the type of %s", decl_name(d)); tc_stop(); }
                 tc_solver = outer;
                 continue;
             }
@@ -43737,7 +43848,7 @@ static int typecheck(Module *m) {
             tc_letdef(d);
         }
         tc_frame = NULL;
-        if (!tc_solve(&root_solver)) { printf("Error when computing the type of the top expression\n"); tc_status = 120; }
+        if (!tc_solve(&tc_root)) { printf("Error when computing the type of the top expression\n"); tc_status = 120; }
     }
     tc_unwind = NULL;
     if (tc_status == MANYAN_ERROR) return MANYAN_ERROR;
@@ -43971,9 +44082,8 @@ static int sym_open_gens;   /* whether a Gen's type is generic, for sym_typed */
 static int ty_open(Type *t) {
     if (t->kind == TY_VAR) return 1;
     if (t->kind == TY_ROW && t->tail && ty_open(t->tail)) return 1;
-    int k = t->kind == TY_SET || t->kind == TY_SEQ || t->kind == TY_REC || t->kind == TY_VARIANT ? 1
-          : t->kind == TY_FUN ? 2 : t->kind == TY_OPER ? t->n + 1 : t->n;
-    for (int i = 0; i < k && t->args; i++) if (ty_open(t->args[i])) return 1;
+    int k = ty_nargs(t);
+    for (int i = 0; i < k; i++) if (ty_open(t->args[i])) return 1;
     return 0;
 }
 
@@ -45589,6 +45699,7 @@ static void reset_check(void) {
     Z(tc_nenv); Z(tc_cached); Z(tc_cached_path); Z(tc_at); Z(tc_made); Z(gen_types); Z(ngen_types);
     Z(call_insts); Z(ncall_insts); Z(tc_seen); Z(ntc_seen); Z(tc_quiet); Z(lib_parsed); Z(tc_decls);
     Z(tc_ndecls); Z(tc_gives_way); Z(ntc_gives_way); Z(tc_alias_names); Z(tc_alias_types); Z(tc_naliases); Z(atom_fresh);
+    Z(tc_root); Z(tc_number); Z(tc_shared); Z(ntc_shared); Z(tc_hidden);
     Z(mono_repeat); Z(mono_fcnsets); Z(mono_string); Z(sym_open_gens); Z(typed_mark);
     Z(allow_io); Z(io_files); Z(nio_files); Z(decoded_full); Z(ndecodes);
     Z(dfid_status); Z(dfid_capstatus); Z(dfid_stack); Z(dfid_succs); Z(dfid_capsuccs); Z(dfid_from); Z(dfid_at);
