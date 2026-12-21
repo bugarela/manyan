@@ -10,11 +10,12 @@ Init, before the variables are assigned and after, in Next, invariants,
 constraints, properties, fairness, VIEW, ALIAS and ENABLED. By default,
 and with -strict, -jit and -workers 4, the engine must find an error
 where TLC does, with TLC's counts where there is none, and by default
-print TLC's counterexample to a safety property. A model TLC cannot
-handle, an instance of a LET in Init or Next, is left out; and a
-property that names one TLC checks as a temporal one. With --base, an older
-engine, a failure where it agrees with TLC is called a regression, and
-how many models it fails tells how sharp the models are.
+print TLC's counterexample to a safety property. A LET's instance is
+read in constraints, invariants and [][A]_v alone: TLC cannot handle one
+in Init or Next, and checks another property that has one as a temporal
+one. With --base, an older engine, a failure in a mode where it agrees
+with TLC is called a regression, and how many models it fails tells how
+sharp the models are.
 """
 import argparse
 import collections
@@ -58,7 +59,7 @@ ThenLet == LET h == v IN h'
 
 class Lets:
     def __init__(self, rng):
-        self.rng, self.numbers = rng, itertools.count(1)
+        self.rng, self.numbers, self.instances = rng, itertools.count(1), False
 
     def name(self, c):
         return c + str(next(self.numbers))
@@ -75,11 +76,13 @@ class Lets:
     def read(self, f, primed):
         """The value of name f, or of f', written one of many ways."""
         h, k = self.name("h"), self.name("k")
-        now = [f, f, f"Id({f})", f"(LET {h} == {f} IN {h})", f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!Now)"]
+        now = [f, f, f"Id({f})", f"(LET {h} == {f} IN {h})"]
         then = [f"{f}'", f"{f}'", f"Id({f})'", f"Id({f}')", f"Prime({f})", f"PrimeId({f})", f"PrimeLet({f})", f"PrimeLets({f})",
                 f"(LET {h} == {f} IN {h}')", f"(LET {h} == {f} {k} == {h} IN {k}')", f"(LET {h} == {f} IN LET {k} == {h} IN {k}')",
-                f"(LET {h}({k}) == {f} IN {h}(1)')", f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!Then)",
-                f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!ThenLet)", f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!Now')"]
+                f"(LET {h}({k}) == {f} IN {h}(1)')"]
+        if self.instances:
+            now.append(f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!Now)")
+            then += [f"(LET {h} == INSTANCE Bound WITH v <- {f} IN {h}!{d})" for d in ("Then", "ThenLet", "Now'")]
         return self.rng.choice(then if primed else now)
 
     def join(self, *xs):
@@ -147,19 +150,27 @@ class Lets:
             f"LET {f} == {lazy} {g} == {f} IN x \\in {{2, 0}} /\\ y \\in {{{g}[1], {f}[2]}} /\\ {g}[1] >= {f}[1]",
             f"\\E i \\in 0..1 : LET {f} == [n \\in Nat |-> n + i] IN x = {f}[0] /\\ (y = {f}[1] \\/ y = x) /\\ {let(False)}"])
 
+    def instanced(self, make):
+        self.instances = True
+        text = make()
+        self.instances = False
+        return text
+
     def model(self, name):
         rng, let, state = self.rng, self.let, self.state
+        step = lambda: f"[][{self.instanced(lambda: let(True))}]_<<x, y>>"
         nxt = rng.choice([
             "x' = (x + 1) % 3 /\\ y' = (y + x) % 3", f"x' \\in 0..2 /\\ y' = (x + y) % 3 /\\ {let(True)}",
             f"(x' = (x + 1) % 3 /\\ y' = y /\\ {let(True)}) \\/ (y' = (y + 1) % 3 /\\ x' = x)",
             f"{let(False)} /\\ x' = 1 - (x % 2) /\\ y' \\in 0..2 /\\ {let(True)}"])
         fair = rng.choice(["", " /\\ WF_<<x, y>>(Next)", f" /\\ WF_<<x, y>>(Next /\\ {let(True)})"])
         prop = rng.choice([
-            lambda: f"[]{state()}", lambda: f"[][{let(True)}]_<<x, y>>", lambda: f"[][{let(True)}]_<<x, y>>", lambda: f"[]<>{let(False)}",
+            lambda: f"[]{state()}", step, step, lambda: f"[]<>{let(False)}",
             lambda: f"{let(False)} ~> {let(False)}", lambda: f"[]<><<{let(True)}>>_<<x, y>>", lambda: f"<>[][{let(True)}]_x", lambda: let(False)])
         defs, cfg = [], ["SPECIFICATION Spec", "CHECK_DEADLOCK FALSE"]
         for keyword, d, chance, e in [
-                ("INVARIANT", "Inv", .4, state), ("CONSTRAINT", "Con", .25, state), ("ACTION_CONSTRAINT", "Act", .25, lambda: let(True)),
+                ("INVARIANT", "Inv", .4, lambda: self.instanced(state)), ("CONSTRAINT", "Con", .25, lambda: self.instanced(state)),
+                ("ACTION_CONSTRAINT", "Act", .25, lambda: self.instanced(lambda: let(True))),
                 ("PROPERTY", "Prop", .5, prop), ("VIEW", "Vw", .15, lambda: "<<LET f == [n \\in Nat |-> n + x] IN f[1], x, y>>"),
                 ("ALIAS", "Al", .3, lambda: f"[x |-> x, y |-> y, b |-> {let(False)}, c |-> LET f == {{n \\in 0..4 : n # x}} g == f IN g']")]:
             if rng.random() < chance:
@@ -182,6 +193,12 @@ def check(command, options, name, directory):
     if "TLC cannot handle this conjunct of the spec" in done.stdout:
         return None
     return done.returncode, counts[0] if counts and done.returncode == 0 else None, trace
+
+
+def failures(theirs, ours):
+    """The modes in which an engine's outcomes are not TLC's."""
+    wrong = [" ".join(o) or "default" for o, x in zip(MODES, ours) if verdict(x) != verdict(theirs)]
+    return wrong or (["trace"] if theirs[0] == ours[0][0] == 12 and ours[0][2] != theirs[2] else [])
 
 
 def main():
@@ -209,7 +226,7 @@ def main():
         def one(name):
             theirs = check(tlc, ["-metadir", str(tmp / ("meta" + name))], name, tmp)
             ours = [check(engine, options, name, tmp) for options in MODES]
-            base = check([str(Path(args.base).resolve())], [], name, tmp) if args.base else None
+            base = [check([str(Path(args.base).resolve())], options, name, tmp) for options in MODES] if args.base else None
             return name, theirs, ours, base
 
         for name, theirs, ours, base in pool.map(one, names):
@@ -217,16 +234,14 @@ def main():
                 left_out += 1
                 continue
             codes[theirs[0]] += 1
-            wrong = [" ".join(o) or "default" for o, x in zip(MODES, ours) if verdict(x) != verdict(theirs)]
-            if not wrong and theirs[0] == ours[0][0] == 12 and ours[0][2] != theirs[2]:
-                wrong = ["trace"]
-            agreed = base is not None and verdict(base) == verdict(theirs)
-            base_failed += base is not None and not agreed
+            wrong = failures(theirs, ours)
+            new = [m for m in wrong if base and m not in failures(theirs, base)]
+            base_failed += base is not None and bool(failures(theirs, base))
             if wrong:
                 failed += 1
-                regressions += agreed
+                regressions += bool(new)
                 text = "".join((tmp / (name + s)).read_text() for s in (".tla", ".cfg"))
-                print(f"FAIL{' REGRESSION' if agreed else ''} {name} seed {args.seed}: {', '.join(wrong)}\n{text}"
+                print(f"FAIL {name} seed {args.seed}: {', '.join(wrong)}{'; REGRESSION in ' + ', '.join(new) if new else ''}\n{text}"
                       f"--- TLC {theirs[:2]}, engine {[x[:2] for x in ours]}\n", flush=True)
                 if args.keep:
                     Path(args.keep).mkdir(parents=True, exist_ok=True)
