@@ -12033,6 +12033,12 @@ static int shifted;             /* cur_state is not the outer state: under ', in
 static int gen_init;            /* assigning unprimed variables: an initial predicate */
 static unsigned long state_reads;        /* incremented by each read of a variable */
 static unsigned long moving_reads;       /* by each read of a state shifted to: primed, in cdot, or in made_in */
+/* Read what depends on cur_state: a variable, or a value kept, compiled or
+   native that reads it out of the interpreter's sight. */
+static inline void read_state(void) {
+    state_reads++;
+    if (shifted) moving_reads++;
+}
 static Value *at_value;         /* @ in an EXCEPT */
 static int keep_lazy;           /* TLC's KeepLazy: evaluating a function to apply it (§6.6) */
 static int64_t cur_level;       /* TLCGet("level") */
@@ -12430,6 +12436,14 @@ static int holds(Env *b) {
     return !b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars));
 }
 
+/* b's value where it holds, or NULL: read as what it was computed from. */
+static Value *kept_value(Env *b) {
+    if (!holds(b)) return NULL;
+    if (b->stateful == MADE_IN) lazies_made++;
+    else if (b->stateful) state_reads++;
+    return b->v;
+}
+
 /* The value of a binding, evaluated once where that is safe. The rule for
    a kept value, of a LET's name or an operator's argument, is one: it is
    read again only in the state it was computed in, or in any if it read
@@ -12442,6 +12456,8 @@ static int holds(Env *b) {
      current and next states it was made in (MADE_IN). Primed, the current
      state is another, so the name is evaluated anew, and so is each name
      its definition uses: a renaming or a parameter needs no case of its own.
+     So whatever hands over a value that depends on the state says so
+     (read_state, kept_value), or what is computed from it is kept for good.
    - compiled, a LET's name has a slot of one state's value, and an
      operator's parameter the argument's: neither compiles where a name of
      state level may be read primed (primes_name), nor is it bound to its
@@ -12450,11 +12466,8 @@ static int holds(Env *b) {
      how it is primed (state_def). */
 static Value *force(Env *b) {
     if (b->v && !b->stateful) return b->v;
-    if (holds(b)) {
-        if (b->stateful == MADE_IN) lazies_made++;   /* read as what it was made of */
-        else if (b->stateful) state_reads++;
-        return b->v;
-    }
+    Value *was = kept_value(b);
+    if (was) return was;
     unsigned long reads = state_reads, moving = moving_reads, lazies = lazies_made;
     Ctx c = {b->ctx_env, b->ctx_inst};
     Arena *saved = keeping(b->perm);
@@ -12646,6 +12659,7 @@ static __attribute__((noinline)) Value *substitution_value(Inst *in, int i) {
        by its definition, for the state and for the state primed. */
     void *holder = !in->env && !in->parent ? (void *)id : shifted ? NULL : (void *)in;
     if (!holder) return eval(x, outer);
+    read_state();
     Values *k = holder == id ? &id->kept_at[shifted] : &in->kept;
     if (!k->state || k->resets != scratch_resets || memcmp(k->state, cur_state, sizeof(Value *) * (size_t)nvars)) {
         held_by(holder);
@@ -12654,11 +12668,7 @@ static __attribute__((noinline)) Value *substitution_value(Inst *in, int i) {
         memcpy(k->state, cur_state, sizeof(Value *) * (size_t)nvars);
         k->vals = NEWN(Value *, id->nsubst);
     }
-    if (k->vals[i]) {   /* read as the state it was computed from */
-        state_reads++;
-        if (shifted) moving_reads++;
-        return k->vals[i];
-    }
+    if (k->vals[i]) return k->vals[i];
     SubstMemo *m = NULL;
     if (holder == id && id->subst_kept[i] == 3 && shifted == 1 && cur_state == step_state) {
         if (!subst_memos) subst_memos = xcalloc(SUBST_MEMOS, sizeof *subst_memos);
@@ -12711,6 +12721,7 @@ static __attribute__((noinline)) Value *substituted_value(Def *d, Ctx c, Expr *w
         if (slot >= 0 || (in->def == &enabled_mark)) {
             if (slot < 0 || !cur_state[slot])
                 fail_runtime(where, MANYAN_ERROR_CONFIG, "In evaluation, the identifier %s is either undefined or not an operator.", S(d->name));
+            read_state();
             return cur_state[slot];
         }
         if (i >= 0) {
@@ -12730,8 +12741,7 @@ static Value *decl_value(Def *d, Ctx c, Expr *where) {
     }
     if (d->kind == D_VAR) {
         if (d->var_index < 0) fail_at(where, "The variable %s is not a variable of the specification.", S(d->name));
-        state_reads++;
-        if (shifted) moving_reads++;
+        read_state();
         if (!cur_state || !cur_state[d->var_index]) {
             unassigned_read = shifted > 0;
             if (unassigned_read && unchanged_enabled)
@@ -14157,7 +14167,10 @@ EVAL(ev_at) {
 EVAL(ev_decl) { return decl_value(e->def, c, e); }
 EVAL(ev_and) { return junction(e, c, 1); }
 EVAL(ev_or) { return junction(e, c, 0); }
-EVAL(ev_enabled) { return BOOLV(enabled(e->args[0], c)); }
+EVAL(ev_enabled) {
+    read_state();
+    return BOOLV(enabled(e->args[0], c));
+}
 static Value *eval_cdot(Expr *e, Ctx c);
 EVAL(ev_cdot) { return eval_cdot(e, c); }
 EVAL(ev_lambda) { return mk_oper(e->def, c); }
@@ -14401,12 +14414,10 @@ static Value *state_def(Def *d) {
         d->state_kept = !d->uncached && def_level(d) == 1 && !(def_scan(d) & (SCAN_IMPURE | SCAN_PRINTS)) ? 1 : 2;
     if (d->state_kept == 2 || shifted > 1 || gen_init || !cur_state || arena != &scratch_arena || coverage >= 0 || keep_lazy)
         return def_body_value(d);
+    read_state();
     Values *k = &d->kept_at[shifted];
-    if (k->state && k->resets == scratch_resets && !memcmp(k->state, cur_state, sizeof(Value *) * (size_t)nvars)) {
-        state_reads++;   /* read as the state it was computed from */
-        if (shifted) moving_reads++;
+    if (k->state && k->resets == scratch_resets && !memcmp(k->state, cur_state, sizeof(Value *) * (size_t)nvars))
         return k->vals[0];
-    }
     unsigned long seen = effects;
     Value *v = def_body_value(d);
     if (effects != seen) return v;
@@ -15290,6 +15301,7 @@ static int *prop(const char *key) {
 NATIVE(n_tlcget) {
     UNUSED;
     effects++;
+    if (cur_state) read_state();   /* its level, or its action */
     Value *k = a ? a[0] : eval(call->args[0], c);
     if (k->kind == V_STR) {
         const char *key = S(k->u.i);
@@ -17172,6 +17184,7 @@ static int gen_cdot(Expr *e, Ctx c, Cont *k) {
 /* A \cdot B as a formula, as TLC: some t that A goes to from the current
    state, starting from no values, goes to the next state by B. */
 static Value *eval_cdot(Expr *e, Ctx c) {
+    state_reads++, moving_reads++;
     cdot_enabled();
     int saved_init = gen_init;
     gen_init = 0;
@@ -18112,7 +18125,8 @@ static Value *memo_call(Def *d, Expr *e, Ctx c) {
     for (int i = 0; i < e->n; i++) {
         Expr *x = e->args[i];
         Env *b = x->kind == K_BOUND || (x->kind == K_CALL && x->def->local == 2 && !x->def->nparams) ? env_find(c.env, x->def) : NULL;
-        a[i] = b && holds(b) ? b->v : x->kind == X_NUM || x->kind == X_STR || x->kind == X_BOOL ? eval(x, c) : NULL;
+        a[i] = b ? kept_value(b) : NULL;
+        if (!a[i] && (x->kind == X_NUM || x->kind == X_STR || x->kind == X_BOOL)) a[i] = eval(x, c);
         if (a[i] && a[i]->kind > V_MODEL && d->vmemo) {   /* not kept: after enough such calls, none is */
             if (++d->unkept == 64) d->memo = 2;
             return call_def(d, e->args, e->n, c, e);
@@ -18192,7 +18206,7 @@ static Value *state_memo_call(Def *d, Expr *e, Ctx c) {
     for (int i = 0; i < e->n; i++) {
         Expr *x = e->args[i];
         Env *b = x->kind == K_BOUND ? env_find(c.env, x->def) : NULL;
-        if (b && holds(b)) a[i] = b->v;
+        if (b) a[i] = kept_value(b);
     }
     if (!memo_args(e, c, a)) return call_def(d, e->args, e->n, c, e);
     uint64_t h = fmix((uint64_t)(uintptr_t)d);
@@ -18205,7 +18219,7 @@ static Value *state_memo_call(Def *d, Expr *e, Ctx c) {
     int hit = m->epoch == memo_epoch && m->d == d && m->h == h && !memcmp(m->path, path, sizeof path);
     for (int i = 0; i < e->n && hit; i++) hit = veq(m->a[i], a[i]);
     if (hit) {
-        state_reads++;   /* read as the state it was computed in */
+        read_state();
         return BOOLV(m->v);
     }
     Value *v = call_def(d, e->args, e->n, c, e);
@@ -21620,7 +21634,7 @@ static int fast_rec(Def *d) {
 /* A function definition f[x \in S] == e of one name or one tuple of
    names, compiled in the instances in: S, and e with the argument in
    slot 0. */
-typedef struct FastFcn { Fast *dom, *body; int slots; Inst *in; struct FastFcn *next; } FastFcn;
+typedef struct FastFcn { Fast *dom, *body; int slots, level; Inst *in; struct FastFcn *next; } FastFcn;   /* level: gen_level of S and e */
 
 static int inst_same(Inst *a, Inst *b) {
     for (; a && b; a = a->parent, b = b->parent) if (a->def != b->def) return 0;
@@ -21655,10 +21669,19 @@ static FastFcn *fast_fcn(void **holder, Bound *b, int nb, Expr *body, Inst *in) 
             x->f->a[0] = sl, x->f->i = k, x->f->slot = xcalloc(1, sizeof *x->f->slot), x->f->slot[0] = b->n;
         }
     }
+    for (FEnv *x = env; x; x = x->next) x->level = 0;   /* an element reads no state by itself */
+    int set_level = gen_level(b->set, NULL), body_level = gen_level(body, env);
+    r->level = set_level > body_level ? set_level : body_level;
+    for (FEnv *x = env; x; x = x->next) x->level = 1;
     Fast *dom = fast_compile(b->set, NULL), *f = dom ? fast_compile(body, env) : NULL;
     if (f && fast_slots <= 256) r->dom = dom, r->body = f, r->slots = fast_slots;
     fast_slots = slots, fast_budget = budget, fast_open = open, fast_depth = depth, fast_inst = outer;
     return r->body ? r : NULL;
+}
+
+static void fcn_reads(FastFcn *r) {
+    if (r->level) read_state();
+    if (r->level > 1) moving_reads++;   /* a next state's */
 }
 
 /* Lazy function f at a, as lambda_body finds it: compiled, where a is in
@@ -21674,6 +21697,7 @@ static Value *lambda_fast(Value *f, Value *a) {
     if (!r) return NULL;
     Bound *b = d ? d->bounds : e->bounds;
     if (b->tuple && (!is_fcn(a) || !fcn_is_tuple(a) || a->n != b->n)) return NULL;   /* a body without its names checks no part */
+    fcn_reads(r);
     Value *frame[r->slots], *volatile v = NULL;
     frame[0] = a;
     EvalState es = eval_save();
@@ -21697,6 +21721,7 @@ static Value *filter_fast(Value *s, Value *v) {
     if (coverage >= 0 || tracking || keep_lazy || !cur_state || s->u.l.env || s->u.l.made_in || e->bounds[0].tuple) return NULL;
     FastFcn *r = fast_fcn(&e->fast_fcn, e->bounds, e->nb, e->args[0], s->u.l.inst);
     if (!r) return NULL;
+    fcn_reads(r);
     Value *frame[r->slots], *volatile p = NULL;
     frame[0] = v;
     Region *g = region_open();

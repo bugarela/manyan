@@ -33,7 +33,8 @@ MODES = [[], ["-strict"], ["-jit"], ["-workers", "4"]]
 
 # A value of V, and a Boolean of it, F: $ is an index, K a number, <> a comparison, IN \in or \notin.
 VALUES = [
-    ("V + 1", "F <> K"), ("V", "F <> K"),
+    ("V + 1", "F <> K"), ("V", "F <> K"), ("Sum(V)", "F <> K"), ("Fun[2] + V", "F <> K"), ("Fun[V + 1]", "F <> K"), ("M!Now", "F <> K"),
+    ("Level + V", "F <> K"), ("Fun", "F[$] <> K"), ("Lazy", "F[$] <> K"), ("Set(V)", "K IN F"),
     ("<<V, 1, V + 1>>", "F[$] <> K"), ("[k |-> V, g |-> [n \\in Nat |-> V]]", "F.g[$] <> K"),
     ("[n \\in 1..3 |-> n + V]", "F[$] <> K"), ("[n \\in Nat |-> n + V]", "F[$] <> K"),
     ("[n \\in Int |-> IF n = V THEN 1 ELSE 0]", "F[$] <> K"), ("<<[n \\in Nat |-> n * V], V>>", "F[1][$] <> K"),
@@ -47,12 +48,22 @@ Prime(p) == p'
 PrimeId(p) == Prime(p)
 PrimeLet(p) == LET h == p IN h'
 PrimeLets(p) == LET h == p k == h IN LET l == k IN l'
+RECURSIVE Sum(_)
+Sum(n) == IF n = 0 THEN 0 ELSE n + Sum(n - 1)
+Set(v) == {n \\in 0..4 : n > v}
+Fun == [n \\in 1..3 |-> n + x]
+Lazy == [n \\in Nat |-> n + x + y]
+Level == TLCGet("level")
+M == INSTANCE Bound WITH v <- x + 0
 """
 INSTANCED = """---- MODULE Bound ----
+EXTENDS Integers
 VARIABLE v
 Now == v
 Then == v'
 ThenLet == LET h == v IN h'
+Next(a) == a' = a + 1
+Step == Next(v)
 ====
 """
 
@@ -118,6 +129,8 @@ class Lets:
             return f"(LET {f} == {value} IN IF {a()} THEN {a()} ELSE {a()})"
         if shape == 7 and depth < 2:
             return f"(LET {f} == {value} IN {self.join(a(), self.let(action, vs, depth + 1), a())})"
+        if action and rng.random() < .3:
+            return rng.choice(["M!Step", "(M!Then > M!Now)", "(M!ThenLet # 1)", f"(LET {f} == M!Now IN {f}' > {f})"])
         return f"(LET {f} == {value} {g} == {self.of(use, f)} IN {self.join(g + rng.choice(['', chr(39)] if action else ['']), a(), g)})"
 
     def state(self):
@@ -190,6 +203,8 @@ def check(command, options, name, directory):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
     counts = re.search(r"^\d+ states generated, \d+ distinct", done.stdout, re.M)
     trace = re.findall(r"^(?:/\\ .*|State \d+: S.*)", done.stdout, re.M)
+    if done.returncode == 150:
+        sys.exit(f"{command[0]} refuses {name}, which checks nothing:\n{done.stdout}\n{(directory / (name + '.tla')).read_text()}")
     if "TLC cannot handle this conjunct of the spec" in done.stdout:
         return None
     return done.returncode, counts[0] if counts and done.returncode == 0 else None, trace
