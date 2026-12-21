@@ -12430,10 +12430,24 @@ static int holds(Env *b) {
     return !b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars));
 }
 
-/* The value of a binding, evaluated once where that is safe: a value read
-   from no state at all, or from the current state unshifted. A binding
-   that may outlive the state, or see it assigned as an initial state is
-   found, keeps the state's values with it. */
+/* The value of a binding, evaluated once where that is safe. The rule for
+   a kept value, of a LET's name or an operator's argument, is one: it is
+   read again only in the state it was computed in, or in any if it read
+   none. Three ways keep it:
+   - here, a value read from no state is kept for good (stateful 0); one
+     read from the current state unshifted, for that state unshifted
+     (stateful 1), with the state's values where the binding may outlive
+     it or see it assigned as an initial state is found; and one computed
+     with a lazy value, whose body reads what it reads later, for the very
+     current and next states it was made in (MADE_IN). Primed, the current
+     state is another, so the name is evaluated anew, and so is each name
+     its definition uses: a renaming or a parameter needs no case of its own.
+   - compiled, a LET's name has a slot of one state's value, and an
+     operator's parameter the argument's: neither compiles where a name of
+     state level may be read primed (primes_name), nor is it bound to its
+     value for the interpreter (fast_interp).
+   - a definition's value is kept with the state it was computed in, by
+     how it is primed (state_def). */
 static Value *force(Env *b) {
     if (b->v && !b->stateful) return b->v;
     if (holds(b)) {
@@ -21495,9 +21509,12 @@ static int plain_call(Expr *e) {
     return 1;
 }
 
-/* Whether e reads @ where it is primed, as primes_name has it. */
+static int let_name(Expr *e) { return e->kind == K_CALL && e->def->local == 2; }
+
+/* Whether e may read @ where it is primed, as primes_name has it. */
 static int primes_at(Expr *e, int under) {
     if (!e) return 0;
+    if (under && let_name(e)) return 1;
     switch (e->kind) {
     case X_AT: return under;
     case X_EXCEPT: return primes_at(e->args[0], under);   /* its @ are its own */
@@ -21522,11 +21539,12 @@ static int primes_at(Expr *e, int under) {
     return 0;
 }
 
-/* Whether e reads p where it is primed: under ', UNCHANGED, ENABLED or
-   an action, or as an argument it passes on to an operator. */
+/* Whether e may read p where it is primed: under ', UNCHANGED, ENABLED or
+   an action, or as an argument it passes on to an operator. A LET's name
+   there may be defined from p, through any number of others: it counts as p. */
 static int primes_name(Expr *e, Def *p, int under) {
     if (!e) return 0;
-    if (e->def == p && (e->kind == K_BOUND || e->kind == K_CALL)) return under;
+    if (under && ((e->def == p && (e->kind == K_BOUND || e->kind == K_CALL)) || let_name(e))) return 1;
     switch (e->kind) {
     case K_PRIME: case K_UNCHANGED: case K_ENABLED: case X_SQACT: case X_ANGLEACT: case K_CDOT: case K_PARAMCALL:
         under = 1;
