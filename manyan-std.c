@@ -585,6 +585,8 @@ static ManyanValue *longest_common_prefix(ManyanCall *call, ManyanValue **a) {
                 if (!upper) i = manyan_size(s);   /* nothing in common: TLC looks no further */
             }
     }
+    if (strings)   /* a character's bytes all or none, as TLC's UTF-16 units */
+        while (upper && (ps[upper] & 0xC0) == 0x80) upper--;
     if (strings) return manyan_string(ps, upper);
     ManyanValue **elems = manyan_alloc(sizeof *elems * (upper + 1));
     for (size_t k = 0; k < upper; k++) elems[k] = manyan_value(p, k);
@@ -628,7 +630,8 @@ static ManyanValue *replace_sub_seq(ManyanCall *call, int all) {
             if (!all) break;
         } else {
             if (!ns && all && i) memcpy(o, r, nr), o += nr;
-            *o++ = t[i++];
+            do *o++ = t[i++];
+            while (i < nt && (t[i] & 0xC0) == 0x80);   /* a character whole */
         }
     memcpy(o, t + i, nt - i), o += nt - i;
     return manyan_string(out, (size_t)(o - out));

@@ -12252,11 +12252,14 @@ static Value *lambda_body(Value *f, Value *a);
 /* Lazy functions applied, with their values: a lambda is a value, its
    body pure where kept, so applied again it is the same, while the memory
    of f and a is not freed and the states it reads are the same. */
-typedef struct { Value *f, *a, *v, **cur, **next; unsigned frees, closes; int keep_lazy, depth; } LambdaMemo;
+typedef struct { Value *f, *a, *v; unsigned frees, closes; int keep_lazy, depth, stateful, shift; MadeIn *made; } LambdaMemo;
 enum { SCAN_DONE = 1, SCAN_BUSY = 2, SCAN_LOOPS = 4, SCAN_IMPURE = 8, SCAN_PRINTS = 16, SCAN_PARAM = 32 };   /* expr_scan */
 static int expr_scan(Expr *e);
 static inline uint64_t elem_hash(Value *v);
+static uint64_t prime_now, primes;   /* the evaluation of a prime under way, and how many began */
+static Inst *enabled_now;
 static LambdaMemo lambda_memo[1024];
+static Value **memo_states;   /* each slot's current state, where its value read it: nvars values a slot */
 
 /* Whether v hashes as it is: not a set kept as its definition, as Nat,
    which TLC cannot fingerprint, or SUBSET S, which hashing would enumerate. */
@@ -12277,14 +12280,25 @@ static Value *lambda_apply(Value *f, Value *a) {
         if (!e->pure) e->pure = expr_scan(e) & (SCAN_IMPURE | SCAN_PRINTS | SCAN_PARAM) ? 2 : 1;   /* an operator it is given, as it is */
         if (e->pure == 1) {
             m = &lambda_memo[(((uintptr_t)f >> 4) ^ (uintptr_t)elem_hash(a)) & 1023];
-            if (m->f == f && m->frees == value_frees && m->depth <= nregions && m->cur == cur_state && m->next == next_state && m->keep_lazy == keep_lazy) {
+            /* As force keeps a value: one that read no state for good, one that
+               read the current state for states of its values, as many
+               shifts from where they are found (primed, all reads are of it),
+               and one that made a lazy value for the states it was made in. */
+            Value **st = memo_states + (m - lambda_memo) * nvars;
+            if (m->f == f && m->frees == value_frees && m->depth <= nregions && m->keep_lazy == keep_lazy
+                && (m->made ? made_in_these(m->made) : !m->stateful || (m->shift == shifted && cur_state && !memcmp(st, cur_state, sizeof(Value *) * (size_t)nvars)))) {
                 unsigned closes = 0;
                 for (int i = 0; i < m->depth; i++) closes += region_closes[i];
-                if (m->closes == closes && veq(m->a, a)) return m->v;
+                if (m->closes == closes && veq(m->a, a)) {
+                    if (m->made) lazies_made++;
+                    else if (m->stateful) read_state();
+                    return m->v;
+                }
             }
         }
     }
     Value *v;
+    unsigned long reads = state_reads, moving = moving_reads, lazies = lazies_made;
     MadeIn *made = made_elsewhere(f);
     if (!made) v = lambda_body(f, a);
     else {
@@ -12300,11 +12314,17 @@ static Value *lambda_apply(Value *f, Value *a) {
         cur_state = cur;
         next_state = next;
     }
-    if (m) {
+    int stateful = reads != state_reads;
+    int lazy = lazies != lazies_made;
+    if (m && (lazy || !stateful || ((shifted || moving == moving_reads) && cur_state && !enabled_now))) {
         unsigned closes = 0;
         for (int i = 0; i < nregions; i++) closes += region_closes[i];
-        *m = (LambdaMemo){f, a, v, cur_state, next_state, value_frees, closes, keep_lazy, nregions};
-    }
+        *m = (LambdaMemo){f, a, v, value_frees, closes, keep_lazy, nregions, stateful, shifted, lazy ? states_now() : NULL};
+        if (stateful && !lazy) {
+            if (!memo_states) memo_states = xmalloc(sizeof(Value *) * 1024 * (size_t)nvars);
+            memcpy(memo_states + (m - lambda_memo) * nvars, cur_state, sizeof(Value *) * (size_t)nvars);
+        }
+    } else if (m) m->f = NULL;
     return v;
 }
 
@@ -12466,8 +12486,6 @@ static Env *mk_arg(Def *d, Expr *e, Ctx c, Env *next) {
    body reads what it reads later, the states are those it was made in. */
 #define MADE_IN USHRT_MAX
 #define PRIMED (USHRT_MAX - 1)
-static uint64_t prime_now, primes;   /* the evaluation of a prime under way, and how many began */
-static Inst *enabled_now;
 static int holds(Env *b) {
     if (!b->v || !b->stateful) return !!b->v;
     if (b->stateful == MADE_IN) return made_in_these(b->made_in);
@@ -13769,9 +13787,9 @@ static __attribute__((noinline)) Value *eval_primed_in(Expr *e, Ctx c) {
     cur_level = enabled_now ? 1 : cur_level + 1;   /* as TLC, ENABLED's state is of no behavior */
     uint64_t was = prime_now;
     prime_now = ++primes;
-    shifted++;
+    shifted++, fast_stamp++;   /* as fr_prime: the state may be the one being assigned */
     Value *v = eval(e, c);
-    shifted--;
+    shifted--, fast_stamp++;
     prime_now = was;
     cur_level = saved_level;
     cur_state = saved_cur;
@@ -14731,9 +14749,18 @@ static const char *java_format(Buf *b, const char *f, int n, const char *const *
             for (const char *k = args[i]; *k; k++) h = 31 * h + (unsigned char)*k;
             buf_printf(&t, "%x", h);
         }
-        int len = prec >= 0 && (size_t)prec < t.n ? (int)prec : (int)t.n;
+        int len = 0, units = 0;   /* Java's width and precision count UTF-16 units, not bytes */
+        for (int k = 0; k < (int)t.n; ) {
+            unsigned char u = (unsigned char)t.s[k];
+            int w = u < 0x80 ? 1 : u < 0xE0 ? 2 : u < 0xF0 ? 3 : 4;
+            if (prec >= 0 && units + 1 + (w == 4) > prec) break;
+            units += 1 + (w == 4), k += w, len = k < (int)t.n ? k : (int)t.n;
+        }
         if (isupper((unsigned char)c)) for (int k = 0; k < len; k++) t.s[k] = (char)toupper((unsigned char)t.s[k]);
-        buf_printf(b, left ? "%-*.*s" : "%*.*s", (int)width, len, t.s ? t.s : "");
+        int pad = width > units ? (int)width - units : 0;
+        if (!left) buf_printf(b, "%*s", pad, "");
+        buf_printf(b, "%.*s", len, t.s ? t.s : "");
+        if (left) buf_printf(b, "%*s", pad, "");
         xfree(t.s);
     }
     return NULL;
@@ -16914,10 +16941,13 @@ static int assignable(Expr *lhs, Ctx c, Inst *pc) {
     }
 }
 
+/* Init fills the current state: what the fast forms keep of it is of
+   another, each time a variable's value changes (fr_kept). */
 static int gen_assign(int var, Value *v, Cont *k) {
-    gen_target[var] = v;
+    int now = gen_target == cur_state;
+    gen_target[var] = v, fast_stamp += now;
     int r = gen_cont(k);
-    gen_target[var] = NULL;
+    gen_target[var] = NULL, fast_stamp += now;
     return r;
 }
 
@@ -20487,7 +20517,8 @@ struct Fast {
     Value *v;       /* a constant */
     Expr *e;        /* where the interpreter evaluates */
     int *slot;      /* a quantifier's: each name's */
-    unsigned stamp; /* a definition's: the checks of the state it was found TRUE or FALSE for */
+    unsigned stamp; /* a definition's: the checks of the state it was found TRUE or FALSE for, */
+    Value **cur;    /* and the state, cur_state as it was then */
     Def **defs;     /* what the interpreter's part reads */
     Inst *inst;     /* the instance it is in */
     void **jt;      /* -jit's: the nodes its code reads */
@@ -20750,11 +20781,11 @@ FR_INTK(fr_sub_k, return !__builtin_sub_overflow(a, b, &v) && int_fits(v) ? mk_i
 
 /* A definition without parameters, of state level: TRUE or FALSE, once for a state. */
 FRUN(fr_kept) {   /* its own i slots, as checks share it */
-    if (f->stamp == fast_stamp) return f->v;
+    if (f->stamp == fast_stamp && f->cur == cur_state) return f->v;
     Value *own[f->i + 1];
     Value *v = f->a[0]->run(f->a[0], own);
     (void)s;
-    if (v && v->kind == V_BOOL) f->stamp = fast_stamp, f->v = v;
+    if (v && v->kind == V_BOOL) f->stamp = fast_stamp, f->cur = cur_state, f->v = v;
     return v;
 }
 FRUN(fr_tuple) {
@@ -22154,7 +22185,7 @@ static void check_leaves(Expr *e, Def *in, List *out, List *within, List *defs) 
    as its compiled call keeps it (fr_kept). */
 static int kept_true(Def *d) {
     Fast *k = d ? d->fast : NULL;
-    return k && k->run == fr_kept && k->stamp == fast_stamp && k->v == TRUEV;
+    return k && k->run == fr_kept && k->stamp == fast_stamp && k->cur == cur_state && k->v == TRUEV;
 }
 
 /* c compiled, or &fast_none. */
@@ -22216,7 +22247,7 @@ static int fast_holds(Check *c) {
             /* each definition the leaves are TRUE: kept for the state, as its own call keeps it */
             for (int i = 0; v == TRUEV && i < fc->ndefs; i++) {
                 Fast *k = fc->defs[i]->fast;
-                if (k && k->run == fr_kept) k->stamp = fast_stamp, k->v = TRUEV;
+                if (k && k->run == fr_kept) k->stamp = fast_stamp, k->cur = cur_state, k->v = TRUEV;
             }
         }
     } else v = NULL;   /* an error in a conjunct, past the TRUE of those before */
@@ -22497,10 +22528,11 @@ static int fg_cont(Value **s, GCont *k) {
 }
 
 static int fg_assign(int var, Value *v, Value **s, GCont *k) {
-    succ[var] = v;
+    int now = succ == cur_state;   /* as gen_assign */
+    succ[var] = v, fast_stamp += now;
     fg_assigned++;
     int r = fg_cont(s, k);
-    succ[var] = NULL;
+    succ[var] = NULL, fast_stamp += now;
     fg_assigned--;
     return r;
 }
@@ -23491,8 +23523,8 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_primed) {   /* x': NULL until assigned */
         buf_printf(b, "V *t%d = *A->next ? (*A->next)[%d] : 0;\n", t, f->i);
     } else if (r == fr_kept) {   /* the definition's value for this state, else its body, by its run, in slots of its own */
-        buf_printf(b, "V *t%d;\nif (STAMP(%d) == *A->stamp) t%d = KEPT(%d);\nelse {\nV *own[%d];\nt%d = RUNS(%d, own);\n", t, k, t, k, f->i + 1, t, jit_ref(o, f->a[0]));
-        buf_printf(b, "if (t%d && K(t%d) == 0) STAMP(%d) = *A->stamp, KEPT(%d) = t%d;\n}\n", t, t, k, k, t);
+        buf_printf(b, "V *t%d;\nif (STAMP(%d) == *A->stamp && KCUR(%d) == *A->cur) t%d = KEPT(%d);\nelse {\nV *own[%d];\nt%d = RUNS(%d, own);\n", t, k, k, t, k, f->i + 1, t, jit_ref(o, f->a[0]));
+        buf_printf(b, "if (t%d && K(t%d) == 0) STAMP(%d) = *A->stamp, KCUR(%d) = *A->cur, KEPT(%d) = t%d;\n}\n", t, t, k, k, k, t);
     } else if (r == fr_letdef) {   /* computed where first used, by its run */
         buf_printf(b, "V *t%d = s[%d];\nif (!t%d) t%d = s[%d] = RUN(%d);\n", t, f->i, t, t, f->i, jit_ref(o, f->a[0]));
     } else if (r == fr_let) {
@@ -23758,8 +23790,8 @@ static void jit_compile(void) {
     buf_printf(&b, "#define RANGE(v) (((const unsigned char *)(v))[%zu])\n#define VALSW(v) (*(V ***)((char *)(v) + %zu))\n",
                offsetof(Value, range), offsetof(Value, u.fcn.vals));
     buf_puts(&b, "#define BOOL(c) ((c) ? A->t : A->f)\n#define RUNS(k, s) ((*(Fn *)T[k])(T[k], s))\n#define RUN(k) RUNS(k, s)\n");
-    buf_printf(&b, "#define STAMP(k) (*(unsigned *)((char *)T[k] + %zu))\n#define KEPT(k) (*(V **)((char *)T[k] + %zu))\n#define CV(k) KEPT(k)\n",
-               offsetof(Fast, stamp), offsetof(Fast, v));
+    buf_printf(&b, "#define STAMP(k) (*(unsigned *)((char *)T[k] + %zu))\n#define KCUR(k) (*(V ***)((char *)T[k] + %zu))\n"
+               "#define KEPT(k) (*(V **)((char *)T[k] + %zu))\n#define CV(k) KEPT(k)\n", offsetof(Fast, stamp), offsetof(Fast, cur), offsetof(Fast, v));
     buf_printf(&b, "#define TABLE(f) (*(void *const **)((char *)(f) + %zu))\n#define GT(g) (*(void *const **)((char *)(g) + %zu))\n"
                "#define GG(g) (*(void *const **)((char *)(g) + %zu))\n", offsetof(Fast, jt), offsetof(GNode, jt), offsetof(GNode, jg));
     buf_puts(&b, "#define GEN(c, k) ((*(GenF *)G[c])(G[c], s, k))\n#define SUCC (*A->succ)\n");
@@ -45954,7 +45986,7 @@ static void reset_check(void) {
     Z(cappnodes); Z(pnodes_mapped); Z(psearch); Z(product_file); Z(product_used); Z(product_size); Z(product_backed); Z(natom_files); Z(pnodes_of_own); Z(pnodes_of); Z(product_arena); Z(sccs_file); Z(live_cap); Z(nlive_cap); Z(live_cap_backed); Z(tlc_fps); Z(tlc_fps_backed); Z(step_atoms_backed);
     Z(ntlc_fps); Z(live_orders); Z(nlive_orders); Z(live_order_at); Z(order_slot); Z(order_cap); Z(order_used); Z(order_pend); Z(order_ncap); Z(steps_found);
     Z(steps_cap); Z(steps_order); Z(steps_ncap); Z(sim_edges); Z(nsim_edges); Z(fair_rest); Z(fair_rest_c);
-    Z(value_frees); Z(region_closes); Z(lambda_memo); Z(subscripts); Z(nsubscripts); Z(vmemo_at); Z(fast_slots); Z(fast_budget); Z(fast_depth); Z(fast_stamp); Z(check_same); Z(fast_open); Z(fast_ctx); Z(fast_at);
+    Z(value_frees); Z(region_closes); Z(lambda_memo); Z(memo_states); Z(subscripts); Z(nsubscripts); Z(vmemo_at); Z(fast_slots); Z(fast_budget); Z(fast_depth); Z(fast_stamp); Z(check_same); Z(fast_open); Z(fast_ctx); Z(fast_at);
     Z(formulas); Z(nformulas); Z(fast_inst); Z(fg_assigned); Z(fg_open); Z(fg_slots); Z(fg_out); Z(fg_fps); Z(fg_nout); Z(fg_capout); Z(emit_fp); Z(emit_fp_known); Z(fg_env);
     Z(shapes); Z(nshapes); Z(capshapes); Z(exp_vals); Z(exp_ids); Z(search_ids); Z(nsearch_ids); Z(ids_arena); Z(ids_on); Z(state_memos); Z(state_memo_arena); Z(memo_state); Z(memo_epoch); Z(fg_first); Z(fg_last); Z(fg_capacts); Z(seen_first_known); Z(outside); Z(noutside); Z(capoutside); Z(outside_on); Z(outside_cur); Z(outside_h); Z(outside_epoch); Z(outside_frees); Z(step_state); Z(step_fp); Z(step_known); Z(steps_held); Z(nsteps_held); Z(capsteps_held); Z(held_epoch); Z(steps_pure); Z(subst_memos); Z(subst_memo_arena);
     Z(nfair_rest); Z(search_arena); Z(pem_off); Z(pem_blocked); Z(npem_blocked); Z(accepted); Z(naccepted);

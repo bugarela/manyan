@@ -1,5 +1,15 @@
 Unreleased:
 
+- A state-level definition read from compiled code, in a lazy function or
+  a filter, kept its value from another state: while Init assigned the
+  state, or under a prime the interpreter evaluates. Initial states were
+  lost, invariant violations missed, and an action property was reported
+  violated that holds (Specular MC-9, MC-10). A kept value is now of the
+  state it was found in; the memo of lazy functions keeps a value by the
+  same rule as an operator's argument.
+- LongestCommonPrefix, ReplaceAllSubSeqs with an empty pattern, and
+  CSVWrite's widths cut or counted a non-ASCII character by its bytes:
+  they work on characters, as TLC (Specular CR-6).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 
