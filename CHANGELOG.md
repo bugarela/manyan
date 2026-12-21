@@ -9,6 +9,12 @@ Unreleased:
 - Library: `ManyanOptions.depth_given`, as `seed_given`: a `depth` of 0
   is now 0 steps when given, and Python's `check(depth=0)` with it.
   Rust's `Simulate::depth` is an `Option<u64>`, `None` for 100.
+- With workers, a level's claim table holds at most 16 claims a state of
+  the level, not of all the states found: after a state of many
+  successors, the level of them zeroed and held a table that grew with
+  the search, about 11 MB a level and 2.2 GB at 200 levels of 30000
+  states (-workers 2), and ran 60 times slower. It is now 177 MB and
+  1.3 s.
 
 2026-12-21 0.32.3:
 

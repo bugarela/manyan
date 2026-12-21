@@ -28998,8 +28998,9 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
 /* A level in parts whose new states fit the claim table, by the last
    level's successors: the workers give back what does not fit, for the
    search to expand alone, and a part that ran out halves the next. The
-   table holds at most 16 claims a state found, so that a level after one
-   of few states and many successors costs what its states do. */
+   table holds at most 16 claims a state of the level, so that a level
+   after one of few states and many successors costs what its states do,
+   not what all the states found do. */
 static int expand_level(int lo, int hi) {
     double g = growth > 1 ? growth : 1;
     int part = (double)max_claims / (4 * g) < hi - lo ? (int)((double)max_claims / (4 * g)) : hi - lo;
@@ -29007,7 +29008,7 @@ static int expand_level(int lo, int hi) {
     for (int at = lo; at < hi;) {
         int end = hi - at > part ? at + part : hi;
         size_t want = (size_t)(4 * (end - at) * g), n = 4096;
-        while (n < want && n < max_claims && n < 16 * (size_t)nstates) n *= 2;
+        while (n < want && n < max_claims && n < 16 * (size_t)(hi - lo)) n *= 2;
         int status = run_level(at, end, BATCH, n, EXPAND);
         if (status || exit_requested) return status;
         if (atomic_load(&control->starved) && part > BATCH * nworkers) part /= 2;
