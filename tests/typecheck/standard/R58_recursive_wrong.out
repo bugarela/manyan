@@ -1,0 +1,2 @@
+Type checker [FAILED] Fact at R58_recursive_wrong.tla:6:1-6:45
+exit 120

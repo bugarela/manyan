@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R2_type_error.tla:5:1-6:12
+exit 120

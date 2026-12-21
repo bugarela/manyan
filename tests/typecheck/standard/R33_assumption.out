@@ -1,0 +1,2 @@
+Type checker [FAILED] ASSUME at R33_assumption.tla:6:1-6:8
+exit 120

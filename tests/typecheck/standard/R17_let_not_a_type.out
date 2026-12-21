@@ -1,0 +1,2 @@
+Typing input error: Parser error in type annotation of a: '(' expected but record field 'Foo' found
+exit 255

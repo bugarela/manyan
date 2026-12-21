@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R13_before_local.tla:4:1-4:12
+exit 120

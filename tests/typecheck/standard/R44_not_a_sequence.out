@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R44_not_a_sequence.tla:4:1-4:15
+exit 120

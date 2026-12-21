@@ -58,6 +58,7 @@ TLAPS_ARCH = $(if $(findstring Darwin,$(shell uname)),arm64-darwin,x86_64-linux-
 TLAPS_URL = https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1.6.0-pre-$(TLAPS_ARCH).tar.gz
 TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
+APALACHE_JAVA = $(JAVA) -cp $(abspath $(dir $(APALACHE))../lib/apalache.jar)
 
 .PHONY: all lib test test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-sem proofs-sem mutants-sem fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix
 
@@ -198,12 +199,13 @@ bless-symbolic: manyan $(APALACHE)
 # -typecheck against Apalache: the outcome of each test in tests/typecheck.
 test-typecheck: manyan
 	python3 tests/typecheck_runner.py ./manyan --strict
+	python3 tests/types_standard.py
 
 test-typecheck-oracle: manyan $(APALACHE)
-	python3 tests/typecheck_runner.py ./manyan --strict --oracle "$(APALACHE_RUN)"
+	python3 tests/typecheck_runner.py ./manyan --strict --oracle "$(APALACHE_JAVA)"
 
 bless-typecheck: manyan $(APALACHE)
-	python3 tests/typecheck_runner.py ./manyan --oracle "$(APALACHE_RUN)" --bless $(if $(ONLY),--only $(ONLY))
+	python3 tests/typecheck_runner.py ./manyan --oracle "$(APALACHE_JAVA)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -lint against SANY: syntax, semantics, levels and warnings in tests/lint.
 test-lint: manyan

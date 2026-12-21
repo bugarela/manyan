@@ -1,0 +1,2 @@
+Type checker [FAILED] ASSUME at R60_constant_in_one.tla:6:1-6:23
+exit 120

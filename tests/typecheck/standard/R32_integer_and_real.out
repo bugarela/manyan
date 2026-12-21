@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R32_integer_and_real.tla:4:1-4:15
+exit 120

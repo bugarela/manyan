@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R60_variable_in_let.tla:7:1-7:39
+exit 120

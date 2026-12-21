@@ -1,0 +1,2 @@
+Typing input error: Found imprecise record types, while Type System 1.2 is enabled. Either update the annotations, or use --features=no-rows.
+exit 255

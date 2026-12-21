@@ -1,0 +1,2 @@
+Type checker [FAILED] P at R56_let_variables_wrong.tla:4:1-5:41
+exit 120
