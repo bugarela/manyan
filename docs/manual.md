@@ -1075,6 +1075,13 @@ Not supported, by decision, each for the reason given:
   sorted: seeking a value of another kind in it names another element
   than TLC's, or says "compare" where TLC says "check equality". The
   verdict is the same.
+- TLC's typed model values: a model value named with a letter, `_` and
+  more, as `p_1`, has that letter as its type, and TLC stops at an error
+  comparing it with a model value of another type or with a value that
+  is not one. Manyan compares it as any model value, unequal to all
+  others, as the book does: such an invariant holds where TLC stops.
+  Matching TLC would put the check in each comparison of atoms, and its
+  message depends on which pair TLC's search of a set compares first.
 - where an error stops a simulation, Manyan counts the states and
   behaviors generated up to it. TLC's worker runs on until the error
   stops it, so its counts are larger, and vary from run to run.
