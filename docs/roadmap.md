@@ -267,10 +267,11 @@ In order:
    with the meaning of the module they come from (`EXTENDS`, `INSTANCE`,
    `DEF`, `USE`, `HIDE`).
 3. **Proof Automation.** Develop TLA⁺-specific tactics integrating Lean's
-   `simp`, `grind`, `omega`, and SMT (such as `lean-smt`) on the untyped
-   encoding; each discharged step is a proof Lean's kernel checks, never a
-   solver's word. Steps left unproved remain open for interactive theorem
-   proving in Lean.
+   `simp`, `grind` and `omega`, first on specs with type annotations
+   ([#143](https://github.com/soasme/manyan/issues/143)). Everything is in
+   Lean: no SMT solver, Isabelle or other outside prover, and each
+   discharged step is a proof Lean's kernel checks. Steps left unproved
+   remain open for interactive theorem proving in Lean.
 4. **Invariant Synthesis.** Use Manyan to find counterexamples—including
    counterexamples to induction (CTIs)—and combine CTI-guided refinement,
    IC3/PDR, and AI to discover inductive invariants automatically.
@@ -286,9 +287,9 @@ against the logic, as a difference with TLC is. What a proof rests on is
 Lean's kernel, its three axioms and the trusted spec; nothing else.
 
 `manyan-sem` and `manyanlib` stay separate from the C checker: the core
-keeps its one C file and no dependencies. Provers are not rebuilt (Zenon,
-LS4, Isabelle); where Lean's tactics fall short, a solver's answer is
-checked, not trusted.
+keeps its one C file and no dependencies. No outside prover is called (Z3,
+Zenon, LS4, Isabelle) and none is rebuilt; where Lean's tactics fall
+short, a step stays open until it is split or proved by hand in Lean.
 
 ## Next
 
