@@ -22550,13 +22550,13 @@ out:
 static int gn_forall(GNode *g, Value **s, GCont *k) {
     int nb = g->n, total = 1;
     Value *sets[16];
-    for (int j = 0; j < nb; j++) {
+    for (int j = 0; j < nb && !(!total && strict); j++) {   /* every set, as for_bindings */
         Value *t = fg_run(g->sets[j], s);
         if (!is_set(t) || user_set(t) || (t->kind == V_INTERVAL && t->u.range.hi - t->u.range.lo >= 1 << 16)) fg_bail();
         sets[j] = enumerate(t);
-        if (!sets[j]->n) return fg_cont(s, k);
         if (__builtin_mul_overflow(total, sets[j]->n, &total) || total > 1 << 16) fg_bail();
     }
+    if (!total) return fg_cont(s, k);
     GNode *body = g->a[0];
     Value **vals = NEWN(Value *, (size_t)total * (size_t)nb);
     int index[16] = {0};
@@ -22604,10 +22604,10 @@ static void exists_hoist(GNode *g) {
 static int gn_exists(GNode *g, Value **s, GCont *k) {
     int nb = g->n;
     Value *sets[16];
-    int index[16];
+    int index[16], empty = 0;
     GNode *body = g->a[0];
     if (g->nhoist < 0) exists_hoist(g);
-    for (int j = 0; j < nb; j++) {
+    for (int j = 0; j < nb && !(empty && strict); j++) {   /* every set, as for_bindings */
         Value *t = fg_run(g->sets[j], s);
         if (!is_set(t) || user_set(t)) fg_bail();
         if (nb == 1 && t->kind == V_INTERVAL) {
@@ -22626,8 +22626,9 @@ static int gn_exists(GNode *g, Value **s, GCont *k) {
         }
         sets[j] = enumerate(t);
         index[j] = 0;
-        if (!sets[j]->n) return 0;
+        empty |= !sets[j]->n;
     }
+    if (empty) return 0;
     if (g->nhoist) {
         for (int i = 0; i < g->nhoist; i++) if (!fg_bool(gform(body->a[i]), s)) return 0;
         body = g->rest;

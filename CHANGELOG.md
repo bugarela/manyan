@@ -1,3 +1,10 @@
+Unreleased:
+
+- An action's `\E a \in {}, b \in S` and `\A` evaluate `S` as TLC
+  does, and report its error, where the compiled form stopped at the
+  empty set and passed (model-checker-hardening #595). With `-strict`,
+  `S` is not needed, as before.
+
 2026-12-22 0.33.0:
 
 - Wrong verdicts, fixed; each came without a warning, in the default mode
