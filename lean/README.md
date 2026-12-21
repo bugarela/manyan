@@ -206,7 +206,10 @@ a state outside it is checked against the invariants, the step to it
 against the action properties, and it is not explored. Where there are
 constraints, a property's `[]P` and `[][A]_v` are checked, as TLC checks
 them, on each state and step found, in them or not: a behavior of the
-constrained graph need not be fair (`ConstrainedFair`).
+constrained graph need not be fair (`ConstrainedFair`). A gap: only of a
+property that is one of the two; in a conjunction, `[]P /\ []Q`, or as a
+state predicate, it is checked of the graph's fair behaviors, and may be
+said to hold where TLC and `manyan -strict` find it violated.
 
 With no universe the levels may never end. `manyan-sem model` then searches 16
 levels, then 256, 4096 and 65536, until the search ends or its levels

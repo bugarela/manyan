@@ -34,6 +34,11 @@ Unreleased:
   - A subexpression's name through a function a `LET` defines (`D!:!f!1`)
     named a part of its body, not of `[n \in S |-> e]`; and `!2` of
     `f[a, b]` named `a`, not `<<a, b>>`.
+  - With `-strict`, a safety property (`[]P`, `[][A]_v`, a state predicate)
+    of a specification with fairness was checked on fair behaviors alone,
+    also under a `CONSTRAINT`, an `ACTION_CONSTRAINT` or `-simulate`, which
+    may leave none: `[](x < 3)` of a counter kept below 5 passed. There it
+    is checked on each state and step found, as without `-strict`.
 - `I!J` or `I!Q(1)` where the path ends at an `INSTANCE` is the error SANY
   gives, "Operator name I!J is incomplete.": it crashed where evaluated,
   and passed elsewhere.
@@ -115,6 +120,18 @@ Unreleased:
   substitutes a definition, was refused; an unused `LOCAL` definition of
   another module was checked; the first alias of a name counted, not the
   last. The operators of `Randomization` and `TLCExt` have types.
+- Known issues, found while preparing this release:
+  - A variable passed to an instance's constant through the instance's
+    parameter (`J(v) == INSTANCE M WITH c <- v`, `J(x)`) is accepted, where
+    TLC rejects the module: the check goes on with a "constant" that
+    changes. Some `RECURSIVE` operators that prime a parameter are
+    accepted too.
+  - Two model values TLC types by their names (`p_1`, `l_1`) are unequal,
+    without the error TLC gives for comparing them.
+  - An expression of some thousands of operators in a row crashes.
+  - Under `SYMMETRY` or a `VIEW`, a temporal property's counterexample may
+    name an action that did not take the step it prints; its states and
+    the verdict are right.
 
 2026-12-21 0.32.3:
 

@@ -1021,7 +1021,9 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   fairness, as the property's other parts are: `Spec == x = 0 /\
   [][x' = 1 - x]_x /\ WF_x(x' = 5)` has no behavior, so it satisfies
   `[](x = 0)`, and a violation is printed as a temporal property's, its
-  cycle one the fairness allows.
+  cycle one the fairness allows. With a constraint, or `-simulate`, which
+  cut the graph and may leave no fair behavior in it, `-strict` checks
+  them as TLC does: on each state and step found, the fairness left out.
 
 Where `-strict` does not yet give `manyan-sem`'s value, it gives TLC's
 error (`make fuzz-grid` finds each): an integer past 480 bits, or one past

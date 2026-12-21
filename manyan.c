@@ -32769,6 +32769,14 @@ static void action_property(Expr *e, int name) {
                  "(compare page 90 of %s).", n, l, level, n, l, book);
 }
 
+static int to_simulate;   /* -simulate, known before the configuration is read, as simulating is not */
+
+/* Whether the configuration has a constraint: its properties are read first. */
+static int constrained(void) {
+    for (int i = 0; i < ncfg; i++) if (strstr(cfg[i].keyword, "CONSTRAINT")) return 1;
+    return 0;
+}
+
 /* A property: []P as an invariant, [][A]_v as an action property, the
    rest checked on the state graph (§10.5). */
 static void use_parts(Def *d, Part *parts, int n) {
@@ -32789,8 +32797,10 @@ static void use_parts(Def *d, Part *parts, int n) {
             else if (body->kind == X_SQACT) list = &action_props, nlist = &naction_props, x = where = body;
         }
         /* -strict: a safety part on the state graph with the fairness, which
-           may leave no behavior that violates it (§14.1) */
-        int fair = strict && nfairness && list != &temporal_props;
+           may leave no behavior that violates it (§14.1); not where the
+           graph is cut, by a constraint or in a simulation, which may leave
+           no fair behavior: each state and step found, then, as TLC */
+        int fair = strict && nfairness && list != &temporal_props && !to_simulate && !constrained();
         if (fair) list = &temporal_props, nlist = &ntemporal_props, x = where = e;
         add_check(list, nlist, d, in_instance(call, x), c, name);
         (*list)[*nlist - 1].where = in ? in->where : where;
@@ -45997,6 +46007,7 @@ static int check_model(const ManyanOptions *o) {
     check_deadlock = o->check_deadlock;
     nowarning = o->nowarning;
     strict = o->strict;
+    to_simulate = o->simulate;
     diff_trace = o->difftrace;
     view_trace = o->view;
     keep_going = o->keep_going;
