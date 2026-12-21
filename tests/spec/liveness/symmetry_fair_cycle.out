@@ -1,0 +1,24 @@
+Warning: Declaring symmetry during liveness checking is dangerous. It might cause TLC to miss violations of the stated liveness properties. Please check liveness without symmetry defined.
+(Use the -nowarning option to disable this warning.)
+Finished computing initial states: 2 states generated, with 1 of them distinct.
+Error: Temporal property P was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ p = a
+/\ t = <<0>>
+
+State 2: <Next line 10, col 9 to line 10, col 41 of module symmetry_fair_cycle>
+/\ p = a
+/\ t = <<1>>
+
+State 3: <Next line 10, col 9 to line 10, col 41 of module symmetry_fair_cycle>
+/\ p = a
+/\ t = <<2>>
+
+Back to state 1: <Next line 10, col 9 to line 10, col 41 of module symmetry_fair_cycle>
+
+5 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 13

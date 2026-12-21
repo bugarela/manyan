@@ -449,6 +449,7 @@ static void region_close(Region *r) {
     nregions--;
     if (r->kept) return;
     region_closes[nregions]++;
+    scratch_resets += r->a == &scratch_arena;   /* its values' addresses may be others' */
     while (r->a->head != r->c) {   /* one is kept: a loop crossing a chunk's end crosses it each time */
         Chunk *c = r->a->head;
         r->a->head = c->next;
