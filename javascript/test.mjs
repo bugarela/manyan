@@ -119,6 +119,28 @@ try {
 }
 console.log("PASS a model with -allow-io");
 
+const endless = spec("G", `EXTENDS Naturals
+VARIABLES x, y
+Init == x = 0 /\\ y = 0
+Next == (x' = x + 1 /\\ y' = y) \\/ (y' = y + 1 /\\ x' = x)`, "INIT Init\nNEXT Next\n");
+
+for (const [option, limit, code] of [["-timeout", "0.5", 124], ["-memory", "100M", 125]])
+  await test(option, [option, limit, "G"], endless, (r, { status, output }) => {
+    assert.equal(status, code);
+    assert.ok(!output.includes("No error"));
+    assert.deepEqual([r.states, r.violated], [[], []]);
+    assert.ok(r.distinct > 1000 && r.left > 0);
+  });
+
+const slow = await Model.load(["-timeout", "0.5", "G"], { files: endless });
+try {
+  const [init] = await slow.initial();
+  await assert.rejects(slow.eval(init, "\\A i, j \\in 1..100000 : i + j > x"), /exit 124/);
+  console.log("PASS a step past -timeout");
+} finally {
+  slow.close();
+}
+
 // Model-based testing (mbt.js): a spec of a queue, and a system it models.
 const queue = spec("Q", `EXTENDS Naturals, Sequences
 VARIABLES q, got

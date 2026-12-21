@@ -23,7 +23,8 @@ console.log(status);  // TLC's exit status: 12, an invariant is violated
 to the exit status, the output (standard output and error in order) and the
 directory's files afterwards, so a counterexample written with
 `-dumpTrace json trace.json` is `files["trace.json"]`. Aborting `signal`
-stops the run.
+stops the run and rejects; `-timeout 60` or `-memory 500M` among the `args`
+stop it with a report and the counts so far, and the status 124 or 125.
 
 It also resolves to `result`, what the check found as values, with no
 text to parse:
@@ -83,7 +84,7 @@ gives random behaviors, and `fromItf` reads a test back.
 - `-allow-io` reads and writes the files given, in memory, and `IOEnv`
   is Emscripten's fixed one (`USER` is `web_user`), not the host's; `IOExec` and
   `IOEnvExec` cannot run a process, and fail.
-- Memory is at most 4 GB.
+- Memory is at most 4 GB. `-memory` counts what the heap grows by.
 - A browser gives a Worker about 1 MB of stack, where Node.js gives each
   run 64 MB: it holds a recursion about a thousand calls deep (1,600 of
   one through arithmetic, as `Sum(n) == n + Sum(n - 1)`), where TLC and

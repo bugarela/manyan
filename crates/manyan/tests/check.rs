@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use manyan::{Error, Options, Simulate, Status, Value, check};
 
@@ -385,7 +386,8 @@ fn simulation_finds_a_violation_and_counts_a_pass() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("DieHard.tla"), DIE_HARD).unwrap();
     std::fs::write(dir.path().join("DieHard.cfg"), "INIT Init\nNEXT Next\nINVARIANT NotSolved\n").unwrap();
-    let sim = |seed| Options { simulate: Some(Simulate { behaviors: 1000, depth: Some(20), seed: Some(seed) }), ..Options::default() };
+    let sim =
+        |seed| Options { simulate: Some(Simulate { behaviors: Some(1000), depth: Some(20), seed: Some(seed) }), ..Options::default() };
 
     // a random walk reaches big = 4, and the same seed the same walk
     let found = check(&dir.path().join("DieHard"), &sim(7)).unwrap();
@@ -398,10 +400,15 @@ fn simulation_finds_a_violation_and_counts_a_pass() {
     // no violation: every behavior made, each of `depth` states
     let spec = cycle(dir.path(), "[](x < 3)", false);
     let ok =
-        check(&spec, &Options { simulate: Some(Simulate { behaviors: 5, depth: Some(4), seed: Some(1) }), ..Options::default() }).unwrap();
+        check(&spec, &Options { simulate: Some(Simulate { behaviors: Some(5), depth: Some(4), seed: Some(1) }), ..Options::default() })
+            .unwrap();
     assert_eq!(ok.status, Status::Ok, "{}", ok.output);
     assert!(ok.states.is_empty());
     assert_eq!((ok.generated, ok.distinct), (Some(21), None)); // the initial state, then 5 behaviors of 4 more
+    let one =
+        check(&spec, &Options { simulate: Some(Simulate { behaviors: Some(0), depth: Some(4), seed: Some(1) }), ..Options::default() })
+            .unwrap();
+    assert_eq!((one.status, one.generated), (Status::Ok, Some(5)), "{}", one.output); // as num=0, one
 }
 
 #[test]
@@ -468,4 +475,32 @@ fn strict_gives_tla_s_answer() {
     let out = check(&spec, &Options { strict: true, ..Options::default() }).unwrap();
     assert_eq!(out.status, Status::Safety, "{}", out.output);
     assert_eq!(out.states, [rec(&[("x", Value::Int(2147483649))])]);
+}
+
+#[test]
+fn a_limit_ends_the_check_without_a_verdict() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = "EXTENDS Naturals\nCONSTANT N\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\n\
+                Next == (x < N /\\ x' = x + 1 /\\ y' = y) \\/ (y < N /\\ y' = y + 1 /\\ x' = x)";
+    let spec = write_spec(dir.path(), "G", body, "INIT Init\nNEXT Next\nCONSTANT N = 100000\n");
+    let small = dir.path().join("small.cfg");
+    std::fs::write(&small, "INIT Init\nNEXT Next\nCONSTANT N = 3\nCHECK_DEADLOCK FALSE\n").unwrap();
+    let limits = [
+        (Options { timeout: Some(Duration::from_millis(300)), ..Options::default() }, Status::Timeout, "ran out of time"),
+        (Options { timeout: Some(Duration::ZERO), ..Options::default() }, Status::Timeout, "ran out of time"),
+        (Options { memory: Some(100 << 20), ..Options::default() }, Status::Memory, "ran out of memory"),
+        (Options { memory: Some(100 << 20), workers: 2, ..Options::default() }, Status::Memory, "ran out of memory"),
+    ];
+    for (options, status, said) in limits {
+        let out = check(&spec, &options).unwrap();
+        assert_eq!(out.status, status, "{}", out.output);
+        assert!(out.output.contains(said) && !out.output.contains("No error"), "{}", out.output);
+        assert!(out.states.is_empty() && out.violated.is_empty());
+        if options.timeout != Some(Duration::ZERO) {
+            assert!(out.distinct > Some(1000) && out.left > Some(0), "{}", out.output);
+        }
+
+        let next = check(&spec, &Options { config: Some(small.clone()), ..Options::default() }).unwrap();
+        assert_eq!((next.status, next.distinct), (Status::Ok, Some(16)), "{}", next.output);
+    }
 }

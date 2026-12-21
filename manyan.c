@@ -27888,7 +27888,7 @@ static void cov_print(Cov *n, int level) {
 /* TLC's coverage statistics: each variable's values, each root's counts
    and its tree's. */
 static void cov_report(void) {
-    if (!nactions && !simulating) return;   /* as TLC's model checker */
+    if ((!nactions && !simulating) || !cov_hll) return;   /* as TLC's model checker; or stopped before anything counts (limit_reached) */
     message(2201, M_INFO, "The coverage statistics at %s (see https://explain.tlapl.us/module-coverage-statistics for how to interpret the following statistics).\n", now_text());
     for (int i = 0; i < nvars; i++) {
         Buf b = {0};
@@ -45395,7 +45395,7 @@ static size_t process_memory(pid_t pid, int exact) {
     size_t n = exact ? proc_bytes(pid, "smaps_rollup", "\nPss_Anon:") : 0;
     return n ? n : proc_bytes(pid, "status", "\nRssAnon:");
 #elif defined(__wasm__)
-    return __builtin_wasm_memory_size(0) * 65536;
+    return (size_t)sbrk(0);
 #elif defined(_WIN32)
     PROCESS_MEMORY_COUNTERS m;
     return GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? m.PagefileUsage : 0;
@@ -45428,24 +45428,17 @@ static void limit_sample(void) {
 
 #if FORKS
 static pthread_t limit_thread;
-static int limited;   /* it runs */
-static pthread_mutex_t limit_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t limit_wake = PTHREAD_COND_INITIALIZER;
+static int limited, limit_wake[2];   /* it runs, until told by the pipe */
 static void *limit_watch(void *none) {
-    pthread_mutex_lock(&limit_lock);
-    while (limited) {
+    struct pollfd wake = {.fd = limit_wake[0], .events = POLLIN};
+    for (int wait = 0; !poll(&wake, 1, wait);) {
         double began = limit_seconds();
         limit_sample();
-        double now = limit_seconds(), wait = memory_budget ? 0.01 : 0.1;
-        if (3 * (now - began) > wait) wait = 3 * (now - began);
-        if (time_limit > now && time_limit - now < wait) wait = time_limit - now;
-        struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_nsec += (long)(wait * 1e9) % 1000000000, until.tv_sec += (time_t)wait;
-        if (until.tv_nsec >= 1000000000) until.tv_nsec -= 1000000000, until.tv_sec++;
-        pthread_cond_timedwait(&limit_wake, &limit_lock, &until);
+        double now = limit_seconds(), next = memory_budget ? 0.01 : 0.1;
+        if (3 * (now - began) > next) next = 3 * (now - began);
+        if (time_limit > now && time_limit - now < next) next = time_limit - now;
+        wait = (int)ceil(next * 1000);
     }
-    pthread_mutex_unlock(&limit_lock);
     return none;
 }
 #endif
@@ -45454,13 +45447,16 @@ static void *limit_watch(void *none) {
 static int limits_start(void) {
     if (!time_limit && !memory_budget) return 1;
     clock_gettime(CLOCK_MONOTONIC, &limited_at);
-    limited = 1;
 #if FORKS
+    if (pipe(limit_wake)) return 0;
     sigset_t all, was;   /* a caller's signals are for its threads */
     sigfillset(&all);
     pthread_sigmask(SIG_SETMASK, &all, &was);
     limited = !pthread_create(&limit_thread, NULL, limit_watch, NULL);
     pthread_sigmask(SIG_SETMASK, &was, NULL);
+    if (!limited) close(limit_wake[0]), close(limit_wake[1]);
+#else
+    limited = 1;
 #endif
     return limited;
 }
@@ -45468,11 +45464,9 @@ static int limits_start(void) {
 static void limits_stop(void) {
 #if FORKS
     if (limited) {
-        pthread_mutex_lock(&limit_lock);
-        limited = 0;
-        pthread_cond_signal(&limit_wake);
-        pthread_mutex_unlock(&limit_lock);
+        while (write(limit_wake[1], "", 1) < 0 && errno == EINTR) {}
         pthread_join(limit_thread, NULL);
+        close(limit_wake[0]), close(limit_wake[1]);
     }
 #endif
     limited = 0;
@@ -45593,7 +45587,12 @@ static void reset_check(void) {
     Z(dfid_error); Z(dfid_pos); Z(dfid_again_pos); Z(dfid_stop); Z(dfid_found); Z(dfid_succ); Z(dfid_level); Z(dfid_leveled); Z(dfid_top); Z(dfid_nonleaf); Z(terse); Z(tool);
     Z(cov_at); Z(cov_all); Z(cov_noting); Z(cov_undos); Z(ncov_undos); Z(capcov_undos); Z(cov_roots); Z(ncov_roots); Z(cov_inits); Z(cov_reached); Z(cov_stop); Z(cov_hll); Z(cov_due); Z(ncov_walking);
     Z(cov_lets); Z(ncov_lets); Z(cov_walking); Z(cov_enumerated); Z(ncov); Z(eval_cov_fns); Z(exception_buf);
-    Z(dist_frozen); Z(inv_next); Z(time_limit); Z(memory_budget); Z(reporting); Z(counted_size);
+    Z(dist_frozen); Z(inv_next); Z(time_limit); Z(memory_budget); Z(reporting); Z(counted_size); Z(limited_at); Z(memory_before);
+#if FORKS
+    Z(limit_thread); Z(limit_wake);
+#else
+    Z(limit_polls);
+#endif
     if (!dist_remote) Z(inv_first);   /* a worker's is the coordinator's */
     sym_ovf_guard = L_TRUE;
     coverage = dfid_max = -1;
@@ -45677,7 +45676,7 @@ static int check_model(const ManyanOptions *o) {
         fprintf(stderr, "manyan: -timeout takes a positive number of seconds and -memory of bytes\n");
         return MANYAN_ERROR;
     }
-    time_limit = o->timeout, memory_budget = (size_t)o->memory;
+    time_limit = o->timeout, memory_budget = (unsigned long long)o->memory > SIZE_MAX ? SIZE_MAX : (size_t)o->memory;
     memory_before = process_memory(getpid(), 0);
     if ((memory_budget && !memory_before) || !limits_start()) {
         fprintf(stderr, "manyan: -timeout and -memory cannot be kept on this system\n");

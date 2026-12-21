@@ -24,7 +24,7 @@ export interface ManyanResult {
 }
 
 export interface Result {
-  /** The exit status, TLC's: 0, or 12 for a violated invariant, ... */
+  /** The exit status, TLC's: 0, or 12 for a violated invariant, ...; 124 or 125 past -timeout or -memory. */
   status: number;
   /** What manyan printed, standard output and error in order. */
   output: string;
@@ -34,7 +34,8 @@ export interface Result {
   result: ManyanResult | null;
 }
 
-/** Run manyan with the command line `args` in a directory holding `files`. */
+/** Run manyan with the command line `args` in a directory holding `files`:
+ * `["-timeout", "60", "-memory", "500M", "M"]` stops within limits, with status 124 or 125. */
 export function run(
   args: string[],
   options?: { files?: Record<string, string | Uint8Array>; stdin?: string; signal?: AbortSignal },
@@ -71,7 +72,8 @@ export class Mismatch extends Error {}
 
 /** A spec loaded in a Worker of its own to step, for model-based testing. */
 export class Model {
-  /** The model of the command line `args` in a directory holding `files`, as run's. */
+  /** The model of the command line `args` in a directory holding `files`, as run's.
+   * `-timeout` and `-memory` limit the load and then each step; one stopped by them ends the model. */
   static load(args: string[], options?: { files?: Record<string, string | Uint8Array> }): Promise<Model>;
   /** What loading and stepping the model printed. */
   output: string;

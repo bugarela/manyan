@@ -231,6 +231,27 @@ Next == x' = x""", "INIT Init\nNEXT Next\n"))
         self.assertEqual(check(["M"], files).status, 75)
         self.assertEqual(check(["-strict", "M"], files, strict=1).status, 0)
 
+    def test_limits(self):
+        body = ("EXTENDS Naturals\nCONSTANT N\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\n"
+                "Next == (x < N /\\ x' = x + 1 /\\ y' = y) \\/ (y < N /\\ y' = y + 1 /\\ x' = x)")
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in {**spec("M", body, "INIT Init\nNEXT Next\nCONSTANT N = 100000\n"),
+                               "small.cfg": "INIT Init\nNEXT Next\nCONSTANT N = 3\nCHECK_DEADLOCK FALSE\n"}.items():
+                Path(d, name).write_text(text)
+            path = os.path.join(d, "M")
+            runs = [(manyan.run(["-timeout", "0.3", path]), 124), (manyan.run(["-memory", "100M", "-workers", "2", path]), 125)]
+            if "MANYAN_LIB" in os.environ:   # each checked again after
+                for options, status in [({"timeout": 0.3}, 124), ({"memory": 100 << 20, "workers": 2}, 125)]:
+                    runs.append((manyan.check(path, **options), status))
+                    after = manyan.check(path, config=os.path.join(d, "small.cfg"), timeout=60)
+                    self.assertEqual((after.status, after.result.distinct), (0, 16), after.output)
+            for r, status in runs:
+                self.assertEqual(r.status, status, r.output)
+                self.assertNotIn("No error", r.output)
+                self.assertEqual((r.result.states, r.result.violated), ([], []))
+                self.assertGreater(r.result.distinct, 1000)
+                self.assertGreater(r.result.left, 0)
+
     def test_validate_trace(self):
         # validate_trace: a trace the spec has, then one it has not
         files = spec("M", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x", "INIT Init\nNEXT Next\n")

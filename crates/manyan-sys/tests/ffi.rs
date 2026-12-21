@@ -52,6 +52,20 @@ fn options_layout_and_modes() {
     assert_eq!(result.generated, 3);
     assert_eq!(result.distinct, -1);
 
+    // Limits (checks timeout and memory)
+    let endless = write_spec(
+        dir.path(),
+        "Endless",
+        "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1",
+        Some("INIT Init\nNEXT Next\n"),
+    );
+    let mut opts = unsafe { base_options(&endless) };
+    opts.timeout = 0.1;
+    assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_TIMEOUT);
+    opts.timeout = 0.0;
+    opts.memory = 50 << 20;
+    assert_eq!(unsafe { sys::manyan_check(&opts) }, sys::MANYAN_MEMORY);
+
     // Lint mode (checks lint field)
     let ok_lint = write_spec(dir.path(), "LintOk", "EXTENDS Naturals\nA == 1 + 2", None);
     let mut opts = unsafe { base_options(&ok_lint) };

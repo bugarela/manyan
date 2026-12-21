@@ -36,7 +36,12 @@ what `run` does, with no process started.
 ```python
 run = manyan.check("examples/DieHard", workers=4)
 run = manyan.check("Spec", config="Small.cfg", check_deadlock=False, invariants=["x < 10"])
+run = manyan.check("Spec", timeout=60, memory=2 * 2**30)   # seconds and bytes
 ```
+
+A check stopped by a limit has no verdict: its `status` is 124 for the time
+and 125 for the memory, and its `result` has the counts so far. `run` takes
+them as `-timeout 60` and `-memory 2G`.
 
 `states` holds the first counterexample the report prints whole, each a
 record of the variables; `actions` the step into each, as

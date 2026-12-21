@@ -123,7 +123,7 @@ class _Options(ctypes.Structure):   # manyan.h's ManyanOptions, in its order
                 ("properties", _Strings), ("symbolic", ctypes.c_int), ("length", ctypes.c_long), ("length_given", ctypes.c_int),
                 ("cinit", ctypes.c_char_p), ("max_error", ctypes.c_long), ("run_dir", ctypes.c_char_p),
                 ("typecheck", ctypes.c_int), ("lint", ctypes.c_int), ("fmt", ctypes.c_int), ("invariants", _Strings), ("postconditions", _Strings),
-                ("dump_trace", ctypes.c_char_p), ("dump_traces", _Strings), ("no_te_spec", ctypes.c_int), ("te_spec", ctypes.c_int), ("no_te_json", ctypes.c_int), ("te_spec_out", ctypes.c_char_p), ("load_trace", ctypes.c_char_p), ("metadir", ctypes.c_char_p), ("fpmem", ctypes.c_double), ("checkpoint", ctypes.c_double), ("recover", ctypes.c_char_p), ("gzip", ctypes.c_int), ("messages_as_errors", ctypes.c_char_p), ("suppress_messages", ctypes.c_char_p), ("allow_io", ctypes.c_int), ("max_set_size", ctypes.c_longlong), ("max_set_size_given", ctypes.c_int), ("dfid", ctypes.c_long), ("dfid_given", ctypes.c_int), ("terse", ctypes.c_int), ("coverage", ctypes.c_int), ("coverage_given", ctypes.c_int), ("tool", ctypes.c_int), ("integers", ctypes.c_int), ("validate_trace", ctypes.c_char_p), ("strict", ctypes.c_int), ("result", ctypes.POINTER(_Result))]
+                ("dump_trace", ctypes.c_char_p), ("dump_traces", _Strings), ("no_te_spec", ctypes.c_int), ("te_spec", ctypes.c_int), ("no_te_json", ctypes.c_int), ("te_spec_out", ctypes.c_char_p), ("load_trace", ctypes.c_char_p), ("metadir", ctypes.c_char_p), ("fpmem", ctypes.c_double), ("checkpoint", ctypes.c_double), ("recover", ctypes.c_char_p), ("gzip", ctypes.c_int), ("messages_as_errors", ctypes.c_char_p), ("suppress_messages", ctypes.c_char_p), ("allow_io", ctypes.c_int), ("max_set_size", ctypes.c_longlong), ("max_set_size_given", ctypes.c_int), ("dfid", ctypes.c_long), ("dfid_given", ctypes.c_int), ("terse", ctypes.c_int), ("coverage", ctypes.c_int), ("coverage_given", ctypes.c_int), ("tool", ctypes.c_int), ("integers", ctypes.c_int), ("validate_trace", ctypes.c_char_p), ("strict", ctypes.c_int), ("timeout", ctypes.c_double), ("memory", ctypes.c_longlong), ("result", ctypes.POINTER(_Result))]
 
 
 _lib = None
@@ -187,27 +187,14 @@ _generation = 0   # the checks begun: a Model is of the one it began
 def _options(caller, spec, options, keep):
     """manyan.h's ManyanOptions of spec and options, by name, as caller takes them."""
     o = _Options(spec=os.fsencode(spec), check_deadlock=1)
+    fields = dict(_Options._fields_)
     for name, x in options.items():
-        if name not in dict(_Options._fields_) or name in ("spec", "seed_given", "depth_given", "length_given", "dfid_given", "max_set_size_given", "coverage_given", "result"):
+        if name not in fields or name in ("spec", "result") or name.endswith("_given"):
             raise TypeError(f"{caller}() got an unexpected keyword argument {name!r}")
-        if name == "seed":
-            o.seed_given = x is not None
-            x = x or 0
-        elif name == "depth":
-            o.depth_given = x is not None
-            x = x or 0
-        elif name == "dfid":
-            o.dfid_given = x is not None
-            x = x or 0
-        elif name == "max_set_size":
-            o.max_set_size_given = x is not None
-            x = x or 0
-        elif name == "coverage":
-            o.coverage_given = x is not None
-            x = x or 0
-        elif name == "length":
-            o.length_given = x is not None
-            x = x or 0
+        if x is None:
+            continue
+        if name + "_given" in fields:
+            setattr(o, name + "_given", 1)
         if isinstance(x, (list, tuple)):
             x = _strings(x, keep)
         elif isinstance(x, (str, os.PathLike)):
@@ -236,7 +223,8 @@ def check(spec, **options):
     """Check the model spec (a path, with or without .tla) in this process:
     its exit status, what it printed and what it found. options are those
     of manyan.h's ManyanOptions, by name: config="M.cfg", workers=4,
-    check_deadlock=False, invariants=["x < 3"], seed=1, ... Its output is
+    check_deadlock=False, invariants=["x < 3"], seed=1, timeout=60 (seconds),
+    memory=2**30 (bytes), ... Its output is
     standard output's and error's, which it holds for the check."""
     global _generation
     keep = []

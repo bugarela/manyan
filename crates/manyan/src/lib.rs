@@ -6,17 +6,19 @@
 //! assert_eq!(outcome.status, manyan::Status::Safety);
 //! ```
 
-use std::ffi::{CStr, CString, c_char, c_int, c_long};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_longlong};
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use manyan_sys as sys;
 
 /// How a check ended: the exit statuses TLC reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Status {
     Ok,
     Assumption,
@@ -27,6 +29,10 @@ pub enum Status {
     Eval,
     SafetyEval,
     LivenessEval,
+    /// Stopped by `Options::timeout`, with no verdict.
+    Timeout,
+    /// Stopped by `Options::memory`, with no verdict.
+    Memory,
     Parse,
     Config,
     Error(i32),
@@ -44,6 +50,8 @@ impl Status {
             sys::MANYAN_FAILURE_EVAL => Self::Eval,
             sys::MANYAN_FAILURE_SAFETY_EVAL => Self::SafetyEval,
             sys::MANYAN_FAILURE_LIVENESS_EVAL => Self::LivenessEval,
+            sys::MANYAN_TIMEOUT => Self::Timeout,
+            sys::MANYAN_MEMORY => Self::Memory,
             sys::MANYAN_ERROR_PARSE => Self::Parse,
             sys::MANYAN_ERROR_CONFIG => Self::Config,
             other => Self::Error(other),
@@ -133,6 +141,12 @@ pub struct Options {
     pub allow_io: bool,
     /// Where TLC's answer is not TLA⁺'s, TLA⁺'s, as `-strict`.
     pub strict: bool,
+    /// Stop the check once it has run this long, as `-timeout`, with
+    /// `Status::Timeout`; `None` for no end.
+    pub timeout: Option<Duration>,
+    /// Stop the check once it and its workers hold this many bytes, as
+    /// `-memory`, with `Status::Memory`; `None` for no limit.
+    pub memory: Option<u64>,
 }
 
 impl Default for Options {
@@ -146,6 +160,8 @@ impl Default for Options {
             validate_trace: None,
             allow_io: false,
             strict: false,
+            timeout: None,
+            memory: None,
         }
     }
 }
@@ -154,8 +170,8 @@ impl Default for Options {
 /// `-simulate num=N -depth D -seed S`.
 #[derive(Debug, Clone, Default)]
 pub struct Simulate {
-    /// Behaviors to make; 0 for no end.
-    pub behaviors: u64,
+    /// Behaviors to make, at least one; `None` for no end.
+    pub behaviors: Option<u64>,
     /// Steps in a behavior; `None` for 100.
     pub depth: Option<u64>,
     /// The seed; `None` for a random one.
@@ -164,6 +180,7 @@ pub struct Simulate {
 
 /// What a check found.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Outcome {
     pub status: Status,
     /// The first counterexample, each state a record of the variables.
@@ -184,6 +201,7 @@ pub struct Outcome {
 }
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     Io(std::io::Error),
     /// A path or expression holds a NUL byte.
@@ -239,7 +257,7 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     opts.invariants = invariants.as_ptr();
     if let Some(sim) = &options.simulate {
         opts.simulate = 1;
-        opts.traces = sim.behaviors.try_into().unwrap_or(c_long::MAX);
+        opts.traces = sim.behaviors.map_or(0, |n| n.max(1).try_into().unwrap_or(c_long::MAX));
         opts.depth = sim.depth.map_or(0, |d| d.try_into().unwrap_or(c_long::MAX));
         opts.depth_given = sim.depth.is_some() as c_int;
         opts.seed = sim.seed.unwrap_or(0);
@@ -248,6 +266,8 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     opts.validate_trace = trace_c.as_ref().map_or(ptr::null(), |s| s.as_ptr());
     opts.allow_io = options.allow_io as c_int;
     opts.strict = options.strict as c_int;
+    opts.timeout = options.timeout.map_or(0.0, |t| t.as_secs_f64().max(f64::MIN_POSITIVE)); // 0 is none
+    opts.memory = options.memory.map_or(0, |n| n.max(1).try_into().unwrap_or(c_longlong::MAX));
     opts.result = &mut result;
 
     let capture = Capture::start()?;

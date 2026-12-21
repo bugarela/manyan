@@ -14,6 +14,8 @@ pub const MANYAN_VIOLATION_ASSERT: c_int = 14;
 pub const MANYAN_FAILURE_EVAL: c_int = 75;
 pub const MANYAN_FAILURE_SAFETY_EVAL: c_int = 76;
 pub const MANYAN_FAILURE_LIVENESS_EVAL: c_int = 77;
+pub const MANYAN_TIMEOUT: c_int = 124;
+pub const MANYAN_MEMORY: c_int = 125;
 pub const MANYAN_ERROR_PARSE: c_int = 150;
 pub const MANYAN_ERROR_CONFIG: c_int = 151;
 pub const MANYAN_ERROR: c_int = 255;
@@ -104,6 +106,8 @@ pub struct ManyanOptions {
     pub integers: c_int,
     pub validate_trace: *const c_char,
     pub strict: c_int,
+    pub timeout: c_double,
+    pub memory: c_longlong,
     pub result: *mut ManyanResult,
 }
 
