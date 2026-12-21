@@ -1,0 +1,5 @@
+Warning: The set a:>b@@b:>c@@c:>a has been defined to be a symmetry set but contains less than two elements.
+(Use the -nowarning option to disable this warning.)
+Error: Invariant Inv is violated by the initial state:
+x = b
+exit 12

@@ -1126,6 +1126,11 @@ which Manyan, holding both alike, does not yet tell apart.
 
 Known gaps, not decisions, each to be closed:
 
+- TLC types a model value by its name, `p_1` of type `p`, and comparing two
+  of different types, or a typed one with another kind of value, is an
+  error. To Manyan it is `FALSE`, as of any two model values, so an
+  invariant that compares the wrong ones passes without a word.
+
 - An `e` of `{e : <<a, b>> \in S}` or `[<<a, b>> \in S |-> e]` that names
   `a` or `b` is TLC's error on an element that is no pair, even where it
   does not evaluate them there (`IF FALSE THEN a ELSE 0`).

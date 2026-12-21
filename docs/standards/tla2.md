@@ -159,7 +159,7 @@ that starts with `====`, its lines numbered from that `MODULE` line.
 `ASSUME e` (or `ASSUMPTION`, `AXIOM`, optionally named `ASSUME N == e`)
 states that the constant expression `e` is `TRUE`. Each assumption is
 evaluated after the constants are bound (§10.1); a false one is an error
-(Output §5.2).
+(Output §5.2). An `AXIOM` is not evaluated.
 
 ## 5 Declarations and definitions
 

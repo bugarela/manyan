@@ -1,0 +1,6 @@
+Error: Evaluating assumption line 4, col 8 to line 4, col 32 of module string_units_domain failed.
+The second argument of SubSeq must be in the domain of its first argument:
+"é"
+, but instead it is
+2
+exit 10

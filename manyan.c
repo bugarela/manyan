@@ -1360,7 +1360,33 @@ static Value *mk_tuple(int n) {
     return v;
 }
 
-static Value *substr(Value *s, int from, int len) { return mk_str(intern_n(strs[s->u.i].s + from, len)); }
+static char *pretty(Value *v);
+
+/* A string's length as Java's, in UTF-16's units, those of its first n
+   bytes; and, of unit at of it, its byte, -1 within a character of two. */
+static int str_units(Value *s, int n) {
+    const char *c = strs[s->u.i].s;
+    int units = 0;
+    for (int i = 0; i < n; i++) units += (c[i] & 0xC0) != 0x80, units += (unsigned char)c[i] >= 0xF0;
+    return units;
+}
+static int str_len(Value *s) { return str_units(s, strs[s->u.i].len); }
+static int str_byte(Value *s, int at) {
+    const char *c = strs[s->u.i].s;
+    int i = 0;
+    for (; at > 0; at--) {
+        if ((unsigned char)c[i] >= 0xF0 && --at == 0) return -1;
+        for (i++; (c[i] & 0xC0) == 0x80; i++) {}
+    }
+    return i;
+}
+
+/* len units of s from unit from. */
+static Value *substr(Value *s, int from, int len) {
+    int b = str_byte(s, from), e = str_byte(s, from + len);
+    if (b < 0 || e < 0) fail("A part of the string %s would end within a character, which is two of its elements.", pretty(s));
+    return mk_str(intern_n(strs[s->u.i].s + b, e - b));
+}
 
 static Value *mk_fcn(int n) {
     Value *v = NEW(Value);
@@ -1942,7 +1968,7 @@ static int number_set(Value *v) { return v->kind == V_LAZY && v->lazy <= L_INT; 
 static __attribute__((cold)) int strict_unequal(Value *a, Value *b) {
     Value *s = a->kind == V_STR ? a : b, *f = s == a ? b : a;
     if (!strict || s->kind != V_STR || !is_fcn(f)) return 0;
-    if (fcn_is_tuple(f) && f->n == strs[s->u.i].len) return 0;   /* their values TLA+ leaves open */
+    if (fcn_is_tuple(f) && f->n == str_len(s)) return 0;   /* their values TLA+ leaves open */
     return s == a ? -1 : 1;
 }
 
@@ -3442,6 +3468,7 @@ struct Def {
     Expr *where;          /* the definition's location */
     const char *notes;    /* the comments before it, for annotations: @type */
     int part;             /* a copy whose body is part of the original's, as an instance sees it (in_instance) */
+    Def *copied;          /* what rescope copied it from */
     struct Fast *fast;    /* D_OP without parameters: its fast node, which fast checks share */
     signed char fast_level;   /* fast_level of its body, plus 1; 0 unknown, -1 being found */
 };
@@ -9884,6 +9911,17 @@ static void take(Selection *sel, Expr *e, Def **defs, int n, Seg *seg) {
     sel->missing |= n && !seg->n;
 }
 
+/* As SANY, f[x \in S] == e is [x \in S |-> e]. */
+static Expr *fcn_constructor(Def *d) {
+    Expr *f = NEW(Expr);
+    *f = *d->body;
+    f->kind = X_FCN, f->label = NULL;
+    f->bounds = d->bounds, f->nb = d->nb;
+    f->args = NEWN(Expr *, 1), f->n = 1;
+    f->args[0] = d->body;
+    return f;
+}
+
 /* d(a)!lab(b)!2!(c)...: the subexpression that segments i.. of e name, as
    an operator of every parameter met on the way: d's, the labels', and the
    identifiers !(c) or !@ bind. Its arguments, if given, are in *args;
@@ -9899,16 +9937,10 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
     Selection sel = {0};
     if ((e->segs[i].n || !op) && !check_arity(e, d, e->segs[i].n, e->segs[i].args)) return NULL;
     take(&sel, e, d->params, d->nparams, &e->segs[i]);
-    Expr *root = d->body;
-    if (d->kind == D_FCN) {   /* as SANY, f[x \in S] == e is [x \in S |-> e] */
-        root = NEW(Expr);
-        *root = *d->body;
-        root->kind = X_FCN, root->label = NULL;
-        root->bounds = d->bounds, root->nb = d->nb;
-        root->args = NEWN(Expr *, 1), root->n = 1;
-        root->args[0] = d->body;
-    }
-    Expr *cur = root;
+    Expr *root = d->kind == D_FCN ? fcn_constructor(d) : d->body;
+    Expr *lets[64];   /* the LETs around root */
+    int nlets = 0;
+    Expr *cur = root, *tuple = NULL, *applied = NULL;   /* tuple: the arguments of applied, not in root */
     if (cur->kind == X_STEP && (cur->op == S_PICK || cur->op == S_TAKE)) cur = cur->args[0];
     int names = 1, own = 0;   /* a name next is a label, else a LET definition; own: cur's labels taken */
     for (int k = i + 1; k < e->nseg; k++) {
@@ -9933,7 +9965,13 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
                 if (cur->defs[j]->name == s->name) x = cur->defs[j];
             if (!x || !x->body) { semantic_note(seg_at(e, s), "Unknown operator: `%s'.", S(s->name)); return NULL; }
             take(&sel, e, x->params, x->nparams, s);
-            cur = x->body;
+            if (x->kind == D_FCN) {
+                int n = lets_to(root, cur, lets, nlets);
+                if (n >= 0 && n < 64) lets[n++] = cur, nlets = n;
+                root = cur = fcn_constructor(x);
+            } else {
+                cur = x->body;
+            }
             names = 1, own = 0;
         } else if (s->sel == SEL_COLON) {
             names = 0;
@@ -9986,6 +10024,15 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
                     f->num = cur->op;
                     cur = f;
                 }
+            } else if (cur->kind == X_APPLY && cur->n > 2) {   /* as SANY, f[x, y] is f[<<x, y>>] */
+                if ((n = operand(s->sel, 2)) == 1) cur = cur->args[0];
+                else if (n) {
+                    Expr *t = NEW(Expr);
+                    *t = *cur;
+                    t->kind = X_TUPLE, t->n = cur->n - 1, t->args = cur->args + 1, t->label = NULL;
+                    applied = cur;
+                    cur = tuple = t;
+                }
             } else if ((n = operand(s->sel, cur->n)) && (cur->kind != X_EXCEPT || n == 1)) {
                 cur = cur->args[n - 1];
             }
@@ -10004,9 +10051,8 @@ static Def *subexpression(Expr *e, Def *d, int i, Expr ***args, int *nargs, int 
     if (sel.missing && !op) { semantic_note(e, "Expected %d arguments but found %d.", sel.np, sel.nargs); return NULL; }
     if (sel.missing && sel.nargs) { semantic_note(e, "The operator %s requires %d arguments.", S(e->op), sel.np); return NULL; }
     /* The LET definitions around the subexpression are in scope in it. */
-    Expr *lets[64];
     Expr *body = cur;
-    for (int n = lets_to(root, cur, lets, 0); n > 0; n--) {
+    for (int n = lets_to(root, cur == tuple ? applied : cur, lets, nlets); n > 0; n--) {
         Expr *let = NEW(Expr);
         *let = *lets[n - 1];
         let->label = NULL;
@@ -10138,6 +10184,13 @@ static void resolve_path(Expr *e, Scope *sc, int want_arity) {
             }
             args = s->args;
             nargs = s->n;
+            if (d->kind == D_INST && (want_arity > 0 || s->n == da)) {
+                Buf name = {0};
+                for (int k = 0; k <= i; k++) buf_printf(&name, "%s%s", k ? "!" : "", S(e->segs[k].name));
+                semantic_note(seg_at(e, s), "Operator name %s is incomplete.", buf_take(&name));
+                unresolved(e);
+                return;
+            }
         }
     }
     e->kind = np ? K_INSTCALL : K_CALL;
@@ -13292,6 +13345,7 @@ static __attribute__((noinline)) Value *ev_instcall(Expr *e, Ctx c) {
     Inst *inst = instance_chain(e, c);
     Ctx ic = {c.env, inst};
     if (d->kind == D_CONST || d->kind == D_VAR) return decl_value(d, ic, e);
+    if (d->value && !d->native) return call_own(d, e->args, e->n, c, e);   /* the configuration's */
     if (d->lazy) {
         Value *v = call_native(d, e, NULL, c);
         if (v) return v;   /* NULL: as TLC's evaluation methods, it leaves this call to the definition */
@@ -13627,7 +13681,7 @@ static __attribute__((noinline)) Value *ev_union(Expr *e, Ctx c) {
 
 static __attribute__((noinline)) Value *ev_domain(Expr *e, Ctx c) {
     Value *f = eval(e->args[0], c);
-    if (strict && f->kind == V_STR) return mk_interval(1, strs[f->u.i].len);   /* a string is a sequence (Specifying Systems 16.1.10) */
+    if (strict && f->kind == V_STR) return mk_interval(1, str_len(f));   /* a string is a sequence (Specifying Systems 16.1.10) */
     if (!is_fcn(f) && f->kind != V_LAMBDA) fail_at(e, "Attempted to apply the operator DOMAIN to a non-function\n(%s)", kind_string(f));
     Value *d = fcn_domain(f);
     if (user_set(d) && source(e)) {   /* TLC gives the overridden set DOMAIN's source */
@@ -14845,7 +14899,7 @@ NATIVE(n_seq) {
 
 NATIVE(n_len) {
     UNUSED;
-    if (a[0]->kind == V_STR) return mk_int(strs[a[0]->u.i].len);
+    if (a[0]->kind == V_STR) return mk_int(str_len(a[0]));
     return mk_int(seq_arg(a[0], NOT_SEQ("argument", "Len"))->n);
 }
 
@@ -14892,7 +14946,7 @@ NATIVE(n_tail) {
     UNUSED;
     int str = a[0]->kind == V_STR;   /* TLC's Len, Tail, SubSeq and \o take a string as its characters */
     Value *x = str ? NULL : seq_arg(a[0], NOT_SEQ("argument", "Tail"));
-    int len = str ? strs[a[0]->u.i].len : x->n;
+    int len = str ? str_len(a[0]) : x->n;
     if (len == 0) fail_module("Attempted to apply Tail to the empty sequence.");
     if (str) return substr(a[0], 1, len - 1);
     Value *t = mk_tuple(x->n - 1);
@@ -14907,7 +14961,7 @@ NATIVE(n_subseq) {
     for (int i = 1; i < 3; i++)
         if (a[i]->kind != V_INT)
             fail_module("The %s argument of SubSeq should be a natural number, but instead it is:\n%s", i == 1 ? "second" : "third", pretty(a[i]));
-    int64_t m = a[1]->u.i, n = a[2]->u.i, len = str ? strs[a[0]->u.i].len : x->n;
+    int64_t m = a[1]->u.i, n = a[2]->u.i, len = str ? str_len(a[0]) : x->n;
     if (m > n) return str ? substr(a[0], 0, 0) : mk_tuple(0);
     int second = m < 1 || m > len;
     if (second || n > len)
@@ -17836,7 +17890,7 @@ static Memo *memos;
 static size_t nmemos, capmemos;
 
 static int memo_candidate(Def *d) {
-    if (d->kind != D_OP || d->native || d->replacement || !d->body || d->local == 2 || d->scoped || d->nparams < 1 || d->nparams > MEMO_ARGS) return 0;
+    if (d->kind != D_OP || d->native || d->replacement || d->value || !d->body || d->local == 2 || d->scoped || d->nparams < 1 || d->nparams > MEMO_ARGS) return 0;
     for (int i = 0; i < d->nparams; i++) if (d->params[i]->arity) return 0;
     return def_level(d) == 0 && (def_scan(d) & SCAN_LOOPS);
 }
@@ -18096,7 +18150,7 @@ static Arena state_memo_arena;
 static unsigned memo_epoch;  /* its expansion's */
 
 static int state_memo_def(Def *d) {
-    if (d->kind != D_OP || d->native || d->replacement || !d->body || d->local == 2 || d->scoped || d->uncached || d->nparams < 1 || d->nparams > MEMO_ARGS) return 0;
+    if (d->kind != D_OP || d->native || d->replacement || d->value || !d->body || d->local == 2 || d->scoped || d->uncached || d->nparams < 1 || d->nparams > MEMO_ARGS) return 0;
     for (int i = 0; i < d->nparams; i++) if (d->params[i]->arity) return 0;
     return def_level(d) == 1 && !(def_scan(d) & (SCAN_IMPURE | SCAN_PRINTS));
 }
@@ -32207,7 +32261,7 @@ static Expr *substituted_part(Expr *e, Expr *call, Expr **at, const char *as) {
 
 /* part, written in scope (an operator applied to arguments, or a LET), as
    scope sees it: the operator's parameters, or the LET's definitions,
-   bound there. */
+   bound there, and the copies of them that the scopes in part call. */
 static Expr *rescope(Expr *scope, Expr *part) {
     Expr *e = NEW(Expr);
     *e = *scope;
@@ -32215,12 +32269,21 @@ static Expr *rescope(Expr *scope, Expr *part) {
     if (scope->kind == X_LET) {
         e->args = NEWN(Expr *, 1);
         e->args[0] = part;
+        for (Expr *x = part; x->kind == X_LET || (x->kind == K_CALL && x->def->copied); x = x->kind == X_LET ? x->args[0] : x->def->body)
+            for (int i = 0; x->kind == K_CALL && i < scope->ndefs; i++) {
+                if (scope->defs[i] != x->def->copied) continue;
+                Def **defs = NEWN(Def *, e->ndefs + 1);
+                memcpy(defs, e->defs, sizeof(Def *) * (size_t)e->ndefs);
+                defs[e->ndefs++] = x->def;
+                e->defs = defs;
+            }
         return e;
     }
     Def *d = NEW(Def);
     *d = *scope->def;
     d->body = part;
     d->part = 1;
+    d->copied = scope->def;
     d->level = -1;
     d->cache = NULL;
     e->def = d;
@@ -32957,7 +33020,7 @@ static void check_assumptions(Module *m, int *done_status) {
             sym_assumes[nsym_assumes++] = &m->units[i];
             continue;
         }
-        int status = m->units[i].kind == 2 ? check_assumption(&m->units[i]) : 0;
+        int status = m->units[i].kind == 2 && strcmp(S(m->units[i].kw), "AXIOM") ? check_assumption(&m->units[i]) : 0;   /* TLC evaluates no AXIOM */
         if (status) { *done_status = status; return; }
     }
 }
@@ -33447,10 +33510,13 @@ static int setup_model(void) {
                     stop(MANYAN_ERROR);
                 }
             if (warns(2300)) warn_symmetry_sets(root_sym(it->name)->def->body, g);
-            Value *s = permutation_group(g);
-            symmetry = s->u.set.elems;
-            nsymmetry = s->n;
-            symmetry_tables();
+            /* TLC drops a set of no more functions than its definition's body has arguments (Tool.getSymmetryPerms). */
+            if (root_sym(it->name)->def->body->n < g->n) {
+                Value *s = permutation_group(g);
+                symmetry = s->u.set.elems;
+                nsymmetry = s->n;
+                symmetry_tables();
+            }
         } else if (strcmp(k, "ALIAS") == 0) alias_name = it->name;
         else if (strncmp(k, "POSTCONDITION", 13) == 0) {   /* TLC checks the command line's, of a module, first */
             posts = xrealloc(posts, sizeof *posts * (size_t)(nposts + 1));
@@ -34937,7 +35003,7 @@ static void collect_fairness(Expr *e, Ctx c) {
     }
     if (e->kind == X_BOOL && e->num) return;
     if (e->kind == K_CALL && e->def->kind == D_OP && !e->def->native) {
-        Env *env = NULL;
+        Env *env = e->def->local == 2 ? env_find(c.env, e->def)->ctx_env : NULL;
         for (int i = 0; i < e->n; i++) env = mk_thunk(e->def->params[i], e->args[i], c, env);
         collect_fairness(e->def->body, (Ctx){env, c.inst});
         return;

@@ -22,6 +22,28 @@ Unreleased:
     `Len = 1`) was ignored, and its rows for a definition (`D(1) = 5`)
     gave each call the table of them all; an operator passed as an
     argument ignored both.
+  - The configuration's value for a definition was ignored where its body
+    recurses or loops (`Fac = 9`), and in a call with arguments through an
+    instance (`G = [Inner] 50`, `I!G(x)`).
+  - `Len`, `Tail` and `SubSeq` of a string counted the bytes of UTF-8:
+    `Len("é")` was 2. They count as Java does, a character past U+FFFF as
+    two; a part that ends within one of those is an error.
+  - A `SYMMETRY` set of no more functions than its definition's body has
+    arguments, as `{(a :> b @@ b :> a)}`, was applied, where TLC warns
+    and applies none: a violation could be missed.
+  - A subexpression's name through a function a `LET` defines (`D!:!f!1`)
+    named a part of its body, not of `[n \in S |-> e]`; and `!2` of
+    `f[a, b]` named `a`, not `<<a, b>>`.
+- `I!J` or `I!Q(1)` where the path ends at an `INSTANCE` is the error SANY
+  gives, "Operator name I!J is incomplete.": it crashed where evaluated,
+  and passed elsewhere.
+- A specification's fairness, or the whole of it, from an operator with
+  parameters defined in a `LET` (`LET Fair(v) == WF_v(Next) IN Fair(x)`)
+  crashed with a `PROPERTY`, or was refused.
+- An `AXIOM` is not evaluated, as in TLC: one it cannot evaluate, or a
+  false one, ended the check.
+- `WF_` or `SF_` of an action named in a `LET` of an instance
+  (`LET N1 == Nx(1) IN WF_u(N1)`) was an error, its variable "undefined".
 - `-simulate` takes `-depth` and `num=` as TLC does: `-depth 0` or below
   is behaviors of the initial state alone (it was 100 steps, or no
   bound), `-depth -1` or 2147483647 bounds none and reports an error
