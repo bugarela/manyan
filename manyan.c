@@ -30427,6 +30427,7 @@ static int dfid_emit(void) {
    changed; any other "State n:", as the stack is below dfid_top. Each
    state of the stack is generated again, quietly, to print as TLC made it. */
 static void dfid_trace(int inv, int s1, Value **s2) {
+    reporting = 1;
     int n = dfid_top + inv;
     Value ***st = NEWN(Value **, n + 2);
     int *acts = NEWN(int, n + 2);
@@ -34112,10 +34113,10 @@ static Decoded *decoded;
 static int capdecoded, ndecoded;
 
 /* The decoded states past this many bytes are dropped where the checks
-   hold none of them, at decoded_trim: 32 MB, or an eighth of the
+   hold none of them, at decoded_trim: 32 MB, or a sixteenth of the
    memory, shared by the workers, if that is less. */
 static size_t decoded_budget(void) {
-    size_t budget = memory_size() / 8 / (size_t)(nworkers > 1 ? nworkers : 1);
+    size_t budget = memory_size() / 16 / (size_t)(nworkers > 1 ? nworkers : 1);
     return budget > (size_t)32 << 20 ? (size_t)32 << 20 : budget < (size_t)1 << 20 ? (size_t)1 << 20 : budget;
 }
 static int decoded_full;
