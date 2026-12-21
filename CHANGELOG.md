@@ -10,6 +10,11 @@ Unreleased:
 - LongestCommonPrefix, ReplaceAllSubSeqs with an empty pattern, and
   CSVWrite's widths cut or counted a non-ASCII character by its bytes:
   they work on characters, as TLC (Specular CR-6).
+- Under symmetry, a liveness violation with fairness could be missed: the
+  check, generating a state's successors again, took a fingerprint kept
+  for a value that had been freed (Specular MC-4).
+- An error in an action constraint prints its call stack as TLC's
+  (Specular MC-5).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

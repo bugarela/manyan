@@ -31072,6 +31072,8 @@ static int search(void) {
                     }
                 }
             }
+            else if (nfp && checking(action_constraints, naction_constraints))   /* its call stack, as an action property's */
+                replay_action_check(error_check, decode_state(expanding), error_state);
             if (!over && (nfp || bad < 0)) print_unfingerprinted(fps, nfp);   /* after its NullPointerException, nothing */
             print_counts(outside ? nstates - expanded : 0);
             return error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
