@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-22 0.33.1:
 
 - An action's `\E a \in {}, b \in S` and `\A` evaluate `S` as TLC
   does, and report its error, where the compiled form stopped at the
