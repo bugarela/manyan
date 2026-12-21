@@ -34,15 +34,25 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #ifndef _WIN32
+#include <poll.h>
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#elif defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #define last_slash(path) strrchr(path, '/')
 #else
 /* Windows without Cygwin: POSIX's calls in its terms. It cannot fork, so a
    check there has one worker (FORKS), and fork, waitpid and kill fail. */
 #define WIN32_LEAN_AND_MEAN
+#define PSAPI_VERSION 2
 #include <windows.h>
+#include <psapi.h>
 #include <direct.h>
 #include <io.h>
 #include <process.h>
@@ -145,6 +155,17 @@ static int fclose_memstream(FILE *f) {
 #define fclose fclose_memstream
 #endif
 
+/* A 64-bit build. A 32-bit one, as WebAssembly, which cannot fork either,
+   has not the room to reserve the regions workers share or a mapping. */
+#define WIDE (SIZE_MAX > UINT32_MAX)
+
+/* Whether workers can be forked: not on WebAssembly or Windows without Cygwin. */
+#ifdef _WIN32
+#define FORKS 0
+#else
+#define FORKS WIDE
+#endif
+
 typedef struct ManyanValue Value;
 typedef struct Expr Expr;
 typedef struct Def Def;
@@ -175,6 +196,25 @@ static sigjmp_buf *quit;
 static _Noreturn void stop(int status) {
     if (quit) siglongjmp(*quit, status);
     exit(status);
+}
+
+/* -timeout and -memory: limit_hit is the status of the one past its limit,
+   raised by a thread that samples both (limits_start), or without threads
+   by the poll itself; limit_poll, in each loop that may be long, stops the
+   check there. */
+static atomic_int limit_hit;
+static void limit_reached(void);
+static void limits_stop(void);
+#if !FORKS
+static int limited;   /* one is given */
+static unsigned limit_polls;
+static void limit_sample(void);
+#endif
+static inline void limit_poll(void) {
+#if !FORKS
+    if (limited && ++limit_polls % 16 == 0) limit_sample();
+#endif
+    if (__builtin_expect(atomic_load_explicit(&limit_hit, memory_order_relaxed), 0)) limit_reached();
 }
 
 /* Each block allocated in a check is linked here by its header, and the
@@ -225,6 +265,8 @@ static char *xstrndup(const char *s, size_t n) {
 
 static char *xstrdup(const char *s) { return xstrndup(s, SIZE_MAX); }
 
+static int counted_fd = -1;   /* the file of the shared memory -memory counts (map_counted), on Linux */
+
 /* The memory a check maps, for the next to unmap, and the file of each mapped from one. */
 static struct { void *p; size_t n; int fd; } *maps;
 static size_t nmaps;
@@ -242,6 +284,9 @@ static void *map(size_t n, int flags) {
 static void unmap(void *p) {
     for (size_t i = 0; i < nmaps; i++)
         if (maps[i].p == p) {
+#if defined(__linux__) && defined(MADV_REMOVE)
+            if (counted_fd >= 0 && !forked) madvise(p, maps[i].n, MADV_REMOVE);   /* its blocks in it freed; none in a private mapping */
+#endif
             munmap(p, maps[i].n);
             if (maps[i].fd >= 0) close(maps[i].fd);
             maps[i] = maps[--nmaps];
@@ -273,6 +318,8 @@ static void free_check(void) {
         munmap(maps[i].p, maps[i].n);
         if (maps[i].fd >= 0) close(maps[i].fd);
     }
+    if (counted_fd >= 0) close(counted_fd);
+    counted_fd = -1;
     free(maps);
     maps = NULL, nmaps = 0;
 }
@@ -280,6 +327,7 @@ static void free_check(void) {
 /* A fresh chunk at the head of the arena, for n bytes (rounded). */
 static __attribute__((cold, noinline)) Chunk *chunk_for(size_t n) {
     if (n > SIZE_MAX - sizeof(Chunk) - 7) out_of_memory();
+    limit_poll();
     Chunk *c = arena->head;
     size_t size = n > 1 << 20 ? n : 1 << 20;
     Chunk *fresh = size == 1 << 20 && arena->spare ? arena->spare : xmalloc(sizeof(Chunk) + size);
@@ -463,8 +511,11 @@ static int tool;   /* -tool */
 #define START_FRAME "@!@!@STARTMSG %d:%d @!@!@\n"
 #define END_FRAME "@!@!@ENDMSG %d @!@!@"
 
+static atomic_int reporting;   /* an error is being reported, which -timeout gives longer */
+
 static void begin_message(int code, int class) {
     static const char *prefix[] = {"", "Error: ", "TLC Bug: ", "Warning: ", "State "};
+    if (class == M_ERROR) reporting = 1;
     if (tool) printf(START_FRAME, code, class);
     else fputs(prefix[class], stdout);
 }
@@ -2162,7 +2213,7 @@ static Value *mk_set(int n) {
     return v;
 }
 
-static int cmp_for_sort(const void *x, const void *y) { return vcmp(*(Value **)x, *(Value **)y); }
+static int cmp_for_sort(const void *x, const void *y) { limit_poll(); return vcmp(*(Value **)x, *(Value **)y); }
 
 /* Sorts the elements and removes duplicates. Small sets, often built in
    order, are sorted by insertion, which finds any duplicate next to where
@@ -2285,6 +2336,7 @@ static int each_function(Value **dom, int nd, Value *rng, int range, int (*fn)(V
     f->u.fcn.vals = alloc_raw(sizeof(Value *) * (size_t)nd);
     int *idx = xcalloc((size_t)nd + 1, sizeof(int)), r = 0;
     for (;;) {
+        limit_poll();
         f->u.fcn.hash = 0;
         f->u.fcn.source = NULL;
         for (int i = 0; i < nd; i++) f->u.fcn.vals[i] = rng->u.set.elems[idx[i]];
@@ -2349,6 +2401,7 @@ static int each_product(Value *s, Value **sets, int (*fn)(Value *, void *), void
     }
     int *idx = xcalloc((size_t)n + 1, sizeof(int));
     for (;;) {
+        limit_poll();
         t->u.fcn.hash = 0;
         t->u.fcn.source = NULL;
         for (int i = 0; i < n; i++) t->u.fcn.vals[i] = sets[i]->u.set.elems[idx[i]];
@@ -2445,6 +2498,7 @@ static int each_subset(Value *base, int (*fn)(Value *sub, void *data), void *dat
     for (int k = 0; k <= n; k++) {
         for (int i = 0; i < k; i++) c[i] = i;
         do {
+            limit_poll();
             sub->n = k;
             sub->u.set.hash = 0;
             sub->u.set.source = NULL;
@@ -11926,6 +11980,7 @@ static int eval_depth;
    the bound, or near the end of this thread's stack, TLC's Java stack has
    overflowed. */
 static void deeper(void) {
+    limit_poll();
     if (++eval_depth <= (stack_limit ? stack_limit : 5000) && !stack_low()) return;
     eval_depth = 0;
     error_reset();
@@ -12691,8 +12746,10 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
         Value *s = bound_value(&bs[0], c);
         if (s->kind == V_INTERVAL) {
             interval_size(s);
-            for (int64_t x = s->u.range.lo; x <= s->u.range.hi; x++)
+            for (int64_t x = s->u.range.lo; x <= s->u.range.hi; x++) {
+                limit_poll();
                 if (fn((Ctx){mk_binding(bs[0].defs[0], mk_int(x), c.env), c.inst}, data)) return 1;
+            }
             return 0;
         }
         Value *base = fn == gen_bound_fn || fn == exists_fn || fn == forall_fn ? subset_streamed(s) : NULL;
@@ -12701,8 +12758,10 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
             return each_subset(base, subset_bind_fn, &b);
         }
         s = enumerate(s);
-        for (int i = 0; i < s->n; i++)
+        for (int i = 0; i < s->n; i++) {
+            limit_poll();
             if (fn((Ctx){mk_binding(bs[0].defs[0], s->u.set.elems[i], c.env), c.inst}, data)) return 1;
+        }
         return 0;
     }
     int total = bounds_total(bs, nb);
@@ -12721,6 +12780,7 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
     }
     if (empty) return 0;
     for (;;) {
+        limit_poll();
         Env *env = c.env;
         for (k = 0; k < total; k++) {
             Bound *b = owner[k];
@@ -13895,6 +13955,7 @@ static __attribute__((noinline)) Value *ev_choose(Expr *e, Ctx c) {
         fail_at(e, "Attempted to compute the value of an expression of\nform CHOOSE x \\in S: P, but S was not enumerable.");
     s = enumerate(s);
     for (int i = 0; i < s->n; i++) {
+        limit_poll();
         Value *x = s->u.set.elems[i];
         Env *env = c.env;
         if (!b->tuple) {
@@ -18426,17 +18487,6 @@ static void fp_put(FpSlot *table, int size, uint64_t fp, int idx) {
 #define MAP_NORESERVE 0
 #endif
 
-/* A 64-bit build. A 32-bit one, as WebAssembly, which cannot fork either,
-   has not the room to reserve the regions workers share or a mapping. */
-#define WIDE (SIZE_MAX > UINT32_MAX)
-
-/* Whether workers can be forked: not on WebAssembly or Windows without Cygwin. */
-#ifdef _WIN32
-#define FORKS 0
-#else
-#define FORKS WIDE
-#endif
-
 /* Memory of one process, zeroed, taken as it is touched and given back
    as it is unmapped, where malloc keeps a large block freed; NULL if
    there is none, or where a mapping takes all its memory at once. */
@@ -18531,12 +18581,13 @@ static char *run_file(const char *name) {
     return run_files[nrun_files++] = path;
 }
 
-/* The memory the run may take, as Java finds it: the machine's, or a
-   Linux container's limit. */
-/* The memory, or the least limit of the cgroups (v2) the process is in,
-   from its own up. */
+static size_t memory_budget;   /* -memory, 0 for none */
+
+/* The memory the run may take: -memory's, the machine's, or the least
+   limit of the Linux cgroups (v2) the process is in, from its own up. */
 static size_t memory_size(void) {
     size_t n = (size_t)sysconf(_SC_PHYS_PAGES) * (size_t)sysconf(_SC_PAGESIZE);
+    if (memory_budget && memory_budget < n) n = memory_budget;
     char path[4096] = "/sys/fs/cgroup";
     FILE *f = fopen("/proc/self/cgroup", "r");
     if (f && fscanf(f, "0::%4000s", path + strlen(path)) != 1) path[strlen("/sys/fs/cgroup")] = 0;
@@ -18632,6 +18683,7 @@ static char *fp_region;       /* shared memory the tables are taken from, in tur
 static size_t fp_region_used, fp_region_size;
 
 static int fp_slot_cmp(const void *a, const void *b) {
+    limit_poll();
     uint64_t x = table_fp(FP_INDEX(((const FpSlot *)a)->state)), y = table_fp(FP_INDEX(((const FpSlot *)b)->state));
     return (x > y) - (x < y);
 }
@@ -18651,7 +18703,7 @@ static FpRun fp_run_new(int n) {
 
 static void fp_run_put(FpRun *r, int k, FpEntry e) {
     r->e[k] = e;
-    if (k % FP_BLOCK == 0) r->firsts[k / FP_BLOCK] = e.fp;
+    if (k % FP_BLOCK == 0) limit_poll(), r->firsts[k / FP_BLOCK] = e.fp;
 }
 
 static void fp_run_free(FpRun *r) {
@@ -18703,7 +18755,10 @@ static void fp_insert(int idx) {
             fp_mapped = table != NULL;
             if (!table) table = xcalloc((size_t)size, sizeof(FpSlot));
         }
-        for (int i = 0; i < fp_size; i++) if (fp_table[i].state) fp_put(table, size, table_fp(FP_INDEX(fp_table[i].state)), FP_INDEX(fp_table[i].state));
+        for (int i = 0; i < fp_size; i++) {
+            if (i % 4096 == 0) limit_poll();
+            if (fp_table[i].state) fp_put(table, size, table_fp(FP_INDEX(fp_table[i].state)), FP_INDEX(fp_table[i].state));
+        }
         if (was_mapped) unmap(fp_table);
         else if (!fp_region) xfree(fp_table);
         fp_table = table;
@@ -20151,6 +20206,7 @@ static void print_next_failure(int s1, Value **s2, int action, int status) {
 /* TLC's report of success: with -tool, with its estimate that two of the
    distinct states had one fingerprint, as TLC prints it to two digits. */
 static void report_success(int64_t generated, int64_t distinct) {
+    limits_stop();   /* the verdict is in */
     begin_message(2193, M_INFO);
     printf("Model checking completed. No error has been found.\n");
     if (tool) {
@@ -20641,6 +20697,7 @@ FRUN(fr_fcn) {
     Value *g = mk_fcn(dom->n);
     memcpy(g->u.fcn.keys, dom->u.set.elems, sizeof(Value *) * (size_t)dom->n);
     for (int j = 0; j < dom->n; j++) {
+        limit_poll();
         s[f->i] = dom->u.set.elems[j];
         if (fast_fits(f, s[f->i]) < 0 || !(g->u.fcn.vals[j] = RUN(f->a[1]))) return NULL;
     }
@@ -20656,6 +20713,7 @@ FRUN(fr_choose) {
     if (!t || !is_set(t) || user_set(t)) return NULL;
     t = enumerate(t);
     for (int j = 0; j < t->n; j++) {
+        limit_poll();
         int fit = fast_fits(f, s[f->i] = t->u.set.elems[j]);
         if (fit < 0) return NULL;
         if (!fit) continue;
@@ -20678,6 +20736,7 @@ FRUN(fr_filter) {
     List out = {0};
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
+        limit_poll();
         Value *x = s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
         int fit = fast_fits(f, x);
         if (fit < 0) return NULL;
@@ -20709,6 +20768,7 @@ FRUN(fr_map) {   /* over any set ev_map enumerates (bound_set), as it does; a co
     List out = {0};
     int64_t n = t->kind == V_INTERVAL ? (t->u.range.hi >= t->u.range.lo ? t->u.range.hi - t->u.range.lo + 1 : 0) : t->n;
     for (int64_t j = 0; j < n; j++) {
+        limit_poll();
         s[f->i] = t->kind == V_INTERVAL ? mk_int(t->u.range.lo + j) : t->u.set.elems[j];
         Value *v = fast_fits(f, s[f->i]) < 0 ? NULL : RUN(f->a[1]);
         if (!v) return NULL;
@@ -20959,6 +21019,7 @@ static Value *fast_quant(Fast *f, Value **s, int all) {
             interval_size(t);
             Fast *body = f->a[1];
             for (int64_t x = t->u.range.lo; x <= t->u.range.hi; x++) {
+                limit_poll();
                 s[f->slot[0]] = mk_int(x);
                 Value *v = RUN(body);
                 if (!v || v->kind != V_BOOL) return NULL;
@@ -20972,6 +21033,7 @@ static Value *fast_quant(Fast *f, Value **s, int all) {
     }
     if (empty) return BOOLV(all);
     for (;;) {
+        limit_poll();
         for (int k = 0; k < nb; k++) s[f->slot[k]] = sets[k]->u.set.elems[index[k]];
         Value *v = RUN(f->a[nb]);
         if (!v || v->kind != V_BOOL) return NULL;
@@ -22262,7 +22324,10 @@ static int gn_member(GNode *g, Value **s, GCont *k) {
     Value *t = fg_run(g->x, s);
     if (!is_set(t) || user_set(t) || (t->kind == V_LAZY && t->lazy == L_FILTER && !t->u.l.b)) fg_bail();
     t = elements(t);
-    for (int i = 0; i < t->n; i++) if (fg_assign(g->var, t->u.set.elems[i], s, k)) return 1;
+    for (int i = 0; i < t->n; i++) {
+        limit_poll();
+        if (fg_assign(g->var, t->u.set.elems[i], s, k)) return 1;
+    }
     return 0;
 }
 
@@ -22360,6 +22425,7 @@ static int gn_exists(GNode *g, Value **s, GCont *k) {
                 body = g->rest;
             }
             for (int64_t x = t->u.range.lo; x <= t->u.range.hi; x++) {
+                limit_poll();
                 s[g->slot[0]] = mk_int(x);
                 if (body->gen(body, s, k)) return 1;
             }
@@ -22374,6 +22440,7 @@ static int gn_exists(GNode *g, Value **s, GCont *k) {
         body = g->rest;
     }
     for (;;) {
+        limit_poll();
         for (int j = 0; j < nb; j++) s[g->slot[j]] = sets[j]->u.set.elems[index[j]];
         if (body->gen(body, s, k)) return 1;
         int j = 0;
@@ -22863,6 +22930,8 @@ typedef struct {
     void (*list_add)(List *, Value *);
     void (*bounded)(int64_t);
     Value *(*list_set)(List *);
+    atomic_int *limit_hit;
+    void (*limit_reached)(void);
 } JitApi;
 
 static int jit_eq(Value *a, Value *b) { return fast_eq(a, b); }
@@ -23091,7 +23160,7 @@ static int jit_expr(JitOut *o, Fast *f) {
             buf_printf(b, "if (!t%d) goto L%d;\nV *t%d = A->quant(t%d, %d);\nif (!t%d) goto L%d;\n", x, l, q[i], x, nb == 1, q[i], l);
             buf_printf(b, "if (!N(t%d)) { t%d = BOOL(%d); goto L%d; }\nint i%d = 0;\n", q[i], t, all, l, q[i]);
         }
-        buf_puts(b, "for (;;) {\n");
+        buf_puts(b, "for (;;) {\nPOLL;\n");
         if (nb == 1) buf_printf(b, "s[%d] = K(t%d) == %d ? INT(LO(t%d) + i%d) : ELEMS(t%d)[i%d];\n", f->slot[0], q[0], V_INTERVAL, q[0], q[0], q[0], q[0]);   /* an interval one by one, its n its size */
         else for (int i = 0; i < nb; i++) buf_printf(b, "s[%d] = ELEMS(t%d)[i%d];\n", f->slot[i], q[i], q[i]);
         int v = jit_expr(o, f->a[nb]);
@@ -23220,7 +23289,7 @@ static int jit_expr(JitOut *o, Fast *f) {
     } else if (r == fr_choose) {   /* the first element in its set's order for which P holds; none, NULL */
         int l = o->label++, x = jit_expr(o, f->a[0]), q = o->tmp++;
         buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\nV *t%d = A->quant(t%d, 0);\nif (!t%d) goto L%d;\n", t, x, l, q, x, q, l);
-        buf_printf(b, "for (int i%d = 0; i%d < N(t%d); i%d++) {\ns[%d] = ELEMS(t%d)[i%d];\n", q, q, q, q, f->i, q, q);
+        buf_printf(b, "for (int i%d = 0; i%d < N(t%d); i%d++) {\nPOLL;\ns[%d] = ELEMS(t%d)[i%d];\n", q, q, q, q, f->i, q, q);
         int v = jit_expr(o, f->a[1]);
         buf_printf(b, "if (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) { t%d = ELEMS(t%d)[i%d]; goto L%d; }\n}\nL%d:;\n", v, v, l, v, t, q, q, l, l);
     } else if (r == fr_filter) {   /* over a set held as its elements or an interval; any other the interpreter's */
@@ -23228,7 +23297,7 @@ static int jit_expr(JitOut *o, Fast *f) {
         buf_printf(b, "V *t%d = 0;\nif (!t%d) goto L%d;\nif (K(t%d) != %d && (K(t%d) != %d || MADE(t%d) == %d)) { t%d = RUN(%d); goto L%d; }\n",
                    t, x, l, x, V_INTERVAL, x, V_SET, x, MADE_HELD, t, jit_ref(o, f->a[2]), l);
         buf_printf(b, "LIST out%d = {0};\nint64_t n%d = K(t%d) == %d ? (HI(t%d) >= LO(t%d) ? HI(t%d) - LO(t%d) + 1 : 0) : N(t%d);\n", t, t, x, V_INTERVAL, x, x, x, x, x);
-        buf_printf(b, "for (int64_t j%d = 0; j%d < n%d; j%d++) {\nV *x%d = s[%d] = K(t%d) == %d ? A->mk_int(LO(t%d) + j%d) : ELEMS(t%d)[j%d];\n",
+        buf_printf(b, "for (int64_t j%d = 0; j%d < n%d; j%d++) {\nPOLL;\nV *x%d = s[%d] = K(t%d) == %d ? A->mk_int(LO(t%d) + j%d) : ELEMS(t%d)[j%d];\n",
                    t, t, t, t, t, f->i, x, V_INTERVAL, x, t, x, t);
         int p = jit_expr(o, f->a[1]);
         buf_printf(b, "if (!t%d || K(t%d) != 0) goto L%d;\nif (I(t%d)) A->list_add(&out%d, x%d), A->bounded(out%d.n);\n}\nt%d = A->list_set(&out%d);\nL%d:;\n",
@@ -23324,7 +23393,7 @@ static void jit_gen_other(JitOut *o, GNode *c, const char *next, const char *kc)
                        x, q[j], x, nb == 1, q[j], q[j], q[j]);
         }
         for (int h = 0; h < c->nhoist; h++) jit_gen_holds(o, c->a[0]->a[h]);
-        buf_puts(b, "for (;;) {\n");
+        buf_puts(b, "for (;;) {\nPOLL;\n");
         if (nb == 1) buf_printf(b, "s[%d] = K(t%d) == %d ? INT(LO(t%d) + i%d) : ELEMS(t%d)[i%d];\n", c->slot[0], q[0], V_INTERVAL, q[0], q[0], q[0], q[0]);
         else for (int j = 0; j < nb; j++) buf_printf(b, "s[%d] = ELEMS(t%d)[i%d];\n", c->slot[j], q[j], q[j]);
         buf_printf(b, "if (GEN(%d, %s)) return 1;\n", jit_gref(o, c->nhoist ? c->rest : c->a[0]), kc);
@@ -23450,7 +23519,8 @@ static void jit_compile(void) {
                "  V *(*quant)(V *, int);\n"
                "  V **at, **at_value; V *(*update)(V *, int, V *, V *); int (*member)(V *, V *); V *(*domain)(V *); V *(*mk_tuple)(int);\n"
                "  V *(*record)(void *); V *(*elements)(V *); unsigned *stamp; int *shifted; int64_t *level;\n"
-               "  void (*list_add)(LIST *, V *); void (*bounded)(int64_t); V *(*list_set)(LIST *); } Api;\n");
+               "  void (*list_add)(LIST *, V *); void (*bounded)(int64_t); V *(*list_set)(LIST *);\n"
+               "  volatile int *limit_hit; void (*limit_reached)(void); } Api;\n#define POLL if (*A->limit_hit) A->limit_reached()\n");
     buf_printf(&b, "static Api *A;\nvoid jit_init(Api *a) { A = a; }\n");
     buf_printf(&b, "#define K(v) (*(const unsigned char *)(v))\n#define I(v) (*(const int64_t *)((const char *)(v) + %zu))\n", offsetof(Value, u.i));
     buf_printf(&b, "#define MADE(v) (((const unsigned char *)(v))[%zu])\n#define N(v) (*(const int *)((const char *)(v) + %zu))\n",
@@ -23600,7 +23670,7 @@ static int jit_load(int wait) {
     *api = (JitApi){TRUEV, FALSEV, &cur_state, &next_state, jit_eq, fast_in, mk_int, &wide_ints, jit_apply, fcn_index, small_ints,
                     &fg_assigned, &nvars, &succ, fg_cont, jit_holds, jit_formulas, fg_bail, jit_quant,
                     &fast_at, &at_value, fcn_update, set_member, fcn_domain, mk_tuple, jit_record, jit_elements,
-                    &fast_stamp, &shifted, &cur_level, list_add, jit_bounded, list_set};
+                    &fast_stamp, &shifted, &cur_level, list_add, jit_bounded, list_set, &limit_hit, limit_reached};
     init(api);
     char name[64];
     for (int i = 0; i < n; i++) {   /* each unit's code in place, its tables kept, which the code reads */
@@ -28255,6 +28325,7 @@ static int expand_successors(int idx) {
 }
 
 static int expand_one(int idx) {
+    limit_poll();
     if (jit_on) jit_expanding(idx);
     expansion_printed = 0;
     expanding = idx;
@@ -28391,7 +28462,7 @@ static Claim *claims;
 static char **results;   /* each worker's region */
 static int (*to_worker)[2], (*from_worker)[2];
 static pid_t *worker_pids;
-static int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches; 0 in a worker */
+static atomic_int nforked;   /* the workers running: nworkers - 1, or fewer for a level of fewer batches; 0 in a worker */
 static int workers_running, forked_fp_gen;
 static double growth = 1;      /* successors per state expanded, on the last level: at most its new states */
 static size_t max_claims, results_size;
@@ -28438,8 +28509,36 @@ static int w_clean, w_found;
 static long w_unit;            /* the state it expands, or Init's slice */
 static Buf w_bytes;
 
-static void *shared(size_t bytes) {
+/* map's shared memory where -memory counts it: each page once, however
+   many workers touch it, and none in a worker. On macOS the memory is the
+   search's own, in its footprint; on Linux of the file counted_fd, which
+   has the blocks touched. */
+static off_t counted_size;
+static void *map_counted(size_t bytes) {
+#if defined(__APPLE__)
     void *p = map(bytes, MAP_SHARED);
+    memory_object_size_t n = bytes;
+    mach_vm_address_t at = (mach_vm_address_t)p;
+    mach_port_t entry;
+    if (!p || mach_make_memory_entry_64(mach_task_self(), &n, 0, MAP_MEM_NAMED_CREATE | MAP_MEM_LEDGER_TAGGED | VM_PROT_READ | VM_PROT_WRITE, &entry, MACH_PORT_NULL)) return p;
+    mach_vm_map(mach_task_self(), &at, n, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, entry, 0, 0,
+                VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_SHARE);
+    mach_port_deallocate(mach_task_self(), entry);
+    return p;
+#elif defined(__linux__)
+    void *p = map(bytes, MAP_SHARED);
+    if (counted_fd < 0) counted_fd = (int)syscall(SYS_memfd_create, "manyan", 1u);   /* closed on exec */
+    if (p && counted_fd >= 0 && !ftruncate(counted_fd, counted_size + (off_t)bytes) &&
+        mmap(p, bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED | MAP_NORESERVE, counted_fd, counted_size) == p)
+        counted_size += (off_t)((bytes + 65535) & ~(size_t)65535);   /* the largest page */
+    return p;
+#else
+    return map(bytes, MAP_SHARED);
+#endif
+}
+
+static void *shared(size_t bytes) {
+    void *p = memory_budget && !forked ? map_counted(bytes) : map(bytes, MAP_SHARED);
     if (!p) { fputs("manyan: cannot reserve shared memory for workers\n", stderr); stop(MANYAN_ERROR); }
     return p;
 }
@@ -28576,6 +28675,7 @@ static void settle(Claim *c) {
 /* A worker that died, killed or out of memory, ends the search as one that
    stops, where it would wait for it forever; in a worker, nothing. */
 static void workers_alive(void) {
+    limit_poll();
     for (int i = 0; i < nforked; i++)
         if (waitpid(worker_pids[i], NULL, WNOHANG)) { fputs("manyan: a worker stopped\n", stderr); stop(MANYAN_ERROR); }
 }
@@ -28823,6 +28923,7 @@ static void tallies_back(int w) {
 }
 
 static _Noreturn void worker_main(int id) {
+    limit_hit = 0;   /* the search's, which ends its workers */
     in_worker = forked = 1;
     quit = NULL;
     gen_emit = worker_emit;
@@ -28913,7 +29014,7 @@ static void stop_workers(void) {
     intern_frozen = 0;
     for (int i = 0; i < nforked; i++) close(to_worker[i][1]);
     for (int i = 0; i < nforked; i++) waitpid(worker_pids[i], NULL, 0), close(from_worker[i][0]);
-    workers_running = 0;
+    workers_running = nforked = 0;
 }
 
 /* Whether the successors found for a state can merge: each new one was
@@ -28968,6 +29069,15 @@ static int merge_level(int lo, int hi);
 static int merge_init(int lo, int hi);
 static int merge_atoms(void);
 
+/* What worker i says, waited for; 0 if it ended. */
+static int worker_said(int i, char *c) {
+#if FORKS
+    struct pollfd fd = {.fd = from_worker[i][0], .events = POLLIN};
+    while (!poll(&fd, 1, 100)) limit_poll();
+#endif
+    return read(from_worker[i][0], c, 1) == 1;
+}
+
 /* The workers take [lo, hi), states of a level or Init's slices, in
    batches of per, with room for n claims; the search merges them. */
 static int run_level(int lo, int hi, int per, size_t n, int job) {
@@ -29006,8 +29116,7 @@ static int run_level(int lo, int hi, int per, size_t n, int job) {
     atomic_store(&control->next, control->nbatches);   /* after an error, the workers stop */
     char c;
     for (int i = 0; i < nforked; i++) {
-        if (read(from_worker[i][0], &c, 1) != 1 ||
-            (c == 't' && (write(to_worker[i][1], "x", 1) != 1 || read(from_worker[i][0], &c, 1) != 1))) {   /* its tallies, which did not fit */
+        if (!worker_said(i, &c) || (c == 't' && (write(to_worker[i][1], "x", 1) != 1 || !worker_said(i, &c)))) {   /* its tallies, which did not fit */
             fputs("manyan: a worker stopped\n", stderr);
             stop(MANYAN_ERROR);
         }
@@ -29139,7 +29248,6 @@ static int merge_atoms(void) {
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <poll.h>
 #include <sys/socket.h>
 #if !defined(TCP_KEEPIDLE) && defined(TCP_KEEPALIVE)
 #define TCP_KEEPIDLE TCP_KEEPALIVE   /* macOS's */
@@ -29329,7 +29437,8 @@ static void dist_poll(int ms) {
     int n = npeers;
     static time_t deaf;   /* out of files to take a worker with: the listener left alone till then */
     if (time(NULL) <= deaf) fds[0].fd = -1;
-    if (poll(fds, (nfds_t)n + 1, ms) < 0) return;
+    limit_poll();
+    if (poll(fds, (nfds_t)n + 1, ms > 100 ? 100 : ms) < 0) return;
     if (fds[0].revents & POLLIN)
         for (int fd;;) {
             if ((fd = accept(dist_listener, NULL, NULL)) < 0) {
@@ -29799,6 +29908,7 @@ static int dist_join(int argc, char **argv) {
             o.dump = o.user_file = o.metadir = o.run_dir = o.recover = NULL;
             o.checkpoint = 0;
             o.coverage_given = 0;
+            o.timeout = 0, o.memory = 0;
             dist_remote = 1;
             int null = open("/dev/null", O_WRONLY);
             if (null >= 0) dup2(null, 1), close(null);   /* the search prints */
@@ -30347,6 +30457,7 @@ static void dfid_trace(int inv, int s1, Value **s2) {
    it never expands. */
 static int dfid_expand(int s, int pos);
 static int dfid_next(int s, int pos) {
+    limit_poll();
     EvalState es = eval_save();
     sigjmp_buf here;
     handler = &here;
@@ -31165,6 +31276,7 @@ static void sim_deferred(Value **st, int k) {
    random, then steps through them by a random prime until one has, or
    a check fails. Returns how many, 0 if a check failed. */
 static int sim_next(Value **st) {
+    limit_poll();
     sim_found.n = 0;
     sim_failed = 0;
     int a = rng_index(nactions), p = rng_prime();
@@ -31314,11 +31426,14 @@ static void sim_summary(void) {
 
 /* TLC's last progress report, as the simulation ends, at which it checks
    _PERIODIC. */
-static void sim_progress(void) {
+static void sim_counts(void) {
     double var = (double)(sim_levels >> 32) / (sim_traces + 1.0);
     if (tool) sim_tool_progress();
     else printf("Progress: %" PRId64 " states checked, %ld traces generated (trace length: mean=%d, var(x)=%lld, sd=%lld)\n",
                 generated, sim_traces, (int32_t)(sim_levels & 0xffffffff), llround(var), llround(sqrt(var)));
+}
+static void sim_progress(void) {
+    sim_counts();
     if (coverage >= 0 && coverage <= 1) cov_report();   /* as TLC's progress, every N minutes */
     Value *periodic = periodic_expr ? eval(periodic_expr, root_ctx) : NULL;
     if (periodic && periodic->kind == V_BOOL && !periodic->u.i) {
@@ -33992,10 +34107,10 @@ static Decoded *decoded;
 static int capdecoded, ndecoded;
 
 /* The decoded states past this many bytes are dropped where the checks
-   hold none of them, at decoded_trim: 32 MB, or a sixteenth of the
+   hold none of them, at decoded_trim: 32 MB, or an eighth of the
    memory, shared by the workers, if that is less. */
 static size_t decoded_budget(void) {
-    size_t budget = memory_size() / 16 / (size_t)(nworkers > 1 ? nworkers : 1);
+    size_t budget = memory_size() / 8 / (size_t)(nworkers > 1 ? nworkers : 1);
     return budget > (size_t)32 << 20 ? (size_t)32 << 20 : budget < (size_t)1 << 20 ? (size_t)1 << 20 : budget;
 }
 static int decoded_full;
@@ -34043,6 +34158,7 @@ static void decoded_reset(void) {
 
 /* Where no decoded state is held: those decoded past the budget are dropped. */
 static void decoded_trim(void) {
+    limit_poll();
     if (decoded_full) decoded_reset();
 }
 
@@ -36535,6 +36651,7 @@ static void sim_sccs(int root, int second) {
     PUSH(f, nf, ((Frame){root, 0, snum[root] = second ? sn2++ : sn1++}));
     PUSH(scom.v, scom.n, root);
     while (nf && sim_hit < 0) {
+        limit_poll();
         Frame *t = &f[nf - 1];
         if (t->i < pnodes[t->node].nsucc) {
             int k = t->i++, d = pnodes[t->node].succ[k];
@@ -37459,6 +37576,7 @@ static void sat_watch(Clause *c) {
 /* The implied literal of a reason is its first. */
 static Clause *sat_propagate(void) {
     while (sat.qhead < sat.ntrail) {
+        limit_poll();
         int f = sat.trail[sat.qhead++] ^ 1;
         Watches *ws = &sat.watch[f];
         Watch *w = ws->w;
@@ -45233,6 +45351,152 @@ static int format_file(const char *spec) {
     return MANYAN_OK;
 }
 
+/* ---------------------------------------------------------------- limits */
+
+/* -timeout and -memory. A thread samples the clock and the memory every
+   10 ms, or less often where that takes long, and raises limit_hit; the
+   search, at its next limit_poll, reports what it has so far and stops,
+   its workers killed, as at an error. A build without threads samples as
+   it polls. */
+static double time_limit;          /* -timeout, in seconds, 0 for none */
+static struct timespec limited_at;
+static size_t memory_before;       /* what the process held then, a caller's: not the check's */
+#define REPORT_SECONDS 10          /* what -timeout leaves for an error being reported to end in */
+
+static double limit_seconds(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)(t.tv_sec - limited_at.tv_sec) + (double)(t.tv_nsec - limited_at.tv_nsec) / 1e9;
+}
+
+#ifdef __linux__
+/* The bytes /proc gives process pid's key in file, 0 where it gives none. */
+static size_t proc_bytes(pid_t pid, const char *file, const char *key) {
+    char text[8192];
+    snprintf(text, sizeof text, "/proc/%ld/%s", (long)pid, file);
+    int fd = open(text, O_RDONLY);
+    ssize_t n = fd < 0 ? 0 : read(fd, text, sizeof text - 1);
+    if (fd >= 0) close(fd);
+    text[n > 0 ? n : 0] = 0;
+    const char *at = strstr(text, key);
+    return at ? (size_t)strtoull(at + strlen(key), NULL, 10) * 1024 : 0;
+}
+#endif
+
+/* The memory of process pid's own: anonymous and resident, no file's
+   pages, as a -metadir's. A page a worker shares with the search since its
+   fork is each's, or on Linux, if exact, each's in part. */
+static size_t process_memory(pid_t pid, int exact) {
+    (void)pid, (void)exact;
+#if defined(__APPLE__)
+    struct rusage_info_v0 r;
+    return proc_pid_rusage(pid, RUSAGE_INFO_V0, (rusage_info_t *)&r) ? 0 : r.ri_phys_footprint;
+#elif defined(__linux__)
+    size_t n = exact ? proc_bytes(pid, "smaps_rollup", "\nPss_Anon:") : 0;
+    return n ? n : proc_bytes(pid, "status", "\nRssAnon:");
+#elif defined(__wasm__)
+    return __builtin_wasm_memory_size(0) * 65536;
+#elif defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS m;
+    return GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? m.PagefileUsage : 0;
+#else
+    return 0;
+#endif
+}
+
+/* The memory of the check, its workers' and what they share once. */
+static size_t memory_used(void) {
+    size_t used = 0;
+    for (int exact = 0; exact < 2; exact++) {   /* the exact count takes long: only where the other is past the budget */
+        int workers = nforked;
+        used = process_memory(getpid(), exact);
+        used -= used < memory_before ? used : memory_before;
+        for (int i = 0; i < workers; i++) used += process_memory(worker_pids[i], exact);
+#ifdef __linux__
+        struct stat file;
+        if (counted_fd >= 0 && !fstat(counted_fd, &file)) used += (size_t)file.st_blocks * 512;
+#endif
+        if (!workers || used < memory_budget) break;
+    }
+    return used;
+}
+
+static void limit_sample(void) {
+    if (time_limit && limit_seconds() >= time_limit + (reporting && !keep_going ? REPORT_SECONDS : 0)) limit_hit = MANYAN_TIMEOUT;
+    else if (memory_budget && memory_used() >= memory_budget) limit_hit = MANYAN_MEMORY;
+}
+
+#if FORKS
+static pthread_t limit_thread;
+static int limited;   /* it runs */
+static pthread_mutex_t limit_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t limit_wake = PTHREAD_COND_INITIALIZER;
+static void *limit_watch(void *none) {
+    pthread_mutex_lock(&limit_lock);
+    while (limited) {
+        double began = limit_seconds();
+        limit_sample();
+        double now = limit_seconds(), wait = memory_budget ? 0.01 : 0.1;
+        if (3 * (now - began) > wait) wait = 3 * (now - began);
+        if (time_limit > now && time_limit - now < wait) wait = time_limit - now;
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += (long)(wait * 1e9) % 1000000000, until.tv_sec += (time_t)wait;
+        if (until.tv_nsec >= 1000000000) until.tv_nsec -= 1000000000, until.tv_sec++;
+        pthread_cond_timedwait(&limit_wake, &limit_lock, &until);
+    }
+    pthread_mutex_unlock(&limit_lock);
+    return none;
+}
+#endif
+
+/* The limits hold from now, until limits_stop: 0 if they cannot. */
+static int limits_start(void) {
+    if (!time_limit && !memory_budget) return 1;
+    clock_gettime(CLOCK_MONOTONIC, &limited_at);
+    limited = 1;
+#if FORKS
+    sigset_t all, was;   /* a caller's signals are for its threads */
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &was);
+    limited = !pthread_create(&limit_thread, NULL, limit_watch, NULL);
+    pthread_sigmask(SIG_SETMASK, &was, NULL);
+#endif
+    return limited;
+}
+
+static void limits_stop(void) {
+#if FORKS
+    if (limited) {
+        pthread_mutex_lock(&limit_lock);
+        limited = 0;
+        pthread_cond_signal(&limit_wake);
+        pthread_mutex_unlock(&limit_lock);
+        pthread_join(limit_thread, NULL);
+    }
+#endif
+    limited = 0;
+    limit_hit = 0;
+}
+
+/* Reports the limit hit, and stops the check with its status; goes on
+   where it no longer is, as when an error began to be reported meanwhile. */
+static void limit_reached(void) {
+    limit_hit = 0;
+    limit_sample();
+    int hit = limit_hit;
+    if (!hit) return;
+    limits_stop();
+    handler = NULL;
+    if (hit == MANYAN_TIMEOUT) message(hit, M_ERROR, "The check ran out of time: -timeout gave it %g second%s.\n", time_limit, time_limit == 1 ? "" : "s");
+    else message(hit, M_ERROR, "The check ran out of memory: -memory gave it %g MB.\n", (double)memory_budget / (1 << 20));
+    if (simulating && started) {
+        if (sim_reporting) sim_counts();
+        sim_summary();
+    } else if (started && !symbolic_mode && !exploring) print_counts(nstates - expanded);
+    stop(hit);
+}
+
 /* Every global as the program starts, but for what manyan_define and
    manyan_module registered: each check is the first. */
 static void reset_check(void) {
@@ -45329,7 +45593,7 @@ static void reset_check(void) {
     Z(dfid_error); Z(dfid_pos); Z(dfid_again_pos); Z(dfid_stop); Z(dfid_found); Z(dfid_succ); Z(dfid_level); Z(dfid_leveled); Z(dfid_top); Z(dfid_nonleaf); Z(terse); Z(tool);
     Z(cov_at); Z(cov_all); Z(cov_noting); Z(cov_undos); Z(ncov_undos); Z(capcov_undos); Z(cov_roots); Z(ncov_roots); Z(cov_inits); Z(cov_reached); Z(cov_stop); Z(cov_hll); Z(cov_due); Z(ncov_walking);
     Z(cov_lets); Z(ncov_lets); Z(cov_walking); Z(cov_enumerated); Z(ncov); Z(eval_cov_fns); Z(exception_buf);
-    Z(dist_frozen); Z(inv_next);
+    Z(dist_frozen); Z(inv_next); Z(time_limit); Z(memory_budget); Z(reporting); Z(counted_size);
     if (!dist_remote) Z(inv_first);   /* a worker's is the coordinator's */
     sym_ovf_guard = L_TRUE;
     coverage = dfid_max = -1;
@@ -45409,6 +45673,16 @@ static int check_model(const ManyanOptions *o) {
         return MANYAN_ERROR;
     }
     fp_init(o->fp);
+    if (!(o->timeout >= 0) || o->memory < 0) {
+        fprintf(stderr, "manyan: -timeout takes a positive number of seconds and -memory of bytes\n");
+        return MANYAN_ERROR;
+    }
+    time_limit = o->timeout, memory_budget = (size_t)o->memory;
+    memory_before = process_memory(getpid(), 0);
+    if ((memory_budget && !memory_before) || !limits_start()) {
+        fprintf(stderr, "manyan: -timeout and -memory cannot be kept on this system\n");
+        return MANYAN_ERROR;
+    }
     if (o->integers && o->integers != 32 && o->integers != 64) {
         fprintf(stderr, "manyan: -integers takes 32 or 64\n");
         return MANYAN_ERROR;
@@ -45848,6 +46122,7 @@ static const char *explore(void (*step)(long), long arg) {
     Arena *saved_arena = arena;
     arena = &perm_arena;   /* the states found outlive the step */
     sigjmp_buf here;
+    if (!limits_start()) return NULL;   /* each step's its own */
     handler = quit = &here;   /* an error jumps with 1, a stop, as an expression's parse error, with its exit status */
     int status = sigsetjmp(here, 0);
     if (!status) step(arg);
@@ -45856,6 +46131,7 @@ static const char *explore(void (*step)(long), long arg) {
         if (status == 1) error_text(&why, 1);
         else if (status == MANYAN_ERROR_PARSE && step == explore_eval) buf_printf(&why, "Parsing or semantic analysis failed for %s", explore_expr);
         else buf_printf(&why, "manyan stopped, exit %d", status);
+        if (status == MANYAN_TIMEOUT || status == MANYAN_MEMORY) exploring = 0;   /* stopped anywhere, it steps no more */
         breakpoint = NULL;
         while (why.n && why.s[why.n - 1] == '\n') why.s[--why.n] = 0;
         explored_json.n = 0;
@@ -45865,6 +46141,7 @@ static const char *explore(void (*step)(long), long arg) {
         xfree(why.s);
     }
     handler = NULL, quit = NULL;
+    limits_stop();
     arena = saved_arena;
     eval_restore(s);
     error_restore(&e);
@@ -46177,8 +46454,9 @@ int manyan_check(const ManyanOptions *o) {
         status = check_model(o);
     }
     quit = NULL;
+    limits_stop();
     if (te_write) te_generate();
-    leave_run(status == MANYAN_ERROR);
+    leave_run(status == MANYAN_ERROR || status == MANYAN_TIMEOUT || status == MANYAN_MEMORY);
     tool_message(2186, "Finished in %lldms at (%s)\n", (long long)run_ms(), now_text());
     fflush(stdout);
     return status;
@@ -46666,6 +46944,21 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             char *end, *n = argv[++i];
             o->fpmem = strtod(n, &end);
             if (!*n || *end || !(o->fpmem >= 0)) { fprintf(stderr, "manyan: -fpmem takes a fraction or bytes, not %s\n", n); return MANYAN_ERROR; }
+        }
+        else if (!strcmp(argv[i], "-timeout") && i + 1 < argc) {
+            char *end, *n = argv[++i];
+            o->timeout = strtod(n, &end);
+            if (!*n || *end || !(o->timeout > 0) || isinf(o->timeout)) { fprintf(stderr, "manyan: -timeout takes a positive number of seconds, not %s\n", n); return MANYAN_ERROR; }
+        }
+        else if (!strcmp(argv[i], "-memory") && i + 1 < argc) {
+            char *end, *n = argv[++i];
+            errno = 0;
+            long long size = strtoll(n, &end, 10);
+            const char *unit = *end ? strchr("KMG", *end) : NULL;
+            int shift = unit ? 10 * (int)(unit - "KMG" + 1) : 0;
+            if (*end && (!unit || end[1])) size = 0;
+            if (size <= 0 || errno || size > LLONG_MAX >> shift) { fprintf(stderr, "manyan: -memory takes a positive number of bytes, or of K, M or G, not %s\n", n); return MANYAN_ERROR; }
+            o->memory = size << shift;
         }
         /* TLC's, for its fingerprint set's files and when it checks liveness:
            manyan checks liveness once the states are found */

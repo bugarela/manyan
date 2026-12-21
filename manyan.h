@@ -19,6 +19,8 @@ enum {
     MANYAN_FAILURE_EVAL = 75,
     MANYAN_FAILURE_SAFETY_EVAL = 76,
     MANYAN_FAILURE_LIVENESS_EVAL = 77,
+    MANYAN_TIMEOUT = 124,   /* out of the time ManyanOptions.timeout gave: no verdict. Not TLC's; timeout(1)'s */
+    MANYAN_MEMORY = 125,    /* out of the memory ManyanOptions.memory gave: no verdict. Not TLC's */
     MANYAN_ERROR_PARSE = 150,
     MANYAN_ERROR_CONFIG = 151,
     MANYAN_ERROR = 255
@@ -99,6 +101,8 @@ typedef struct {
     int integers;         /* the bits of an integer: 32, or 0 for 32, as TLC's, or 64; past them is TLC's overflow error (-integers) */
     const char *validate_trace;  /* a trace, ndJSON or ITF (.itf.json), each state a record of variables, some or all: check that the spec has a behavior with those states, or NULL (-validateTrace) */
     int strict;           /* where TLC's answer is not TLA+'s, TLA+'s, as manyan-sem decides it; else TLC's (-strict) */
+    double timeout;       /* seconds the check may take, then it ends with MANYAN_TIMEOUT; 0 for no end (-timeout) */
+    long long memory;     /* bytes the check and its workers may hold, not counting files' pages, then it ends with MANYAN_MEMORY; 0 for no end (-memory) */
     ManyanResult *result;  /* filled in with what the check found, or NULL */
 } ManyanOptions;
 
