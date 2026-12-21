@@ -465,6 +465,7 @@ test-javascript: javascript/manyan.mjs
 # The Rust crates (crates/): manyan-sys builds manyan.c and manyan-std.c
 # from source; manyan wraps it.
 test-rust:
+	@broken=$$(find -L crates -type l); if [ -n "$$broken" ]; then echo "links to nothing: $$broken"; exit 1; fi
 	cargo fmt --manifest-path crates/Cargo.toml --all --check
 	cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
 	cargo test --manifest-path crates/Cargo.toml --workspace
