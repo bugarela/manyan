@@ -150,14 +150,14 @@ impl Default for Options {
     }
 }
 
-/// A simulation: `behaviors` random behaviors of `depth` states each, as
+/// A simulation: `behaviors` random behaviors of `depth` steps each, as
 /// `-simulate num=N -depth D -seed S`.
 #[derive(Debug, Clone, Default)]
 pub struct Simulate {
     /// Behaviors to make; 0 for no end.
     pub behaviors: u64,
-    /// States in a behavior; 0 for 100.
-    pub depth: u64,
+    /// Steps in a behavior; `None` for 100.
+    pub depth: Option<u64>,
     /// The seed; `None` for a random one.
     pub seed: Option<i64>,
 }
@@ -240,7 +240,8 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     if let Some(sim) = &options.simulate {
         opts.simulate = 1;
         opts.traces = sim.behaviors.try_into().unwrap_or(c_long::MAX);
-        opts.depth = sim.depth.try_into().unwrap_or(c_long::MAX);
+        opts.depth = sim.depth.map_or(0, |d| d.try_into().unwrap_or(c_long::MAX));
+        opts.depth_given = sim.depth.is_some() as c_int;
         opts.seed = sim.seed.unwrap_or(0);
         opts.seed_given = sim.seed.is_some() as c_int;
     }

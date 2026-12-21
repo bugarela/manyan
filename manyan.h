@@ -54,7 +54,8 @@ typedef struct {
     int simulate;        /* random behaviors instead of the state graph, as -simulate */
     int generate;        /* simulation: each successor built by random choices, as -generate */
     long traces;         /* simulation: behaviors to make, 0 for no end (-simulate num=N) */
-    long depth;          /* simulation: states in a behavior, 0 for 100 (-depth) */
+    long depth;          /* simulation: the steps of a behavior when depth_given, else 100; -1 for no bound, past 0 none (-depth) */
+    int depth_given;
     long long seed;      /* the seed, when seed_given (-seed): a simulation's, and model checking's for RandomElement */
     int seed_given;
     int fp;              /* TLC's fingerprint polynomial, 0 to 130 (-fp): 0 for the first, where TLC picks one at random */

@@ -118,7 +118,7 @@ class _Options(ctypes.Structure):   # manyan.h's ManyanOptions, in its order
                 ("difftrace", ctypes.c_int), ("view", ctypes.c_int), ("keep_going", ctypes.c_int),
                 ("stack", ctypes.c_int), ("user_file", ctypes.c_char_p), ("workers", ctypes.c_int),
                 ("simulate", ctypes.c_int), ("generate", ctypes.c_int), ("traces", ctypes.c_long),
-                ("depth", ctypes.c_long), ("seed", ctypes.c_longlong), ("seed_given", ctypes.c_int),
+                ("depth", ctypes.c_long), ("depth_given", ctypes.c_int), ("seed", ctypes.c_longlong), ("seed_given", ctypes.c_int),
                 ("fp", ctypes.c_int), ("aril", ctypes.c_longlong), ("trace_file", ctypes.c_char_p),
                 ("properties", _Strings), ("symbolic", ctypes.c_int), ("length", ctypes.c_long), ("length_given", ctypes.c_int),
                 ("cinit", ctypes.c_char_p), ("max_error", ctypes.c_long), ("run_dir", ctypes.c_char_p),
@@ -188,10 +188,13 @@ def _options(caller, spec, options, keep):
     """manyan.h's ManyanOptions of spec and options, by name, as caller takes them."""
     o = _Options(spec=os.fsencode(spec), check_deadlock=1)
     for name, x in options.items():
-        if name not in dict(_Options._fields_) or name in ("spec", "seed_given", "length_given", "dfid_given", "max_set_size_given", "coverage_given", "result"):
+        if name not in dict(_Options._fields_) or name in ("spec", "seed_given", "depth_given", "length_given", "dfid_given", "max_set_size_given", "coverage_given", "result"):
             raise TypeError(f"{caller}() got an unexpected keyword argument {name!r}")
         if name == "seed":
             o.seed_given = x is not None
+            x = x or 0
+        elif name == "depth":
+            o.depth_given = x is not None
             x = x or 0
         elif name == "dfid":
             o.dfid_given = x is not None

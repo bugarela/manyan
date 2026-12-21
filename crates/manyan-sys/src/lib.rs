@@ -60,6 +60,7 @@ pub struct ManyanOptions {
     pub generate: c_int,
     pub traces: c_long,
     pub depth: c_long,
+    pub depth_given: c_int,
     pub seed: c_longlong,
     pub seed_given: c_int,
     pub fp: c_int,

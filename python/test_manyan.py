@@ -107,6 +107,12 @@ Inv == m # M""", "CONSTANT M = M\nINIT Init\nNEXT Next\nINVARIANT Inv\n")).resul
                   simulate=True, seed=1).result
         self.assertEqual((r.states, r.generated, r.distinct), ([{"x": 0}, {"x": 1}, {"x": 2}], 3, None))
 
+    def test_simulation_depth_zero(self):
+        # D-48: depth=0 is behaviors of the initial state alone, as -depth 0 and TLC; no depth is 100 steps
+        files = spec("S", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\nInv == x < 2", "INIT Init\nNEXT Next\nINVARIANT Inv\n")
+        run = check(["-simulate", "num=2", "-depth", "0", "-seed", "1", "S"], files, simulate=True, traces=2, depth=0, seed=1)
+        self.assertEqual((run.status, run.result.generated), (0, 1))
+
     def test_parse_error(self):
         run = check(["P"], spec("P", "VARIABLE", "INIT Init\n"))
         self.assertEqual(run.status, 150)

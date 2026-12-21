@@ -1,3 +1,15 @@
+Unreleased:
+
+- `-simulate` takes `-depth` and `num=` as TLC does: `-depth 0` or below
+  is behaviors of the initial state alone (it was 100 steps, or no
+  bound), `-depth -1` or 2147483647 bounds none and reports an error
+  with its state alone, as TLC keeps no behavior then, and `num=` below
+  1 makes one behavior (0 made them without end, -2 none). A `num=`
+  that is no integer is a usage error. (D-48, D-49, D-50.)
+- Library: `ManyanOptions.depth_given`, as `seed_given`: a `depth` of 0
+  is now 0 steps when given, and Python's `check(depth=0)` with it.
+  Rust's `Simulate::depth` is an `Option<u64>`, `None` for 100.
+
 2026-12-21 0.32.3:
 
 - A specification's operator applied to arguments, or its `LET`, is

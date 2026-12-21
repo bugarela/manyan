@@ -31136,6 +31136,16 @@ static int sim_next(Value **st) {
    by the action it was reached by. */
 static int sim_printing;
 static void sim_print(States *trace) {
+    if (sim_depth == -1) {   /* with no bound TLC keeps no behavior: the error state alone, and no trace spec */
+        Buf b = {0};
+        state_text(&b, trace->a[trace->n - 1]);
+        message(2120, M_INFO, "The error state is:\n\n");
+        message(2216, M_STATE, ":\n%s\n", b.s);
+        xfree(b.s);
+        te_write = 0;
+        found_behavior(trace->a + trace->n - 1, trace->act + trace->n - 1, 1, 0, 0);
+        return;
+    }
     sim_printing = 1;
     message(2121, M_ERROR, "The behavior up to this point is:\n");
     for (int i = 0; i < trace->n; i++)
@@ -31298,7 +31308,7 @@ static int sim_run(const ManyanOptions *o) {
     for (int64_t i = 0; i < o->aril; i++) rng_index(1);
     sim_aril = rng_aril;
     rng_seed(jr_long(&rng));
-    long depth = sim_depth < 0 ? INT32_MAX : sim_depth;   /* -1, TLC's Integer.MAX_VALUE */
+    long depth = sim_depth == -1 ? INT32_MAX : sim_depth < 0 ? 0 : sim_depth;   /* -1, TLC's Integer.MAX_VALUE */
     nimplied_inits = 0;   /* TLC's simulator ignores the properties that are state predicates */
     succ = NEWN(Value *, nvars);
     sigjmp_buf here;
@@ -45594,7 +45604,7 @@ static int check_model(const ManyanOptions *o) {
     generating = o->generate;
     if (o->simulate) {
         sim_traces_max = o->traces ? o->traces : -1;
-        sim_depth = o->depth ? o->depth : 100;
+        sim_depth = !o->depth_given ? 100 : o->depth == INT32_MAX ? -1 : o->depth;   /* TLC's Integer.MAX_VALUE is its -1 */
     }
     if (!o->simulate && warns(2279) && ntemporal_props) {   /* as TLC's checker starts, before the assumptions */
         if (nsymmetry)
@@ -46501,12 +46511,18 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
             o->generate = argv[i][1] == 'g';
             if (i + 1 < argc && (strstr(argv[i + 1], "num=") || strstr(argv[i + 1], "file="))) {
                 for (char *arg = strtok(argv[++i], ","); arg; arg = strtok(NULL, ","))
-                    if (strncmp(arg, "num=", 4) == 0) o->traces = atol(arg + 4);
+                    if (strncmp(arg, "num=", 4) == 0) {   /* TLC's Long.parseLong; it makes at least one */
+                        char *end;
+                        errno = 0;
+                        long long n = strtoll(arg + 4, &end, 10);
+                        if (!arg[4] || *end || errno) { fprintf(stderr, "manyan: num= takes an integer, not %s\n", arg + 4); return MANYAN_ERROR; }
+                        o->traces = n > 0 ? (long)n : 1;
+                    }
                     else if (strncmp(arg, "file=", 5) == 0) o->trace_file = arg + 5;
                     else { fprintf(stderr, "manyan: %s %s is not supported\n", o->generate ? "-generate" : "-simulate", arg); return MANYAN_ERROR; }
             }
         }
-        else if (strcmp(argv[i], "-depth") == 0 && i + 1 < argc) o->depth = (long)integer_arg(argv, &i);
+        else if (strcmp(argv[i], "-depth") == 0 && i + 1 < argc) o->depth = (long)integer_arg(argv, &i), o->depth_given = 1;
         else if (strcmp(argv[i], "-dfid") == 0 && i + 1 < argc) {
             if ((o->dfid = (long)integer_arg(argv, &i)) < 0) { fprintf(stderr, "manyan: -dfid takes a nonnegative integer\n"); return MANYAN_ERROR; }
             o->dfid_given = 1;
