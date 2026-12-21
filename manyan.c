@@ -9633,6 +9633,16 @@ static Def *operator_def(Expr *at, int op, Scope *sc) {
 
 static int expr_level(Expr *e);
 static int def_level(Def *d);
+/* I!D where the configuration has D <- [M] E: a call of E, an operator of
+   the root module, as ev_instcall evaluates it; else NULL. */
+static Expr *replaced_call(Expr *e) {
+    if (e->kind != K_INSTCALL || !e->def->replacement) return NULL;
+    Expr *r = NEW(Expr);
+    *r = *e;
+    r->kind = K_CALL;
+    r->ndefs = r->nseg = 0;
+    return r;
+}
 static int module_constant(Module *m);
 
 /* TLA+ has no raw actions in temporal formulas (§6.10). */
@@ -17424,6 +17434,8 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         return r;
     }
     case K_INSTCALL: {
+        Expr *own = replaced_call(e);
+        if (own) return gen(own, (Ctx){c.env, NULL}, k);
         if (e->def->kind != D_OP || e->def->native) break;
         /* As a definition of the module, one TLC computes as a constant. */
         int plain = e->n == 0;
@@ -17700,6 +17712,8 @@ static void split_action(Expr *e, Ctx c, int name, Def *op) {
         return;
     }
     case K_INSTCALL: {
+        Expr *own = replaced_call(e);
+        if (own) { split_action(own, (Ctx){c.env, NULL}, name, op); return; }
         if (e->def->kind != D_OP || e->def->native) break;
         /* As TLC, a definition seen through an instance that substitutes is
            one action, named I!A and located at the INSTANCE statement. */
@@ -32348,6 +32362,8 @@ static Expr *scoped_like(Expr *e, Expr *x) {
 
 static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
     Value *v;
+    Expr *own = e->n ? NULL : replaced_call(e);
+    if (own) { conjuncts(own, NULL, out, n, spec); return; }
     if (spec && e->kind == X_BOOL) {
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
         return;
@@ -32702,6 +32718,8 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         return;
     }
     case K_INSTCALL: {
+        Expr *own = e->n ? NULL : replaced_call(e);
+        if (own) { property_parts(own, NULL, root_ctx, name, out, n); return; }
         if (e->def->kind != D_OP || e->def->native || (e->n && call)) break;
         Def *in;
         int at = instance_name(e, &in);
@@ -33487,7 +33505,15 @@ static int setup_model(void) {
             if (!s) continue;
             Def *d = s->def;
             if (it->op == '=' && it->args) d->value = table_add(d, it);
-            else if (it->op == '=') d->value = it->value;
+            else if (it->op == '=') {
+                d->value = it->value;
+                if (d->kind == D_OP && !d->native && !d->nparams && d->value->kind == V_BOOL) {   /* so an action or a formula is it, wherever it is taken apart */
+                    Expr *b = NEW(Expr);
+                    *b = (Expr){.kind = X_BOOL, .num = d->value->u.i, .mod = d->body->mod,
+                                .l1 = d->body->l1, .c1 = d->body->c1, .l2 = d->body->l2, .c2 = d->body->c2};
+                    d->body = b;
+                }
+            }
             else {
                 Sym *t = root_sym(it->target);
                 if (t && !t->def->thm) d->replacement = t->def;
@@ -33565,6 +33591,14 @@ static int setup_model(void) {
             if (warns(2300)) warn_symmetry_sets(root_sym(it->name)->def->body, g);
             /* TLC drops a set of no more functions than its definition's body has arguments (Tool.getSymmetryPerms). */
             if (root_sym(it->name)->def->body->n < g->n) {
+                for (int j = 0; j < g->n; j++) {
+                    Value *f = realize(g->u.set.elems[j]);
+                    for (int i = 0; i < f->n; i++)
+                        if (fcn_key(f, i)->kind != V_MODEL || f->u.fcn.vals[i]->kind != V_MODEL) {
+                            print_exception("java.lang.RuntimeException", ": ", "Symmetry function must have model values as domain and range.\n");
+                            stop(MANYAN_ERROR);
+                        }
+                }
                 Value *s = permutation_group(g);
                 symmetry = s->u.set.elems;
                 nsymmetry = s->n;
@@ -35033,6 +35067,8 @@ static int fairness_bound_fn(Ctx c, void *body) {
 }
 
 static void collect_fairness(Expr *e, Ctx c) {
+    Expr *own = e->n ? NULL : replaced_call(e);
+    if (own) { collect_fairness(own, root_ctx); return; }
     e = unfold(e);
     if (e->kind == K_AND) { for (int i = 0; i < e->n; i++) collect_fairness(e->args[i], c); return; }
     if (e->kind == X_FORALL) { for_bindings(e->bounds, e->nb, c, NULL, fairness_bound_fn, e->args[0]); return; }

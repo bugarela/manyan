@@ -13,6 +13,11 @@ Unreleased:
   - A function, or a filter of an infinite set, bound in a `LET`, a
     parameter or an instance was read in the state it was first read in:
     `LET g == [n \in 1..3 |-> n + x] IN g[1]' = g[1] + 1`.
+  - A `LET` name or a parameter whose value came from a function's value,
+    an instance's substitution, a call computed once or
+    `TLCGet("level")` kept its first state's value where primed, and the
+    names made from it: `LET a == F[2] IN a' = a + 1`, with
+    `F == [n \in 1..3 |-> n + x]`, was false on each step.
   - A function of an instance whose constant stands for an expression of
     the state (`INSTANCE M WITH c <- x`) kept its first state's value.
   - `ENABLED` of the action of a `WF_` or `SF_` in a `LET` of an instance
@@ -22,6 +27,14 @@ Unreleased:
     `Len = 1`) was ignored, and its rows for a definition (`D(1) = 5`)
     gave each call the table of them all; an operator passed as an
     argument ignored both.
+  - The configuration's `Crash = FALSE` or `Fair = TRUE` was ignored where
+    the definition is an action, an initial predicate, a fairness
+    condition or a property, also through an instance (`[Lib] FALSE`);
+    and `Live <- [N] Live2` where the specification or a property names
+    `I!Live`.
+  - A `SYMMETRY` set that maps anything but model values
+    (`Permutations({none, 1})`) dropped states. It is the error TLC gives,
+    "Symmetry function must have model values as domain and range."
   - The configuration's value for a definition was ignored where its body
     recurses or loops (`Fac = 9`), and in a call with arguments through an
     instance (`G = [Inner] 50`, `I!G(x)`).
@@ -128,6 +141,9 @@ Unreleased:
     accepted too.
   - Two model values TLC types by their names (`p_1`, `l_1`) are unequal,
     without the error TLC gives for comparing them.
+  - `A <- Num`, where `Num` comes through an unnamed `INSTANCE M WITH
+    K <- 7`, stops with "The constant parameter K is not assigned a value",
+    where TLC checks the model.
   - An expression of some thousands of operators in a row crashes.
   - Under `SYMMETRY` or a `VIEW`, a temporal property's counterexample may
     name an action that did not take the step it prints; its states and
