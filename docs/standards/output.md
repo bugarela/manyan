@@ -108,11 +108,18 @@ exit status follows as a final line
 | 76 | an invariant is not a state predicate, or cannot be evaluated in a state the search reached |
 | 77 | a temporal property is a tautology |
 | 120 | `-typecheck`, `-symbolic`: a type error |
+| 124 | the check ran out of the time `-timeout` gave it: no verdict |
+| 125 | the check ran out of the memory `-memory` gave it: no verdict |
 | 150 | the module does not parse or fails semantic checks |
 | 151 | the configuration names what the spec does not have, or a constant invariant that is not `TRUE` |
 | 255 | another error: a command line Manyan cannot run, a configuration that does not parse, a typing input error, an error TLC reports as unexpected |
 
-Which error has which status is §5.2's table.
+Which error has which status is §5.2's table. 124 and 125 are Manyan's,
+of neither TLC nor Apalache. Their report is one line and the counts so
+far, or a simulation's (§5): `Error: The check ran out of time: -timeout
+gave it S seconds.` or `Error: The check ran out of memory: -memory gave
+it N MB.`, S and N as C's `%g`, N in MiB. Neither follows `No error has
+been found`.
 
 ## 5 Model checking
 
@@ -407,7 +414,8 @@ second its class: 0 information, 1 error, 2 TLC bug, 3 warning, 4 a state
 of a trace. A state of a trace is numbered `i: ` instead of `State i: `.
 The lines §3.1 leaves out are printed, as messages, and a time is the
 local time. Output a specification prints, as with `Print`, is not
-framed.
+framed. The two messages of a limit (§4) have the codes 124 and 125, the
+exit statuses, which TLC gives no message, and class 1.
 
 ## 12 Differences
 

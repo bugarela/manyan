@@ -273,6 +273,7 @@ static char *xstrndup(const char *s, size_t n) {
 
 static char *xstrdup(const char *s) { return xstrndup(s, SIZE_MAX); }
 
+static int forked;            /* this process is a worker the search forked */
 static int counted_fd = -1;   /* the file of the shared memory -memory counts (map_counted), on Linux */
 
 /* The memory a check maps, for the next to unmap, and the file of each mapped from one. */
@@ -748,7 +749,6 @@ static uint64_t hash_bytes(const void *p, size_t n, uint64_t h) {
 }
 
 static int in_worker;   /* this process expands states for the search: it changes no shared data */
-static int forked;      /* this process is a worker the search forked */
 static int as_worker;   /* expanding a state, as a worker of TLC: the search is worker 0, the process forked i is i + 1 */
 static int exit_requested;   /* TLCSet("exit", TRUE) */
 static const char *dist_port;   /* -coordinator PORT: workers on other machines may join the search */

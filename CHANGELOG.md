@@ -38,6 +38,26 @@ Unreleased:
   them back into the store's sparse file: it is smaller by what was let
   go, most of the store in a long check, and recovery leaves those bytes
   unwritten.
+- `-timeout SECONDS` and `-memory SIZE` (`500M`, `2G`) end a check that
+  would take more, wherever it is, one long evaluation included: it says
+  which limit it met and its counts so far, and exits 124 or 125, no
+  verdict; its workers end and its files go, but the last checkpoint,
+  which `-recover` goes on from. The memory is the search's and its
+  workers', what they share counted once and `-metadir`'s files not, and
+  `-fpmem`'s fraction is of it. In the bindings: C's
+  `ManyanOptions.timeout` and `.memory`, Python's `check(timeout=,
+  memory=)`, Rust's `Options::timeout` and `::memory` with
+  `Status::Timeout` and `Status::Memory`, and the options in Python's and
+  JavaScript's `run`. (#136.)
+- Breaking, for programs that use the library:
+  - C: `ManyanOptions` has new fields, `depth_given`, `timeout` and
+    `memory`; a `depth` of 0 is taken only with `depth_given`. Compile
+    again, with designated initializers.
+  - Rust: `Simulate::depth` and `Simulate::behaviors` are `Option<u64>`
+    (`behaviors: None` for no end, which was 0; `Some(0)` makes one, as
+    `num=0`); `Status`, `Error` and `Outcome` are `#[non_exhaustive]`, a
+    `match` on them needing a `_` arm; `Options` has new fields: end it
+    with `..Options::default()`.
 
 2026-12-21 0.32.3:
 

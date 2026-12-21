@@ -129,6 +129,8 @@ those given, read and written in memory).
 | `-recover DIR` | go on from the checkpoint in a run's directory, as TLC prints `Starting recovery from checkpoint DIR/` and `Recovery completed. N states examined. M states on queue.`, instead of computing the initial states: then the check prints what one not stopped prints, its counts too, but what the spec printed before the checkpoint. The model and its configuration must be those checkpointed, with any number of workers. The checkpoint is Manyan's, its version's; TLC's is its JVM's. Not with `-simulate`, which writes no checkpoint (`-checkpoint` is then ignored, with a warning) |
 | `-gzip` | compress the checkpoint, with the system's `gzip` |
 | `-fpmem F` | with `-metadir`, the memory the fingerprint set's table and its states' fingerprints take before they go to its file: F of the memory, or of the least limit of the Linux cgroups the process is in (a container's, a systemd unit's `MemoryMax`), where TLC's is of its Java heap, 0.25 without it; or, past 1, F bytes, as TLC's. At least 256 KB |
+| `-timeout SECONDS` | stop the check once it has run so long, a fraction too, with its counts so far and exit status 124 ([limits](#limits)) |
+| `-memory SIZE` | stop the check once it and its workers hold SIZE bytes, or with `K`, `M` or `G` that many KiB, MiB or GiB, with its counts so far and exit status 125 ([limits](#limits)) |
 | `-fpbits N`, `-cleanup`, `-lncheck WHEN` | accepted for TLC's command lines, and ignored: Manyan checks liveness once the states are found, as `-lncheck final` |
 | `-h` | print the usage and exit |
 
@@ -472,12 +474,63 @@ SANY's table of the root module's names.
 | 76 | an invariant is not a state predicate, or cannot be evaluated in a state the search reached |
 | 77 | a temporal property is a tautology |
 | 120 | `-typecheck`, `-symbolic`: a type error |
+| 124 | `-timeout`'s time ran out: no verdict |
+| 125 | `-memory`'s memory ran out: no verdict |
 | 150 | the spec does not parse or fails semantic checks |
 | 151 | the configuration names what the spec does not have, or a constant invariant that is not `TRUE` |
 | 255 | another error, such as a configuration that does not parse |
 
 A check killed by a signal has no status: the shell reports 128 and the
 signal's number.
+
+## Limits
+
+`-timeout SECONDS` and `-memory SIZE` end a check that would take more,
+in every mode. It is no verdict: the check says which limit it met and
+its counts so far, and exits 124 or 125, its workers ended and its
+`-metadir` files removed.
+
+```
+Error: The check ran out of time: -timeout gave it 60 seconds.
+5516101 states generated, 1863629 distinct states found, 24929 states left on queue.
+```
+
+A verdict reached first stands. An error already being reported when the
+time runs out has 10 seconds more to be reported whole (but with
+`-continue`, which reports errors as it goes on); the memory has no such
+grace, and may cut a report short. No checkpoint is written at a limit,
+which comes amid a state where a checkpoint is of whole states: the last
+one `-checkpoint` wrote is kept, and `-recover` goes on from it.
+
+The memory is that of the search and its workers together: what they
+allocate, resident or compressed, what they share counted once. Not
+counted are
+
+- pages of files, `-metadir`'s states and fingerprints among them, which
+  the system writes out and drops as it needs the room: a check with
+  `-metadir` lives in a smaller budget, `-fpmem`'s fraction being of it;
+- the programs a spec runs (`IOExec`), `-jit`'s C compiler and
+  `-checkpoint`'s `gzip`;
+- in the library, what the process held as the check began.
+
+On macOS it is the processes' footprint, and a page a worker shares with
+the search since its fork may count once for each, so that a check with
+workers may stop early; on Linux their anonymous memory and the memory
+they share, exactly; on Windows all they have resident, shared pages in
+each; in WebAssembly what the heap grows by.
+
+Both are met between two steps of the evaluation, not at once. The memory
+is sampled every 10 ms, so the check passes its budget by what it touches
+until the next sample: 3 to 65 MB in our measurements, the most with three
+processes filling memory at once. Leave that much between SIZE and a limit
+that kills, as a container's. The time is met within a few hundredths of a
+second, or some tenths where the check has much memory to give back. What
+runs without a step between, as a program of the spec's, a native operator
+of a library's caller or the writing of a checkpoint, ends first.
+
+With `-coordinator` the limits are the coordinator's and its own
+processes'. Workers that joined end with the check, but have no limit of
+their own: `-join` takes neither.
 
 ## Workers
 
@@ -624,6 +677,19 @@ The result is what the report says, as values to walk with `manyan.h`'s
   NULL-terminated.
 - `r.generated`, `r.distinct`, `r.left`, `r.depth`: the counts it reports
   last, -1 where it reports none (a simulation reports only `generated`).
+
+`o.timeout`, in seconds, and `o.memory`, in bytes, are `-timeout` and
+`-memory`, 0 for none: past one `manyan_check` returns `MANYAN_TIMEOUT` or
+`MANYAN_MEMORY`, with the counts so far ([limits](#limits)). They take a
+thread of Manyan's, and no signal or timer of the process's. Python's
+`check` takes `timeout=` and `memory=`, Rust's `Options` has them as a
+`Duration` and bytes, and `run` in Python and JavaScript, as JavaScript's
+`Model.load`, takes the options. Loading a model to step
+(`manyan_explore`) and each step after are limited alike; one stopped by a
+limit ends the model.
+
+`ManyanOptions` grows with the options, its fields in no promised order:
+name those you set, as above.
 
 A program may check again, one model at a time: each check is as the
 first in a process, and an error, even a parse error, returns its status
