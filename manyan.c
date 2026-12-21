@@ -18551,16 +18551,18 @@ static inline size_t state_off(int s) { return (size_t)((uint64_t)(states[s].off
 static inline int state_action(int s) { return (int32_t)states[s].off_hi_action >> 8; }
 static int *level_at, nlevels, caplevels;   /* the first state of each level: states are added level by level */
 
+static int depth_last;   /* the level state_depth found last: it is asked of one level's states in a row */
+
 /* The level of state s, 1 for an initial state. */
 static int state_depth(int s) {
-    static int last;   /* asked of one level's states in a row */
-    if (last < nlevels && level_at[last] <= s && (last + 1 == nlevels || level_at[last + 1] > s)) return last + 1;
+    int at = depth_last;
+    if (at < nlevels && level_at[at] <= s && (at + 1 == nlevels || level_at[at + 1] > s)) return at + 1;
     int lo = 0, hi = nlevels;   /* the last level that starts at or before s */
     while (hi - lo > 1) {
         int mid = (lo + hi) / 2;
         if (level_at[mid] <= s) lo = mid; else hi = mid;
     }
-    last = lo;
+    depth_last = lo;
     return lo + 1;
 }
 static Edges *state_edges;   /* each state's, kept for liveness checking */
@@ -45867,7 +45869,7 @@ static void reset_check(void) {
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
-    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level);
+    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level); Z(depth_last);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(to_simulate); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
