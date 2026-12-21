@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-21 0.32.3:
 
 - A specification's operator applied to arguments, or its `LET`, is
   followed into as TLC follows it: `Spec == Init /\ R(x)` with
