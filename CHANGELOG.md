@@ -1,5 +1,23 @@
 Unreleased:
 
+- Wrong verdicts, fixed; each came without a warning, in the default mode
+  too. A specification that binds a name in a `LET` or a parameter is
+  worth checking again:
+  - A `LET` definition that reads a variable, primed in one place and not
+    in another, had one value for both states in some forms: in a
+    temporal property (`[]<><<LET a == x + 1 IN a' = a + 1>>_x` was
+    violated), or in a step that applies it
+    (`LET a == <<x, 0>> IN a'[1] = a[1] + 1`), which lost the states past it.
+  - `LET a == x + 1 b == a + 1 IN x \in {1, 2} /\ a > 0 /\ y = b` in
+    `Init` gave `b` its first value in each state.
+  - A function, or a filter of an infinite set, bound in a `LET`, a
+    parameter or an instance was read in the state it was first read in:
+    `LET g == [n \in 1..3 |-> n + x] IN g[1]' = g[1] + 1`.
+  - A function of an instance whose constant stands for an expression of
+    the state (`INSTANCE M WITH c <- x`) kept its first state's value.
+  - `ENABLED` of the action of a `WF_` or `SF_` in a `LET` of an instance
+    took a variable the instance substitutes, primed in the `LET`, for
+    another one.
 - `-simulate` takes `-depth` and `num=` as TLC does: `-depth 0` or below
   is behaviors of the initial state alone (it was 100 steps, or no
   bound), `-depth -1` or 2147483647 bounds none and reports an error

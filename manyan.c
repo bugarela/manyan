@@ -1869,9 +1869,13 @@ struct Env {
     Inst *ctx_inst;
     Env *next;
     unsigned char perm;   /* allocated in the permanent arena */
-    unsigned short stateful;   /* v was read from a state: 1 + the shifts to it */
-    Value **state;   /* that state's values, where it may change while b lives */
+    unsigned short stateful;   /* v was read from a state: 1 + the shifts to it, or MADE_IN */
+    union {
+        Value **state;   /* that state's values, where it may change while b lives */
+        MadeIn *made_in;   /* MADE_IN: the states a lazy value in v was made in */
+    };
     unsigned char pure;   /* evaluating e can have no effect: 1 yes, 2 no, 0 unknown (arg_pure) */
+    unsigned char temporal;   /* a definition of a LET around a temporal formula (temporal_let) */
 };
 
 /* An instance: the module instance definition and the context of the
@@ -12107,21 +12111,31 @@ static Value **snapshot(Value **st) {
    A function kept to be applied at once (keep_lazy) does not outlive
    them; one a state holds does, as tlaplus#1532's [i \in UNION {1..2} |->
    x = 0], read in a later state. */
-static MadeIn *made_in(void) {
-    if (!simulating && !shifted && (keep_lazy || (!cur_state && !next_state))) return NULL;
+static MadeIn *states_now(void) {
     MadeIn *m = NEW(MadeIn);
     m->cur = snapshot(cur_state);
     m->next = snapshot(next_state);
     m->level = cur_level;
     return m;
 }
+static unsigned long lazies_made;   /* in a state */
+static MadeIn *made_in(void) {
+    if (cur_state || next_state) lazies_made++;
+    if (!simulating && !shifted && (keep_lazy || (!cur_state && !next_state))) return NULL;
+    return states_now();
+}
 
-/* Whether lazy f was made in the state being read. */
-static int made_here(Value *f) {
-    MadeIn *m = f->u.l.made_in;
+/* Whether m, a lazy's, is the state being read. */
+static int made_now(MadeIn *m) {
     if (!m) return 1;
     if (m->level != cur_level || !m->cur != !cur_state) return 0;
     return !cur_state || !memcmp(m->cur, cur_state, sizeof *cur_state * (size_t)nvars);
+}
+static int made_here(Value *f) { return made_now(f->u.l.made_in); }
+
+/* And the next state too. */
+static int made_in_these(MadeIn *m) {
+    return made_now(m) && !m->next == !next_state && (!next_state || !memcmp(m->next, next_state, sizeof *next_state * (size_t)nvars));
 }
 
 /* The states lazy f was made in, or NULL if they are the ones being read.
@@ -12129,9 +12143,7 @@ static int made_here(Value *f) {
    keeps what it finds, as the same lazy read again would find it. */
 static MadeIn *made_elsewhere(Value *f) {
     MadeIn *m = f->u.l.made_in;
-    size_t n = sizeof(Value *) * (size_t)nvars;
-    if (!m || (made_here(f) && !m->next == !next_state && (!next_state || !memcmp(m->next, next_state, n)))) return NULL;
-    return m;
+    return m && made_in_these(m) ? NULL : m;
 }
 
 /* A function kept as its definition: [x \in S |-> e] (expr) or a
@@ -12355,9 +12367,12 @@ static Env *mk_arg(Def *d, Expr *e, Ctx c, Env *next) {
 
 /* Whether b's value holds where it is read: it read no state, or read
    the state shifted to as many times as it is now (unprimed, for one),
-   with the values it read there. */
+   with the values it read there; or, with a lazy value made for it, whose
+   body reads what it reads later, the states are those it was made in. */
+#define MADE_IN USHRT_MAX
 static int holds(Env *b) {
     if (!b->v || !b->stateful) return !!b->v;
+    if (b->stateful == MADE_IN) return made_in_these(b->made_in);
     if (shifted >= b->stateful) return 0;
     return !b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars));
 }
@@ -12367,14 +12382,21 @@ static int holds(Env *b) {
    that may outlive the state, or see it assigned as an initial state is
    found, keeps the state's values with it. */
 static Value *force(Env *b) {
-    if (holds(b)) return b->v;
-    unsigned long reads = state_reads, moving = moving_reads;
+    if (b->v && !b->stateful) return b->v;
+    if (holds(b)) {
+        if (b->stateful == MADE_IN) lazies_made++;   /* read as what it was made of */
+        else if (b->stateful) state_reads++;
+        return b->v;
+    }
+    unsigned long reads = state_reads, moving = moving_reads, lazies = lazies_made;
     Ctx c = {b->ctx_env, b->ctx_inst};
     Arena *saved = keeping(b->perm);
     Value *v = eval(b->e, c);
     if (b->perm == (arena == &perm_arena)) {
         held_by(b);
-        if (reads == state_reads) { b->v = v; b->stateful = 0; }
+        if (lazies != lazies_made) {
+            if (!b->perm) b->v = v, b->stateful = MADE_IN, b->made_in = states_now();   /* a permanent one outlives the states' values */
+        } else if (reads == state_reads) { b->v = v; b->stateful = 0; }
         else if (moving == moving_reads && !shifted && cur_state) {   /* no state, as stateless_value: nothing to keep it for */
             b->v = v;
             b->stateful = 1;
@@ -14007,6 +14029,33 @@ static Ctx let_env(Expr *e, Ctx c) {
     /* The definitions see each other: close them over the new environment. */
     for (Env *b = env; b != c.env; b = b->next) b->ctx_env = env;
     return (Ctx){env, c.inst};
+}
+
+/* Of a LET around a temporal formula: TLC binds nothing for it, and reads
+   its definitions where they are used, in ENABLED as ENABLED does. */
+static Ctx temporal_let(Expr *e, Ctx c) {
+    Ctx in = let_env(e, c);
+    for (Env *b = in.env; b != c.env; b = b->next) b->temporal = 1;
+    return in;
+}
+
+/* env with those definitions read in the instances of inst, ENABLED's. */
+static Env *enabled_env(Env *env, Inst *inst) {
+    Env *b = env;
+    while (b && !b->temporal) b = b->next;
+    if (!b) return env;
+    Env *top = NULL, **at = &top, *head = NULL, *lets = NULL;   /* head: the LET's, and its copy */
+    for (b = env; b; b = b->next, at = &(*at)->next) {
+        *at = NEW(Env);
+        **at = *b;
+        (*at)->perm = lasting();
+        if (!b->temporal) continue;
+        if (b->ctx_env != lets) lets = b->ctx_env, head = *at;
+        (*at)->ctx_env = head;
+        (*at)->ctx_inst = inst;
+        (*at)->v = NULL;
+    }
+    return top;
 }
 
 static __attribute__((noinline)) Value *ev_let(Expr *e, Ctx c) { return eval(e->args[0], let_env(e, c)); }
@@ -17396,6 +17445,7 @@ static int enabled(Expr *a, Ctx c) {
     mark->def = &enabled_mark;
     mark->state = fresh;
     mark->parent = c.inst;
+    if (!strict) c.env = enabled_env(c.env, mark);   /* by name, as TLC */
     c.inst = mark;
     Inst *saved_now = enabled_now;
     enabled_now = mark;
@@ -20614,6 +20664,7 @@ FRUN(fr_unchanged) {
 }
 
 static int fast_level(Expr *e);
+static int primes_name(Expr *e, Def *p, int under);
 static Fast *fast_compile(Expr *e, FEnv *env);
 static Value *fr_interp(Fast *f, Value **s);
 
@@ -21114,6 +21165,12 @@ static Fast *fast_interp(Expr *e, FEnv *env) {
     FEnv *refs[64];
     int n = fast_refs(e, env, refs, 0);
     if (n < 0) return NULL;
+    /* A name is bound to its value here, in one state: not one primed, in e or in an operator e calls. */
+    for (int i = 0; i < n; i++) {
+        if (!refs[i]->f || !refs[i]->level || refs[i]->f->run == fr_slot || refs[i]->f->run == fr_const) continue;
+        if (primes_name(e, refs[i]->d, 0)) return NULL;
+        for (int j = 0; j < n; j++) if (!refs[j]->f && primes_name(refs[j]->d->body, refs[i]->d, 0)) return NULL;
+    }
     Fast *f = fast_node(fr_interp, n);
     f->e = e, f->inst = fast_inst;
     f->defs = n ? xcalloc((size_t)n, sizeof *f->defs) : NULL;
@@ -21354,8 +21411,6 @@ static Fast *fast_args(FastFn run, Expr **args, int n, FEnv *env) {
     return f;
 }
 
-static int primes_name(Expr *e, Def *p, int under);
-
 /* Whether a call of d primes its argument i. */
 static int call_primes(Def *d, int i) {
     static int depth;
@@ -21496,13 +21551,15 @@ static FastFcn *fast_fcn(void **holder, Bound *b, int nb, Expr *body, Inst *in) 
     while (r && !inst_same(r->in, in)) r = r->next;
     if (r) return r->body ? r : NULL;
     Inst *chain = NULL, **at = &chain;   /* the instances' definitions, kept */
+    int varies = 0;   /* a constant stands for a state's value: not to be folded (fast_chain) */
     for (Inst *i = in; i; i = i->parent) {
         if (i->env || i->def == &enabled_mark) return NULL;   /* of parameters: as the interpreter */
+        for (int k = 0; k < i->def->nsubst; k++) varies |= expr_level(i->def->subst_expr[k]) > (i->def->subst_decl[k]->kind == D_VAR);
         *at = xcalloc(1, sizeof **at), (*at)->def = i->def, at = &(*at)->parent;
     }
     r = xcalloc(1, sizeof *r);
     r->in = chain, r->next = *holder, *holder = r;
-    if (nb != 1 || !b->set || (b->n != 1 && !b->tuple) || (expr_scan(body) & (SCAN_IMPURE | SCAN_PRINTS))) return NULL;
+    if (varies || nb != 1 || !b->set || (b->n != 1 && !b->tuple) || (expr_scan(body) & (SCAN_IMPURE | SCAN_PRINTS))) return NULL;
     int slots = fast_slots, budget = fast_budget, open = fast_open, depth = fast_depth;
     Inst *outer = fast_inst;
     fast_slots = 1, fast_budget = 20000, fast_open = 0, fast_depth = 0, fast_inst = chain;
@@ -21866,7 +21923,8 @@ static Fast *fast_compile(Expr *e, FEnv *env) {
         int *slot = xcalloc((size_t)e->ndefs, sizeof *slot), kept = 0;
         for (int i = 0; i < e->ndefs; i++) {
             Def *ld = e->defs[i];
-            if (ld->kind != D_OP || ld->recursive || !ld->body) return fast_interp(e, env);
+            if (ld->kind != D_OP || ld->recursive || !ld->body || (!ld->nparams && gen_level(ld->body, inner) && primes_name(e, ld, 0)))
+                return fast_interp(e, env);   /* the last: a slot holds one state's value */
             FEnv *nb = xcalloc(1, sizeof *nb);
             nb->d = ld;
             if (!ld->nparams) {
@@ -33653,7 +33711,7 @@ static void tf_constants(Expr *e, Ctx c) {
 }
 
 static TF *to_tf(Expr *e, Ctx c, int neg) {
-    if (e->kind == X_LET) return to_tf(e->args[0], let_env(e, c), neg);
+    if (e->kind == X_LET) return to_tf(e->args[0], temporal_let(e, c), neg);
     int level = level_in(e, c);
     if (level <= 2) {
         if (!strict) {   /* -strict: as TLA+ defines them */
@@ -34875,13 +34933,7 @@ static void collect_fairness(Expr *e, Ctx c) {
         collect_fairness(e->def->body, (Ctx){env, c.inst});
         return;
     }
-    if (e->kind == X_LET) {
-        Env *env = c.env;
-        for (int i = 0; i < e->ndefs; i++) env = mk_thunk(e->defs[i], e->defs[i]->body, c, env);
-        for (Env *b = env; b != c.env; b = b->next) b->ctx_env = env;
-        collect_fairness(e->args[0], (Ctx){env, c.inst});
-        return;
-    }
+    if (e->kind == X_LET) { collect_fairness(e->args[0], temporal_let(e, c)); return; }
     if (e->kind == K_INSTCALL && e->def->kind == D_OP && !e->def->native) {
         collect_fairness(e->def->body, instance_ctx(e, c));
         return;
@@ -45631,7 +45683,7 @@ static void reset_check(void) {
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
-    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(at_value); Z(keep_lazy); Z(cur_level);
+    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
