@@ -1,0 +1,2 @@
+Type checker [FAILED] LAMBDA at R36_lambda_wrong.tla:5:8-5:25
+exit 120

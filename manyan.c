@@ -5461,7 +5461,7 @@ static Module *parse_module(Module *outer) {
             Unit *u = add_unit(m, 2, d, e, NULL, 0);
             unit_span(u, first, prev_tok(), t->id, 0);
             Expr *where = u->where = mk_expr(e->kind, t);
-            where->l2 = e->l2, where->c2 = e->c2;
+            where->l2 = e->pl2 ? e->pl2 : e->l2, where->c2 = e->pl2 ? e->pc2 : e->c2;
             continue;
         }
         if (is_kw(t, "THEOREM") || is_kw(t, "LEMMA") || is_kw(t, "PROPOSITION") || is_kw(t, "COROLLARY")) {
@@ -43051,6 +43051,7 @@ static Type *tc_expr(Expr *e) {
     }
     case X_OPREF: return tc_opname(e->def, e);
     case X_LAMBDA: {
+        if (!e->def->where) e->def->where = e;
         tc_letdef(e->def);
         TEntry *t = tc_lookup(e->def);
         return tc_instance(t);
@@ -43675,7 +43676,7 @@ static Type *tc_letdef_in(Def *d) {
     tc_add((TClause){oper, def, NULL, 0, CL_DEF, 0, d->where, NULL, 0, d->name});
     if (!tc_solve(&inner)) {
         Expr span = def_span(d);
-        tc_error(&span, "Error when computing the type of %s", S(d->name));
+        tc_error(&span, "Error when computing the type of %s", d->name ? S(d->name) : "LAMBDA");
         tc_stop();
     }
     tc_solver = outer;
