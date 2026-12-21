@@ -34450,8 +34450,10 @@ static int stutters_fast(Expr *v) {
 }
 
 static int fast_formula(Expr *e, Ctx c);
+/* Whether the step leaves v of e, <<A>>_v or, with -strict, [A]_v, as it is:
+   e is known then, whatever A is, which TLC evaluates first in [A]_v. */
 static int stutters(Expr *e, Ctx c) {
-    if (e->kind != X_ANGLEACT) return 0;
+    if (e->kind != X_ANGLEACT && !(strict && e->kind == X_SQACT)) return 0;
     int same = c.inst ? -1 : stutters_fast(e->args[1]);
     if (same >= 0) return same;
     if (!e->fcn) {   /* ~UNCHANGED v, as gen makes it */
@@ -34478,7 +34480,7 @@ static int holds_in(Expr *e, Ctx c, Value **cur, Value **next) {
     arena = &scratch_arena;
     reprinting |= atoms_quiet;
     fast_stamp++;
-    int v = next && stutters(e, c) ? 0 : fast_formula(e, c);
+    int v = next && stutters(e, c) ? e->kind == X_SQACT : fast_formula(e, c);
     if (v < 0) v = eval_bool(e, c);
     fast_stamp++;
     reprinting = quiet;

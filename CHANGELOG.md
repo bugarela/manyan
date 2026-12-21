@@ -52,6 +52,8 @@ Unreleased:
     also under a `CONSTRAINT`, an `ACTION_CONSTRAINT` or `-simulate`, which
     may leave none: `[](x < 3)` of a counter kept below 5 passed. There it
     is checked on each state and step found, as without `-strict`.
+- With `-strict` and fairness, `[][A]_v` evaluated `A` on a step that
+  leaves `v` as it is too, and refused the model where it fails there.
 - `I!J` or `I!Q(1)` where the path ends at an `INSTANCE` is the error SANY
   gives, "Operator name I!J is incomplete.": it crashed where evaluated,
   and passed elsewhere.
