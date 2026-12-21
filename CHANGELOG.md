@@ -20,6 +20,13 @@ Unreleased:
   its batches sent to others, where the check waited for it forever; a
   joined worker whose coordinator's machine is gone without a word says
   the coordinator is gone within about two minutes (D-12).
+- A behavior through a state its step cannot make again, as when the
+  step read `TLCGet("distinct")`, which has changed since, ends as TLC's
+  does: "Failed to recover the initial state from its fingerprint.",
+  TLC's bug (2, 4 or 5, as the state is before, from or after the one
+  expanded) and exit status 1, with or without `-metadir`. Manyan
+  printed the states it kept, and with `-metadir`, where it no longer
+  had them, an error of its own.
 
 2026-12-21 0.32.3:
 

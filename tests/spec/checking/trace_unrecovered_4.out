@@ -1,0 +1,17 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant Inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ d = 0
+/\ y = 0
+
+State 2: <Next line 7, col 9 to line 7, col 65 of module trace_unrecovered_4>
+/\ d = 1
+/\ y = 1
+
+Error: Failed to recover the initial state from its fingerprint.
+Error: This is probably a TLC bug(4).
+State :
+/\ d = 2
+/\ y = 0
+exit 1

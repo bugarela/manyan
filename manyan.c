@@ -19545,12 +19545,34 @@ static int replay(Value **from, Value **to, int64_t level) {
     return action;
 }
 
+static void state_text(Buf *b, Value **st);
+static void dump_unflushed(void);
+
+/* TLC's report that it cannot rebuild state s of a behavior, as when its
+   step read TLCGet("distinct"), which has changed since: its bug, then
+   the state st if it has it, and it exits (TLCTrace). */
+static _Noreturn void unrecovered(int bug, int s, Value **st) {
+    message(2123, M_ERROR, "Failed to recover the initial state from its fingerprint.\n");
+    if (bug == 2) message(2128, M_ERROR, "This is probably a TLC bug(2 %lld).\n", (long long)state_fp(s));
+    else message(2128, M_ERROR, "This is probably a TLC bug(%d).\n", bug);
+    if (bug >= 4) {
+        Buf b = {0};
+        state_text(&b, st);
+        message(2216, M_STATE, ":\n%s\n", b.s);
+        xfree(b.s);
+    }
+    if (dump_file) dump_unflushed();
+    te_write = 0;
+    stop(MANYAN_ERROR_SYSTEM);
+}
+
 /* State s, at level `level`, as TLC rebuilds it from `from`: from st, its
-   values, or, gone, from its fingerprint. */
-static Value **rebuilt(Value **from, Value **st, int s, int64_t level) {
+   values, or, gone, from its fingerprint. One not found is TLC's bug
+   (unless 0, where st is kept). */
+static Value **rebuilt(Value **from, Value **st, int s, int64_t level, int bug) {
     if (st) replay(from, st, level);
-    else if (replay_to(from, state_fp(s), 1, level), !replay_found)
-        fail_module("Failed to recover the %s state from its fingerprint.", from ? "next" : "initial");
+    else replay_to(from, state_fp(s), 1, level);
+    if (!replay_found && (bug || !st)) unrecovered(bug ? bug : 2, s, st);
     return replay_match;
 }
 
@@ -19907,20 +19929,22 @@ static void print_trace_states(int s1, Value **s2, int action, int print) {
     for (int i = s1; i >= 0; i = states[i].parent) path[--k] = i;
     for (int i = 0; i < n; i++) st[i] = kept_state(path[i]);
     /* Each state as TLC rebuilds it, from the one before as rebuilt. */
-    for (int i = 0; i + 1 < n; i++) st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i);
+    for (int i = 0; i + 1 < n; i++) st[i] = rebuilt(i ? st[i - 1] : NULL, st[i], path[i], i, print == 1 ? 2 : 0);
     /* The last state is printed whole, as TLC prints it. TLC prints an
        initial one as it has it, but rebuilds it to rebuild the behavior. */
     if (print) message(2121, M_ERROR, "The behavior up to this point is:\n");
     for (int i = 0; i + 1 < n && print; i++)
         print_numbered(i + 1, state_action(path[i]), st[i], i ? st[i - 1] : NULL, st[i + 1]);
-    if (n > 1 || !print) st[n - 1] = rebuilt(n > 1 ? st[n - 2] : NULL, st[n - 1], s1, n - 1);
-    else reprinting++, st[0] = rebuilt(NULL, st[0], s1, 0), reprinting--;   /* as TLC made it, quietly */
+    int bug = print != 1 ? 0 : n > 1 ? 4 : 3;
+    if (n > 1 || !print) st[n - 1] = rebuilt(n > 1 ? st[n - 2] : NULL, st[n - 1], s1, n - 1, bug);
+    else reprinting++, st[0] = rebuilt(NULL, st[0], s1, 0, bug), reprinting--;   /* as TLC made it, quietly */
     int saved_alias = alias_name;
     if (n == 1 && !s2) alias_name = 0;   /* TLC prints an initial state alone as it is, not by the ALIAS */
     if (print) print_numbered(n, state_action(s1), st[n - 1], s2 && n > 1 ? st[n - 2] : NULL, s2 ? s2 : st[n - 1]);
     alias_name = saved_alias;
     if (s2) {
         replay(st[n - 1], s2, n);
+        if (!replay_found && replay_target && print == 1) unrecovered(5, -1, s2);   /* a whole state, not found */
         /* As TLC made it from the state before, as sets it keeps as
            written; unless another has its fingerprint under a view. */
         st[n] = s2 = view_expr || nsymmetry ? s2 : replay_match;
@@ -30627,17 +30651,7 @@ static int search(void) {
                 if (outside) print_trace(expanding, NULL, 0);
                 else print_trace(expanding, error_state, cur_action);
             }
-            if (bad >= 0 && states[expanding].parent >= 0) {   /* past Init, TLC gives up finding it (TLCTrace) */
-                message(2123, M_ERROR, "Failed to recover the initial state from its fingerprint.\n");
-                message(2128, M_ERROR, "This is probably a TLC bug(5).\n");
-                Buf b = {0};
-                state_text(&b, succ);
-                message(2216, M_STATE, ":\n%s\n", b.s);
-                xfree(b.s);
-                if (dump_file) dump_unflushed();
-                te_write = 0;   /* TLC exits there */
-                return MANYAN_ERROR_SYSTEM;
-            }
+            if (bad >= 0 && states[expanding].parent >= 0) unrecovered(5, -1, succ);   /* past Init, TLC gives up finding it (TLCTrace) */
             if (outside) {
                 replay_error(decode_state(expanding));
                 if (bad < 0) {   /* found again by equality, it fails again */
