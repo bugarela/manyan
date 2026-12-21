@@ -33,6 +33,11 @@ Unreleased:
   in an action are those of a check not stopped, where they were the
   counts at the recovery. The checkpoint keeps them, a change of its
   format: one an earlier version wrote is refused.
+- A checkpoint of `-metadir` leaves out the states expanded and let go,
+  where it held the whole store, those bytes zeros, and recovery wrote
+  them back into the store's sparse file: it is smaller by what was let
+  go, most of the store in a long check, and recovery leaves those bytes
+  unwritten.
 
 2026-12-21 0.32.3:
 

@@ -30005,7 +30005,7 @@ typedef struct {
     char version[32];
     int nvars, nstates, expanded, nlevels, nstrs, max_depth, live_clean, live_watched;
     int64_t generated, initials, rng_aril;
-    uint64_t store_n, vals_n, interned, nislots;
+    uint64_t store_n, store_gone, vals_n, interned, nislots;   /* store_gone: its first bytes, let go, not in it */
     int gone_states, plain;   /* plain: its store as encode writes it, as with -coordinator */
     double growth;
     JRandom rng;
@@ -30027,8 +30027,17 @@ static FILE *checkpoint_open(const char *path, int writing, int gzip) {
     return f;
 }
 
-/* An offset in region r as the checkpoint has it, the workers' half after the search's. */
-static uint64_t checkpoint_off(const Buf *r, size_t off) { return nworkers > 1 && off >= r->cap ? off - r->cap + r->n : off; }
+/* The store's bytes of the workers' half let go. */
+static size_t workers_gone(void) { return nworkers > 1 && gone_high > store.cap ? gone_high - store.cap : 0; }
+
+/* An offset in region r as the checkpoint has it, the workers' half after
+   the search's; in the store, what let_go let go of each half first, not
+   written, then what is left of each. */
+static uint64_t checkpoint_off(const Buf *r, size_t off) {
+    size_t gone = r == &store ? gone_low : 0, wgone = r == &store ? workers_gone() : 0;
+    if (nworkers > 1 && off >= r->cap) return off - r->cap < wgone ? gone + off - r->cap : off - r->cap + r->n;
+    return off < gone ? off : off + wgone;
+}
 
 static void checkpoint_write(int next) {
     if (!checkpoint_path) checkpoint_path = run_file(checkpoint_gzip ? "checkpoint.gz" : "checkpoint"), checkpoint_tmp = run_file("checkpoint.tmp");
@@ -30037,7 +30046,7 @@ static void checkpoint_write(int next) {
     fflush(stdout);
     size_t high = nworkers > 1 ? atomic_load(&control->encoded) - store.cap : 0, vhigh = nworkers > 1 ? atomic_load(&control->vencoded) - vals.cap : 0;
     Checkpoint h = {"manyan " MANYAN_VERSION, nvars, nstates, next, nlevels, nstrs, max_depth, live_clean, live_watched, generated, initials,
-                    rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
+                    rng_aril, store.n + high, gone_low + workers_gone(), vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
     memcpy(h.dist_counts, dist_counts, sizeof dist_counts);
 #ifdef SIGPIPE
     void (*pipe_was)(int) = signal(SIGPIPE, SIG_IGN);   /* a gzip that stopped fails a write, as a full disk */
@@ -30053,7 +30062,9 @@ static void checkpoint_write(int next) {
             r.off_lo = (uint32_t)off, r.off_hi_action = (r.off_hi_action & ~0xffu) | (uint32_t)(off >> 32 & 0xff);
             ok &= fwrite(&r, sizeof r, 1, f) == 1;
         }
-        ok &= fwrite(store.s, 1, store.n, f) == store.n && fwrite(store.s + store.cap, 1, high, f) == high;
+        size_t wgone = workers_gone();
+        ok &= fwrite(store.s + gone_low, 1, store.n - gone_low, f) == store.n - gone_low;
+        ok &= fwrite(store.s + store.cap + wgone, 1, high - wgone, f) == high - wgone;
         ok &= fwrite(vals.s, 1, vals.n, f) == vals.n && fwrite(vals.s + vals.cap, 1, vhigh, f) == vhigh;
         ok &= fwrite(level_at, sizeof(int), (size_t)nlevels, f) == (size_t)nlevels;
         for (uint64_t i = 0; i < h.interned; i++) {
@@ -30148,7 +30159,7 @@ static int recover(void) {
     checkpoint_read(f, &h, sizeof h, path);
     if (strcmp(h.version, "manyan " MANYAN_VERSION)) checkpoint_bad(path, "another version of manyan wrote it");
     if (h.nvars != nvars || h.nstrs < nstrs) checkpoint_bad(path, "it is of another model");
-    if (h.nstates < 0 || h.expanded < 0 || h.expanded > h.nstates || h.nlevels < 0 || h.gone_states < 0)
+    if (h.nstates < 0 || h.expanded < 0 || h.expanded > h.nstates || h.nlevels < 0 || h.gone_states < 0 || h.store_gone > h.store_n)
         checkpoint_bad(path, "it is damaged");
     if (h.plain != (dist_port != NULL)) checkpoint_bad(path, h.plain ? "it was written with -coordinator" : "it was written without -coordinator");
     for (int i = 0; i < h.nstrs; i++) {
@@ -30167,8 +30178,8 @@ static int recover(void) {
     if (store_mapped && h.store_n + 1 > store.cap) checkpoint_bad(path, "its store does not fit");
     store.n = 0;
     buf_room(&store, h.store_n + 1);
-    checkpoint_read(f, store.s, h.store_n, path);
-    store.n = h.store_n;
+    checkpoint_read(f, store.s + h.store_gone, h.store_n - h.store_gone, path);   /* the bytes let go left as they are: in a file, unwritten */
+    store.n = h.store_n, gone_low = h.store_gone;
     store.s[store.n] = 0;
     if (store_mapped && h.vals_n + 1 > vals.cap) checkpoint_bad(path, "its values do not fit");
     vals.n = 0;

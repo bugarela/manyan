@@ -12,7 +12,7 @@ side: other workers, a compressed checkpoint (-gzip), the states in files
 read in a level it was killed in. The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 A checkpoint whose counts are damaged is refused, as -simulate's -recover
-is, and a check whose
+is; one of -metadir leaves out the states let go, and a check whose
 -metadir disk fills ends with a message and leaves no files.
 """
 import contextlib
@@ -167,6 +167,26 @@ def damaged(engine, tmp):
     return refused == 3
 
 
+def let_go(engine, tmp):
+    """With -metadir, the checkpoint leaves out the states expanded and let
+    go, most of the store: it is smaller by half the store than one
+    without, and goes on to what a check not stopped prints."""
+    vs = [f"v{k}" for k in range(96)]   # states of 400 bytes
+    (Path(tmp) / "P.tla").write_text(f"---- MODULE P ----\nEXTENDS Naturals\nVARIABLE d, x, {', '.join(vs)}\n"
+        f"Init == d = 0 /\\ x \\in 1..1024 /\\ " + " /\\ ".join(f"{v} = x + {k}00000" for k, v in enumerate(vs)) + "\n"
+        f"Next == d < 40 /\\ d' = d + 1 /\\ UNCHANGED x /\\ " + " /\\ ".join(f"{v}' = {v} + 1" for v in vs) + "\n====\n")
+    (Path(tmp) / "P.cfg").write_text("INIT Init\nNEXT Next\n")
+    sizes = []
+    for meta in ([], ["-metadir", "meta"]):
+        run = killed(engine + ["-deadlock"] + EVERY + meta + ["P"], tmp, 40)
+        path = Path(tmp) / run / "checkpoint"
+        sizes.append(path.stat().st_size)
+    store = int.from_bytes(path.read_bytes()[88:96], sys.byteorder)   # the header's store_n
+    want = subprocess.run(engine + ["-deadlock", "P"], cwd=tmp, capture_output=True, text=True).stdout.splitlines()[-2:]
+    got = subprocess.run(engine + ["-deadlock", "-metadir", "meta", "-recover", run, "P"], cwd=tmp, capture_output=True, text=True).stdout.splitlines()[-2:]
+    return sizes[0] - sizes[1] > store // 2 and got == want
+
+
 def simulated(engine, tmp):
     """-simulate has no checkpoint to go on from: -recover is refused."""
     run = killed(engine + EVERY + ["R"], tmp, 40)
@@ -236,7 +256,7 @@ def main():
             if not same:
                 print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]} {err}" if run else f"no checkpoint {last}"))
     total = len(cases)
-    for name, test in (("damaged", damaged), ("simulated", simulated), ("disk full", disk_full)):
+    for name, test in (("damaged", damaged), ("let go", let_go), ("simulated", simulated), ("disk full", disk_full)):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL.replace("x < 60 /\\ y < 60 /\\ w < 60", "x < 600 /\\ y < 600 /\\ w < 600") if name == "disk full" else MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS["deadlock" if name == "disk full" else "invariant"])
