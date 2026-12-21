@@ -18553,11 +18553,14 @@ static int *level_at, nlevels, caplevels;   /* the first state of each level: st
 
 /* The level of state s, 1 for an initial state. */
 static int state_depth(int s) {
+    static int last;   /* asked of one level's states in a row */
+    if (last < nlevels && level_at[last] <= s && (last + 1 == nlevels || level_at[last + 1] > s)) return last + 1;
     int lo = 0, hi = nlevels;   /* the last level that starts at or before s */
     while (hi - lo > 1) {
         int mid = (lo + hi) / 2;
         if (level_at[mid] <= s) lo = mid; else hi = mid;
     }
+    last = lo;
     return lo + 1;
 }
 static Edges *state_edges;   /* each state's, kept for liveness checking */

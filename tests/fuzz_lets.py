@@ -49,7 +49,7 @@ PrimeId(p) == Prime(p)
 PrimeLet(p) == LET h == p IN h'
 PrimeLets(p) == LET h == p k == h IN LET l == k IN l'
 RECURSIVE Sum(_)
-Sum(n) == IF n = 0 THEN 0 ELSE n + Sum(n - 1)
+Sum(n) == IF n < 1 THEN 0 ELSE n + Sum(n - 1)
 Set(v) == {n \\in 0..4 : n > v}
 Fun == [n \\in 1..3 |-> n + x]
 Lazy == [n \\in Nat |-> n + x + y]
@@ -215,7 +215,7 @@ def failures(theirs, ours):
     wrong = [" ".join(o) or "default" for o, x in zip(MODES, ours) if verdict(x) != verdict(theirs)
              # with fairness, -strict judges a property once the search is done: a state it cannot expand comes first
              and not (o == ["-strict"] and verdict(theirs)[0] == "violated" and x[0] == 75)
-             # and it takes P \\/ TRUE for TRUE where P fails, which TLC reports
+             # and it takes P \/ TRUE for TRUE where P fails, which TLC reports
              and not (o == ["-strict"] and theirs[0] == 75)]
     return wrong or (["trace"] if theirs[0] == ours[0][0] == 12 and ours[0][2] != theirs[2] else [])
 
