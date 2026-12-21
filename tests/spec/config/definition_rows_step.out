@@ -1,0 +1,30 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant Inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <Next line 8, col 12 to line 8, col 52 of module definition_rows_step>
+/\ x = 1
+/\ y = 0
+
+State 3: <Next line 8, col 12 to line 8, col 52 of module definition_rows_step>
+/\ x = 2
+/\ y = 0
+
+State 4: <Next line 8, col 12 to line 8, col 52 of module definition_rows_step>
+/\ x = 3
+/\ y = 0
+
+State 5: <Next line 9, col 12 to line 9, col 48 of module definition_rows_step>
+/\ x = 3
+/\ y = 1
+
+State 6: <Next line 9, col 12 to line 9, col 48 of module definition_rows_step>
+/\ x = 3
+/\ y = 2
+
+17 states generated, 12 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 6.
+exit 12

@@ -13251,9 +13251,11 @@ static inline __attribute__((always_inline)) Value *int_call(Def *d, Expr *e, Ct
 
 static Value **memo_state;   /* the state expanded, while it is */
 static Value *state_memo_call(Def *d, Expr *e, Ctx c);
+static Value *call_own(Def *d, Expr **args, int n, Ctx c, Expr *call);
 static __attribute__((noinline)) Value *ev_call(Expr *e, Ctx c) {
     Def *d = e->def;
     if (d->kind == D_VAR && !d->replacement) return decl_value(d, c, e);
+    if (__builtin_expect(d->value != NULL, 0) && d->native && !d->replacement) return call_own(d, e->args, e->n, c, e);   /* the configuration's, D = v */
     if (d->intop && e->n == 2 && !d->replacement) return int_call(d, e, c);
     Value *vals[4];
     if (!d->replacement && plain_args(d, e, c, vals)) return call_native(d, e, vals, c);
@@ -13322,7 +13324,7 @@ static __attribute__((noinline)) Value *ev_paramcall(Expr *e, Ctx c) {
     }
     if (op->kind != V_OPER) return op;   /* as TLC, a value applied is the value */
     Def *d = op->u.op.def->replacement ? op->u.op.def->replacement : op->u.op.def;
-    if (d->kind == D_OP && !d->native && d->nparams == e->n) {   /* as TLC, a definition takes its arguments lazily */
+    if (d->kind == D_OP && !d->native && !d->value && d->nparams == e->n) {   /* as TLC, a definition takes its arguments lazily */
         Ctx oc = {op->u.op.env, op->u.op.inst};
         Env *b = d->local == 2 ? env_find(oc.env, d) : NULL;
         Env *env = b ? b->ctx_env : oc.env;
@@ -14238,6 +14240,7 @@ static Value *apply_oper(Value *op, Value **args, int n, Expr *where) {
         Value *v = decl_value(d, (Ctx){op->u.op.env, op->u.op.inst}, where);
         return v->kind == V_OPER ? apply_oper(v, args, n, where) : v;
     }
+    if (d->value) return d->value->kind == V_OPER && d->value->u.op.table ? table_apply(d->value, args, n) : d->value;   /* the configuration's */
     if (d->nparams != n && !d->native)
         fail_at(where, "The operator %s requires %d arguments.", S(d->name), d->nparams);
     Ctx c = {op->u.op.env, op->u.op.inst};
@@ -14349,7 +14352,13 @@ static Value *state_def(Def *d) {
 /* A call of d itself, whatever the configuration replaces it with. */
 static Value *call_own(Def *d, Expr **args, int n, Ctx c, Expr *call) {
     if (d->kind == D_CONST || d->kind == D_VAR) return decl_value(d, c, call);
-    if (d->value) return d->value;
+    if (d->value) {
+        if (!n || d->value->kind != V_OPER || !d->value->u.op.table) return d->value;
+        Value **vals = NEWN(Value *, n);   /* the configuration's rows, D(a) = v */
+        for (int i = 0; i < n; i++)
+            vals[i] = i < d->nparams && d->params[i]->arity ? eval_operator_arg(args[i], c) : eval(args[i], c);
+        return table_apply(d->value, vals, n);
+    }
     if (ngen_values && is_gen(d)) return gen_value(call);
     if (d->kind == D_FCN) {
         if (d->local != 2 && d->level == 0 && d->cache) return d->cache;
@@ -17270,7 +17279,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
     }
     case K_CALL: {
         Def *d = e->def->replacement ? e->def->replacement : e->def;
-        if (d->kind != D_OP || d->native || d->nparams != e->n) break;
+        if (d->kind != D_OP || d->native || d->value || d->nparams != e->n) break;
         if (d->local == 2) {
             Env *b = env_find(c.env, d);
             if (!b) break;
@@ -17303,7 +17312,7 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
             if (op->kind != V_OPER || op->u.op.table) break;
             Def *d = op->u.op.def;
             if (d->replacement) d = d->replacement;
-            if (d->kind != D_OP || d->native || d->nparams != e->n) break;
+            if (d->kind != D_OP || d->native || d->value || d->nparams != e->n) break;
             Env *env = op->u.op.env;
             for (int i = 0; i < e->n; i++) {
                 if (d->params[i]->arity) env = mk_binding(d->params[i], eval_operator_arg(e->args[i], c), env);

@@ -18,6 +18,10 @@ Unreleased:
   - `ENABLED` of the action of a `WF_` or `SF_` in a `LET` of an instance
     took a variable the instance substitutes, primed in the `LET`, for
     another one.
+  - The configuration's value for a built-in definition (`Nat = {0, 1}`,
+    `Len = 1`) was ignored, and its rows for a definition (`D(1) = 5`)
+    gave each call the table of them all; an operator passed as an
+    argument ignored both.
 - `-simulate` takes `-depth` and `num=` as TLC does: `-depth 0` or below
   is behaviors of the initial state alone (it was 100 steps, or no
   bound), `-depth -1` or 2147483647 bounds none and reports an error

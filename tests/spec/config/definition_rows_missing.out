@@ -1,0 +1,5 @@
+Error: Evaluating assumption line 5, col 8 to line 5, col 18 of module definition_rows_missing failed.
+Attempted to apply operator:
+{ <0, 0>, <1, 5>, <2, 6>, <3, 7>}
+to arguments (9), which is undefined.
+exit 10
