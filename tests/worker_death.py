@@ -11,8 +11,10 @@ minute, with no worker left.
 
 A worker that joins (-join) and dies leaves the check to others: the
 joined case kills the only one, and one that joins after it must be given
-states. And an error the search finds as it expands a state a worker gave
-back ends the check at once, not once the workers are through the level.
+states. One stopped (SIGSTOP), as a machine gone without a word, is
+dropped once silent a minute, and the check ends as without it. And an
+error the search finds as it expands a state a worker gave back ends the
+check at once, not once the workers are through the level.
 
 A joined worker whose coordinator is killed says so and exits 255; one
 told the check ended exits 0. A peer that is no worker (another byte
@@ -142,6 +144,24 @@ def joined(engine):
         served = sum(int(n) for n in re.findall(r"this worker expanded (\d+) states", said))
         if search.returncode or "630000 distinct states found" not in out or not served or late.returncode:
             return f"exit {search.returncode}, the late worker expanded {served} states: {said.strip()!r}"
+        return None
+
+
+def stopped(engine):
+    with tempfile.TemporaryDirectory() as tmp:
+        search, port = coordinated(engine, CASES["busy"][0].replace("y < 40", "y < 20"), tmp)
+        worker = subprocess.Popen(engine + ["-join", f"127.0.0.1:{port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  start_new_session=True)
+        time.sleep(3)
+        os.killpg(worker.pid, signal.SIGSTOP)
+        try:
+            out, err = search.communicate(timeout=180)
+        except subprocess.TimeoutExpired:
+            ended(search, worker)
+            return "the check still running three minutes after its worker stopped"
+        ended(worker)
+        if search.returncode or "630000 distinct states found" not in out or "a worker stopped answering" not in err:
+            return f"exit {search.returncode}: {err.strip()!r}"
         return None
 
 
@@ -305,6 +325,7 @@ def main():
     engine = [str(Path(sys.argv[1]).resolve())]
     cases = {name: lambda m=model, a=after: case(engine, m, a) for name, (model, after) in CASES.items()}
     cases["joined"] = lambda: joined(engine)
+    cases["stopped"] = lambda: stopped(engine)
     cases["error"] = lambda: error(engine)
     cases["coordinator gone"] = lambda: gone(engine)
     cases["stranger"] = lambda: stranger(engine)

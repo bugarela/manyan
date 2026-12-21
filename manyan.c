@@ -29117,10 +29117,14 @@ static int merge_atoms(void) {
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
+#if !defined(TCP_KEEPIDLE) && defined(TCP_KEEPALIVE)
+#define TCP_KEEPIDLE TCP_KEEPALIVE   /* macOS's */
+#endif
 
-enum { DIST_HELLO = 'H', DIST_SPEC = 'S', DIST_READY = 'R', DIST_BATCH = 'B', DIST_DONE = 'D', DIST_END = 'E' };
+enum { DIST_HELLO = 'H', DIST_SPEC = 'S', DIST_READY = 'R', DIST_BATCH = 'B', DIST_DONE = 'D', DIST_ALIVE = 'A', DIST_END = 'E' };
 #define DIST_BATCH_STATES 512   /* states a worker is sent at once */
 #define DIST_HELD 2             /* batches a worker holds at once, the next sent as it works */
+#define DIST_SILENCE 60         /* seconds a worker holding batches may say nothing: then it is taken for gone */
 
 static int dist_argc;           /* the coordinator's command line, which a worker is sent */
 static char **dist_argv;
@@ -29186,6 +29190,7 @@ typedef struct {
     int fd, ready;        /* ready: it loaded the model and said so */
     int strs, fps;        /* the strings it has, and the states whose fingerprints it has */
     int held;             /* the batches it holds */
+    time_t last;          /* when bytes last went either way */
     Buf in, out;          /* what it sent that is not yet a whole message; what is still to send it */
     size_t out_at;
 } Peer;
@@ -29229,6 +29234,7 @@ static void dist_flush(Peer *w) {
         ssize_t k = write(w->fd, w->out.s + w->out_at, w->out.n - w->out_at);
         if (k <= 0) return;   /* full, or gone: poll says which */
         w->out_at += (size_t)k;
+        w->last = time(NULL);
     }
     if (w->out_at == w->out.n) w->out.n = w->out_at = 0;
 }
@@ -29286,7 +29292,7 @@ static void dist_handle(int i, char type, const char *p, size_t n) {
             buf_add(r, p, n - 2 * sizeof(uint32_t));
             dist_batches[b].peer = -2;
         }
-    } else dist_drop(i, "sent what it should not and left");
+    } else if (type != DIST_ALIVE) dist_drop(i, "sent what it should not and left");
 }
 
 /* Takes workers that join, sends what waits to be sent, and handles what
@@ -29299,7 +29305,7 @@ static void dist_poll(int ms) {
     int n = npeers;
     static time_t deaf;   /* out of files to take a worker with: the listener left alone till then */
     if (time(NULL) <= deaf) fds[0].fd = -1;
-    if (poll(fds, (nfds_t)n + 1, ms) <= 0) return;
+    if (poll(fds, (nfds_t)n + 1, ms) < 0) return;
     if (fds[0].revents & POLLIN)
         for (int fd;;) {
             if ((fd = accept(dist_listener, NULL, NULL)) < 0) {
@@ -29315,7 +29321,7 @@ static void dist_poll(int ms) {
             int i = 0;
             while (i < npeers && peers[i].fd >= 0) i++;
             if (i == npeers) peers = xrealloc(peers, sizeof *peers * (size_t)++npeers);
-            peers[i] = (Peer){.fd = fd};
+            peers[i] = (Peer){.fd = fd, .last = time(NULL)};
         }
     for (int i = 0; i < n; i++) {
         Peer *w = &peers[i];
@@ -29325,7 +29331,7 @@ static void dist_poll(int ms) {
         for (;;) {
             buf_room(&w->in, 1 << 16);
             ssize_t k = read(w->fd, w->in.s + w->in.n, 1 << 16);
-            if (k > 0) { w->in.n += (size_t)k; continue; }
+            if (k > 0) { w->in.n += (size_t)k, w->last = time(NULL); continue; }
             if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
             dist_drop(i, w->ready ? "left" : "left before it loaded the model");
             break;
@@ -29342,6 +29348,8 @@ static void dist_poll(int ms) {
         if (w->fd >= 0 && at) memmove(w->in.s, w->in.s + at, w->in.n -= at);
         if (w->fd >= 0) dist_flush(w);
     }
+    for (int i = 0; i < n; i++)   /* stopped, or its machine gone without a word: its batches sent again */
+        if (peers[i].fd >= 0 && peers[i].held && time(NULL) - peers[i].last > DIST_SILENCE) dist_drop(i, "stopped answering");
 }
 
 /* The search waits for a worker, as TLC's server does. */
@@ -29628,8 +29636,9 @@ static int dist_serve(void) {
     gen_init = 0;
     gen_emit = dist_emit;
     level_counts = dist_counts;
-    char type = 0;
+    char type = 0, alive[9] = {DIST_ALIVE};
     long expanded_here = 0;
+    time_t said = time(NULL);
     while (dist_recv(&type, &msg) && type == DIST_BATCH) {
         const char *p = msg.s;
         uint32_t serial = dist_get32(&p), b = dist_get32(&p);
@@ -29658,9 +29667,11 @@ static int dist_serve(void) {
             for (int i = 0; i < nvars; i++) st[i] = decode(&q);
             dist_expand(st, level, &out);
             expanded_here++;
+            if (time(NULL) > said) dist_write(alive, sizeof alive), said = time(NULL);   /* a slow batch is no silent worker */
         }
         dist_end(&out, at);
         if (!dist_write(out.s, out.n)) { type = 0; break; }
+        said = time(NULL);
     }
     fprintf(stderr, "manyan: %sthis worker expanded %ld states\n", type == DIST_END ? "" : "the coordinator is gone; ", expanded_here);
     return type == DIST_END ? MANYAN_OK : MANYAN_ERROR;
@@ -29709,6 +29720,16 @@ static int dist_join(int argc, char **argv) {
     else {
         int on = 1;
         setsockopt(dist_fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        setsockopt(dist_fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);   /* a coordinator whose machine is gone without a word is gone */
+#ifdef TCP_KEEPIDLE   /* asked after a minute's silence, gone after six unanswered */
+        setsockopt(dist_fd, IPPROTO_TCP, TCP_KEEPIDLE, &(int){60}, sizeof(int));
+#endif
+#ifdef TCP_KEEPINTVL
+        setsockopt(dist_fd, IPPROTO_TCP, TCP_KEEPINTVL, &(int){10}, sizeof(int));
+#endif
+#ifdef TCP_KEEPCNT
+        setsockopt(dist_fd, IPPROTO_TCP, TCP_KEEPCNT, &(int){6}, sizeof(int));
+#endif
         size_t at = dist_begin(&hello, DIST_HELLO);
         buf_puts(&hello, "manyan " MANYAN_VERSION);
         dist_end(&hello, at);

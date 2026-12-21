@@ -15,6 +15,11 @@ Unreleased:
   the search, about 11 MB a level and 2.2 GB at 200 levels of 30000
   states (-workers 2), and ran 60 times slower. It is now 177 MB and
   1.3 s.
+- With `-coordinator`, a worker that holds batches and says nothing for
+  a minute (stopped, or its machine gone without a word) is dropped and
+  its batches sent to others, where the check waited for it forever; a
+  joined worker whose coordinator's machine is gone without a word says
+  the coordinator is gone within about two minutes (D-12).
 
 2026-12-21 0.32.3:
 

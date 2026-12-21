@@ -557,10 +557,14 @@ environment `IOEnv` reads differs, leaves with a warning. A state whose
 step runs a program or reads or writes a file is expanded by the
 coordinator, on its machine, as one process would. Workers may
 join or leave at any time; the batches a worker held when it left are
-sent to others. A state whose evaluation reads `TLCGet("duration")` is
+sent to others. One that holds batches and says nothing for a minute
+(stopped, or its machine gone without a word) is taken to have left; a
+worker says it is alive between states, so only one state that takes it
+a minute is mistaken for that. A state whose evaluation reads `TLCGet("duration")` is
 expanded by the coordinator, by its clock. As the check ends, each worker says on standard error
 how many states it expanded, and exits 0; one whose coordinator is gone
-before the check ends says so and exits 255. The coordinator checkpoints (`-checkpoint`)
+before the check ends says so and exits 255, a coordinator whose
+machine is gone without a word within about two minutes (TCP keepalive). The coordinator checkpoints (`-checkpoint`)
 after each batch it merges; a checkpoint written with `-coordinator` is
 recovered with `-coordinator`, and one written without it, without.
 
