@@ -12057,14 +12057,19 @@ static int eval_depth;
 /* A definition's body is entered: only calls nest without bound. Past
    the bound, or near the end of this thread's stack, TLC's Java stack has
    overflowed. */
-static void deeper(void) {
-    limit_poll();
-    if (++eval_depth <= (stack_limit ? stack_limit : 5000) && !stack_low()) return;
+/* TLC's StackOverflowError, where Manyan's stack is as low as it goes:
+   in the generator's own recursion (3), or evaluating (2). */
+static _Noreturn void overflow(int where) {
     eval_depth = 0;
     error_reset();
     buf_puts(&error_message, stack_overflow);
-    stackless = 2;
+    stackless = where;
     raise_error();
+}
+
+static void deeper(void) {
+    limit_poll();
+    if (++eval_depth > (stack_limit ? stack_limit : 5000) || stack_low()) overflow(2);
 }
 
 static Value *eval_body(Expr *body, Ctx c) {
@@ -17293,6 +17298,7 @@ static int gen_member(int var, Value *s, Expr *e, Cont *k) {
 }
 
 static int gen_untracked(Expr *e, Ctx c, Cont *k) {
+    if (stack_low()) overflow(3);   /* a conjunction of each element of a large \A, one within the other */
     switch (e->kind) {
     case X_BOOL:
         return e->num ? gen_cont(k) : 0;
@@ -20084,7 +20090,7 @@ static void error_text(Buf *b, int nested) {
 }
 
 /* The code of the error as a message of its own. */
-static int error_code(void) { return stackless == 2 ? 1005 : own_code(error_whole()); }
+static int error_code(void) { return stackless >= 2 ? 1005 : own_code(error_whole()); }
 
 static void print_error_text(void) {
     Buf b = {0};
@@ -30952,6 +30958,12 @@ static int search(void) {
            a text dump its stuttering step */
         for (int i = 0, n = dump_nredo; dump_file && !checking_invariant() && i < n; i += 2) dump_edge(expanding, dump_redo[i], (int)dump_redo[i + 1]);
         if (dump_file && dump_text && ntemporal_props) dump_write(expanding_state);
+        if (over == 3) {   /* out of its search, TLC reports it with the behavior to the state */
+            message(1005, M_ERROR, "%s\n", stack_overflow);
+            print_trace(expanding, NULL, 0);
+            print_counts(nstates - expanded);
+            return MANYAN_ERROR;
+        }
         if (over == 2) {   /* TLC prints its Java stack */
             print_exception("java.lang.StackOverflowError", "java.lang.StackOverflowError\n\n", "");
             print_counts(nstates - expanded - checking_invariant());

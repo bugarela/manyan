@@ -4,6 +4,10 @@ Unreleased:
   does, and report its error, where the compiled form stopped at the
   empty set and passed (model-checker-hardening #595). With `-strict`,
   `S` is not needed, as before.
+- `\A` over a large set in an action, before a conjunct that fails, crashed
+  (segmentation fault, exit 139): the generator nests a conjunct for each
+  element. Past the stack it is TLC's StackOverflowError with the
+  behavior, exit 255 (hardening #643).
 
 2026-12-22 0.33.0:
 
