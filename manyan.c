@@ -8769,8 +8769,8 @@ static void pc_find_options(char **l, int n) {
         int found = 0;
         while (!found && one < n) {
             const char *line = pc_nonspace(l, n, &one, &two);
-            unsigned char after = (unsigned char)line[two + 7];
-            if (!strncmp(line + two, "PlusCal", 7) && !(isalpha(after) || after == '_' || after >= 0x80)) found = 1, two += 7;
+            unsigned char after = !strncmp(line + two, "PlusCal", 7) ? (unsigned char)line[two + 7] : '_';
+            if (!(isalpha(after) || after == '_' || after >= 0x80)) found = 1, two += 7;
             while (line[two] && line[two] != ' ') two++;
         }
         if (!found) return;
