@@ -357,7 +357,8 @@ Type checker [FAILED]
 
 with exit status 120. A missing or unreadable annotation is `Typing input
 error: message`, exit status 255. `-symbolic` type checks first and prints
-the same, without the `Type checking` line.
+the same, without the `Type checking` line. Which modules have which
+outcome is the [Type Annotation Standard](types.md)'s.
 
 ## 9 Linting
 

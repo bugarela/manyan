@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STANDARD = ROOT / "docs/standards/types.md"
 COMMUNITY = {"BagsExt", "FiniteSetsExt", "Folds", "Functions", "SequencesExt"}
 APALACHE_FAILS = {"T2"}   # a decimal ends Apalache in an exception
+COVERAGE = ROOT / "tests/typecheck/standard/coverage.txt"
 TOKEN = re.compile(r"[A-Za-z_]\w*|->|=>|<<|>>|\S|\s+")
 
 
@@ -107,19 +108,27 @@ def coverage():
 
 
 def main():
+    """Print the table of rules and their tests; fail if a rule lacks one, or the table is not the committed one (--bless writes it)."""
     found, alone, wrong = coverage(), one_way(), []
-    print(f"{'rule':6}{'accepted':>9}{'rejected':>9}")
+    lines = [f"{'rule':6}{'accepted':>9}{'rejected':>9}  tests"]
     for rule, (accepted, rejected) in found.items():
-        print(f"{rule:6}{len(accepted):9}{len(rejected):9}")
+        names = " ".join(name.removeprefix(rule + "_") for name in accepted + rejected)
+        lines.append(f"{rule:6}{len(accepted):9}{len(rejected):9}  {names}")
         if not accepted and not rejected:
             wrong.append(f"{rule} has no test")
         elif (not accepted or not rejected) != (rule in alone):
             wrong.append(f"{rule} is {'not ' if rule in alone else ''}tested one way, and Annex A says otherwise")
     numbers = [number for number, *_ in rows()]
-    print(f"{len(found)} rules, {sum(len(a) + len(r) for a, r in found.values())} tests; {len(numbers)} rows, each its own test")
+    lines.append(f"{len(found)} rules, {sum(len(a) + len(r) for a, r in found.values())} tests; {len(numbers)} rows, each its own test")
     for names in list(found), numbers:
         if sorted(names, key=lambda n: int(n[1:])) != [f"{names[0][0]}{k}" for k in range(1, len(names) + 1)]:
             wrong.append(f"the numbers of the {names[0][0]} rules have a gap or a repetition")
+    table = "\n".join(lines) + "\n"
+    if "--bless" in sys.argv:
+        COVERAGE.write_text(table)
+    if not COVERAGE.exists() or COVERAGE.read_text() != table:
+        wrong.append(f"{COVERAGE.relative_to(ROOT)} is stale: types_standard.py --bless")
+    print(table, end="")
     for problem in wrong:
         print("FAIL", problem)
     return 1 if wrong else 0

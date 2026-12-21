@@ -229,7 +229,8 @@ parsed and skipped.
 
 ## How it is tested
 
-`manyan` follows [the Manyan TLA⁺ Standard](docs/standards/tla2.md),
+`manyan` follows [the Manyan TLA⁺ Standard](docs/standards/tla2.md) and,
+for `-typecheck`, [the Type Annotation Standard](docs/standards/types.md),
 with TLC 1.8.0 as the oracle for every choice the language leaves open,
 and Apalache 0.63.0 for symbolic checking and type checking. The tests
 follow it; they need python3, and those that run TLC or Apalache also need
@@ -265,9 +266,10 @@ Java (they download tla2tools 1.8.0 and Apalache 0.63.0 themselves):
   own tests, each with Apalache 0.63.0's outcome; `make
   test-symbolic-oracle` runs Apalache on them too, so a test can't drift
   from what Apalache does.
-- `tests/typecheck`: Apalache's 71 type checking tests for `-typecheck` and
-  two of Manyan's, each with Apalache's outcome; `make
-  test-typecheck-oracle` runs Apalache on them too.
+- `tests/typecheck`: Apalache's 71 type checking tests for `-typecheck`, and
+  tests of each rule of the Type Annotation Standard, each with Apalache's
+  outcome or the reason it differs; `make test-typecheck-oracle` runs
+  Apalache on them too.
 - `make full-bench` checks tlaplus/Examples' models against TLC
   ([docs/fullbench.md](docs/fullbench.md)), and `make full-bench-symbolic`
   those it checks with Apalache against Apalache
@@ -280,7 +282,7 @@ manyan.c, manyan.h          the checker and its C API
 manyan-std.c, manyan-std.h  the operators TLC computes in Java, on that API
 crates/                     Rust crates (`manyan` and `manyan-sys`) on crates.io
 lean/, lakefile.toml        manyan-sem and Manyanlib: TLA⁺'s semantics in Lean 4, with proofs
-docs/standards/             the language standard Manyan conforms to
+docs/standards/             the standards Manyan conforms to: the language, its output, type annotations
 docs/manual.md              how to use Manyan
 docs/manyanlib.md           Manyanlib, the Lean library: using it from a Lean project
 docs/reference.md           checking a model checker's output with manyan-sem

@@ -58,6 +58,19 @@ Unreleased:
     `num=0`); `Status`, `Error` and `Outcome` are `#[non_exhaustive]`, a
     `match` on them needing a `_` arm; `Options` has new fields: end it
     with `..Options::default()`.
+- The Type Annotation Standard ([docs/standards/types.md](docs/standards/types.md)),
+  version 0.1, says what `@type:` and `@typeAlias:` comments mean to
+  `-typecheck` and `-symbolic`: Apalache 0.63.0's Type System 1.2, the
+  type of each operator, and where Manyan differs. `make test-typecheck`
+  has a test of each rule, `make fuzz-types` compares Manyan with
+  Apalache on random modules.
+- `-typecheck` and `-symbolic`, found by those tests: a type error in a
+  `LAMBDA`, and an unbounded `CHOOSE <<x, y>> : P`, crashed; a variable or
+  constant whose type has type variables took another type at each use,
+  so `x = {1} /\ x = {"a"}` passed; an `INSTANCE` in a `LET`, or one that
+  substitutes a definition, was refused; an unused `LOCAL` definition of
+  another module was checked; the first alias of a name counted, not the
+  last. The operators of `Randomization` and `TLCExt` have types.
 
 2026-12-21 0.32.3:
 

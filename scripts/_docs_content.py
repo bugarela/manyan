@@ -85,6 +85,9 @@ MD_PAGES = [
     ("reference/output", "The Manyan Output Specification", "Reference", "reference",
      "What Manyan prints for each outcome of each mode, and its exit statuses: TLC's output at first, changed only by a new version.",
      "standards/output.md", None),
+    ("reference/types", "The Manyan Type Annotation Standard", "Reference", "reference",
+     "What @type and @typeAlias comments say, where they go, the type of every operator, and which modules -typecheck accepts.",
+     "standards/types.md", None),
     ("reference/std", "Standard Modules", "Reference", "reference",
      "The operators of TLC's standard modules and CommunityModules that Manyan computes in C, and how to write one.",
      "std.md", None),
@@ -481,6 +484,7 @@ $ manyan -lint DieHard       # SANY's checks, without a model''')}
         # =====================================================================
         md["reference/standard"],
         md["reference/output"],
+        md["reference/types"],
         md["reference/std"],
         md["reference/manyanlib"],
         md["reference/manyan-sem"],

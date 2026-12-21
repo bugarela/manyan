@@ -42,9 +42,10 @@ Standard gives: the lines below, and the exit status.
 status 0.
 
 **R2.** A module with a *type error* must give `[F.tla:l1:c1-l2:c2]: Error
-when computing the type of D`, where D is the definition, or `ASSUME`,
-that has no type and l1:c1-l2:c2 its place in the file F.tla; then
-`Type checker [FAILED]`, and exit status 120.
+when computing the type of D`, where D is the definition, `ASSUME` or
+`LAMBDA` that has no type and l1:c1-l2:c2 its place in the file F.tla; then
+`Type checker [FAILED]`, and exit status 120. The line of D is absent where
+a `LET` or a `LAMBDA` comes after the error in D.
 
 **R3.** A module with an *input error*, an annotation that cannot be read
 or one that is missing, must give `Typing input error: ` and the message
@@ -59,9 +60,9 @@ The other lines a checker prints are not part of the outcome.
 A rule is a paragraph `Rn`, a row `Tn` of §6 a rule too. The tests of a
 rule are in `tests/typecheck/standard`, each with a line `\* covers: Rn`;
 a row is its own test, with each part of its type changed in turn.
-`make test-typecheck` runs them on Manyan and fails if a rule has no test
-that it holds and one that its violation is found, but for Annex A's.
-`make test-typecheck-oracle` runs the same on Apalache.
+`make test-typecheck` runs them on Manyan, and fails unless each rule has a
+test that keeps it and one that breaks it, but for Annex A's. `make
+test-typecheck-oracle` runs the same on Apalache.
 
 ## 3 Annotations
 
@@ -94,9 +95,8 @@ error in type annotation of D: ` and a reason.
 
 ### 3.2 Place
 
-**R13.** The annotation of an operator, function or instance-free
-definition is in the comments directly before it, before `LOCAL` where it
-has that. Between the comments and the definition there may be blank lines.
+**R13.** The annotation of an operator or a function is in the comments
+directly before its definition, before `LOCAL` where it has that. Between the comments and the definition there may be blank lines.
 
 **R14.** The annotation of a constant or a variable is in the comments
 directly before its name, after `CONSTANT`, `VARIABLE` or a comma. Each
@@ -768,7 +768,8 @@ with a missing alias; type errors.
 
 **R68.** The definitions that use no other are checked first, then those
 that use only these, and so on; among them each in the order they are
-written. The first that has a type error is reported, and no more.
+written. The operators of §6 do not count as uses. The first that has a
+type error is reported, and no more.
 
 ## 13 Annotations are comments
 
@@ -818,6 +819,13 @@ accept:
   `R36_argument_twice`.
 - A constant operator may be an argument (R36); Apalache stops.
   `R36_argument_constant`.
+- A `LAMBDA` may have another in it (R36); Apalache takes the inner one,
+  if its number of parameters is another, for a recursive use of the outer.
+  `R36_lambda_in_lambda`.
+- A recursive operator may fold (R58); Apalache does not find `ApaFoldSet`
+  or `ApaFoldSeqLeft` there. `R58_recursive_fold`.
+- A `LOCAL` definition of another module may have a `LAMBDA` (R65); Apalache
+  wants an annotation of it. `R65_local_lambda`.
 - `CHOOSE <<x, y>> : P` has the tuple's type (R34); Apalache rejects it
   where x and y have one type that P gives. `R34_unbounded_tuple`.
 - A record of Type System 1 is rejected inside a record or a variant too
@@ -830,8 +838,11 @@ Where Manyan does less:
   module, as a check needs it, and what that file adds has no type (R66);
   Apalache has its own copy. `R66_not_listed`.
 
-Where the definition's name or place differs:
+Where the definition reported, its name or its place differs:
 
+- Of two definitions with type errors, one that uses `Any` or another
+  operator that Apalache takes from a module's definition is as any other
+  (R68); Apalache checks it later. `R68_library`.
 - A definition that has no type in an instance is named and placed where it
   is written (R2, R63); Apalache names it `I!Q`, at the `INSTANCE`.
   `R63_not_used`.

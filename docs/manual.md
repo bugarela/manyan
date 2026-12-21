@@ -3,9 +3,9 @@
 Manyan checks TLA+ specifications the way TLC does: it reads a module and a
 model configuration, explores every reachable state breadth-first, and
 prints what TLC 1.8.0 prints. What Manyan accepts and what it must print are
-defined by [the Manyan TLA+ Standard](standards/tla2.md) and [the Output
-Specification](standards/output.md); this manual covers
-how to run it.
+defined by [the Manyan TLA+ Standard](standards/tla2.md), [the Output
+Specification](standards/output.md) and, for `-typecheck`, [the Type
+Annotation Standard](standards/types.md); this manual covers how to run it.
 
 ## Building
 
@@ -445,16 +445,20 @@ definition. `@typeAlias: name = type;` names a type, and the old
 upper-case aliases are read too. The rest is inferred: records and
 variants with rows, tuples, sequences, functions, sets and operators,
 polymorphic where nothing fixes a type. A type error names where it is
-and each definition whose type could not be computed, and exits with 120;
+and the definition whose type could not be computed, and exits with 120;
 a missing or unreadable annotation is a typing input error, and exits
-with 255. Apalache's modules (`Apalache`, `Variants`, `Option`) and the
+with 255. The [Type Annotation Standard](standards/types.md) has the
+rules: the grammar of types, where an annotation goes, the type of every
+operator, what a type means, and where Manyan differs from Apalache. Apalache's modules (`Apalache`, `Variants`, `Option`) and the
 types it gives the standard and community modules are built in; with
 `-typecheck` and `-symbolic`, `Variants` and `Option` are found as
 Apalache finds them, with no file beside the specification. Model
 checking finds them as TLC does, as files.
 
 `make test-typecheck` runs Apalache 0.63.0's 71 type checking tests, each
-with Apalache's outcome (`tests/typecheck/apalache`). Where several
+with Apalache's outcome (`tests/typecheck/apalache`), the tests of each
+rule of the standard (`tests/typecheck/standard`), and each row of its
+table of operators; it fails if a rule has no test. Where several
 `CONSTANT`s or `VARIABLE`s lack an annotation, Manyan names the one
 Apalache names: a variable before a constant, the last in the order of
 SANY's table of the root module's names.
@@ -725,6 +729,7 @@ make sanitize          # tests/spec, tests/lint and tests/fmt under UBSan (and G
 make fuzz              # mutated tests/spec models under the sanitizer build
 make fuzz-fmt          # mutated modules formatted under the sanitizer build (idempotence + comments)
 make fuzz-lint         # mutated modules linted under the sanitizer build
+make fuzz-types        # random typed modules, their -typecheck outcome by Manyan and by Apalache
 make fuzz-oracle       # random expressions, printed by Manyan and by TLC
 make fuzz-sim          # random simulations of tests/spec models, by Manyan and by TLC
 make fuzz-check        # tests/spec models checked with random options, by Manyan and by TLC
