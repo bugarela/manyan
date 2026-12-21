@@ -126,7 +126,7 @@ identifier with no lower-case letter (§4.1), must give the input error
 **R20.** `$name` with no alias of that name must give the input error
 `Missing @typeAlias: name = <type>;`.
 
-**R21.** Of two aliases of one name, the last counts.
+**R21.** Of two aliases of one name, the last that is written counts.
 
 **R22.** An alias may use others. One that uses itself, through others or
 not, must give the input error `Cyclic @typeAlias: name`.
@@ -826,6 +826,9 @@ accept:
   or `ApaFoldSeqLeft` there. `R58_recursive_fold`.
 - A `LOCAL` definition of another module may have a `LAMBDA` (R65); Apalache
   wants an annotation of it. `R65_local_lambda`.
+- Of two aliases of one name in a module that is instantiated, the last
+  counts, as in any other (R21); Apalache takes them in an order of its own.
+  `R21_instance`.
 - `CHOOSE <<x, y>> : P` has the tuple's type (R34); Apalache rejects it
   where x and y have one type that P gives. `R34_unbounded_tuple`.
 - A record of Type System 1 is rejected inside a record or a variant too
