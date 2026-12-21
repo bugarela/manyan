@@ -1,0 +1,183 @@
+"""A check past -timeout or -memory ends itself: it says which, gives its
+counts so far, exits 124 or 125, and leaves no process or file.
+
+usage: limits.py MANYAN
+
+STOPPED are checks that would run on: a search, with workers and without,
+one long evaluation wherever the checker may be in one, a simulation. The
+other cases: with -metadir a check keeps within a budget it does not without;
+-recover goes on from the checkpoint of one stopped; a violation already being
+reported is reported whole; and with -coordinator the limit is the
+coordinator's, whose workers end as it does.
+"""
+import json
+import os
+import re
+import shlex
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+LONG = "\\A i, j \\in 1..100000 : i + j > %s"   # hours
+MODULE = """---- MODULE L ----
+EXTENDS Naturals, TLC
+CONSTANT N
+VARIABLES x, y
+ASSUME %(assume)s
+Init == x = 0 /\\ y = 0 /\\ %(init)s
+Next == /\\ %(next)s
+        /\\ \\/ x < N /\\ x' = x + 1 /\\ y' = y
+           \\/ y < N /\\ y' = y + 1 /\\ x' = x
+Inv == %(inv)s
+Alias == [x |-> x, slow |-> \\A i \\in 1..3000000 : i > 0]
+====
+"""
+GROW, WORKERS = {}, ["-workers", "2"]
+STOPPED = [   # a name, the module's parts, the options, the exit status
+    ("search", GROW, ["-timeout", "0.5"], 124),
+    ("search", GROW, ["-timeout", "0.5", *WORKERS], 124),
+    ("search", GROW, ["-memory", "100M"], 125),
+    ("search", GROW, ["-memory", "100M", *WORKERS], 125),
+    ("search", GROW, ["-memory", "104857600", "-timeout", "60", "-tool"], 125),
+    ("-metadir", GROW, ["-timeout", "0.5", "-metadir", "meta", *WORKERS], 124),
+    ("simulation", GROW, ["-timeout", "0.5", "-simulate"], 124),
+    ("-generate", GROW, ["-timeout", "0.5", "-generate"], 124),
+    ("ASSUME", {"assume": LONG % 0}, ["-timeout", "0.3"], 124),
+    ("Init", {"init": LONG % "x"}, ["-timeout", "0.3"], 124),
+    ("Next", {"next": LONG % "x"}, ["-timeout", "0.3"], 124),
+    ("an invariant", {"inv": LONG % "(x - x)"}, ["-timeout", "0.3"], 124),
+    ("an invariant", {"inv": f"x + y < 400 \\/ {LONG % 0}"}, ["-timeout", "1", *WORKERS], 124),   # the workers in it
+    ("a set", {"inv": "{<<i, j>> : i, j \\in 1..900} # {x} /\\ {{i} : i \\in 1..900000} # {}"}, ["-memory", "50M"], 125),
+]
+BAD = [("-timeout", v) for v in ("0", "-1", "x", "1s", "nan", "inf", "")] + \
+      [("-memory", v) for v in ("0", "-1", "x", "1.5G", "1KB", "1T", "99999999999G", "")]
+
+
+def write(tmp, parts, n=100000, more=""):
+    (Path(tmp) / "L.tla").write_text(MODULE % {"assume": "TRUE", "init": "TRUE", "next": "TRUE", "inv": "TRUE", **parts})
+    (Path(tmp) / "L.cfg").write_text(f"INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT N = {n}\n{more}")
+
+
+def run(engine, tmp, options):
+    """The process of a check in a session and a TMPDIR of its own, once it ended, and its output."""
+    (Path(tmp) / "tmp").mkdir(exist_ok=True)
+    p = subprocess.Popen(engine + ["-noTE", *options, "L"], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         start_new_session=True, env=dict(os.environ, TMPDIR=f"{tmp}/tmp"))
+    try:
+        return p, p.communicate(timeout=60)[0]
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, 9)
+        return p, p.communicate()[0] + "\nstill running after a minute"
+
+
+def left(p, tmp):
+    """The processes and files a check left."""
+    group = subprocess.run(["pgrep", "-g", str(p.pid)], capture_output=True, text=True).stdout.split()
+    return group + [str(f) for d in ("tmp", "meta") for f in (Path(tmp) / d).rglob("*")]
+
+
+def stopped(engine, tmp, parts, options, status):
+    write(tmp, parts)
+    (Path(tmp) / "meta").mkdir()
+    began = time.monotonic()
+    p, out = run(engine, tmp, ["-result", "r.json", *options])
+    took = time.monotonic() - began
+    said = {124: "The check ran out of time: -timeout gave it ", 125: "The check ran out of memory: -memory gave it "}[status]
+    if p.returncode != status or said not in out or "No error" in out or left(p, tmp):
+        return f"exit {p.returncode}, left {left(p, tmp)}: {out[-300:]!r}"
+    if status == 124 and took > float(options[1]) + 5:   # a machine under load
+        return f"{took:.1f} s"
+    if "-tool" in options and f"@!@!@STARTMSG {status}:1 @!@!@" not in out:
+        return out[-300:]
+    r = json.loads((Path(tmp) / "r.json").read_text())
+    counts = re.search(r"(\d+) states generated, (\d+) distinct states found, (\d+) states left on queue", out) or \
+        re.search(r"The number of states generated: (\d+)", out)
+    if not counts or [int(c) for c in counts.groups()] != [r[k] for k in ("generated", "distinct", "left")[:len(counts.groups())]] or \
+            r["states"] or r["violated"] or (not parts and r["generated"] < 1000):
+        return f"counts {counts and counts.groups()}, result {r}"
+    return None
+
+
+def spilled(engine, tmp):
+    write(tmp, {}, 1300, "CHECK_DEADLOCK FALSE\n")   # 1.7 million states
+    (Path(tmp) / "meta").mkdir()
+    p, out = run(engine, tmp, ["-memory", "50M"])
+    q, all = run(engine, tmp, ["-memory", "50M", "-metadir", "meta"])
+    if (p.returncode, q.returncode) != (125, 0) or "1692601 distinct states found, 0 states left" not in all or left(q, tmp):
+        return f"exit {p.returncode}, with -metadir {q.returncode}: {all[-300:]!r}"
+    return None
+
+
+def recovered(engine, tmp):
+    write(tmp, {}, 900, "CHECK_DEADLOCK FALSE\n")
+    q, want = run(engine, tmp, [])
+    for limit, options in ((["-timeout", "0.7"], ["-metadir", "meta"]), (["-memory", "25M"], WORKERS)):
+        p, out = run(engine, tmp, ["-checkpoint", "0.0001", *limit, *options])
+        kept = re.search(r"-recover (\S+) goes on from the last checkpoint", out)
+        if p.returncode not in (124, 125) or not kept:
+            return f"{options}: exit {p.returncode}, no checkpoint kept: {out[-300:]!r}"
+        q, got = run(engine, tmp, ["-recover", kept.group(1), *options])
+        if q.returncode or want.splitlines()[-3:] != got.splitlines()[-3:] or "811801 distinct states found" not in got:
+            return f"{options}: exit {q.returncode}: {got[-300:]!r}"
+    return None
+
+
+def violated(engine, tmp):
+    write(tmp, {"inv": "x < 5"}, 10, "ALIAS Alias\n")   # each state printed slowly, the last past the limit
+    p, out = run(engine, tmp, ["-timeout", "0.2"])
+    if p.returncode != 12 or "Invariant Inv is violated" not in out or "State 6: " not in out or "ran out" in out:
+        return f"exit {p.returncode}: {out[-300:]!r}"
+    return None
+
+
+def usage(engine, tmp):
+    write(tmp, {}, 1)
+    for option, v in BAD:
+        p, out = run(engine, tmp, [option, v])
+        if p.returncode != 255 or f"manyan: {option} takes a positive number of " not in out:
+            return f"{option} {v!r}: exit {p.returncode}: {out[-300:]!r}"
+    return None
+
+
+def coordinator(engine, tmp):
+    write(tmp, {})
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = str(s.getsockname()[1])
+    worker = subprocess.Popen(engine + ["-join", f"127.0.0.1:{port}"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    os.environ["MANYAN_DIST_LEVEL"] = "1"
+    try:
+        p, out = run(engine, tmp, ["-coordinator", port, "-timeout", "3"])
+        _, said = worker.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        worker.kill()
+        return "the worker still running"
+    finally:
+        del os.environ["MANYAN_DIST_LEVEL"]
+    served = re.search(r"this worker expanded (\d+) states", said)
+    if p.returncode != 124 or not served or int(served.group(1)) == 0:
+        return f"exit {p.returncode}, the worker's {worker.returncode}: {said!r} {out[-300:]!r}"
+    return None
+
+
+def main():
+    engine = shlex.split(sys.argv[1])
+    engine[0] = str(Path(engine[0]).resolve())
+    cases = [(f"{name} {' '.join(options)}", lambda e, t, a=(parts, options, status): stopped(e, t, *a))
+             for name, parts, options, status in STOPPED]
+    cases += [(f.__name__, f) for f in (spilled, recovered, violated, usage, coordinator)]
+    passed = 0
+    for name, case in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            why = case(engine, tmp)
+        if why:
+            print(f"FAIL {name} - {why}")
+        passed += not why
+    print(f"limits {passed:>22}/{len(cases)}")
+    sys.exit(passed != len(cases))
+
+
+main()

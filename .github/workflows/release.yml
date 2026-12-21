@@ -63,6 +63,7 @@ jobs:
       - run: |
           python3 tests/recover_runner.py arm64/manyan
           python3 tests/worker_death.py arm64/manyan
+          python3 tests/limits.py arm64/manyan
           MANYAN_JIT_AFTER=0 python3 tests/spec_runner.py "$PWD/arm64/manyan -jit" --strict --verbose
       - run: |
           for arch in arm64 x86_64; do
@@ -104,6 +105,7 @@ jobs:
           python3 tests/spec_runner.py "./manyan -workers 4" --strict --verbose
           python3 tests/recover_runner.py ./manyan
           python3 tests/worker_death.py ./manyan
+          python3 tests/limits.py ./manyan
       - run: |
           dir=manyan-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}
           mkdir $dir && cp manyan README.md CHANGELOG.md LICENSE $dir
@@ -115,7 +117,7 @@ jobs:
           for libc in manylinux_2_17 musllinux_1_2; do
             image=quay.io/pypa/$([ $libc = manylinux_2_17 ] && echo manylinux2014 || echo $libc)_${{ matrix.wheel }}
             docker run --rm -e TAG=${libc}_${{ matrix.wheel }} -v "$PWD":/io -w /io $image sh -ec '
-              gcc -O2 -std=gnu11 -shared -fPIC -DMANYAN_NO_MAIN manyan.c manyan-std.c -lm -o libmanyan.so
+              gcc -O2 -std=gnu11 -shared -fPIC -DMANYAN_NO_MAIN manyan.c manyan-std.c -lm -pthread -o libmanyan.so
               python3.12 python/wheel.py $TAG wheels manyan libmanyan.so
               python3.12 -m venv /tmp/venv && /tmp/venv/bin/pip install -q wheels/*-$TAG.whl && /tmp/venv/bin/manyan -version
               cd examples && /tmp/venv/bin/python -c "import manyan, re; r = manyan.run([\"DieHard\"]); assert r.status == 12 and len(r.result.states) == 7, r.output; t = lambda x: (x.status, x.result, re.sub(\"_TTrace_[0-9]+\", \"\", x.output)); assert t(manyan.check(\"DieHard\")) == t(r)"'

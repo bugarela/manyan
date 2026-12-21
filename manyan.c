@@ -35,6 +35,7 @@
 #include <unistd.h>
 #ifndef _WIN32
 #include <poll.h>
+#include <pthread.h>
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -44,6 +45,13 @@
 #include <mach/mach_vm.h>
 #elif defined(__linux__)
 #include <sys/syscall.h>
+#ifndef SYS_memfd_create   /* an old system's headers, whose kernel may be newer */
+#ifdef __aarch64__
+#define SYS_memfd_create 279
+#else
+#define SYS_memfd_create 319
+#endif
+#endif
 #endif
 #define last_slash(path) strrchr(path, '/')
 #else
@@ -3787,9 +3795,6 @@ static int stack_limit;
    caller's thread may hold far less than 5000 calls take, as Rust's 2 MB. */
 static char *stack_floor;
 
-#if defined(__APPLE__) || defined(__GLIBC__)
-#include <pthread.h>
-#endif
 #ifdef __GLIBC__
 int pthread_getattr_np(pthread_t, pthread_attr_t *);   /* declared only with _GNU_SOURCE */
 #endif
@@ -45369,7 +45374,7 @@ static double limit_seconds(void) {
     return (double)(t.tv_sec - limited_at.tv_sec) + (double)(t.tv_nsec - limited_at.tv_nsec) / 1e9;
 }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(__CYGWIN__)
 /* The bytes /proc gives process pid's key in file, 0 where it gives none. */
 static size_t proc_bytes(pid_t pid, const char *file, const char *key) {
     char text[8192];
@@ -45394,6 +45399,8 @@ static size_t process_memory(pid_t pid, int exact) {
 #elif defined(__linux__)
     size_t n = exact ? proc_bytes(pid, "smaps_rollup", "\nPss_Anon:") : 0;
     return n ? n : proc_bytes(pid, "status", "\nRssAnon:");
+#elif defined(__CYGWIN__)
+    return proc_bytes(pid, "status", "\nVmRSS:");   /* all it has resident */
 #elif defined(__wasm__)
     return (size_t)sbrk(0);
 #elif defined(_WIN32)
