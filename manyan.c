@@ -29474,7 +29474,8 @@ static int dist_level(int lo, int hi) {
     }
     for (int b = 0; b < ndist_batches; b++) dist_batches[b].peer = b < nb ? -1 : -2;
     dist_counts[0] = tlc_nworkers > 1;
-    for (int k = 1; k <= 4; k++) dist_counts[k] = search_counter(k == 1 ? "distinct" : k == 2 ? "queue" : k == 3 ? "diameter" : "generated");
+    if (lo == level_at[state_depth(lo) - 1])   /* else it goes on from a checkpoint, with the counts it kept */
+        for (int k = 1; k <= 4; k++) dist_counts[k] = search_counter(k == 1 ? "distinct" : k == 2 ? "queue" : k == 3 ? "diameter" : "generated");
     for (int b = 0; b < nb; b++) {
         int first = lo + b * DIST_BATCH_STATES, end = first + DIST_BATCH_STATES < hi ? first + DIST_BATCH_STATES : hi;
         for (;;) {
@@ -29827,6 +29828,7 @@ static int dist_emit(void) { return 0; }
 static int dist_join(int argc, char **argv) { (void)argc, (void)argv; fputs("manyan: -join needs a build that can fork\n", stderr); return MANYAN_ERROR; }
 static int dist_argc, dist_clash, dist_level_min;
 static char **dist_argv;
+static int64_t dist_counts[5];
 #endif
 
 /* Init's slices, numbered by the choices of a depth that gives the
@@ -30007,6 +30009,7 @@ typedef struct {
     int gone_states, plain;   /* plain: its store as encode writes it, as with -coordinator */
     double growth;
     JRandom rng;
+    int64_t dist_counts[5];   /* as its level began, which workers that joined read for the rest of it */
 } Checkpoint;
 
 static FILE *checkpoint_open(const char *path, int writing, int gzip) {
@@ -30035,6 +30038,7 @@ static void checkpoint_write(int next) {
     size_t high = nworkers > 1 ? atomic_load(&control->encoded) - store.cap : 0, vhigh = nworkers > 1 ? atomic_load(&control->vencoded) - vals.cap : 0;
     Checkpoint h = {"manyan " MANYAN_VERSION, nvars, nstates, next, nlevels, nstrs, max_depth, live_clean, live_watched, generated, initials,
                     rng_aril, store.n + high, vals.n + vhigh, atomic_load(interned), nislots, gone_states, dist_port != NULL, growth, rng};
+    memcpy(h.dist_counts, dist_counts, sizeof dist_counts);
 #ifdef SIGPIPE
     void (*pipe_was)(int) = signal(SIGPIPE, SIG_IGN);   /* a gzip that stopped fails a write, as a full disk */
 #endif
@@ -30240,6 +30244,7 @@ static int recover(void) {
     live_clean = h.live_clean, live_watched = h.live_watched;
     max_depth = h.max_depth, generated = h.generated, initials = h.initials, growth = h.growth, rng = h.rng, rng_aril = h.rng_aril;
     gone_states = h.gone_states, recovered_states = nstates, expanded = h.expanded;
+    memcpy(dist_counts, h.dist_counts, sizeof dist_counts);
     printf("Recovery completed. %d states examined. %d states on queue.\n", nstates, nstates - h.expanded);
     fflush(stdout);
     return h.expanded;
@@ -30834,7 +30839,7 @@ static int search(void) {
         int depth = state_depth(lo), hi = depth < nlevels ? level_at[depth] : nstates, status = 0;   /* its level's end */
         int64_t generated_before = generated;
         if (depth >= last) break;
-        if (dist_port && hi - lo >= dist_level_min && !exit_requested) status = dist_level(lo, hi);
+        if (dist_port && hi - level_at[depth - 1] >= dist_level_min && !exit_requested) status = dist_level(lo, hi);
         else if (nworkers > 1 && hi - lo >= PARALLEL_LEVEL && !exit_requested) status = expand_level(lo, hi);
         else for (int idx = lo; idx < hi && !status && !exit_requested; idx++)
             if (!(status = expand_state(idx)) && idx % 256 == 255) {

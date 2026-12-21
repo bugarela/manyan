@@ -8,7 +8,8 @@ one, and goes on from it (-recover), with the options of each
 side: other workers, a compressed checkpoint (-gzip), the states in files
 (-metadir), temporal properties that hold and fail, workers that join
 (-coordinator, two joining for each run), what it counted (-coverage),
-and -strict's integers past 64 bits. The model's strings are made as it is checked, so the
+-strict's integers past 64 bits, and the counts that workers that joined
+read in a level it was killed in. The model's strings are made as it is checked, so the
 checkpoint keeps their order; its levels are wide enough for workers.
 A checkpoint whose counts are damaged is refused, as -simulate's -recover
 is, and a check whose
@@ -56,11 +57,14 @@ BInit == x \\in {2^70, 0 - 2^90} /\\ y = 0 /\\ w = 0 /\\ z = {}
 BNext == /\\ y < 200 /\\ w < 200
          /\\ \\/ y' = y + 1 /\\ UNCHANGED <<x, w, z>>
             \\/ w' = w + 1 /\\ x' = x * 3 /\\ UNCHANGED <<y, z>>
+\\* workers that joined read the counts as the level began, also after a
+\\* checkpoint within it: else the next level has more states
+DNext == w < 40 /\\ w' = w + 1 /\\ x' = x % 1000 /\\ y' = TLCGet("distinct") /\\ UNCHANGED z
 ====
 """
 CONFIGS = {"invariant": "INIT Init\nNEXT Next\nINVARIANT Inv\n", "deadlock": "INIT Init\nNEXT Next\n",
            "holds": "SPECIFICATION Spec\nPROPERTY Holds\n", "fails": "SPECIFICATION Spec\nPROPERTY Fails\n",
-           "given": "INIT GInit\nNEXT GNext\n", "big": "INIT BInit\nNEXT BNext\n",
+           "given": "INIT GInit\nNEXT GNext\n", "big": "INIT BInit\nNEXT BNext\n", "distinct": "INIT GInit\nNEXT DNext\n",
            "counted": "INIT CInit\nNEXT CNext\n_POSSIBLE Early\nPOSTCONDITION Post\n"}
 EVERY = ["-checkpoint", "0.000001"]   # each 256 states and level
 COORD = ["-coordinator", "PORT"]
@@ -80,6 +84,7 @@ CASES = [  # the config, the options checkpointing, the checkpoint killed after,
     ("fails", ["-checkpoint", "0.002", "-workers", "4"], 3, []),
     ("invariant", EVERY + COORD, 40, COORD),
     ("deadlock", EVERY + ["-metadir", "meta"] + COORD, 40, ["-metadir", "meta"] + COORD),
+    ("distinct", EVERY + ["-workers", "2"] + COORD, 1, ["-workers", "2"] + COORD),
 ]
 
 

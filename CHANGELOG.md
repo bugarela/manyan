@@ -27,6 +27,12 @@ Unreleased:
   expanded) and exit status 1, with or without `-metadir`. Manyan
   printed the states it kept, and with `-metadir`, where it no longer
   had them, an error of its own.
+- A check with workers that joined (`-coordinator`), killed and
+  recovered within a level, goes on with the counts as the level began:
+  `TLCGet("distinct")`, `"queue"`, `"diameter"` and `"generated"` read
+  in an action are those of a check not stopped, where they were the
+  counts at the recovery. The checkpoint keeps them, a change of its
+  format: one an earlier version wrote is refused.
 
 2026-12-21 0.32.3:
 
