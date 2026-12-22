@@ -12,12 +12,7 @@ from pathlib import Path
 import spec_runner
 
 # Expressions whose value ref and the test disagree on, and why.
-DIFFERS = {
-    # TLC takes its Java Cardinality for a user's FiniteSets; the module says 42
-    # (tests/ref/localstd). manyan -strict still answers as TLC: a gap.
-    "modules/standard_name: <<Cardinality({1, 2}), Extra({})>>":
-        "a user's module of a standard name: TLC's Java operators, ref the module",
-}
+DIFFERS = {}
 
 PRINT = re.compile(r"^ASSUME\s+(?:\w+\s*==\s*)?PrintT\((.*)\)\s*$")
 WARNING = re.compile(r"^line \d+, col \d+ to line")
