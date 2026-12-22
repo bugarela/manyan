@@ -9,6 +9,13 @@ Unreleased:
 - A lazy function compared with itself, or inside a value compared with
   itself, is computed, and its error reported, as TLC does; `-strict`
   still finds a value equal to itself (manyan-039).
+- manyan-sem: where two modules a module extends define one name
+  differently (SANY only warns, each keeping its own), ref gave the later
+  one's uses of its own definition the first's, and could say an invariant
+  holds that TLC and Manyan find violated. It now answers unknown there;
+  where the later one does not use it, it keeps the first as before. A
+  definition that another extended module has as a CONSTANT or VARIABLE,
+  which SANY rejects, is undefined (`tests/ref/Clash*`).
 
 2026-12-23 0.34.0:
 
