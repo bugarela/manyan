@@ -1367,6 +1367,11 @@ def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except Str
     Spec.Model.sameDefs? (Spec.Model.extFlat mods mods.length m ++
       (Spec.Model.units m).flatMap (Spec.Model.unitDefs mods mods.length m)) D
   let bad := m.instances.flatMap (Spec.Model.instSubsts mods mods.length) ++ Spec.Model.hidExt mods mods.length m
+  -- a module reached twice lists its definitions twice: `D` keeps each once
+  let once := plain && (D.map (·.1)).eraseDups.length != D.length
+  let D := if once then (D.foldl (fun (seen, out) q =>
+      if seen.contains q.1 then (seen, out) else (seen.insert q.1, q :: out)) (({} : Std.HashSet String), [])).2.reverse
+    else D
   let ns := leanName m.name
   -- a `NEW VARIABLE` of a name defined or declared, which SANY rejects, would read as it
   if let some x := (ts.flatMap (·.vars)).find? (D.map (·.1) ++ allc ++ Spec.prelude.map (·.1)).contains then
@@ -1375,7 +1380,7 @@ def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except Str
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
-
+{if once then "import Manyanlib.Ref.Spec.Diamond\n" else ""}
 /-! Goals of the theorems of module {m.name}, one for each step of their
 proofs: of every model of TLAPS's axioms, each constant of any value (`c`)
 the assumptions hold of. Written by `manyan-sem prove`. -/
@@ -1406,7 +1411,13 @@ noncomputable def κ \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
 noncomputable def sem \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : Exp U :=
   M.modSem mods (mods.length + 1) m (κ M c) e
 
-{if plain then "/-- The definitions of the module and of those it extends, in order. -/
+{if once then s!"/-- The definitions of the module and of those it extends, in order, each
+once: some module is reached twice. -/
+def D : List (_root_.String × List _root_.String × Expr) := [
+  {",\n  ".intercalate (D.map fun (x, ps, d) => s!"({x.quote}, {strsLit ps}, {exprLit d})")}]
+
+def ok (e : Expr) : Bool := true
+" else if plain then "/-- The definitions of the module and of those it extends, in order. -/
 def D : List (_root_.String × List _root_.String × Expr) := flatPlain mods (mods.length + 1) m
 
 /-- Each expression: a plain module means each as its definitions do. -/
@@ -1444,7 +1455,7 @@ theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
 /-- The module as written means what its definitions do. -/
 theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
+  {if once then "rw [sem, M.modSem_once (plain?_sound (by decide +kernel)) D_later D_nodup (by decide +kernel) (by decide +kernel)" else if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
     (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
     (flatOk?_avoids (e := .name \"TRUE\") " ++ (if split then "flat_ok (by rw [bad_eq]; exact he))" else "(by decide +kernel) he)")}, Model.sem, scopeRec_flat D_later]

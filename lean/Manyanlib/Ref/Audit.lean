@@ -7,6 +7,7 @@ import Manyanlib.Ref.Spec.Liveness
 import Manyanlib.Ref.Spec.ToLtl
 import Manyanlib.Ref.Spec.ToLtlSet
 import Manyanlib.Ref.Spec.ProveFlat
+import Manyanlib.Ref.Spec.Diamond
 import Manyanlib.Ref.Sound
 import Manyanlib.Ref.Choice
 import Manyanlib.Ref.Canon
@@ -259,6 +260,7 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.sem_reorder Spec.Model.den_rename
 #assert_axioms Spec.Model.flatten_instances Spec.Model.instance_step
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.nestOk?_sound
+#assert_axioms Manyanlib.Ref.Spec.Model.modSem_once
 #assert_axioms Spec.Model.den_agreeF Spec.Model.scopeOf_relF
 #assert_axioms Spec.Model.worldVal?_sound Spec.Model.scopeOf_substConsts
 #assert_axioms Spec.Model.scopeOf_overConsts Spec.Model.scopeOf_writtenConsts

@@ -1324,6 +1324,10 @@ the concrete variables), is proved by `refine_rule` of the cited
 violated). The constants and assumptions of a module are those of the
 modules it extends too.
 
+A module two others extend, as `TLAPS` often is, has its definitions once
+in a plain module's file, as SANY loads it once; `sem_eq` is then by
+`modSem_once` (`Spec/Diamond.lean`; `tests/prove/Diamond`).
+
 A module with instances is read as `ref` flattens it, without the static
 checks, which reject a module and change no definition
 (`flattenParts_unchecked`), so that the kernel computes it; `sem_eq`
