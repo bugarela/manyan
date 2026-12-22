@@ -1255,7 +1255,8 @@ of INV1 (`Init => I`, `I /\ [Next]_v => I'`, `I => P`) is proved by
 `inv1`; any other is tried with `tla`, which unfolds the definitions,
 turns the model's sets and functions into Lean's propositions
 (`Spec/Tla.lean`) and calls `grind` on each conjunct of the goal, with a budget of 4000000
-heartbeats. A step it cannot prove is left
+heartbeats. Of sequences, `grind` has what `Seq(S)`, `Len`, `Head`, `Tail`,
+`Append` and `\o` give (`Spec/TlaSeq.lean`; `tests/prove/SeqFacts`). A step it cannot prove is left
 `sorry`, so Lean names it ("declaration uses `sorry`"), and the theorem
 rests on `sorryAx`. As in TLAPS, a step unfolds only the definitions
 its `DEF` names, or a `USE DEF` before it does and no `HIDE DEF` since;

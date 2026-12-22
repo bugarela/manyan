@@ -1,6 +1,7 @@
 import Lean
 import Manyanlib.Ref.Spec.Laws
 import Manyanlib.Ref.Spec.TlaArith
+import Manyanlib.Ref.Spec.TlaSeq
 import Manyanlib.Ref.Spec.Lazy
 
 /-! # `tla`: a goal of TLAPS's model as a goal of Lean's own
@@ -375,7 +376,7 @@ macro_rules
       Bool.or_false, Bool.false_or, Bool.not_false, Bool.not_true, Bool.or_true, Bool.true_or, Option.getD_some,
       List.forall_mem_cons, List.forall_mem_nil, forall_const, ite_true, ite_false,
       holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h, inter, setminus,
-      holds_mem_pair $h, tuple_apply_one $h, tuple_apply_two $h, forall_eq_or_imp, forall_eq] at *
+      holds_mem_pair $h, tuple_apply_one $h, tuple_apply_two $h] at *
     intros
     try and_intros
     all_goals try tla_witness
@@ -384,14 +385,18 @@ macro_rules
       holds_mem_union $h, holds_subset, holds_mem_recordSet $h, distinct, record_apply $h, record_eq_iff $h,
       record_ne_length $h, update_apply $h, Fcn_apply $h, ($h).fcnIsAFcn, DOMAIN_Fcn $h,
       isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h,
-      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h]
+      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h,
+      empty_mem_Seq $h, Len_mem_Nat $h, Seq_apply_mem $h, Len_eq_zero $h, Head_mem $h, Tail_mem $h, Len_Tail $h,
+      concat_mem $h, Len_concat $h, Append_mem $h, Len_Append $h]
       | (tla_diag $h
          simp (config := { failIfUnchanged := false }) only [holds_not, holds_conj, holds_disj, holds_eq, Model.notin] at *
          grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
          holds_mem_union $h, holds_subset, holds_mem_recordSet $h, distinct, record_apply $h, record_eq_iff $h,
          record_ne_length $h, update_apply $h, Fcn_apply $h, ($h).fcnIsAFcn, DOMAIN_Fcn $h,
          isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h,
-         holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h])
+         holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h,
+      empty_mem_Seq $h, Len_mem_Nat $h, Seq_apply_mem $h, Len_eq_zero $h, Head_mem $h, Tail_mem $h, Len_Tail $h,
+      concat_mem $h, Len_concat $h, Append_mem $h, Len_Append $h])
       | tla_arith $h))
 
 end Manyanlib.Ref.Spec

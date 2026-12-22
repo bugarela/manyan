@@ -2065,6 +2065,16 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     j := j + 1
     out := out ++ s!"\n/-- {x} -/\ntheorem none_{j} \{U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup {x.quote} = none := S_none M c _ (by decide +kernel)\n"
+  -- the prelude's sequence operators the module reads, of no definition or constant of its own
+  let pres := reads.eraseDups.filter fun x => ["Head", "Tail", "\\o", "Append", "SubSeq"].contains x
+    && !(D.map (·.1)).contains x && !allc.contains x && !arities.any (·.1 == x)
+  let mut np := 0
+  for x in pres do
+    np := np + 1
+    out := out ++ s!"\ntheorem pre_{np} \{U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup {x.quote} = some (.op (M.preFun {x.quote})) :=
+  lookup_prelude_op (k := {((Spec.Model.preOps.lookup x).getD 0)}) (by decide) (by decide +kernel)
+    (by simp [κ, Model.constsScope, cnames, onames, Function.comp_def])\n"
   out := out ++ claims
   let lemmas := ["↓ Model.den_record", "↓ Model.den_recordSet", "Valid", "Model.den", "Model.denList", "Model.denArgs", "List.lookup", "List.map",
     "String.reduceBEq", "ite_true", "ite_false", "prim_other", "actOps", "free_var", "free_Nat", "free_Int", "free_BOOLEAN", "free_STRING", "prim_prime", "prim_unchanged", "prim_box", "prim_angle", "prim_enabled", "prime_step",
@@ -2074,7 +2084,8 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     "Model.denUpdates", "List.foldl_cons", "List.foldl_nil"] ++ claimNames ++
     (consts.map (s!"const_{leanName ·}")) ++
     (opcs.map (s!"opc_{leanName ·}")) ++ (if opcs.isEmpty then [] else ["Model.opConst"]) ++
-    ((List.range j).map (s!"none_{· + 1}")) ++
+    ((List.range j).map (s!"none_{· + 1}")) ++ ((List.range np).map (s!"pre_{· + 1}")) ++
+    (if np == 0 then [] else ["preFun_head", "preFun_tail", "preFun_concat", "preFun_append", "preFun_subseq"]) ++
     ["tla_enum", "tla_tuple", "tla_product", "tla_if", "tla_not", "tla_conj", "tla_disj", "tla_imp", "tla_iff", "tla_eq", "tla_neq", "tla_mem", "tla_notin", "tla_subseteq", "tla_subset", "tla_supseteq", "tla_supset", "tla_cup", "tla_cap", "tla_setminus", "tla_SUBSET", "tla_UNION", "tla_DOMAIN", "tla_app", "tla_funcSet", "tla_oneArg", "tla_extend", "tla_Seq", "tla_Len", "tla_add", "tla_sub", "tla_mul", "tla_div", "tla_mod", "tla_neg", "tla_le", "tla_ge", "tla_lt", "tla_gt", "tla_intvl"]
   out := out ++ s!"
 /-- Unfolds the claims, TLAPS's operators, and the definitions whose
