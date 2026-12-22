@@ -1,0 +1,7 @@
+states 1
+behavior
+loop 1
+property Moves violated
+property Later holds
+property Through holds
+property Ends holds

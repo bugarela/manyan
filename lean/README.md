@@ -309,7 +309,12 @@ guards not constant, is unknown. So where `manyan-sem model` says a property hol
 holds, so defined, of every fair run of the system it searched: it
 evaluates each atom on each step of the graph, and where one has no
 value, neither has the property (`satisfiable_none`,
-`Model.check_holds_tsat`): `[]b ~> (Head(<<>>) = x)` with `b` never
+`Model.check_holds_tsat`). An action is in a formula only as `[][A]_v`
+and `<><<A>>_v` (17.2), and those nest under any Boolean operator, `[]`,
+`<>` and `~>`: `manyan-sem` decides them all, where TLC takes only
+`[]<><<A>>_v` and `<>[][A]_v` of the liveness forms and rejects the rest
+with error 2214 (`tests/ref/ActionTemporal`, `ActionStutter`).
+`[]b ~> (Head(<<>>) = x)` with `b` never
 TRUE is unknown, though it holds whatever `Head(<<>>)` is; and the fairness
 of a specification is of its own conjuncts (`mkModel_fairness`), so of
 every run it searched that satisfies the specification, so defined

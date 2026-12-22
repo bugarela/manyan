@@ -587,3 +587,19 @@ deadlock proved as written
 DefValueInst
 invariant Inv proved as written
 deadlock proved as written
+ActionTemporal
+deadlock proved as written
+property Often proved as written
+property Never proved as written
+property Again proved as written
+property NoStep proved as written
+property Leads proved as written
+property Either proved as written
+property Neither proved as written
+property Nested proved as written
+ActionStutter
+deadlock proved as written
+property Moves proved as written
+property Later proved as written
+property Through proved as written
+property Ends proved as written
