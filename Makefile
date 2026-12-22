@@ -60,7 +60,7 @@ TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
 APALACHE_JAVA = $(JAVA) -cp $(abspath $(dir $(APALACHE))../lib/apalache.jar)
 
-.PHONY: all lib test test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets
+.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets
 
 all: manyan
 
@@ -96,7 +96,7 @@ else
 	$(CC) $(CFLAGS) $(PGO_USE) $(LDFLAGS) $(SRC) $(LDLIBS) -o $@
 endif
 
-test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla
+test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir
 
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
@@ -113,6 +113,31 @@ $(OBJDIR)/manyan-result: tests/result.c $(SRC) $(HDR)
 test-result: $(OBJDIR)/manyan-result
 	python3 tests/spec_runner.py $(OBJDIR)/manyan-result --strict
 	python3 tests/spec_runner.py "$(OBJDIR)/manyan-result -workers 4 -result result.json" --strict
+
+# The IR (manyan.h): a model built through its calls and checked, its
+# misuse, the structs' layout kept (tests/abi.c), and every test of
+# tests/spec made again through it, with the same output.
+$(OBJDIR)/manyan-ir: tests/ir.c $(SRC) $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -DMANYAN_NO_MAIN tests/ir.c $(SRC) $(LDLIBS) -o $@
+
+$(OBJDIR)/manyan-abi: tests/abi.c $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) tests/abi.c -o $@
+
+test-ir: manyan $(OBJDIR)/manyan-ir $(OBJDIR)/manyan-abi
+	$(OBJDIR)/manyan-abi
+	$(OBJDIR)/manyan-ir
+	python3 tests/spec_runner.py ./manyan --ir --strict
+
+# The IR's builder fed RUNS random programs of calls, under the sanitizers
+# (tests/fuzz_ir.c is a libFuzzer target too, built with -DFUZZING).
+$(OBJDIR)/fuzz-ir: tests/fuzz_ir.c $(SRC) $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=$(SANITIZERS) -fno-sanitize-recover=all -DMANYAN_NO_MAIN tests/fuzz_ir.c $(SRC) $(LDLIBS) -o $@
+
+fuzz-ir: $(OBJDIR)/fuzz-ir
+	$(SANITIZE_ENV) $(OBJDIR)/fuzz-ir $(RUNS) $(SEED)
 
 # A second check in one process prints what a first does, every global reset.
 $(OBJDIR)/manyan-again: tests/again.c $(SRC) $(HDR)

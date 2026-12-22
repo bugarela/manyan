@@ -523,19 +523,52 @@ static int tool;   /* -tool */
 
 static atomic_int reporting;   /* an error is being reported, which -timeout gives longer */
 
+static char first_error[8192];   /* the check's first error, as manyan_error gives it */
+static int first_error_open;     /* it is being printed in parts: eprintf and eputs keep them */
+static Expr *first_error_expr;   /* the expression it names, where an evaluation fails */
+static Expr *error_expr;
+
+static void eputs(const char *s) {
+    fputs(s, stdout);
+    size_t n = strlen(first_error);
+    if (first_error_open) snprintf(first_error + n, sizeof first_error - n, "%s", s);
+}
+
+static void eprintf(const char *fmt, ...) {
+    va_list ap, c;
+    va_start(ap, fmt);
+    va_copy(c, ap);
+    vprintf(fmt, ap);
+    size_t n = strlen(first_error);
+    if (first_error_open) vsnprintf(first_error + n, sizeof first_error - n, fmt, c);
+    va_end(c);
+    va_end(ap);
+}
+
 static void begin_message(int code, int class) {
     static const char *prefix[] = {"", "Error: ", "TLC Bug: ", "Warning: ", "State "};
     if (class == M_ERROR) reporting = 1;
+    if (class == M_ERROR && !first_error[0]) first_error_open = 1, first_error_expr = error_expr;
     if (tool) printf(START_FRAME, code, class);
     else fputs(prefix[class], stdout);
 }
 
 /* Ends the message of code begun, its text printed to a newline. */
 static void end_message(int code) {
+    first_error_open = 0;
     if (tool) printf(END_FRAME "\n", code);
 }
 
+static Buf semantic_found;
 static void vmessage(int code, int class, const char *fmt, va_list ap) {
+    if (class == M_ERROR && !first_error[0]) {
+        va_list c;
+        va_copy(c, ap);
+        if (code == 3002 && semantic_found.n) snprintf(first_error, sizeof first_error, "%s", semantic_found.s);
+        else vsnprintf(first_error, sizeof first_error, fmt, c);
+        va_end(c);
+        first_error_expr = error_expr;
+    }
     begin_message(code, class);
     vprintf(fmt, ap);
     end_message(code);
@@ -849,7 +882,7 @@ static const char *builtin_names[] = {
 typedef struct Expr Expr;
 static sigjmp_buf *handler;
 static Buf error_message;
-static Expr *error_expr;   /* the expression an evaluation error names, if any */
+static Expr *error_expr;     /* the expression an evaluation error names, if any */
 static int error_status;   /* the exit status the error implies */
 /* What TLC raises the error as: 0, its evaluator's RuntimeException; 1, an
    EvalException of a standard module's operator; 2, a TLCRuntimeException,
@@ -3890,11 +3923,11 @@ static const char *breakpoint;   /* the -inv expression being read, whose errors
    after (Unknown location), its own if why is NULL. */
 static _Noreturn void breakpoint_error(int syntax, const char *why) {
     begin_message(2171, M_ERROR);
-    printf("Parsing or semantic analysis failed.");
+    eprintf("Parsing or semantic analysis failed.");
     begin_message(2171, M_INFO);   /* the exception's message, TLC's own */
-    printf("Parsing or semantic analysis failed.%s", syntax ? "" : "Unknown location\n\n");
-    if (why) printf("%s\n", why);
-    else printf("%s error while parsing breakpoint expression \"%s\"\n", syntax ? "Syntax" : "Semantic", breakpoint);
+    eprintf("Parsing or semantic analysis failed.%s", syntax ? "" : "Unknown location\n\n");
+    if (why) eprintf("%s\n", why);
+    else eprintf("%s error while parsing breakpoint expression \"%s\"\n", syntax ? "Syntax" : "Semantic", breakpoint);
     end_message(2171);
     end_message(2171);
     stop(MANYAN_ERROR_PARSE);
@@ -6750,11 +6783,17 @@ static int *prop(const char *key);
 
 /* The module named name, from its file beside the spec, of -DTLA-Library,
    or a standard module's text, parsed: its names are interned. */
+static Module *ir_named(int name);
+static Module *ir_again(Module *m);
+static int ir_roundtrip;
+static const ManyanIR *cur_ir;
 static Module *read_module(int name, Module *from) {
+    Module *mine = ir_named(name);   /* a check of a builder: its own, then a standard module or a library's */
+    if (mine) return mine;
     const char *text = NULL;
     char *path = xmalloc(strlen(spec_dir) + strlen(S(name)) + 8);
     sprintf(path, "%s%s.tla", spec_dir, S(name));
-    char *file = read_file(path);
+    char *file = cur_ir ? NULL : read_file(path);
     /* then, as TLC, each directory, jar or zip of -DTLA-Library in order,
        before the standard modules; separated as Java's File.pathSeparator */
     int *dirs = prop("-DTLA-Library");
@@ -6786,6 +6825,7 @@ static Module *read_module(int name, Module *from) {
         stop(MANYAN_ERROR_PARSE);
     }
     Module *m = parse_text(text, path);
+    if (file && ir_roundtrip) m = ir_again(m);
     xfree(file);
     m->standard = standard;
     return m;
@@ -9590,7 +9630,7 @@ static int check_arity_named(Expr *e, Def *d, int n, Expr **args, const char *as
     if (n == want) return 1;
     Expr at = *e;
     Buf name = {0};
-    if (n) {
+    if (n && e->mod->ntoks) {
         Expr *a = args[0], *z = args[n - 1];
         int from = a->pl1 ? a->ppos : a->pos, to = z->pl1 ? z->pend : z->end, depth = 0;
         Tok *toks = e->mod->toks, *open = NULL;
@@ -9947,6 +9987,7 @@ static int operand(int sel, int n) {
 static Expr *seg_at(Expr *e, Seg *s) {
     Expr *at = NEW(Expr);
     *at = *e;
+    if (!e->mod->ntoks) return at;   /* made of the IR */
     Tok *t = e->mod->toks, *end = t + e->mod->ntoks;
     while (t < end - 1 && (t->line < s->line || (t->line == s->line && t->col < s->col))) t++;
     at->l1 = t->line, at->c1 = t->col;
@@ -10158,8 +10199,10 @@ static void unknown_path(Expr *e) {
         if (!e->segs[k].sel) buf_printf(&name, "%s%s", k ? "!" : "", sany_name(e->segs[k].name)), last = k;
     Expr at = *e;
     Tok *t = e->mod->toks;
-    while (t->line < e->segs[last].line || (t->line == e->segs[last].line && t->col < e->segs[last].col)) t++;
-    at.l2 = t->eline, at.c2 = t->ecol;
+    if (e->mod->ntoks) {   /* else made of the IR */
+        while (t->line < e->segs[last].line || (t->line == e->segs[last].line && t->col < e->segs[last].col)) t++;
+        at.l2 = t->eline, at.c2 = t->ecol;
+    }
     semantic_note(&at, "Unknown operator: `%s'.", name.s);
     unresolved(e);
 }
@@ -20192,7 +20235,7 @@ static void print_numbered(int number, int action, Value **st, Value **prev, Val
 /* TLC's report of a Java exception, up to its message. */
 static void print_exception(const char *cls, const char *then, const char *text) {
     begin_message(1000, M_ERROR);
-    printf("TLC threw an unexpected exception.\n"
+    eprintf("TLC threw an unexpected exception.\n"
            "This was probably caused by an error in the spec or model.\n"
            "See the User Output or TLC Console for clues to what happened.\n"
            "The exception was a %s\n%s%s", cls, then, text);
@@ -20213,7 +20256,7 @@ static int error_code(void) { return stackless >= 2 ? 1005 : own_code(error_whol
 static void print_error_text(void) {
     Buf b = {0};
     error_text(&b, 1);
-    fputs(b.s, stdout);
+    eputs(b.s);
     xfree(b.s);
 }
 
@@ -20247,10 +20290,10 @@ static void print_state(Value **st);
 /* An error of text (within the message), met with the initial state st. */
 static void initial_error(Value **st, const char *text) {
     begin_message(2102, M_ERROR);
-    fputs(text, stdout);
-    printf("While working on the initial state:\n");
+    eputs(text);
+    eprintf("While working on the initial state:\n");
     print_state(st);
-    printf("\n");
+    eprintf("\n");
     end_message(2102);
 }
 
@@ -20440,7 +20483,7 @@ static int check_posts(int after_error) {
         post_given = posts[i].module != 0;
         if (sigsetjmp(here, 0)) {
             begin_message(2405, M_ERROR);
-            printf("Evaluating postcondition %s at %s failed.\n", S(posts[i].name), b.s);
+            eprintf("Evaluating postcondition %s at %s failed.\n", S(posts[i].name), b.s);
             print_error_text();
             end_message(2405);
             xfree(b.s);
@@ -27157,12 +27200,12 @@ static void print_unspecified(Value **st) {
     int unassigned = 0;
     for (int i = 0; i < nvars; i++) unassigned += !st[i];
     begin_message(2109, M_ERROR);
-    printf("Successor state is not completely specified by ");
-    if (nactions == 1) printf("the next-state action");
-    else printf("action %s of the next-state relation", S(actions[cur_action].name));
-    printf(". The following variable%s not defined: ", unassigned == 1 ? " is" : "s are");
-    for (int i = 0, k = 0; i < nvars; i++) if (!st[i]) printf("%s%s", k++ ? ", " : "", S(vars[i]->name));
-    printf(".\n\n");
+    eprintf("Successor state is not completely specified by ");
+    if (nactions == 1) eprintf("the next-state action");
+    else eprintf("action %s of the next-state relation", S(actions[cur_action].name));
+    eprintf(". The following variable%s not defined: ", unassigned == 1 ? " is" : "s are");
+    for (int i = 0, k = 0; i < nvars; i++) if (!st[i]) eprintf("%s%s", k++ ? ", " : "", S(vars[i]->name));
+    eprintf(".\n\n");
     end_message(2109);
 }
 
@@ -30403,12 +30446,12 @@ static void print_unfingerprinted(Expr **fps, int n) {
         return;
     }
     begin_message(2147, M_ERROR);
-    printf("TLC was unable to fingerprint.\n\nFingerprint Stack Trace:\n");
+    eprintf("TLC was unable to fingerprint.\n\nFingerprint Stack Trace:\n");
     if (nfrozen > 0) {
         for (int i = 0, k = 0; i < nfrozen; i++) {
             if (i && frozen[i] == frozen[i - 1]) continue;
             Expr *e = frozen[i];
-            printf("%d. Line %d, column %d to line %d, column %d in %s\n", k++, e->l1, e->c1, e->l2, e->c2, S(file_module(e->mod)->name));
+            eprintf("%d. Line %d, column %d to line %d, column %d in %s\n", k++, e->l1, e->c1, e->l2, e->c2, S(file_module(e->mod)->name));
         }
     } else {
         int m = 0;
@@ -30416,11 +30459,11 @@ static void print_unfingerprinted(Expr **fps, int n) {
         for (int i = m - 1; i >= 0; i--) {
             Buf b = {0};
             loc_text(&b, fps[i]);
-            printf("%d) %s\n", i, b.s);
+            eprintf("%d) %s\n", i, b.s);
             xfree(b.s);
         }
     }
-    printf("\nReason:\n");
+    eprintf("\nReason:\n");
     print_error_text();
     end_message(2147);
 }
@@ -31156,8 +31199,8 @@ static int search(void) {
             for (int k = 0; k <= keep_going; k++) {
                 int unfingerprinted = k && nfp;
                 begin_message(2113, M_ERROR);
-                printf("Evaluating action property %s failed.\n", S(error_check->name));
-                if (unfingerprinted) printf("tlc2.tool.FingerprintException\n");
+                eprintf("Evaluating action property %s failed.\n", S(error_check->name));
+                if (unfingerprinted) eprintf("tlc2.tool.FingerprintException\n");
                 else print_error_text();
                 end_message(2113);
                 failed = print_trace(expanding, error_state, cur_action);
@@ -31179,7 +31222,7 @@ static int search(void) {
             int failed = 0, again = 0;
             for (int k = 0; k <= (again && keep_going); k++) {
                 begin_message(2111, M_ERROR);
-                printf("Evaluating invariant %s failed.\n", S(error_check->name));
+                eprintf("Evaluating invariant %s failed.\n", S(error_check->name));
                 print_error_text();
                 end_message(2111);
                 failed = print_trace(expanding, error_state, cur_action);
@@ -31864,9 +31907,9 @@ static int sim_run(const ManyanOptions *o) {
         for (int v = 0; v < nvars; v++)
             if (!st[v]) {
                 begin_message(2106, M_ERROR);
-                printf("State is not completely specified by the initial predicate:\n");
+                eprintf("State is not completely specified by the initial predicate:\n");
                 print_state(st);
-                printf("\n");
+                eprintf("\n");
                 end_message(2106);
                 return MANYAN_ERROR;
             }
@@ -32311,6 +32354,1108 @@ static void read_config(const char *text, int scanning) {
         }
     }
     cfg_scanning = 0;
+}
+
+/* ---------------------------------------------------------------- IR */
+
+/* A builder's node: what a manyan_ir_ call made, in the builder's own
+   memory, which a check only reads. kind is an X_ kind or an IRK_ one. */
+enum { IR_EXPR = 1, IR_PARAM, IR_BOUND, IR_PATH, IR_UNIT, IR_MODULE, IR_STMT };
+enum { IRK_MODEL = 200, IRK_CONST, IRK_VAR, IRK_DEF, IRK_FCN, IRK_REC, IRK_INST, IRK_ASSUME, IRK_THM, IRK_EXTENDS, IRK_ADD, IRK_CFG };
+typedef struct {
+    unsigned char sort, used, local;
+    short kind;
+    int op;                     /* ManyanOp, ManyanBinder, ManyanModel, arity, tuple, strong, negative, '=' or '<' */
+    char *s;                    /* a name, a string's text, a numeral's digits */
+    size_t len;
+    char **names;               /* fields, bound names, segments, targets, a path's fields; a module's extends */
+    uint32_t nnames, nkids, *kids, *counts;   /* counts: each segment's arguments, then its line and column */
+    int *places;                /* each name's location, 4 ints, as manyan_ir_locate_part gives them; NULL for none */
+    int l1, c1, l2, c2;
+} IrNode;
+
+struct ManyanIR {
+    IrNode *nodes;
+    uint32_t n, cap, mod;       /* mod: the module last begun */
+    char *error;
+    int oom, l1, c1, l2, c2;
+    uint32_t *stmts, nstmts;    /* the model's statements and the modules, in order */
+};
+
+enum { IR_MAX_COUNT = 1 << 24, IR_MAX_NODES = 1 << 26, IR_MAX_NAME = 1 << 16 };
+
+static ManyanNode ir_fail(ManyanIR *ir, const char *fmt, ...) {
+    if (!ir->error) {
+        char msg[256];
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(msg, sizeof msg, fmt, ap);
+        va_end(ap);
+        ir->error = strdup(msg);
+        if (!ir->error) ir->oom = 1, ir->error = (char *)"out of memory";
+    }
+    return 0;
+}
+
+static void *ir_alloc(ManyanIR *ir, void *p, size_t n, size_t size) {
+    if (size && n > SIZE_MAX / size) return ir_fail(ir, "out of memory"), NULL;
+    void *q = realloc(p, n * size ? n * size : 1);
+    if (!q) ir_fail(ir, "out of memory");
+    return q;
+}
+
+ManyanIR *manyan_ir_new(int version) {
+    if (version < 1 || version > MANYAN_IR_VERSION) return NULL;
+    ManyanIR *ir = calloc(1, sizeof *ir);
+    if (ir && !(ir->nodes = calloc(ir->cap = 64, sizeof(IrNode)))) { free(ir); return NULL; }
+    if (ir) ir->n = 1;   /* 0 is none */
+    return ir;
+}
+
+static void ir_node_free(IrNode *x) {
+    free(x->s), free(x->kids), free(x->counts), free(x->places);
+    for (uint32_t i = 0; i < x->nnames; i++) free(x->names[i]);
+    free(x->names);
+}
+
+void manyan_ir_free(ManyanIR *ir) {
+    if (!ir) return;
+    for (uint32_t i = 1; i < ir->n; i++) ir_node_free(&ir->nodes[i]);
+    if (!ir->oom) free(ir->error);
+    free(ir->nodes), free(ir->stmts), free(ir);
+}
+
+const char *manyan_ir_error(const ManyanIR *ir) { return ir ? ir->error : "no builder"; }
+
+void manyan_ir_locate(ManyanIR *ir, int line, int col, int end_line, int end_col) {
+    if (!ir || ir->error) return;
+    if (line < 0 || col < 0 || end_line < 0 || end_col < 0) { ir_fail(ir, "manyan_ir_locate: a negative line or column"); return; }
+    ir->l1 = line, ir->c1 = col, ir->l2 = end_line, ir->c2 = end_col;
+}
+
+void manyan_ir_locate_part(ManyanIR *ir, ManyanNode node, size_t part, int line, int col, int end_line, int end_col) {
+    if (!ir || ir->error) return;
+    IrNode *x = node && node < ir->n ? &ir->nodes[node] : NULL;
+    if (!x || part >= x->nnames || (x->kind == IRK_INST && part + 1 == x->nnames) || line < 0 || col < 0 || end_line < 0 || end_col < 0) {
+        ir_fail(ir, "manyan_ir_locate_part: no part %zu of node %u, or a negative line or column", part, node);
+        return;
+    }
+    if (x->kind == X_NAME) { x->counts[3 * part + 1] = (uint32_t)line, x->counts[3 * part + 2] = (uint32_t)col; return; }
+    if (!x->places) {
+        if (!(x->places = ir_alloc(ir, NULL, 4 * (size_t)x->nnames, sizeof(int)))) return;
+        for (uint32_t i = 0; i < x->nnames; i++) x->places[4 * i] = x->l1, x->places[4 * i + 1] = x->c1, x->places[4 * i + 2] = x->l2, x->places[4 * i + 3] = x->c2;
+    }
+    x->places[4 * part] = line, x->places[4 * part + 1] = col, x->places[4 * part + 2] = end_line, x->places[4 * part + 3] = end_col;
+}
+
+/* Copies of what the caller gave, each failing the builder if it cannot be one. */
+static char *ir_name(ManyanIR *ir, const char *s, const char *what) {
+    size_t n = s ? strnlen(s, IR_MAX_NAME + 1) : 0;
+    if (!n || n > IR_MAX_NAME) return ir_fail(ir, "%s: %s", what, s ? "a name empty or too long" : "a name NULL"), NULL;
+    char *c = ir_alloc(ir, NULL, n + 1, 1);
+    if (c) memcpy(c, s, n + 1);
+    return c;
+}
+
+static char **ir_names(ManyanIR *ir, size_t n, const char *const *s, int nulls, const char *what) {
+    if (n && !s) return ir_fail(ir, "%s: names NULL", what), NULL;
+    char **c = ir_alloc(ir, NULL, n, sizeof *c);
+    for (size_t i = 0; c && i < n; i++)
+        if (!(c[i] = s[i] || !nulls ? ir_name(ir, s[i], what) : NULL) && (s[i] || !nulls)) {
+            while (i--) free(c[i]);
+            free(c);
+            return NULL;
+        }
+    return c;
+}
+
+/* Handle h, of sort, taken as a part: made before, not yet a part of another. */
+static int ir_take(ManyanIR *ir, uint32_t h, int sort, const char *what) {
+    if (!h || h >= ir->n) return ir_fail(ir, "%s: no node %u", what, h), 0;
+    IrNode *x = &ir->nodes[h];
+    if (x->sort != sort) return ir_fail(ir, "%s: node %u is of another sort", what, h), 0;
+    if (x->used) return ir_fail(ir, "%s: node %u is a part already", what, h), 0;
+    return x->used = 1;
+}
+
+static uint32_t *ir_kids(ManyanIR *ir, size_t n, const ManyanNode *k, int sort, size_t extra, const char *what) {
+    if (n > IR_MAX_COUNT || (n && !k)) return ir_fail(ir, "%s: %s", what, n > IR_MAX_COUNT ? "too many parts" : "parts NULL"), NULL;
+    for (size_t i = 0; i < n; i++) if (!ir_take(ir, k[i], sort, what)) return NULL;
+    uint32_t *c = ir_alloc(ir, NULL, n + extra, sizeof *c);
+    if (c && n) memcpy(c, k, n * sizeof *c);
+    return c;
+}
+
+/* x, a node made of what was taken, added: its handle, or 0, freeing it. */
+static ManyanNode ir_push(ManyanIR *ir, IrNode x) {
+    if (ir->n == IR_MAX_NODES) ir_fail(ir, "too many nodes");
+    if (!ir->error && ir->n == ir->cap) {
+        IrNode *g = ir_alloc(ir, ir->nodes, ir->cap * 2, sizeof(IrNode));
+        if (g) ir->nodes = g, ir->cap *= 2;
+    }
+    if (ir->error) { ir_node_free(&x); return 0; }
+    x.l1 = ir->l1, x.c1 = ir->c1, x.l2 = ir->l2, x.c2 = ir->c2;
+    ir->nodes[ir->n] = x;
+    return ir->n++;
+}
+
+#define IR_OK(ir) if (!(ir) || (ir)->error) return 0
+
+static ManyanNode ir_stmt(ManyanIR *ir, uint32_t h) {
+    uint32_t *g = ir_alloc(ir, ir->stmts, ir->nstmts + 1, sizeof *g);
+    if (!g) return 0;
+    ir->stmts = g, ir->stmts[ir->nstmts++] = h;
+    return h;
+}
+
+ManyanNode manyan_ir_module(ManyanIR *ir, const char *name) {
+    IR_OK(ir);
+    char *s = ir_name(ir, name, "manyan_ir_module");
+    for (uint32_t i = 0; s && i < ir->nstmts; i++)
+        if (ir->nodes[ir->stmts[i]].sort == IR_MODULE && !strcmp(ir->nodes[ir->stmts[i]].s, s)) ir_fail(ir, "manyan_ir_module: %s twice", s);
+    ManyanNode h = s ? ir_push(ir, (IrNode){.sort = IR_MODULE, .s = s}) : 0;
+    if (!h) free(s);
+    return h && ir_stmt(ir, h) ? ir->mod = h : 0;
+}
+
+/* Adds what h is to the module last begun, as its last name or unit. */
+static ManyanNode ir_module_add(ManyanIR *ir, int names, void *what) {
+    if (!ir->mod) return ir_fail(ir, "no module begun");
+    IrNode *m = &ir->nodes[ir->mod];
+    if (names) {
+        char **g = ir_alloc(ir, m->names, m->nnames + 1, sizeof *g);
+        if (!g) return 0;
+        m->names = g, m->names[m->nnames++] = what;
+    } else {
+        uint32_t *g = ir_alloc(ir, m->kids, m->nkids + 1, sizeof *g);
+        if (!g) return 0;
+        m->kids = g, m->kids[m->nkids++] = (uint32_t)(uintptr_t)what;
+    }
+    return ir->mod;
+}
+
+ManyanNode manyan_ir_extends(ManyanIR *ir, const char *module) {
+    IR_OK(ir);
+    char *s = ir_name(ir, module, "manyan_ir_extends");
+    if (s && !ir_module_add(ir, 1, s)) free(s);
+    return ir->error ? 0 : ir->mod;
+}
+
+ManyanNode manyan_ir_add(ManyanIR *ir, ManyanNode unit, int local) {
+    IR_OK(ir);
+    if (!ir->mod) return ir_fail(ir, "manyan_ir_add: no module begun");
+    if (!ir_take(ir, unit, IR_UNIT, "manyan_ir_add")) return 0;
+    IrNode *u = &ir->nodes[unit];
+    if (local && u->kind != IRK_DEF && u->kind != IRK_FCN && u->kind != IRK_INST) return ir_fail(ir, "manyan_ir_add: only a definition or instance is LOCAL");
+    if (!u->s && u->kind == IRK_INST && u->nkids > u->nnames) return ir_fail(ir, "manyan_ir_add: an unnamed instance takes no parameters");
+    u->local = !!local;
+    return ir_module_add(ir, 0, (void *)(uintptr_t)unit);
+}
+
+static ManyanNode ir_decl(ManyanIR *ir, int kind, const char *name, int arity, const char *what) {
+    IR_OK(ir);
+    if (arity < 0 || arity > 255) return ir_fail(ir, "%s: arity %d", what, arity);
+    char *s = ir_name(ir, name, what);
+    return s ? ir_push(ir, (IrNode){.sort = kind == IRK_MODEL ? IR_EXPR : kind ? IR_UNIT : IR_PARAM, .kind = (short)kind, .op = arity, .s = s}) : 0;
+}
+
+ManyanNode manyan_ir_constant(ManyanIR *ir, const char *name, int arity) { return ir_decl(ir, IRK_CONST, name, arity, "manyan_ir_constant"); }
+ManyanNode manyan_ir_variable(ManyanIR *ir, const char *name) { return ir_decl(ir, IRK_VAR, name, 0, "manyan_ir_variable"); }
+ManyanNode manyan_ir_param(ManyanIR *ir, const char *name, int arity) { return ir_decl(ir, 0, name, arity, "manyan_ir_param"); }
+ManyanNode manyan_ir_recursive(ManyanIR *ir, const char *name, int arity) { return ir_decl(ir, IRK_REC, name, arity, "manyan_ir_recursive"); }
+ManyanNode manyan_ir_model_value(ManyanIR *ir, const char *name) { return ir_decl(ir, IRK_MODEL, name, 0, "manyan_ir_model_value"); }
+
+/* A node of sort and kind: name (copied, unless NULL and may be), the
+   parts of sort part, then those of sort last, if any. */
+static ManyanNode ir_make(ManyanIR *ir, int sort, int kind, int op, const char *name, int may_null, size_t n, const ManyanNode *parts,
+                          int part, ManyanNode last, int last_sort, const char *what) {
+    IR_OK(ir);
+    char *s = name || !may_null ? ir_name(ir, name, what) : NULL;
+    uint32_t *k = ir->error ? NULL : ir_kids(ir, n, parts, part, last != 0, what);
+    if (k && last && ir_take(ir, last, last_sort, what)) k[n++] = last;
+    if (ir->error) { free(s), free(k); return 0; }
+    return ir_push(ir, (IrNode){.sort = (unsigned char)sort, .kind = (short)kind, .op = op, .s = s, .kids = k, .nkids = (uint32_t)n});
+}
+
+ManyanNode manyan_ir_define(ManyanIR *ir, const char *name, size_t n, const ManyanNode *params, ManyanNode body) {
+    return ir_make(ir, IR_UNIT, IRK_DEF, 0, name, 0, n, params, IR_PARAM, body ? body : (ir && !ir->error ? ir_fail(ir, "manyan_ir_define: no body") : 0), IR_EXPR, "manyan_ir_define");
+}
+
+ManyanNode manyan_ir_function_def(ManyanIR *ir, const char *name, size_t n, const ManyanNode *bounds, ManyanNode body) {
+    IR_OK(ir);
+    if (!n || !body) return ir_fail(ir, "manyan_ir_function_def: %s", n ? "no body" : "no bounds");
+    return ir_make(ir, IR_UNIT, IRK_FCN, 0, name, 0, n, bounds, IR_BOUND, body, IR_EXPR, "manyan_ir_function_def");
+}
+
+ManyanNode manyan_ir_instance(ManyanIR *ir, const char *name, size_t np, const ManyanNode *params, const char *module,
+                              size_t n, const char *const *targets, const ManyanNode *exprs) {
+    IR_OK(ir);
+    if (np > IR_MAX_COUNT || n > IR_MAX_COUNT || (np && !params) || (n && !exprs)) return ir_fail(ir, "manyan_ir_instance: bad counts");
+    ManyanNode *k = ir_alloc(ir, NULL, np + n, sizeof *k);
+    if (!k) return 0;
+    if (np) memcpy(k, params, np * sizeof *k);
+    for (size_t i = 0; i < np; i++) if (!ir_take(ir, k[i], IR_PARAM, "manyan_ir_instance")) { free(k); return 0; }
+    for (size_t i = 0; i < n; i++) if (!ir_take(ir, k[np + i] = exprs[i], IR_EXPR, "manyan_ir_instance")) { free(k); return 0; }
+    char *s = name ? ir_name(ir, name, "manyan_ir_instance") : NULL, *mod = ir_name(ir, module, "manyan_ir_instance");
+    char **t = !ir->error ? ir_names(ir, n, targets, 0, "manyan_ir_instance") : NULL;
+    if (ir->error) { free(k), free(s), free(mod); return 0; }
+    /* kids: the parameters, then the substitutions; names: the targets, then the module */
+    char **all = ir_alloc(ir, t, n + 1, sizeof *all);
+    if (!all) { for (size_t i = 0; i < n; i++) free(t[i]); free(t), free(k), free(s), free(mod); return 0; }
+    all[n] = mod;
+    return ir_push(ir, (IrNode){.sort = IR_UNIT, .kind = IRK_INST, .op = (int)np, .s = s, .kids = (uint32_t *)k, .nkids = (uint32_t)(np + n),
+                               .names = all, .nnames = (uint32_t)n + 1});
+}
+
+ManyanNode manyan_ir_assume(ManyanIR *ir, const char *name, ManyanNode e) {
+    return ir_make(ir, IR_UNIT, IRK_ASSUME, 0, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_assume: no expression") : 0), IR_EXPR, "manyan_ir_assume");
+}
+
+ManyanNode manyan_ir_theorem(ManyanIR *ir, const char *name, ManyanNode e) {
+    return ir_make(ir, IR_UNIT, IRK_THM, 0, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_theorem: no expression") : 0), IR_EXPR, "manyan_ir_theorem");
+}
+
+ManyanNode manyan_ir_bool(ManyanIR *ir, int b) { IR_OK(ir); return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_BOOL, .op = !!b}); }
+
+/* A numeral: decimal digits, op 1 if negated. */
+static ManyanNode ir_numeral(ManyanIR *ir, const char *digits, int negative) {
+    IR_OK(ir);
+    size_t n = digits ? strnlen(digits, IR_MAX_NAME + 1) : 0;
+    int ok = n && n <= IR_MAX_NAME;
+    for (size_t i = 0; ok && i < n; i++) ok = digits[i] >= '0' && digits[i] <= '9';
+    if (!ok) return ir_fail(ir, "manyan_ir_numeral: not decimal digits");
+    char *s = ir_name(ir, digits, "manyan_ir_numeral");
+    return s ? ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_NUM, .op = negative, .s = s, .len = n}) : 0;
+}
+
+ManyanNode manyan_ir_numeral(ManyanIR *ir, const char *digits) { return ir_numeral(ir, digits, 0); }
+
+ManyanNode manyan_ir_int(ManyanIR *ir, int64_t v) {
+    char d[24];
+    snprintf(d, sizeof d, "%" PRIu64, v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v);
+    return ir_numeral(ir, d, v < 0);
+}
+
+ManyanNode manyan_ir_string(ManyanIR *ir, const char *s, size_t len) {
+    IR_OK(ir);
+    if ((len && !s) || len > (size_t)1 << 30) return ir_fail(ir, "manyan_ir_string: NULL or too long");
+    char *c = ir_alloc(ir, NULL, len + 1, 1);
+    if (!c) return 0;
+    if (len) memcpy(c, s, len);
+    c[len] = 0;
+    return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_STR, .s = c, .len = len});
+}
+
+/* name(args), or prefix!name(args): segments in names, their arguments in counts. */
+static ManyanNode ir_segment(ManyanIR *ir, ManyanNode prefix, const char *name, size_t n, const ManyanNode *args, const char *what) {
+    IR_OK(ir);
+    IrNode *p = NULL;
+    if (prefix && ir_take(ir, prefix, IR_EXPR, what) && (p = &ir->nodes[prefix])->kind != X_NAME) return ir_fail(ir, "%s: the prefix is no name", what);
+    if (ir->error) return 0;
+    uint32_t np = p ? p->nnames : 0, nk = p ? p->nkids : 0;
+    if (np >= 32) return ir_fail(ir, "%s: more than 32 segments", what);
+    char *s = ir_name(ir, name, what);
+    uint32_t *k = s ? ir_kids(ir, n, args, IR_EXPR, 0, what) : NULL;
+    char **names = k ? ir_alloc(ir, NULL, np + 1, sizeof *names) : NULL;
+    uint32_t *counts = names ? ir_alloc(ir, NULL, 3 * (np + 1), sizeof *counts) : NULL;
+    uint32_t *kids = counts ? ir_alloc(ir, NULL, nk + n, sizeof *kids) : NULL;
+    if (!kids) { free(s), free(k), free(names), free(counts); return 0; }
+    for (uint32_t i = 0; i < np; i++) names[i] = p->names[i];   /* moved from the prefix */
+    if (np) memcpy(counts, p->counts, 3 * np * sizeof *counts);
+    if (nk) memcpy(kids, p->kids, nk * sizeof *kids);
+    if (n) memcpy(kids + nk, k, n * sizeof *kids);
+    free(k);
+    names[np] = s, counts[3 * np] = (uint32_t)n, counts[3 * np + 1] = (uint32_t)ir->l1, counts[3 * np + 2] = (uint32_t)ir->c1;
+    int l1 = p ? p->l1 : ir->l1, c1 = p ? p->c1 : ir->c1;   /* it spans its first segment to its last */
+    if (p) free(p->names), free(p->kids), free(p->counts), p->names = NULL, p->nnames = 0, p->kids = NULL, p->nkids = 0, p->counts = NULL;
+    ManyanNode h = ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_NAME, .names = names, .nnames = np + 1, .counts = counts, .kids = kids, .nkids = nk + (uint32_t)n});
+    if (h) ir->nodes[h].l1 = l1, ir->nodes[h].c1 = c1;
+    return h;
+}
+
+ManyanNode manyan_ir_name(ManyanIR *ir, const char *name) { return ir_segment(ir, 0, name, 0, NULL, "manyan_ir_name"); }
+ManyanNode manyan_ir_call(ManyanIR *ir, const char *name, size_t n, const ManyanNode *args) { return ir_segment(ir, 0, name, n, args, "manyan_ir_call"); }
+ManyanNode manyan_ir_through(ManyanIR *ir, ManyanNode prefix, const char *name, size_t n, const ManyanNode *args) {
+    if (ir && !ir->error && !prefix) return ir_fail(ir, "manyan_ir_through: no prefix");
+    return ir_segment(ir, prefix, name, n, args, "manyan_ir_through");
+}
+
+/* Each ManyanOp's parts: at least, at most (-1 any), and its X_ kind. */
+static const struct { int min, max, kind; } ir_ops[] = {
+    {2, 2, X_OP}, {2, 2, X_OP}, {1, 1, X_OP}, {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP},
+    {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP}, {2, 2, X_OP},
+    {1, 1, X_OP}, {1, 1, X_OP}, {1, 1, X_OP}, {1, 1, X_OP}, {1, 1, X_OP}, {1, 1, X_OP},
+    {1, 1, X_OP}, {1, 1, X_OP}, {2, 2, X_OP}, {2, 32, X_OP}, {2, 2, X_OP}, {2, 2, X_OP},
+    {0, 0, X_OP}, {0, 0, X_OP},
+    {1, -1, X_OP}, {1, -1, X_OP},
+    {0, -1, X_SETENUM}, {0, -1, X_TUPLE}, {2, -1, X_APPLY}, {2, 2, X_FCNSET}, {2, 2, X_SQACT}, {2, 2, X_ANGLEACT}};
+
+ManyanNode manyan_ir_op(ManyanIR *ir, ManyanOp op, size_t n, const ManyanNode *args) {
+    IR_OK(ir);
+    if ((unsigned)op >= sizeof ir_ops / sizeof *ir_ops) return ir_fail(ir, "manyan_ir_op: no operator %d", (int)op);
+    if (n < (size_t)ir_ops[op].min || (ir_ops[op].max >= 0 && n > (size_t)ir_ops[op].max)) return ir_fail(ir, "manyan_ir_op: operator %d takes no %zu parts", (int)op, n);
+    return ir_make(ir, IR_EXPR, ir_ops[op].kind, op, NULL, 1, n, args, IR_EXPR, 0, 0, "manyan_ir_op");
+}
+
+ManyanNode manyan_ir_lambda(ManyanIR *ir, size_t n, const ManyanNode *params, ManyanNode body) {
+    IR_OK(ir);
+    if (!n || !body) return ir_fail(ir, "manyan_ir_lambda: %s", n ? "no body" : "no parameters");
+    return ir_make(ir, IR_EXPR, X_LAMBDA, 0, NULL, 1, n, params, IR_PARAM, body, IR_EXPR, "manyan_ir_lambda");
+}
+
+ManyanNode manyan_ir_bounds(ManyanIR *ir, size_t n, const char *const *names, int tuple, ManyanNode set) {
+    IR_OK(ir);
+    if (!n || n > IR_MAX_COUNT) return ir_fail(ir, "manyan_ir_bounds: no names");
+    char **c = ir_names(ir, n, names, 0, "manyan_ir_bounds");
+    ManyanNode h = c ? ir_make(ir, IR_BOUND, 0, !!tuple, NULL, 1, 0, NULL, 0, set, IR_EXPR, "manyan_ir_bounds") : 0;
+    if (!h && c) { for (size_t i = 0; i < n; i++) free(c[i]); free(c); }
+    if (h) ir->nodes[h].names = c, ir->nodes[h].nnames = (uint32_t)n;
+    return h;
+}
+
+/* X_ kinds of the ManyanBinders. */
+static const int ir_binders[] = {X_FORALL, X_EXISTS, X_CHOOSE, X_FILTER, X_MAP, X_FCN, X_TFORALL, X_TEXISTS};
+
+ManyanNode manyan_ir_bind(ManyanIR *ir, ManyanBinder b, size_t n, const ManyanNode *bounds, ManyanNode body) {
+    IR_OK(ir);
+    if ((unsigned)b >= sizeof ir_binders / sizeof *ir_binders) return ir_fail(ir, "manyan_ir_bind: no binder %d", (int)b);
+    if (!n || !body || ((b == MANYAN_BIND_CHOOSE || b == MANYAN_BIND_FILTER) && n != 1)) return ir_fail(ir, "manyan_ir_bind: bad bounds or no body");
+    for (size_t i = 0; bounds && i < n; i++) {
+        int bounded = bounds[i] && bounds[i] < ir->n && ir->nodes[bounds[i]].nkids;
+        if (!bounded && (b == MANYAN_BIND_FILTER || b == MANYAN_BIND_MAP || b == MANYAN_BIND_FUNCTION)) return ir_fail(ir, "manyan_ir_bind: an unbounded name");
+        if (bounded && (b == MANYAN_BIND_TFORALL || b == MANYAN_BIND_TEXISTS)) return ir_fail(ir, "manyan_ir_bind: \\AA and \\EE bind no set");
+    }
+    return ir_make(ir, IR_EXPR, ir_binders[b], b, NULL, 1, n, bounds, IR_BOUND, body, IR_EXPR, "manyan_ir_bind");
+}
+
+ManyanNode manyan_ir_let(ManyanIR *ir, size_t n, const ManyanNode *defs, ManyanNode body) {
+    IR_OK(ir);
+    if (!n || !body) return ir_fail(ir, "manyan_ir_let: %s", n ? "no body" : "no definitions");
+    for (size_t i = 0; defs && i < n; i++) {
+        int k = defs[i] && defs[i] < ir->n ? ir->nodes[defs[i]].kind : 0;
+        if (k != IRK_DEF && k != IRK_FCN && k != IRK_INST && k != IRK_REC) return ir_fail(ir, "manyan_ir_let: a part is no definition");
+    }
+    return ir_make(ir, IR_EXPR, X_LET, 0, NULL, 1, n, defs, IR_UNIT, body, IR_EXPR, "manyan_ir_let");
+}
+
+ManyanNode manyan_ir_if(ManyanIR *ir, ManyanNode c, ManyanNode t, ManyanNode e) {
+    ManyanNode k[3] = {c, t, e};
+    return ir_make(ir, IR_EXPR, X_IF, 0, NULL, 1, 3, k, IR_EXPR, 0, 0, "manyan_ir_if");
+}
+
+ManyanNode manyan_ir_case(ManyanIR *ir, size_t n, const ManyanNode *guards, const ManyanNode *arms, ManyanNode other) {
+    IR_OK(ir);
+    if (!n || n > IR_MAX_COUNT || !guards || !arms) return ir_fail(ir, "manyan_ir_case: no arms");
+    ManyanNode *k = ir_alloc(ir, NULL, 2 * n, sizeof *k);
+    if (!k) return 0;
+    for (size_t i = 0; i < n; i++) k[2 * i] = guards[i], k[2 * i + 1] = arms[i];
+    ManyanNode h = ir_make(ir, IR_EXPR, X_CASE, other != 0, NULL, 1, 2 * n, k, IR_EXPR, other, IR_EXPR, "manyan_ir_case");
+    free(k);
+    return h;
+}
+
+static ManyanNode ir_record(ManyanIR *ir, int kind, size_t n, const char *const *fields, const ManyanNode *values, const char *what) {
+    IR_OK(ir);
+    if (!n || n > IR_MAX_COUNT) return ir_fail(ir, "%s: no fields", what);
+    char **c = ir_names(ir, n, fields, 0, what);
+    ManyanNode h = c ? ir_make(ir, IR_EXPR, kind, 0, NULL, 1, n, values, IR_EXPR, 0, 0, what) : 0;
+    if (!h && c) { for (size_t i = 0; i < n; i++) free(c[i]); free(c); }
+    if (h) ir->nodes[h].names = c, ir->nodes[h].nnames = (uint32_t)n;
+    return h;
+}
+
+ManyanNode manyan_ir_record(ManyanIR *ir, size_t n, const char *const *f, const ManyanNode *v) { return ir_record(ir, X_RECORD, n, f, v, "manyan_ir_record"); }
+ManyanNode manyan_ir_record_set(ManyanIR *ir, size_t n, const char *const *f, const ManyanNode *v) { return ir_record(ir, X_RCDSET, n, f, v, "manyan_ir_record_set"); }
+
+ManyanNode manyan_ir_field(ManyanIR *ir, ManyanNode r, const char *field) {
+    return ir_make(ir, IR_EXPR, X_DOT, 0, field, 0, 0, NULL, 0, r ? r : (ir && !ir->error ? ir_fail(ir, "manyan_ir_field: no record") : 0), IR_EXPR, "manyan_ir_field");
+}
+
+ManyanNode manyan_ir_path(ManyanIR *ir, size_t n, const ManyanNode *keys, const char *const *fields) {
+    IR_OK(ir);
+    if (!n || n > 32 || (!keys && !fields)) return ir_fail(ir, "manyan_ir_path: 1 to 32 steps");
+    ManyanNode k[32];
+    size_t nk = 0;
+    for (size_t i = 0; i < n; i++) {
+        int field = fields && fields[i];
+        if (field == (keys && keys[i])) return ir_fail(ir, "manyan_ir_path: step %zu is neither or both a key and a field", i);
+        if (!field) k[nk++] = keys[i];
+    }
+    char **c = fields ? ir_names(ir, n, fields, 1, "manyan_ir_path") : NULL;
+    ManyanNode h = !fields || c ? ir_make(ir, IR_PATH, 0, (int)n, NULL, 1, nk, k, IR_EXPR, 0, 0, "manyan_ir_path") : 0;
+    if (!h && c) { for (size_t i = 0; i < n; i++) free(c[i]); free(c); }
+    if (h) ir->nodes[h].names = c, ir->nodes[h].nnames = c ? (uint32_t)n : 0;
+    return h;
+}
+
+ManyanNode manyan_ir_except(ManyanIR *ir, ManyanNode f, size_t n, const ManyanNode *paths, const ManyanNode *values) {
+    IR_OK(ir);
+    if (!n || n > IR_MAX_COUNT || !paths || !values || !f) return ir_fail(ir, "manyan_ir_except: no function or paths");
+    ManyanNode *k = ir_alloc(ir, NULL, 2 * n + 1, sizeof *k);
+    if (!k) return 0;
+    k[0] = f;
+    int ok = ir_take(ir, f, IR_EXPR, "manyan_ir_except");
+    for (size_t i = 0; ok && i < n; i++) ok = ir_take(ir, k[1 + i] = paths[i], IR_PATH, "manyan_ir_except");
+    for (size_t i = 0; ok && i < n; i++) ok = ir_take(ir, k[1 + n + i] = values[i], IR_EXPR, "manyan_ir_except");
+    ManyanNode h = ok ? ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_EXCEPT, .op = (int)n, .kids = (uint32_t *)k, .nkids = (uint32_t)(2 * n + 1)}) : 0;
+    if (!ok) free(k);
+    return h;
+}
+
+ManyanNode manyan_ir_at(ManyanIR *ir) { IR_OK(ir); return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_AT}); }
+
+ManyanNode manyan_ir_fairness(ManyanIR *ir, int strong, ManyanNode vars, ManyanNode action) {
+    ManyanNode k[2] = {vars, action};
+    return ir_make(ir, IR_EXPR, strong ? X_SF : X_WF, 0, NULL, 1, 2, k, IR_EXPR, 0, 0, "manyan_ir_fairness");
+}
+
+static const char *const ir_model_keys[] = {"INIT", "NEXT", "SPECIFICATION", "INVARIANT", "PROPERTY", "CONSTRAINT",
+                                            "ACTION_CONSTRAINT", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION", "CHECK_DEADLOCK"};
+
+ManyanNode manyan_ir_model(ManyanIR *ir, ManyanModel kind, const char *name) {
+    IR_OK(ir);
+    if ((unsigned)kind >= sizeof ir_model_keys / sizeof *ir_model_keys) return ir_fail(ir, "manyan_ir_model: no statement %d", (int)kind);
+    int once = kind == MANYAN_MODEL_INIT || kind == MANYAN_MODEL_NEXT || kind == MANYAN_MODEL_SPECIFICATION || kind == MANYAN_MODEL_SYMMETRY ||
+               kind == MANYAN_MODEL_VIEW || kind == MANYAN_MODEL_ALIAS || kind == MANYAN_MODEL_CHECK_DEADLOCK;
+    for (uint32_t i = 0; once && i < ir->nstmts; i++)
+        if (ir->nodes[ir->stmts[i]].kind == IRK_CFG && ir->nodes[ir->stmts[i]].op == (int)kind) return ir_fail(ir, "manyan_ir_model: %s twice", ir_model_keys[kind]);
+    if (kind == MANYAN_MODEL_CHECK_DEADLOCK && (!name || (strcmp(name, "TRUE") && strcmp(name, "FALSE")))) return ir_fail(ir, "manyan_ir_model: CHECK_DEADLOCK takes TRUE or FALSE");
+    ManyanNode h = ir_make(ir, IR_STMT, IRK_CFG, kind, name, 0, 0, NULL, 0, 0, 0, "manyan_ir_model");
+    return h && ir_stmt(ir, h) ? h : 0;
+}
+
+ManyanNode manyan_ir_assign(ManyanIR *ir, const char *constant, ManyanNode value) {
+    IR_OK(ir);
+    if (!value) return ir_fail(ir, "manyan_ir_assign: no value");
+    ManyanNode h = ir_make(ir, IR_STMT, IRK_CFG, '=', constant, 0, 0, NULL, 0, value, IR_EXPR, "manyan_ir_assign");
+    return h && ir_stmt(ir, h) ? h : 0;
+}
+
+ManyanNode manyan_ir_replace(ManyanIR *ir, const char *constant, const char *definition) {
+    IR_OK(ir);
+    char *d = ir_name(ir, definition, "manyan_ir_replace");
+    ManyanNode h = d ? ir_make(ir, IR_STMT, IRK_CFG, '<', constant, 0, 0, NULL, 0, 0, 0, "manyan_ir_replace") : 0;
+    if (!h) { free(d); return 0; }
+    ir->nodes[h].names = ir_alloc(ir, NULL, 1, sizeof(char *));
+    if (!ir->nodes[h].names) { free(d); return 0; }
+    ir->nodes[h].names[0] = d, ir->nodes[h].nnames = 1;
+    return ir_stmt(ir, h) ? h : 0;
+}
+
+/* A check of a builder: it makes the modules the parser would of what the
+   builder holds, in the check's memory, as each is read. */
+static Module *ir_mod;     /* the module being made */
+static int ir_section;     /* as unit_section: definitions 0, assumptions 1, theorems 2 */
+static int ir_depth;
+
+static int ir_symbol(int id) { return fmt_op_info(id, INFIX) || fmt_op_info(id, PREFIX) || fmt_op_info(id, POSTFIX); }
+static int ir_intern(const char *s) { int id = canonical(intern(s)); return id; }
+
+static Expr *ir_at(const IrNode *x, int kind, uint32_t h) {
+    Expr *e = NEW(Expr);
+    e->kind = (short)kind;
+    e->mod = ir_mod;
+    e->l1 = x->l1, e->c1 = x->c1, e->l2 = x->l2, e->c2 = x->c2;
+    e->pos = 2 * (int)h, e->end = 2 * (int)h + 1;
+    return e;
+}
+
+/* Where part i of x is: its own location, else x's. */
+static Expr *ir_part(const IrNode *x, uint32_t h, uint32_t i) {
+    Expr *e = ir_at(x, X_NAME, h);
+    if (x->places) e->l1 = x->places[4 * i], e->c1 = x->places[4 * i + 1], e->l2 = x->places[4 * i + 2], e->c2 = x->places[4 * i + 3];
+    return e;
+}
+
+static Def *ir_def(int kind, int name, const IrNode *x, uint32_t h) {
+    Def *d = NEW(Def);
+    d->kind = kind, d->name = name, d->mod = ir_mod, d->var_index = -1, d->level = -1;
+    d->where = ir_at(x, X_BOOL, h);
+    return d;
+}
+
+static Expr *ir_expr(uint32_t h);
+static Def *ir_unit(uint32_t h);
+
+static Expr **ir_exprs(const uint32_t *k, uint32_t n) {
+    Expr **a = NEWN(Expr *, n + 1);
+    for (uint32_t i = 0; i < n; i++) a[i] = ir_expr(k[i]);
+    return a;
+}
+
+static Def **ir_params(const uint32_t *k, uint32_t n) {
+    Def **p = NEWN(Def *, n + 1);
+    for (uint32_t i = 0; i < n; i++) {
+        const IrNode *x = &cur_ir->nodes[k[i]];
+        p[i] = ir_def(D_PARAM, ir_intern(x->s), x, k[i]);
+        p[i]->arity = x->op;
+    }
+    return p;
+}
+
+static Bound ir_bound(uint32_t h) {
+    const IrNode *x = &cur_ir->nodes[h];
+    Bound b = {.n = (int)x->nnames, .tuple = x->op, .line = x->l1, .col = x->c1, .pos = 2 * (int)h};
+    b.names = NEWN(int, b.n);
+    b.at = NEWN(Expr *, b.n);
+    for (int i = 0; i < b.n; i++) b.names[i] = intern(x->names[i]), b.at[i] = ir_part(x, h, (uint32_t)i);
+    b.line = b.at[0]->l1, b.col = b.at[0]->c1;
+    b.set = x->nkids ? ir_expr(x->kids[0]) : NULL;
+    return b;
+}
+
+static void ir_bounds(Expr *e, const uint32_t *k, uint32_t n) {
+    e->bounds = NEWN(Bound, n);
+    for (uint32_t i = 0; i < n; i++) e->bounds[i] = ir_bound(k[i]);
+    e->nb = (int)n;
+}
+
+/* A numeral's value, NUM_HUGE past 64 bits, as the lexer's. */
+static Expr *ir_numeral_expr(const IrNode *x, uint32_t h) {
+    Expr *e = ir_at(x, X_NUM, h);
+    uint64_t v = 0;
+    for (const char *p = x->s; *p && e->num != NUM_HUGE; p++)
+        if (v > ((uint64_t)INT64_MAX - (uint64_t)(*p - '0')) / 10) e->num = NUM_HUGE;
+        else v = v * 10 + (uint64_t)(*p - '0');
+    if (e->num != NUM_HUGE) e->num = (int64_t)v;
+    e->op = intern(x->s);
+    if (e->num == NUM_HUGE && strict && wide_ints) e->value = huge_literal(x->s);
+    if ((e->num < 0 || !int_fits(e->num)) && !e->value && !ir_mod->odd[ir_section]) ir_mod->odd[ir_section] = e;
+    if (!x->op) return e;
+    Expr *neg = ir_at(x, X_OP, h);
+    neg->op = intern("-."), neg->n = 1, neg->args = NEWN(Expr *, 1), neg->args[0] = e;
+    return neg;
+}
+
+static Expr *ir_expr(uint32_t h) {
+    if (++ir_depth > stack_limit && stack_limit) too_deep();
+    too_deep_if_low();
+    const IrNode *x = &cur_ir->nodes[h];
+    const uint32_t *k = x->kids;
+    uint32_t n = x->nkids;
+    Expr *e = ir_at(x, x->kind, h);
+    switch (x->kind) {
+    case X_BOOL: e->num = x->op; break;
+    case X_NUM: e = ir_numeral_expr(x, h); break;
+    case X_STR: e->text = memcpy(NEWN(char, x->len + 1), x->s, x->len), e->len = (int)x->len; break;
+    case IRK_MODEL: semantic_error(e, "The model value %s is not an expression: it is only in a value of the model's constants.", x->s);
+    case X_NAME: {
+        int name = ir_intern(x->names[0]);
+        if (x->nnames == 1 && ir_symbol(name)) {   /* +, as an argument; +(a, b) */
+            if (!n) { e->kind = X_OPREF, e->op = name; break; }
+            e->kind = X_OP, e->op = n == 1 && name == intern("-") ? intern("-.") : name, e->n = (int)n, e->args = ir_exprs(k, n);
+            break;
+        }
+        e->segs = NEWN(Seg, x->nnames);
+        e->nseg = (int)x->nnames;
+        for (uint32_t i = 0, at = 0; i < x->nnames; at += x->counts[3 * i++]) {
+            Seg *s = &e->segs[i];
+            const uint32_t *c = &x->counts[3 * i];
+            s->name = ir_intern(x->names[i]), s->line = (int)c[1], s->col = (int)c[2];
+            if (c[0]) s->args = ir_exprs(k + at, c[0]), s->n = (int)c[0];
+        }
+        e->op = e->segs[e->nseg - 1].name;
+        break;
+    }
+    case X_OP: case X_SETENUM: case X_TUPLE: case X_APPLY: case X_FCNSET: case X_SQACT: case X_ANGLEACT: case X_IF: case X_WF: case X_SF:
+        if (x->kind == X_OP) {
+            int list = x->op == MANYAN_OP_AND_LIST || x->op == MANYAN_OP_OR_LIST;
+            e->op = intern(core_ops[list ? x->op - MANYAN_OP_AND_LIST : x->op].name);
+            e->bullet = (unsigned char)list;
+        }
+        e->n = (int)n, e->args = ir_exprs(k, n);
+        break;
+    case X_CASE:
+        e->n = (int)(n + x->op), e->num = x->op;
+        e->args = NEWN(Expr *, e->n);
+        for (uint32_t i = 0; i < n; i++) e->args[i + (x->op && i == n - 1)] = ir_expr(k[i]);   /* OTHER: a NULL guard */
+        break;
+    case X_LET:
+        e->ndefs = (int)n - 1;
+        e->defs = NEWN(Def *, n);
+        for (uint32_t i = 0; i + 1 < n; i++) {
+            e->defs[i] = ir_unit(k[i]);
+            if (e->defs[i]->kind == D_INST) PUSH(ir_mod->let_targets, ir_mod->nlet_targets, (int)(intptr_t)e->defs[i]->target);
+        }
+        e->n = 1, e->args = NEWN(Expr *, 1), e->args[0] = ir_expr(k[n - 1]);
+        break;
+    case X_FORALL: case X_EXISTS: case X_CHOOSE: case X_FILTER: case X_MAP: case X_FCN: case X_TFORALL: case X_TEXISTS:
+        ir_bounds(e, k, n - 1);
+        e->n = 1, e->args = NEWN(Expr *, 1), e->args[0] = ir_expr(k[n - 1]);
+        break;
+    case X_RECORD: case X_RCDSET:
+        e->segs = NEWN(Seg, n);
+        for (uint32_t i = 0; i < n; i++) {
+            Expr *at = ir_part(x, h, i);
+            e->segs[i] = (Seg){.name = intern(x->names[i]), .line = at->l1, .col = at->c1};
+        }
+        e->nseg = (int)n, e->n = (int)n, e->args = ir_exprs(k, n);
+        break;
+    case X_DOT: e->op = intern(x->s), e->n = 1, e->args = ir_exprs(k, 1); break;
+    case X_EXCEPT: {
+        int np = x->op;
+        e->n = np + 1, e->args = NEWN(Expr *, np + 1), e->args[0] = ir_expr(k[0]);
+        e->paths = NEWN(Path, np);
+        for (int i = 0; i < np; i++) {
+            const IrNode *p = &cur_ir->nodes[k[1 + i]];
+            Path *t = &e->paths[i];
+            *t = (Path){.n = p->op, .line = p->l1, .col = p->c1, .keys = NEWN(Expr *, p->op), .fields = NEWN(int, p->op)};
+            for (int j = 0, key = 0; j < p->op; j++)
+                if (p->nnames && p->names[j]) t->fields[j] = intern(p->names[j]);
+                else t->fields[j] = -1, t->keys[j] = ir_expr(p->kids[key++]);
+            e->args[1 + i] = ir_expr(k[1 + np + i]);
+        }
+        break;
+    }
+    case X_AT: break;
+    case X_LAMBDA: {
+        Def *op = ir_def(D_OP, intern("LAMBDA"), x, h);
+        op->nparams = (int)n - 1, op->params = ir_params(k, n - 1), op->body = ir_expr(k[n - 1]);
+        e->def = op;
+        break;
+    }
+    }
+    ir_depth--;
+    return e;
+}
+
+/* A definition or declaration, as the parser makes it. */
+static Def *ir_unit(uint32_t h) {
+    const IrNode *x = &cur_ir->nodes[h];
+    const uint32_t *k = x->kids;
+    uint32_t n = x->nkids;
+    int name = x->s ? ir_intern(x->s) : 0;
+    Def *d;
+    switch (x->kind) {
+    case IRK_CONST: case IRK_VAR: case IRK_REC:
+        d = ir_def(x->kind == IRK_CONST ? D_CONST : x->kind == IRK_VAR ? D_VAR : D_RECURSIVE, name, x, h);
+        d->arity = x->op;
+        if (x->kind == IRK_CONST && x->op && is_core_op(name)) d->builtin = sany_name(name);
+        return d;
+    case IRK_DEF:
+        d = ir_def(D_OP, name, x, h);
+        d->nparams = (int)n - 1, d->params = ir_params(k, n - 1), d->body = ir_expr(k[n - 1]);
+        break;
+    case IRK_FCN:
+        d = ir_def(D_FCN, name, x, h);
+        d->bounds = NEWN(Bound, n - 1), d->nb = (int)n - 1;
+        for (uint32_t i = 0; i + 1 < n; i++) d->bounds[i] = ir_bound(k[i]);
+        d->body = ir_expr(k[n - 1]);
+        break;
+    case IRK_INST: {
+        d = ir_def(D_INST, name, x, h);
+        d->where->kind = X_NAME;
+        d->target = (Module *)(intptr_t)intern(x->names[x->nnames - 1]);
+        d->nparams = x->op, d->params = ir_params(k, (uint32_t)x->op);
+        d->nsubst = (int)x->nnames - 1;
+        d->subst_decl = NEWN(Def *, d->nsubst + 1), d->subst_expr = NEWN(Expr *, d->nsubst + 1);
+        for (int i = 0; i < d->nsubst; i++) {
+            Def *p = d->subst_decl[i] = NEW(Def);
+            p->name = strict ? ir_intern(x->names[i]) : intern(x->names[i]);
+            p->where = ir_part(x, h, (uint32_t)i);
+            d->subst_expr[i] = ir_expr(k[x->op + i]);
+        }
+        break;
+    }
+    default:   /* IRK_ASSUME, IRK_THM: their names */
+        d = NEW(Def);
+        d->kind = D_THM, d->name = name, d->where = ir_at(x, X_NAME, h), d->thm = x->kind == IRK_THM ? 2 : 0;
+        return d;
+    }
+    d->local = x->local;
+    if (d->local) d->local_at = ir_at(x, X_NAME, h);
+    return d;
+}
+
+/* Its names and numerals interned as the lexer would intern its text's:
+   in the order of their locations, since names, as fields, and model
+   values order as they are first interned (§7.5). Strings are interned
+   as the resolver meets them, as of text. */
+
+static int ir_by_place(const void *a, const void *b) {
+    const IrNode *x = &cur_ir->nodes[*(const uint32_t *)a], *y = &cur_ir->nodes[*(const uint32_t *)b];
+    if (x->l1 != y->l1) return x->l1 < y->l1 ? -1 : 1;
+    if (x->c1 != y->c1) return x->c1 < y->c1 ? -1 : 1;
+    return *(const uint32_t *)a < *(const uint32_t *)b ? -1 : 1;
+}
+
+/* The module of node h, made. */
+static Module *ir_module(uint32_t h) {
+    const IrNode *x = &cur_ir->nodes[h];
+    uint32_t *all = NULL;
+    int nall = 0;
+    for (uint32_t i = 0; i < x->nkids; i++) PUSH(all, nall, x->kids[i]);
+    for (int i = 0; i < nall; i++)   /* its nodes, all: each is a part of one */
+        for (uint32_t j = 0; j < cur_ir->nodes[all[i]].nkids; j++) PUSH(all, nall, cur_ir->nodes[all[i]].kids[j]);
+    if (nall) qsort(all, (size_t)nall, sizeof *all, ir_by_place);
+    intern(x->s);
+    for (uint32_t i = 0; i < x->nnames; i++) intern(x->names[i]);
+    for (int i = 0; i < nall; i++) {
+        const IrNode *y = &cur_ir->nodes[all[i]];
+        if (y->s && y->kind != X_STR) intern(y->s);
+        for (uint32_t j = 0; j < y->nnames; j++) if (y->names[j]) intern(y->names[j]);
+    }
+    ir_depth = 0;
+    Module *m = ir_mod = NEW(Module);
+    m->name = intern(x->s);
+    m->path = xstrdup(x->s);
+    m->extends = NEWN(int, x->nnames + 1);
+    for (uint32_t i = 0; i < x->nnames; i++) m->extends[m->nextends++] = intern(x->names[i]);
+    for (uint32_t i = 0; i < x->nkids; i++) {
+        const IrNode *u = &cur_ir->nodes[x->kids[i]];
+        int local = u->local;
+        ir_section = u->kind == IRK_ASSUME ? 1 : u->kind == IRK_THM ? 2 : 0;
+        Def *d = ir_unit(x->kids[i]);
+        Unit *at;
+        if (u->kind == IRK_ASSUME || u->kind == IRK_THM) {
+            Expr *e = ir_expr(u->kids[0]);
+            if (u->s) d->body = e, add_name(m, d);
+            at = add_unit(m, u->kind == IRK_ASSUME ? 2 : 6, u->s ? d : NULL, e, NULL, 0);
+            at->where = ir_at(u, e->kind, x->kids[i]);
+            at->kw = intern(u->kind == IRK_ASSUME ? "ASSUME" : "THEOREM");
+        } else at = add_unit(m, u->kind == IRK_REC ? 4 : u->kind == IRK_INST && !u->s ? 1 : 0, d, NULL, NULL, local);
+        at->pos = 2 * (int)x->kids[i], at->end = at->pos + 1, at->line = u->l1, at->eline = u->l2;
+    }
+    ir_mod = NULL;
+    return m;
+}
+
+/* The module name of the builder checked, made; NULL if it has none. */
+static Module *ir_named(int name) {
+    for (uint32_t i = 0; cur_ir && i < cur_ir->nstmts; i++) {
+        uint32_t h = cur_ir->stmts[i];
+        if (cur_ir->nodes[h].sort == IR_MODULE && intern(cur_ir->nodes[h].s) == name) return ir_module(h);
+    }
+    return NULL;
+}
+
+static uint32_t ir_root(const ManyanIR *ir) {
+    for (uint32_t i = 0; i < ir->nstmts; i++) if (ir->nodes[ir->stmts[i]].sort == IR_MODULE) return ir->stmts[i];
+    return 0;
+}
+
+/* The model of the builder checked, read as a configuration is: scanning,
+   its model values' names interned as TLC makes them, before any module;
+   then its statements, after the modules. */
+static void ir_scan_value(uint32_t h, int depth) {
+    const IrNode *x = &cur_ir->nodes[h];
+    if (depth > (stack_limit ? stack_limit : 1000)) {
+        message(1005, M_ERROR, "%s\n", stack_overflow);
+        stop(MANYAN_ERROR);
+    }
+    if (x->kind == IRK_MODEL) intern(x->s);
+    for (uint32_t i = 0; i < x->nkids; i++) ir_scan_value(x->kids[i], depth + 1);
+}
+
+static Value *ir_value(uint32_t h, const char *constant) {
+    const IrNode *x = &cur_ir->nodes[h];
+    if (x->kind == X_NUM) {
+        uint64_t v = 0;
+        int big = 0;
+        for (const char *p = x->s; *p; p++) big |= v > (UINT64_MAX - 9) / 10, v = v * 10 + (uint64_t)(*p - '0');
+        if (big || v > (uint64_t)INT64_MAX || !int_fits(x->op ? -(int64_t)v : (int64_t)v)) {
+            char text[96];
+            snprintf(text, sizeof text, "For input string: \"%s%.64s\"\n", x->op ? "-" : "", x->s);
+            print_exception("java.lang.NumberFormatException", ": ", text);
+            stop(MANYAN_ERROR);
+        }
+        return mk_int(x->op ? -(int64_t)v : (int64_t)v);
+    }
+    if (x->kind == X_STR) return mk_str(intern_n(x->s, (int)x->len));
+    if (x->kind == X_BOOL) return x->op ? TRUEV : FALSEV;
+    if (x->kind == IRK_MODEL) return mk_model(intern(x->s));
+    if (x->kind != X_SETENUM) config_error("The value of the constant %s in the model is not a number, string, Boolean, model value or set of them.", constant);
+    List l = {0};
+    for (uint32_t i = 0; i < x->nkids; i++) list_add(&l, ir_value(x->kids[i], constant));
+    return list_set(&l);
+}
+
+static void ir_config(int scanning) {
+    for (uint32_t i = 0; i < cur_ir->nstmts; i++) {
+        const IrNode *x = &cur_ir->nodes[cur_ir->stmts[i]];
+        if (x->kind != IRK_CFG) continue;
+        if (scanning) {
+            if (x->op == '=') ir_scan_value(x->kids[0], 0);
+            continue;
+        }
+        const char *key = x->op == '=' || x->op == '<' ? "CONSTANT" : ir_model_keys[x->op];
+        for (int k = 0; cfg_keywords[k]; k++) if (!strcmp(cfg_keywords[k], key)) key = cfg_keywords[k];
+        if (x->op == '=') cfg_add(key, intern(x->s), '=', ir_value(x->kids[0], x->s), 0, 0, NULL);
+        else if (x->op == '<') cfg_add(key, intern(x->s), '<', NULL, intern(x->names[0]), 0, NULL);
+        else if (x->op == MANYAN_MODEL_CHECK_DEADLOCK) cfg_add(key, 0, 0, strcmp(x->s, "TRUE") ? FALSEV : TRUEV, 0, 0, NULL);
+        else cfg_add(key, intern(x->s), 0, NULL, 0, 0, NULL);
+    }
+}
+
+/* -ir-roundtrip, a test: each module read from a file, and the
+   configuration, built again through the public manyan_ir_ calls from
+   what the parser made of them, with its locations, and checked in their
+   place. Which a module has that the IR has not, it names. */
+static const char *ir_outside;
+
+static ManyanNode ir_out(const char *why) {
+    if (!ir_outside) ir_outside = why;
+    return 0;
+}
+
+static void ir_here(ManyanIR *ir, Expr *e) { manyan_ir_locate(ir, e->l1, e->c1, e->l2, e->c2); }
+
+static ManyanNode ir_export(ManyanIR *ir, Expr *e);
+static ManyanNode ir_export_def(ManyanIR *ir, Def *d);
+
+static ManyanNode *ir_export_all(ManyanIR *ir, Expr **a, int n) {
+    ManyanNode *k = NEWN(ManyanNode, n + 1);
+    for (int i = 0; i < n; i++) k[i] = ir_export(ir, a[i]);
+    return k;
+}
+
+static ManyanNode *ir_export_params(ManyanIR *ir, Def **p, int n) {
+    ManyanNode *k = NEWN(ManyanNode, n + 1);
+    for (int i = 0; i < n; i++) {
+        if (p[i]->where) ir_here(ir, p[i]->where);
+        k[i] = manyan_ir_param(ir, S(p[i]->name), p[i]->arity);
+    }
+    return k;
+}
+
+static ManyanNode ir_export_bound(ManyanIR *ir, Bound *b) {
+    const char **names = NEWN(const char *, b->n);
+    for (int i = 0; i < b->n; i++) names[i] = S(b->names[i]);
+    ManyanNode set = b->set ? ir_export(ir, b->set) : 0;
+    if (b->at && b->at[0]) ir_here(ir, b->at[0]);
+    ManyanNode h = manyan_ir_bounds(ir, (size_t)b->n, names, b->tuple, set);
+    for (int i = 0; b->at && i < b->n; i++) manyan_ir_locate_part(ir, h, (size_t)i, b->at[i]->l1, b->at[i]->c1, b->at[i]->l2, b->at[i]->c2);
+    return h;
+}
+
+static ManyanNode *ir_export_bounds(ManyanIR *ir, Bound *b, int n) {
+    ManyanNode *k = NEWN(ManyanNode, n + 1);
+    for (int i = 0; i < n; i++) k[i] = ir_export_bound(ir, &b[i]);
+    return k;
+}
+
+static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
+    if (e->label) return ir_out("a label");
+    ManyanNode r = 0, *k;
+    int n = e->n;
+    switch (e->kind) {
+    case X_NUM: {
+        if (e->num == NUM_REAL) return ir_out("a decimal number");
+        const char *t = S(e->op);
+        if (strspn(t, "0123456789") != strlen(t)) return ir_out("a numeral not decimal, as \\h1F");
+        ir_here(ir, e);
+        return manyan_ir_numeral(ir, t);
+    }
+    case X_STR: ir_here(ir, e); return manyan_ir_string(ir, e->text, (size_t)e->len);
+    case X_BOOL: ir_here(ir, e); return manyan_ir_bool(ir, (int)e->num);
+    case X_OPREF: ir_here(ir, e); return manyan_ir_name(ir, S(e->op));
+    case X_NAME: {
+        for (int i = 0; i < e->nseg; i++) if (e->segs[i].sel) return ir_out("a subexpression selector");
+        for (int i = 0; i < e->nseg; i++) {
+            Seg *s = &e->segs[i];
+            k = ir_export_all(ir, s->args, s->n);
+            manyan_ir_locate(ir, s->line, s->col, e->l2, e->c2);
+            if (!i && e->nseg == 1) ir_here(ir, e);
+            r = i ? manyan_ir_through(ir, r, S(s->name), (size_t)s->n, k) : s->n ? manyan_ir_call(ir, S(s->name), (size_t)s->n, k)
+                                                                              : manyan_ir_name(ir, S(s->name));
+        }
+        return r;
+    }
+    case X_OP: {
+        int core = -1;
+        for (int i = 0; core_ops[i].name && core < 0; i++) if (!strcmp(core_ops[i].name, S(e->op))) core = i;
+        if (e->named && (!n || core >= 0)) return ir_out("an operator applied by its name");
+        k = ir_export_all(ir, e->args, n);
+        ir_here(ir, e);
+        if (core < 0) return manyan_ir_call(ir, S(e->op), (size_t)n, k);
+        if (e->bullet) core = core == MANYAN_OP_AND ? MANYAN_OP_AND_LIST : MANYAN_OP_OR_LIST;
+        return manyan_ir_op(ir, (ManyanOp)core, (size_t)n, k);
+    }
+    case X_TUPLE: if (e->field) return ir_out("a tuple taken for a bound"); /* fallthrough */
+    case X_SETENUM: case X_APPLY: case X_FCNSET: case X_SQACT: case X_ANGLEACT: {
+        if (e->kind == X_SQACT && e->named) return ir_out("[A] without its subscript");
+        if (e->kind == X_ANGLEACT && !e->args[0]) return ir_out("<<A>>_v of no one action");
+        k = ir_export_all(ir, e->args, n);
+        ir_here(ir, e);
+        ManyanOp op = e->kind == X_SETENUM ? MANYAN_OP_SET_ENUM : e->kind == X_TUPLE ? MANYAN_OP_TUPLE : e->kind == X_APPLY ? MANYAN_OP_APPLY
+                      : e->kind == X_FCNSET ? MANYAN_OP_FUNCTION_SET : e->kind == X_SQACT ? MANYAN_OP_SQ_ACTION : MANYAN_OP_ANGLE_ACTION;
+        return manyan_ir_op(ir, op, (size_t)n, k);
+    }
+    case X_IF: k = ir_export_all(ir, e->args, 3); ir_here(ir, e); return manyan_ir_if(ir, k[0], k[1], k[2]);
+    case X_CASE: {
+        int arms = (n - (int)e->num * 2) / 2;
+        ManyanNode *g = NEWN(ManyanNode, arms + 1), *a = NEWN(ManyanNode, arms + 1), other = 0;
+        for (int i = 0; i < arms; i++) g[i] = ir_export(ir, e->args[2 * i]), a[i] = ir_export(ir, e->args[2 * i + 1]);
+        if (e->num) other = ir_export(ir, e->args[n - 1]);
+        ir_here(ir, e);
+        return manyan_ir_case(ir, (size_t)arms, g, a, other);
+    }
+    case X_LET: {
+        k = NEWN(ManyanNode, e->ndefs + 1);
+        for (int i = 0; i < e->ndefs; i++) k[i] = ir_export_def(ir, e->defs[i]);
+        ManyanNode body = ir_export(ir, e->args[0]);
+        ir_here(ir, e);
+        return manyan_ir_let(ir, (size_t)e->ndefs, k, body);
+    }
+    case X_FORALL: case X_EXISTS: case X_CHOOSE: case X_FILTER: case X_MAP: case X_FCN: case X_TFORALL: case X_TEXISTS: {
+        ManyanNode body = e->kind == X_MAP ? ir_export(ir, e->args[0]) : 0;   /* {e : x \in S}: e written first */
+        k = ir_export_bounds(ir, e->bounds, e->nb);
+        if (e->kind != X_MAP) body = ir_export(ir, e->args[0]);
+        ir_here(ir, e);
+        int b = 0;
+        while (ir_binders[b] != e->kind) b++;
+        return manyan_ir_bind(ir, (ManyanBinder)b, (size_t)e->nb, k, body);
+    }
+    case X_RECORD: case X_RCDSET: {
+        const char **f = NEWN(const char *, e->nseg + 1);
+        for (int i = 0; i < e->nseg; i++) f[i] = S(e->segs[i].name);
+        k = ir_export_all(ir, e->args, n);
+        ir_here(ir, e);
+        r = (e->kind == X_RECORD ? manyan_ir_record : manyan_ir_record_set)(ir, (size_t)n, f, k);
+        for (int i = 0; i < n; i++) manyan_ir_locate_part(ir, r, (size_t)i, e->segs[i].line, e->segs[i].col, e->segs[i].line, e->segs[i].col);
+        return r;
+    }
+    case X_DOT: r = ir_export(ir, e->args[0]); ir_here(ir, e); return manyan_ir_field(ir, r, S(e->op));
+    case X_EXCEPT: {
+        ManyanNode f = ir_export(ir, e->args[0]), *p = NEWN(ManyanNode, n), *v = NEWN(ManyanNode, n);
+        for (int i = 0; i + 1 < n; i++) {
+            Path *t = &e->paths[i];
+            ManyanNode *keys = NEWN(ManyanNode, t->n);
+            const char **fields = NEWN(const char *, t->n);
+            for (int j = 0; j < t->n; j++)
+                if (t->fields[j] >= 0) fields[j] = S(t->fields[j]);
+                else keys[j] = ir_export(ir, t->keys[j]);
+            manyan_ir_locate(ir, t->line, t->col, t->line, t->col);
+            p[i] = manyan_ir_path(ir, (size_t)t->n, keys, fields);
+            v[i] = ir_export(ir, e->args[i + 1]);
+        }
+        ir_here(ir, e);
+        return manyan_ir_except(ir, f, (size_t)n - 1, p, v);
+    }
+    case X_AT: ir_here(ir, e); return manyan_ir_at(ir);
+    case X_WF: case X_SF: k = ir_export_all(ir, e->args, 2); ir_here(ir, e); return manyan_ir_fairness(ir, e->kind == X_SF, k[0], k[1]);
+    case X_LAMBDA: {
+        Def *d = e->def;
+        k = ir_export_params(ir, d->params, d->nparams);
+        ManyanNode body = ir_export(ir, d->body);
+        ir_here(ir, e);
+        return manyan_ir_lambda(ir, (size_t)d->nparams, k, body);
+    }
+    default: return ir_out("a proof, or a step of one");
+    }
+}
+
+static ManyanNode ir_export_def(ManyanIR *ir, Def *d) {
+    ManyanNode *k, body;
+    switch (d->kind) {
+    case D_CONST: case D_VAR: case D_RECURSIVE:
+        ir_here(ir, d->where);
+        return d->kind == D_CONST ? manyan_ir_constant(ir, S(d->name), d->arity) : d->kind == D_VAR ? manyan_ir_variable(ir, S(d->name))
+                                                                               : manyan_ir_recursive(ir, S(d->name), d->arity);
+    case D_OP:
+        k = ir_export_params(ir, d->params, d->nparams);
+        body = ir_export(ir, d->body);
+        ir_here(ir, d->where);
+        return manyan_ir_define(ir, S(d->name), (size_t)d->nparams, k, body);
+    case D_FCN:
+        k = ir_export_bounds(ir, d->bounds, d->nb);
+        body = ir_export(ir, d->body);
+        ir_here(ir, d->where);
+        return manyan_ir_function_def(ir, S(d->name), (size_t)d->nb, k, body);
+    case D_INST: {
+        k = ir_export_params(ir, d->params, d->nparams);
+        const char **t = NEWN(const char *, d->nsubst + 1);
+        ManyanNode *x = NEWN(ManyanNode, d->nsubst + 1);
+        for (int i = 0; i < d->nsubst; i++) t[i] = S(d->subst_decl[i]->name), x[i] = ir_export(ir, d->subst_expr[i]);
+        ir_here(ir, d->where);
+        ManyanNode h = manyan_ir_instance(ir, d->name ? S(d->name) : NULL, (size_t)d->nparams, k, S((int)(intptr_t)d->target), (size_t)d->nsubst, t, x);
+        for (int i = 0; i < d->nsubst; i++) {
+            Expr *w = d->subst_decl[i]->where;
+            manyan_ir_locate_part(ir, h, (size_t)i, w->l1, w->c1, w->l2, w->c2);
+        }
+        return h;
+    }
+    default: return ir_out("a definition of another kind");
+    }
+}
+
+static void ir_export_module(ManyanIR *ir, Module *m) {
+    if (m->nnested) ir_out("a nested module");
+    manyan_ir_module(ir, S(m->name));
+    for (int i = 0; i < m->nextends; i++) manyan_ir_extends(ir, S(m->extends[i]));
+    for (int i = 0; i < m->nunits && !ir_outside; i++) {
+        Unit *u = &m->units[i];
+        ManyanNode h = 0;
+        if (u->kind == 3) ir_out("a nested module");
+        else if (u->kind == 5 || (u->kind == 4 && u->def->kind == D_THM)) continue;   /* a separator; an assumption's or theorem's name, which it adds */
+        else if (u->kind == 2 || u->kind == 6) {
+            if (u->proof || u->assume || !u->expr) { ir_out("a proof, ASSUME ... PROVE, USE or HIDE"); break; }
+            if (u->kind == 2 && u->kw == intern("AXIOM")) { ir_out("an AXIOM"); break; }
+            ManyanNode e = ir_export(ir, u->expr);
+            ir_here(ir, u->where ? u->where : u->expr);
+            h = (u->kind == 2 ? manyan_ir_assume : manyan_ir_theorem)(ir, u->def ? S(u->def->name) : NULL, e);
+        } else h = ir_export_def(ir, u->def);
+        manyan_ir_add(ir, h, u->local);
+    }
+}
+
+/* m, read from its file, made again through the IR. */
+static Module *ir_again(Module *m) {
+    ManyanIR *ir = manyan_ir_new(MANYAN_IR_VERSION);
+    ir_outside = NULL;
+    ir_export_module(ir, m);
+    if (ir_outside || ir->error) {
+        printf("Outside the IR: %s\n", ir_outside ? ir_outside : ir->error);
+        manyan_ir_free(ir);
+        stop(MANYAN_ERROR);
+    }
+    const ManyanIR *saved = cur_ir;
+    cur_ir = ir;
+    Module *n = ir_module(ir_root(ir));
+    cur_ir = saved;
+    manyan_ir_free(ir);
+    n->path = m->path, n->warnings = m->warnings, n->nwarnings = m->nwarnings, n->pluscal = m->pluscal, n->npluscal = m->npluscal;
+    return n;
+}
+
+static ManyanNode ir_export_value(ManyanIR *ir, Value *v) {
+    if (v->kind == V_BOOL) return manyan_ir_bool(ir, v == TRUEV);
+    if (v->kind == V_INT) return manyan_ir_int(ir, v->u.i);
+    if (v->kind == V_STR) return manyan_ir_string(ir, S((int)v->u.i), strlen(S((int)v->u.i)));
+    if (v->kind == V_MODEL) return manyan_ir_model_value(ir, S((int)v->u.i));
+    if (v->kind != V_SET) return ir_out("a value of the configuration past 64 bits");
+    ManyanNode *k = NEWN(ManyanNode, v->n + 1);
+    for (int i = 0; i < v->n; i++) k[i] = ir_export_value(ir, v->u.set.elems[i]);
+    return manyan_ir_op(ir, MANYAN_OP_SET_ENUM, (size_t)v->n, k);
+}
+
+/* The configuration, made again through the IR. */
+static void ir_again_config(void) {
+    ManyanIR *ir = manyan_ir_new(MANYAN_IR_VERSION);
+    ir_outside = NULL;
+    for (int i = 0; i < ncfg; i++) {
+        CfgItem *it = &cfg[i];
+        static const char *const plural[] = {"", "", "", "INVARIANTS", "PROPERTIES", "CONSTRAINTS", "ACTION_CONSTRAINTS", "", "", "", "POSTCONDITIONS", ""};
+        int key = 0;
+        while (key < (int)(sizeof ir_model_keys / sizeof *ir_model_keys) && strcmp(it->keyword, ir_model_keys[key]) && strcmp(it->keyword, plural[key])) key++;
+        if (it->args || it->module) ir_out("a configuration's line with arguments or [M]");
+        else if (!strncmp(it->keyword, "CONSTANT", 8)) {
+            if (it->op == '=') manyan_ir_assign(ir, S(it->name), ir_export_value(ir, it->value));
+            else manyan_ir_replace(ir, S(it->name), S(it->target));
+        } else if (key == (int)(sizeof ir_model_keys / sizeof *ir_model_keys)) ir_out("a configuration's statement of Manyan's own");
+        else manyan_ir_model(ir, (ManyanModel)key, key == MANYAN_MODEL_CHECK_DEADLOCK ? it->value == TRUEV ? "TRUE" : "FALSE" : S(it->name));
+    }
+    if (ir_outside || ir->error) {
+        printf("Outside the IR: %s\n", ir_outside ? ir_outside : ir->error);
+        manyan_ir_free(ir);
+        stop(MANYAN_ERROR);
+    }
+    ncfg = 0;
+    const ManyanIR *saved = cur_ir;
+    cur_ir = ir;
+    ir_config(0);
+    cur_ir = saved;
+    manyan_ir_free(ir);
 }
 
 /* ---------------------------------------------------------------- model setup */
@@ -33231,7 +34376,7 @@ static int check_assumption(Unit *u) {
             message(1005, M_ERROR, "%s\n", stack_overflow);
         else {
             begin_message(2105, M_ERROR);
-            printf("Evaluating assumption %s failed.\n", node_str(u->expr));
+            eprintf("Evaluating assumption %s failed.\n", node_str(u->expr));
             print_error_text();
             end_message(2105);
         }
@@ -33412,6 +34557,33 @@ static void order_variables(void) {
 /* The text of e as SANY's human-readable image: its tokens, without the
    spaces between them. */
 static void expr_image(Buf *b, Expr *e) {
+    if (e->mod && !e->mod->ntoks) {   /* made of the IR: its tokens as they would be written */
+        const char *open = "(", *close = ")";
+        int sep = 0;
+        for (int i = 0; core_ops[i].name; i++)
+            if (core_ops[i].kind == e->kind && e->n == 2) {
+                expr_image(b, e->args[0]), buf_puts(b, core_ops[i].name), expr_image(b, e->args[1]);
+                return;
+            } else if (core_ops[i].kind == e->kind) {
+                buf_puts(b, core_ops[i].name);
+                for (int k = 0; k < e->n; k++) expr_image(b, e->args[k]);
+                return;
+            }
+        if (e->kind == X_NUM) buf_puts(b, S(e->op));
+        else if (e->kind == X_STR) buf_printf(b, "\"%.*s\"", e->len, e->text);
+        else if (e->kind == X_BOOL) buf_puts(b, e->num ? "TRUE" : "FALSE");
+        else if (e->kind == X_SETENUM) open = "{", close = "}", sep = 1;
+        else if (e->kind == X_TUPLE) open = "<<", close = ">>", sep = 1;
+        else if (e->def && e->n == 2 && fmt_op_info(e->def->name, INFIX)) {
+            expr_image(b, e->args[0]), buf_puts(b, S(e->def->name)), expr_image(b, e->args[1]);
+            return;
+        } else if (e->def) buf_puts(b, S(e->def->name)), sep = e->n > 0;
+        if (!sep) return;
+        buf_puts(b, open);
+        for (int i = 0; i < e->n; i++) buf_puts(b, i ? "," : ""), expr_image(b, e->args[i]);
+        buf_puts(b, close);
+        return;
+    }
     for (int i = 0; i < e->mod->ntoks; i++) {
         Tok *t = &e->mod->toks[i];
         if (t->line < e->l1 || (t->line == e->l1 && t->col < e->c1)) continue;
@@ -33711,9 +34883,9 @@ static int setup_model(void) {
             if (e->def->thm == 2) theorem_error("invariant", it->name);
             if (expr_level(e) >= 2 + symbolic_mode) {   /* Apalache checks an action invariant on each step */
                 begin_message(2146, M_ERROR);
-                printf("The invariant %s is not a state predicate (one with no primes or temporal operators).\n", S(it->name));
+                eprintf("The invariant %s is not a state predicate (one with no primes or temporal operators).\n", S(it->name));
                 if (level_params(e))
-                    printf("Note that a bug can cause TLC to incorrectly report this error.\n"
+                    eprintf("Note that a bug can cause TLC to incorrectly report this error.\n"
                            "If you believe your TLA+ or PlusCal specification to be correct,\n"
                            "please check if this bug described in LevelNode.java starting at line 590ff affects you.\n");
                 end_message(2146);
@@ -35627,13 +36799,13 @@ static void print_violated(Value ***ls, int n, int cyc) {
     atoms_quiet = quiet;
     for (int i = 0; i < nnames; i++) found_violated(names[i]);
     begin_message(2116, M_ERROR);
-    if (nnames == 1) printf("Temporal property %s was violated.\n\n", S(names[0]));
-    else if (nnames == 0) printf("Temporal properties were violated.\n\n");
+    if (nnames == 1) eprintf("Temporal property %s was violated.\n\n", S(names[0]));
+    else if (nnames == 0) eprintf("Temporal properties were violated.\n\n");
     else {
-        printf("Temporal properties ");
+        eprintf("Temporal properties ");
         for (int i = 0; i < nnames; i++)
-            printf("%s%s", i == 0 ? "" : i < nnames - 1 ? ", " : nnames == 2 ? " and " : ", and ", S(names[i]));
-        printf(" were violated.\n\n");
+            eprintf("%s%s", i == 0 ? "" : i < nnames - 1 ? ", " : nnames == 2 ? " and " : ", and ", S(names[i]));
+        eprintf(" were violated.\n\n");
     }
     end_message(2116);
 }
@@ -41225,7 +42397,7 @@ static int sym_behavior(SVal ***st, int **picks, int *nenabled, int **enabled, i
     }
     if (failed == n && bad >= 0) {   /* the invariant is an unknown value where it fails: the failure, as model checking reports it */
         begin_message(2111, M_ERROR);
-        printf("Evaluating invariant %s failed.\n", S(invariants[bad].name));
+        eprintf("Evaluating invariant %s failed.\n", S(invariants[bad].name));
         print_error_text();
         end_message(2111);
         sym_print(s, act_of, n);
@@ -46039,6 +47211,7 @@ static void reset_check(void) {
     Z(pc_jmp); Z(pc_src); Z(pc_nsrc); Z(rd); Z(tz_lines); Z(tz_line); Z(tz_tok); Z(tz_n); Z(tz_next); Z(tz_col); Z(tz_ncol);
     Z(tz_depth); Z(tz_quant); Z(tz_define); Z(tz_expr); Z(tz_end); Z(tz_prev); Z(tz_start); Z(tz_at_line); Z(tz_at_col); Z(pc_gen_error); Z(pc_why); Z(pa_called_at); tz_delim = ""; Z(pp_ind); Z(pp_depth); Z(pa); Z(pst);
     Z(eof_tok); Z(unit_section); Z(binary_nesting); Z(cfg_depth); Z(fmt_comments); Z(nfmt_comments); Z(fmt_mode); Z(fmt_group); Z(symbolic_mode); Z(wide_ints); Z(sym_cinit_name); Z(modules);
+    Z(first_error); Z(first_error_open); Z(first_error_expr); Z(ir_mod); Z(ir_section); Z(ir_depth); Z(ir_outside);
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
@@ -46254,13 +47427,14 @@ static int check_model(const ManyanOptions *o) {
         strcpy(config_path, path);
         strcpy(config_path + strlen(config_path) - 4, ".cfg");
     }
-    config_text = (o->typecheck || o->lint || o->fmt) ? xstrdup("") : read_file(config_path);
+    config_text = (o->typecheck || o->lint || o->fmt || cur_ir) ? xstrdup("") : read_file(config_path);
     if (!config_text) config_error("Cannot open the configuration file %s.", config_path);
     if (config_text && strlen(config_path) >= 4 && !strcmp(config_path + strlen(config_path) - 4, ".tla"))
         config_text = config_section(config_text, config_path);
     read_config(config_text, 1);
+    if (cur_ir) ir_config(1);
     tool_message(2220, "Starting SANY...\n");
-    char *text = read_file(path);
+    char *text = cur_ir ? xstrdup("") : read_file(path);
     if (!text) {
         printf("Error: Cannot find source file %s.\n", path);
         parse_failed();
@@ -46344,9 +47518,10 @@ static int check_model(const ManyanOptions *o) {
     }
 
     root_text = text;
-    root = parse_text(text, path);
+    root = cur_ir ? ir_named(intern(o->spec)) : parse_text(text, path);
     char *base = xstrndup(path + strlen(spec_dir), strlen(path) - strlen(spec_dir) - 4);
-    check_file_name(root, base);
+    if (!cur_ir) check_file_name(root, base);
+    if (ir_roundtrip) root = ir_again(root);
     xfree(base);
     modules = xrealloc(modules, sizeof(Module *) * (size_t)(nmodules + 1));
     modules[nmodules++] = root;
@@ -46425,6 +47600,8 @@ static int check_model(const ManyanOptions *o) {
     jr_seed(&draw_behaviors, draw_seed);
     starting = 1;
     read_config(config_text, 0);
+    if (cur_ir) ir_config(0);
+    if (ir_roundtrip) ir_again_config();
     for (int i = 0; i < ninvs; i++) cfg_add("INVARIANT", invs[i], 0, NULL, 0, 0, NULL);
     for (const char *const *p = o->postconditions; p && *p; p++)
         cfg_add("POSTCONDITION", intern(strchr(*p, '!') + 1), 0, NULL, 0, intern_n(*p, (int)(strchr(*p, '!') - *p)), NULL);
@@ -46994,6 +48171,44 @@ int manyan_check(const ManyanOptions *o) {
     return status;
 }
 
+/* A check of a builder, as manyan_check's of its root module. */
+static int ir_run(const ManyanIR *ir, const ManyanOptions *o, int (*run)(const ManyanOptions *)) {
+    if (!o) return MANYAN_ERROR;
+    uint32_t root_at = ir && !ir->error ? ir_root(ir) : 0;
+    if (!root_at || o->fmt || o->lint || o->typecheck || o->symbolic) {
+        snprintf(first_error, sizeof first_error, "%s", !ir ? "no builder" : ir->error ? ir->error : !root_at ? "the builder has no module"
+                 : "-fmt, -lint, -typecheck and -symbolic read TLA+ text, not the IR");
+        return MANYAN_ERROR;
+    }
+    ManyanOptions c = *o;
+    c.spec = ir->nodes[root_at].s, c.config = NULL, c.te_spec = 0, c.no_te_spec = 1;
+    cur_ir = ir;
+    int status = run(&c);
+    cur_ir = NULL;
+    return status;
+}
+
+int manyan_check_ir(const ManyanIR *ir, const ManyanOptions *o) { return ir_run(ir, o, manyan_check); }
+int manyan_explore_ir(const ManyanIR *ir, const ManyanOptions *o) { return ir_run(ir, o, manyan_explore); }
+
+const char *manyan_error(void) { return first_error[0] ? first_error : NULL; }
+
+ManyanLocation manyan_error_at(void) {
+    static char module[256];
+    ManyanLocation at = {0};
+    for (const char *p = first_error; (p = strstr(p, "line ")); p++) {
+        int n = 0;
+        if (sscanf(p, "line %d, col %d to line %d, col %d of module %255[^ \n,)]%n", &at.line, &at.col, &at.end_line, &at.end_col, module, &n) == 5 && n) {
+            at.module = module;
+            return at;
+        }
+    }
+    Expr *e = first_error_expr;
+    if (!e || !e->mod) return (ManyanLocation){0};
+    snprintf(module, sizeof module, "%s", S(e->mod->name));
+    return (ManyanLocation){module, e->l1, e->c1, e->l2, e->c2};
+}
+
 #ifndef MANYAN_NO_MAIN
 #include "manyan-std.h"
 #ifdef MANYAN_LEAK_CHECK
@@ -47423,6 +48638,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
         } else if ((strcmp(argv[i], "-version") == 0 || strcmp(argv[i], "--version") == 0)) { printf("manyan version %s\n", MANYAN_VERSION); return 0; }
         else if (strcmp(argv[i], "-nowarning") == 0) o->nowarning = 1;
         else if (strcmp(argv[i], "-strict") == 0) o->strict = 1;
+        else if (strcmp(argv[i], "-ir-roundtrip") == 0) ir_roundtrip = 1;   /* a test: tests/spec_runner.py --ir */
         else if (strcmp(argv[i], "-tool") == 0) o->tool = 1;
         else if (strcmp(argv[i], "-difftrace") == 0) o->difftrace = 1;
         else if (strcmp(argv[i], "-continue") == 0) o->keep_going = 1;

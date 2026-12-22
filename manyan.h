@@ -134,6 +134,108 @@ const char *manyan_initial(void);
 const char *manyan_next(long id);
 const char *manyan_eval(long id, const char *expr);
 
+/* == IR ==
+   A model built in memory, as a frontend for another language builds it,
+   with no TLA+ text: the modules the parser would make of it, and the
+   configuration (docs/frontend.md). A builder owns every node; a node is
+   a handle, 0 for none, used at most once as a part of another, which it
+   is made before. Strings are copied. A call that misuses the builder (a
+   bad handle, count or name, a node used twice) returns 0 and keeps its
+   first error, and a check of the builder fails with it. Definitions and
+   declarations are made, then added to the module last begun with
+   manyan_ir_add, or to a LET. Names are TLA+'s: an operator's symbol, as
+   "+", "\\cup" or "-." (prefix minus), calls it. */
+#define MANYAN_IR_VERSION 1
+typedef struct ManyanIR ManyanIR;
+typedef uint32_t ManyanNode;
+/* TLA+'s own operators, with the parts each takes. */
+typedef enum {
+    MANYAN_OP_AND, MANYAN_OP_OR, MANYAN_OP_NOT, MANYAN_OP_IMPLIES, MANYAN_OP_EQUIV, MANYAN_OP_EQ, MANYAN_OP_NEQ,   /* 2, 2, 1, 2, 2, 2, 2 */
+    MANYAN_OP_IN, MANYAN_OP_NOTIN, MANYAN_OP_CUP, MANYAN_OP_CAP, MANYAN_OP_SETMINUS, MANYAN_OP_SUBSETEQ,      /* 2 each */
+    MANYAN_OP_SUBSET, MANYAN_OP_UNION, MANYAN_OP_DOMAIN, MANYAN_OP_PRIME, MANYAN_OP_UNCHANGED, MANYAN_OP_ENABLED,   /* 1 each */
+    MANYAN_OP_ALWAYS, MANYAN_OP_EVENTUALLY, MANYAN_OP_LEADSTO, MANYAN_OP_TIMES, MANYAN_OP_CDOT, MANYAN_OP_WHILE,   /* 1, 1, 2, 2 or more, 2, 2 */
+    MANYAN_OP_BOOLEAN, MANYAN_OP_STRING,   /* 0 */
+    MANYAN_OP_AND_LIST, MANYAN_OP_OR_LIST,   /* a bulleted /\ or \/ list: 1 or more */
+    MANYAN_OP_SET_ENUM, MANYAN_OP_TUPLE,     /* {a, b}, <<a, b>>: any */
+    MANYAN_OP_APPLY,                      /* f[a, b]: the function, then 1 or more */
+    MANYAN_OP_FUNCTION_SET,               /* [S -> T] */
+    MANYAN_OP_SQ_ACTION, MANYAN_OP_ANGLE_ACTION   /* [A]_v, <<A>>_v: the action, then v */
+} ManyanOp;
+typedef enum {
+    MANYAN_BIND_FORALL, MANYAN_BIND_EXISTS, MANYAN_BIND_CHOOSE,   /* \A, \E, CHOOSE: CHOOSE one bound */
+    MANYAN_BIND_FILTER,     /* {x \in S : p}: one bound */
+    MANYAN_BIND_MAP,        /* {e : x \in S} */
+    MANYAN_BIND_FUNCTION,   /* [x \in S |-> e] */
+    MANYAN_BIND_TFORALL, MANYAN_BIND_TEXISTS   /* \AA, \EE: unbounded */
+} ManyanBinder;
+/* The configuration's statements, by name; CHECK_DEADLOCK's "TRUE" or "FALSE". */
+typedef enum {
+    MANYAN_MODEL_INIT, MANYAN_MODEL_NEXT, MANYAN_MODEL_SPECIFICATION, MANYAN_MODEL_INVARIANT,
+    MANYAN_MODEL_PROPERTY, MANYAN_MODEL_CONSTRAINT, MANYAN_MODEL_ACTION_CONSTRAINT, MANYAN_MODEL_SYMMETRY,
+    MANYAN_MODEL_VIEW, MANYAN_MODEL_ALIAS, MANYAN_MODEL_POSTCONDITION, MANYAN_MODEL_CHECK_DEADLOCK
+} ManyanModel;
+ManyanIR *manyan_ir_new(int version);   /* NULL for a version this library cannot read, or out of memory */
+void manyan_ir_free(ManyanIR *);
+const char *manyan_ir_error(const ManyanIR *);   /* the first misuse, or NULL */
+/* Where the nodes made next are, in the frontend's source: lines and columns from 1. */
+void manyan_ir_locate(ManyanIR *, int line, int col, int end_line, int end_col);
+/* Where part i of node is, of its names: a record's field, a bound name,
+   an instance's target, a segment of a name; else where the node is. */
+void manyan_ir_locate_part(ManyanIR *, ManyanNode node, size_t part, int line, int col, int end_line, int end_col);
+/* Modules: the first begun is the root, which messages name as its name. */
+ManyanNode manyan_ir_module(ManyanIR *, const char *name);
+ManyanNode manyan_ir_extends(ManyanIR *, const char *module);
+ManyanNode manyan_ir_add(ManyanIR *, ManyanNode unit, int local);   /* local: LOCAL, of a definition or instance */
+/* What a module holds, or a LET (definitions, instances, RECURSIVE). */
+ManyanNode manyan_ir_constant(ManyanIR *, const char *name, int arity);
+ManyanNode manyan_ir_variable(ManyanIR *, const char *name);
+ManyanNode manyan_ir_param(ManyanIR *, const char *name, int arity);
+ManyanNode manyan_ir_define(ManyanIR *, const char *name, size_t n, const ManyanNode *params, ManyanNode body);
+ManyanNode manyan_ir_function_def(ManyanIR *, const char *name, size_t n, const ManyanNode *bounds, ManyanNode body);   /* f[x \in S] == body */
+ManyanNode manyan_ir_recursive(ManyanIR *, const char *name, int arity);
+/* name == INSTANCE module WITH targets[i] <- exprs[i]: name NULL for an unnamed one, params its own */
+ManyanNode manyan_ir_instance(ManyanIR *, const char *name, size_t np, const ManyanNode *params, const char *module,
+                              size_t n, const char *const *targets, const ManyanNode *exprs);
+ManyanNode manyan_ir_assume(ManyanIR *, const char *name, ManyanNode e);    /* name NULL for none */
+ManyanNode manyan_ir_theorem(ManyanIR *, const char *name, ManyanNode e);   /* without a proof */
+/* Expressions */
+ManyanNode manyan_ir_bool(ManyanIR *, int);
+ManyanNode manyan_ir_int(ManyanIR *, int64_t);   /* a negative one is -. of its numeral */
+ManyanNode manyan_ir_numeral(ManyanIR *, const char *digits);   /* any size, as -strict reads it */
+ManyanNode manyan_ir_string(ManyanIR *, const char *, size_t);
+ManyanNode manyan_ir_name(ManyanIR *, const char *name);   /* a name in scope, or an operator passed as an argument */
+ManyanNode manyan_ir_call(ManyanIR *, const char *name, size_t n, const ManyanNode *args);
+ManyanNode manyan_ir_through(ManyanIR *, ManyanNode prefix, const char *name, size_t n, const ManyanNode *args);   /* prefix!name(args): prefix a name, call or through */
+ManyanNode manyan_ir_op(ManyanIR *, ManyanOp, size_t n, const ManyanNode *args);
+ManyanNode manyan_ir_lambda(ManyanIR *, size_t n, const ManyanNode *params, ManyanNode body);
+ManyanNode manyan_ir_bounds(ManyanIR *, size_t n, const char *const *names, int tuple, ManyanNode set);   /* x, y \in S, or <<x, y>> \in S; set 0: unbounded */
+ManyanNode manyan_ir_bind(ManyanIR *, ManyanBinder, size_t n, const ManyanNode *bounds, ManyanNode body);
+ManyanNode manyan_ir_let(ManyanIR *, size_t n, const ManyanNode *defs, ManyanNode body);
+ManyanNode manyan_ir_if(ManyanIR *, ManyanNode cond, ManyanNode then, ManyanNode other);
+ManyanNode manyan_ir_case(ManyanIR *, size_t n, const ManyanNode *guards, const ManyanNode *arms, ManyanNode other);   /* other 0: no OTHER */
+ManyanNode manyan_ir_record(ManyanIR *, size_t n, const char *const *fields, const ManyanNode *values);
+ManyanNode manyan_ir_record_set(ManyanIR *, size_t n, const char *const *fields, const ManyanNode *sets);
+ManyanNode manyan_ir_field(ManyanIR *, ManyanNode record, const char *field);
+/* [f EXCEPT !path = value, ...]; a path's step a key, or a field where fields[i] is not NULL */
+ManyanNode manyan_ir_path(ManyanIR *, size_t n, const ManyanNode *keys, const char *const *fields);
+ManyanNode manyan_ir_except(ManyanIR *, ManyanNode f, size_t n, const ManyanNode *paths, const ManyanNode *values);
+ManyanNode manyan_ir_at(ManyanIR *);   /* @ in an EXCEPT value */
+ManyanNode manyan_ir_fairness(ManyanIR *, int strong, ManyanNode vars, ManyanNode action);   /* WF_vars(A), SF_vars(A) */
+ManyanNode manyan_ir_model_value(ManyanIR *, const char *name);   /* in a value of manyan_ir_assign */
+/* The model: what a configuration file says. */
+ManyanNode manyan_ir_model(ManyanIR *, ManyanModel, const char *name);
+ManyanNode manyan_ir_assign(ManyanIR *, const char *constant, ManyanNode value);   /* CONSTANT c = v: v of numbers, strings, Booleans, model values and sets of them */
+ManyanNode manyan_ir_replace(ManyanIR *, const char *constant, const char *definition);   /* CONSTANT c <- d */
+/* Check it, or load it to step, as manyan_check and manyan_explore do,
+   with its root module and model for options' spec and config. */
+int manyan_check_ir(const ManyanIR *, const ManyanOptions *);
+int manyan_explore_ir(const ManyanIR *, const ManyanOptions *);
+/* The last check's error: its message as printed, and where it is (the
+   first location the message names), or NULL and a location of NULL
+   module. They live until the next check. */
+typedef struct { const char *module; int line, col, end_line, end_col; } ManyanLocation;
+const char *manyan_error(void);
+ManyanLocation manyan_error_at(void);
 /* == Native operators ==
    TLC computes some operators of its modules in Java instead of from
    their definitions. A native operator is that Java in C: manyan_define

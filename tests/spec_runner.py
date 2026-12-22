@@ -1,6 +1,6 @@
 """Run the specification tests (tests/spec) on a model checker.
 
-usage: spec_runner.py "ENGINE [ARGS]" [--oracle TLC] [--bless] [--only SUBSTRING] [--strict] [--no-exec]
+usage: spec_runner.py "ENGINE [ARGS]" [--oracle TLC] [--bless] [--only SUBSTRING] [--strict] [--no-exec] [--ir]
 
 A test is NAME.tla: a module, then, after the line that ends it, the model
 configuration (SANY ignores text after a module). NAME.out is the
@@ -24,6 +24,11 @@ command running TLC) must produce NAME.out too, but for a test with a line
 where) and it must differ. The oracle does not run a test with an option
 in ORACLE_SKIPS.
 With --strict the exit status is nonzero when the engine fails any test.
+With --ir, each module of a test read from a file, and its configuration,
+is built again through the IR's public calls (-ir-roundtrip) and checked
+in its place: the output must be the same. A test using what the IR has
+not ("Outside the IR: WHY") is counted apart by WHY; IR_KNOWN lists those
+whose output differs only where text has more than the IR can say.
 With --no-exec, a test that runs a process (IOExec) is left out, for an
 engine that cannot, as WebAssembly.
 Each run is killed past --memory MB resident (1000, or 3000 with an
@@ -321,6 +326,14 @@ def place(command, options):
     return command[:at] + java + command[at:] + [o for o in options if o not in java]
 
 
+# Tests whose output through the IR differs, and why: none in a verdict, count or trace.
+IR_KNOWN = {
+    "checking/coverage.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
+    "checking/coverage_values.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
+}
+IR_OUTSIDE = re.compile(r"^Outside the IR: (.*)$", re.M)
+
+
 def run(command, path, memory):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve()
@@ -358,11 +371,15 @@ def main():
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--memory", type=int)
     parser.add_argument("--no-exec", action="store_true")
+    parser.add_argument("--ir", action="store_true")
     args = parser.parse_args()
     memory = args.memory or (3000 if args.oracle else 1000)
     engine = shlex.split(args.engine)
     if "/" in engine[0]:
         engine[0] = str(Path(engine[0]).resolve())
+    if args.ir:
+        engine.append("-ir-roundtrip")
+    outside = {}
     tests = sorted(p for p in SPEC.rglob("*.tla") if ".files" not in str(p) and args.only in str(p)
                    and not (args.no_exec and re.search(r"\bIO(Env)?Exec", p.read_text())))
 
@@ -375,7 +392,11 @@ def main():
         if not expected_path.exists():
             return path, False, ["no " + expected_path.name], ""
         expected = expected_path.read_text()
-        if actual != expected:
+        why = IR_OUTSIDE.search(actual) if args.ir else None
+        if why:   # it stops there, checking nothing
+            outside.setdefault(why.group(1), []).append(path)
+            return path, True, [], ""
+        if actual != expected and not (args.ir and path.relative_to(SPEC).as_posix() in IR_KNOWN):
             notes.append("output differs")
         if args.oracle and not ORACLE_SKIPS & set(options(path)):
             notes += cross_check(run(oracle_command(args.oracle), path, memory), expected, path)
@@ -397,6 +418,8 @@ def main():
     for chapter, (passed, total) in sorted(chapters.items()):
         print(f"{chapter:24} {passed:4}/{total}")
     print(f"{'total':24} {len(tests) - failed:4}/{len(tests)}")
+    for why, paths in sorted(outside.items(), key=lambda w: -len(w[1])):
+        print(f"outside the IR {len(paths):4}  {why}")
     return 1 if failed and args.strict else 0
 
 

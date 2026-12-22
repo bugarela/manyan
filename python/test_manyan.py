@@ -25,8 +25,9 @@ manyan.find_manyan_lib = lambda: os.environ["MANYAN_LIB"]
 
 
 def untimed(r):
-    """r, but for the times, rates and trace file names, which differ run to run."""
-    return dataclasses.replace(r, output=re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|[\d,]+ d?s/min|\d+ms|_TTrace_\d+", "T", r.output))
+    """r, but for the times, rates and trace file names, which differ run to run,
+    and the error, which only the library gives."""
+    return dataclasses.replace(r, error=None, at=None, output=re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|[\d,]+ d?s/min|\d+ms|_TTrace_\d+", "T", r.output))
 
 
 def check(args, files, **options):
@@ -450,6 +451,56 @@ class Queue:
 
     def state(self):
         return {"q": self.q, "got": self.got}
+
+
+@unittest.skipUnless("MANYAN_LIB" in os.environ, "the library")
+class TestIR(unittest.TestCase):
+    def counter(self, fail=False):
+        """examples/ir/counter.py's model; with fail, ASSUME 1 \\div 0 = 0 at line 7."""
+        ir = manyan.IR()
+        ir.module("Counter")
+        ir.extends("Naturals")
+        ir.add(ir.variable("x"), 0)
+        ir.add(ir.define("Init", [], ir.op(ir.EQ, [ir.name("x"), ir.int(0)])), 0)
+        nxt = ir.op(ir.EQ, [ir.op(ir.PRIME, [ir.name("x")]), ir.call("+", [ir.name("x"), ir.int(1)])])
+        ir.add(ir.define("Next", [], nxt), 0)
+        ir.add(ir.define("Inv", [], ir.call("<", [ir.name("x"), ir.int(3)])), 0)
+        if fail:
+            ir.locate(7, 8, 7, 14)
+            div = ir.call("\\div", [ir.int(1), ir.int(0)])
+            ir.add(ir.assume(None, ir.op(ir.EQ, [div, ir.int(0)])), 0)
+        for kind, name in (ir.INIT, "Init"), (ir.NEXT, "Next"), (ir.INVARIANT, "Inv"):
+            ir.model(kind, name)
+        return ir
+
+    def test_check(self):
+        ir = self.counter()
+        self.assertIsNone(ir.error)
+        text = check(["-noTE", "Counter"], spec("Counter", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\n"
+                                       "Inv == x < 3", "INIT Init\nNEXT Next\nINVARIANT Inv\n"), no_te_spec=1)
+        run, where = ir.check(), r"line \d+, col \d+ to line \d+, col \d+"   # located nowhere here
+        self.assertEqual(re.sub(where, "", untimed(run).output), re.sub(where, "", untimed(text).output))
+        self.assertEqual(dataclasses.replace(run.result, actions=[]), dataclasses.replace(text.result, actions=[]))
+        self.assertEqual(run.result.violated, ["Inv"])
+        self.assertTrue(run.error.startswith("Invariant Inv is violated."))
+        self.assertEqual(len(ir.check(invariants=["x < 2"]).result.states), 3)   # options as check's
+
+    def test_error_at(self):
+        run = self.counter(fail=True).check()
+        self.assertEqual(run.status, 10)
+        self.assertEqual(run.at, ("Counter", 7, 8, 7, 14))
+        self.assertIn("The second argument of \\div is 0.", run.error)
+
+    def test_misuse(self):
+        ir = manyan.IR()
+        ir.module("M")
+        one = ir.int(1)
+        self.assertEqual(ir.op(ir.EQ, [one, one]), 0)
+        self.assertIn("a part already", ir.error)
+        run = ir.check()
+        self.assertEqual((run.status, run.error), (255, ir.error))
+        with self.assertRaises(ValueError):
+            manyan.IR(2)
 
 
 @unittest.skipUnless("MANYAN_LIB" in os.environ, "the library")

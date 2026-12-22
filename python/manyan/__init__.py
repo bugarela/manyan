@@ -56,6 +56,8 @@ class Run:
     status: int                # the exit status, TLC's: 0, or 12 for a violated invariant, ...
     output: str                # what manyan printed, standard output and error in order
     result: Optional[Result]   # None where no check began, as for a usage error
+    error: Optional[str] = None   # its first error message, as printed; None for none (check, IR.check)
+    at: Optional[tuple] = None    # where: (module, line, col, end_line, end_col), as the message names it
 
 
 def value(x: Any) -> Any:
@@ -112,6 +114,11 @@ class _Result(ctypes.Structure):   # manyan.h's ManyanResult
 _Strings = ctypes.POINTER(ctypes.c_char_p)
 
 
+class _Location(ctypes.Structure):   # manyan.h's ManyanLocation
+    _fields_ = [("module", ctypes.c_char_p), ("line", ctypes.c_int), ("col", ctypes.c_int),
+                ("end_line", ctypes.c_int), ("end_col", ctypes.c_int)]
+
+
 class _Options(ctypes.Structure):   # manyan.h's ManyanOptions, in its order
     _fields_ = [("spec", ctypes.c_char_p), ("config", ctypes.c_char_p), ("check_deadlock", ctypes.c_int),
                 ("dump", ctypes.c_char_p), ("dump_actions", ctypes.c_int), ("dump_text", ctypes.c_int), ("nowarning", ctypes.c_int),
@@ -145,9 +152,16 @@ def _load():
                                 ("manyan_element", vp, [vp, size]), ("manyan_print", ctypes.c_char_p, [vp]),
                                 ("manyan_explore", ctypes.c_int, [ctypes.POINTER(_Options)]),
                                 ("manyan_initial", ctypes.c_char_p, []), ("manyan_next", ctypes.c_char_p, [ctypes.c_long]),
-                                ("manyan_eval", ctypes.c_char_p, [ctypes.c_long, ctypes.c_char_p])]:
+                                ("manyan_eval", ctypes.c_char_p, [ctypes.c_long, ctypes.c_char_p]),
+                                ("manyan_error", ctypes.c_char_p, []), ("manyan_error_at", _Location, []),
+                                ("manyan_ir_new", vp, [ctypes.c_int]), ("manyan_ir_free", None, [vp]),
+                                ("manyan_ir_error", ctypes.c_char_p, [vp]),
+                                ("manyan_check_ir", ctypes.c_int, [vp, ctypes.POINTER(_Options)])]:
             f = getattr(lib, name)
             f.restype, f.argtypes = res, args
+        for name, codes in IR._calls.items():
+            f = getattr(lib, "manyan_ir_" + name)
+            f.restype, f.argtypes = ctypes.c_uint32, [vp] + [_IR_TYPES[c] for c in codes]
         if lib.manyan_std_init():
             raise MemoryError("manyan_std_init")
         _lib = lib
@@ -226,15 +240,19 @@ def check(spec, **options):
     check_deadlock=False, invariants=["x < 3"], seed=1, timeout=60 (seconds),
     memory=2**30 (bytes), ... Its output is
     standard output's and error's, which it holds for the check."""
-    global _generation
     keep = []
     o = _options("check", spec, options, keep)
+    return _check(lambda lib: lib.manyan_check(ctypes.byref(o)), o)
+
+
+def _check(call, o):
+    global _generation
     r = _Result()
     o.result = ctypes.pointer(r)
     with _lock:
         lib = _load()
         _generation += 1
-        status, output = _held(lambda: lib.manyan_check(ctypes.byref(o)))
+        status, output = _held(lambda: call(lib))
         violated = []
         if r.violated:
             while r.violated[len(violated)]:
@@ -243,4 +261,87 @@ def check(spec, **options):
         result = Result([_value(lib, r.states[i]) for i in range(r.length)],
                         [_value(lib, r.actions[i]) for i in range(r.length + (r.loop > 0))],
                         r.loop, violated, *count)
-    return Run(status, output, result)
+        error, at = lib.manyan_error(), lib.manyan_error_at()
+        where = (at.module.decode(), at.line, at.col, at.end_line, at.end_col) if at.module else None
+    return Run(status, output, result, error and error.decode(), where)
+
+
+_Node = ctypes.c_uint32
+_IR_TYPES = {"s": ctypes.c_char_p, "i": ctypes.c_int, "I": ctypes.c_int64, "e": _Node, "z": ctypes.c_size_t,
+             "N": ctypes.POINTER(_Node), "S": ctypes.POINTER(ctypes.c_char_p)}
+
+
+class IR:
+    """A model built in memory, as a frontend builds it with manyan.h's IR,
+    in place of a module's text and its configuration: each call of
+    manyan_ir_NAME a method NAME, which gives the node made, an int; a
+    count and its arrays one list each (ir.define("Inv", [], ir.call("<",
+    [x, ir.int(3)]))). A misuse makes no node, and error says the first.
+    See docs/frontend.md."""
+
+    # the calls' arguments past the builder: s a str (or None), i an int,
+    # I an int64, e a node (or None), z a size, or the count of the list
+    # after it, N a list of nodes, S of strs
+    _calls = {"module": "s", "extends": "s", "add": "ei", "constant": "si", "variable": "s", "param": "si",
+              "define": "szNe", "function_def": "szNe", "recursive": "si", "instance": "szNszSN", "assume": "se",
+              "theorem": "se", "bool": "i", "int": "I", "numeral": "s", "string": "sz", "name": "s", "call": "szN",
+              "through": "eszN", "op": "izN", "lambda": "zNe", "bounds": "zSie", "bind": "izNe", "let": "zNe",
+              "if": "eee", "case": "zNNe", "record": "zSN", "record_set": "zSN", "field": "es", "path": "zNS",
+              "except": "ezNN", "at": "", "fairness": "iee", "model_value": "s", "model": "is", "assign": "se",
+              "replace": "ss", "locate": "iiii", "locate_part": "eziiii"}
+    AND, OR, NOT, IMPLIES, EQUIV, EQ, NEQ, IN, NOTIN, CUP, CAP, SETMINUS, SUBSETEQ, SUBSET, UNION, DOMAIN, \
+        PRIME, UNCHANGED, ENABLED, ALWAYS, EVENTUALLY, LEADSTO, TIMES, CDOT, WHILE, BOOLEAN, STRING, AND_LIST, \
+        OR_LIST, SET_ENUM, TUPLE, APPLY, FUNCTION_SET, SQ_ACTION, ANGLE_ACTION = range(35)   # ManyanOp
+    FORALL, EXISTS, CHOOSE, FILTER, MAP, FUNCTION, TFORALL, TEXISTS = range(8)   # ManyanBinder
+    INIT, NEXT, SPECIFICATION, INVARIANT, PROPERTY, CONSTRAINT, ACTION_CONSTRAINT, SYMMETRY, VIEW, ALIAS, \
+        POSTCONDITION, CHECK_DEADLOCK = range(12)   # ManyanModel
+
+    def __init__(self, version=1):
+        self._lib = _load()
+        self._ir = self._lib.manyan_ir_new(version)
+        if not self._ir:
+            raise ValueError(f"IR version {version}: not this library's")
+
+    def __del__(self):
+        if getattr(self, "_ir", None):
+            self._lib.manyan_ir_free(self._ir)
+
+    @property
+    def error(self):
+        """The builder's first misuse, or None."""
+        e = self._lib.manyan_ir_error(self._ir)
+        return e and e.decode()
+
+    def __getattr__(self, name):
+        codes = IR._calls.get(name)
+        if codes is None:
+            raise AttributeError(name)
+        f = getattr(self._lib, "manyan_ir_" + name)
+
+        def call(*args):
+            if name == "string":   # its bytes and their count
+                b = args[0].encode()
+                return f(self._ir, b, len(b))
+            if name == "path":   # each step a node, or a str for a field
+                args = ([0 if isinstance(k, str) else k for k in args[0]], [k if isinstance(k, str) else None for k in args[0]])
+            args, c = list(args), []
+            for code in codes:
+                if code == "z" and isinstance(args[0], list):   # a list's count
+                    c.append(len(args[0]))
+                    continue
+                x = args.pop(0)
+                if code in "NS":
+                    x = ((_Node if code == "N" else ctypes.c_char_p) * max(len(x), 1))(
+                        *[k.encode() if isinstance(k, str) else k for k in x])
+                elif code == "s" and x is not None:
+                    x = x.encode()
+                c.append(x or 0 if code == "e" else x)
+            return f(self._ir, *c)
+        return call
+
+    def check(self, **options):
+        """Check the model built, as check does a module's: options those
+        of check, but spec and config, which the IR gives."""
+        keep = []
+        o = _options("check", "", options, keep)
+        return _check(lambda lib: lib.manyan_check_ir(self._ir, ctypes.byref(o)), o)
