@@ -19,6 +19,7 @@ import Manyanlib.Ref.Behavior
 import Manyanlib.Ref.GenComplete
 import Manyanlib.Ref.Tableau
 import Manyanlib.Ref.Graph
+import Manyanlib.Ref.OpenCheck
 import Manyanlib.Ref.Seqs
 import Manyanlib.Ref.Sets
 import Manyanlib.Ref.Fcns
@@ -112,6 +113,9 @@ namespace Manyanlib.Ref
 #assert_axioms number_spec expand_complete tableau_first tableau_next
 -- Where the search of the tableau's product finds no fair cycle, and what it built checks, no behavior satisfies the formula.
 #assert_axioms tableau_none satisfiable_none
+-- `F -+-> G` of safety forms: where `While.check` says holds, it holds of every run, as `WhilePlus`
+-- (`Manyanlib/Ref/Open.lean`) defines it; where violated, a fair run does not satisfy it.
+#assert_axioms While.check_sound While.not_whilePlus
 -- A run of the system the search explores is a path of the graph of its levels (`Manyanlib/Ref/Graph.lean`).
 #assert_axioms graph_path Model.violatedIn_false
 -- The states `ref model` counts are the reachable states, each once.

@@ -1,16 +1,14 @@
-== OpenArrow.cfg
-property Both violated after 2
+states 3
+init 1
+depth 3
+property Both violated
 property Same holds
-property Bad violated after 0
-property Bad1 violated after 0
+property Bad violated
+property Bad1 violated
 property Vac unknown: manyan-sem can neither prove -+-> nor find a behavior against it
 property Lag holds
-property Short violated after 1
-property Longer violated after 1
+property Short violated
+property Longer violated
 property Live unknown: -+-> of other than state predicates, []P and [][A]_v
 property NoValF unknown: manyan-sem can neither prove -+-> nor find a behavior against it
 property NoValG unknown: manyan-sem can neither prove -+-> nor find a behavior against it
-== OpenUnfair.cfg
-property P unknown: manyan-sem can neither prove -+-> nor find a behavior against it
-== OpenCycle.cfg
-property P violated after 0

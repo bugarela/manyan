@@ -1,5 +1,6 @@
 import Manyanlib.Eval
 import Manyanlib.Ref.Graph
+import Manyanlib.Ref.OpenCheck
 import Manyanlib.Ref.Spec.Report
 
 /-!
@@ -48,7 +49,7 @@ def check (mods : List Module) (m : Module) (cfg : Config) (univ : Option Expr :
     if cfg.spec.isNone && cfg.init.isNone && cfg.next.isNone then return .assumptionsHold
     let md ← mkModel m cfg univ
     match ← if md.univ.isNone then md.answer [16, 256, 4096, 65536] else .whole <$> md.check with
-    | .whole v => return .verdict v
+    | .whole v => return .verdict (While.verdict md v)
     | .cut n invariants deadlock => return .cut n invariants deadlock
 
 /-- Which verdicts of `check` (with no universe) are theorems of every

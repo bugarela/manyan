@@ -180,3 +180,6 @@ DefReplaced
 DefValueInst
 ActionTemporal
 ActionStutter
+OpenArrow
+OpenUnfair
+OpenCycle

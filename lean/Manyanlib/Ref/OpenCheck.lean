@@ -604,4 +604,26 @@ theorem check_sound {md : Model} {w d} (hc : md.c = tie .exec w d) {ρ f g r}
   · cases h
     exact fun σ h0 hn => holdsCert_sound hc hv hf hg hb h0 hn
 
+/-! ## In a verdict -/
+
+/-- `F` and `G` of a property that is `F -+-> G`, a definition's name
+followed (at most `fuel` of them). -/
+def arrow (c : Ctx) : Nat → Env → Expr → Option (Env × Expr × Expr)
+  | _, ρ, .op "-+->" [f, g] => some (ρ, f, g)
+  | fuel + 1, ρ, .name x => match c.lookup ρ x with
+    | some (.expr d ρ') | some (.op [] d ρ') => arrow c fuel ρ' d
+    | _ => none
+  | _, _, _ => none
+
+/-- `v` with each property that is `F -+-> G` answered by `check`
+(`check_sound`): the tableau's formulas cannot say it. -/
+def verdict (md : Model) (v : Verdict) : Verdict :=
+  { v with properties := v.properties.map fun (x, a) =>
+      match (md.properties.lookup x).bind (arrow md.c 100 []) with
+      | some (ρ, f, g) => (x, outcome do
+          match ← check md ρ f g with
+          | .holds => pure true
+          | .violated .. => pure false)
+      | none => (x, a) }
+
 end Manyanlib.Ref.While

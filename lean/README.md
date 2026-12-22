@@ -314,6 +314,10 @@ and `<><<A>>_v` (17.2), and those nest under any Boolean operator, `[]`,
 `<>` and `~>`: `manyan-sem` decides them all, where TLC takes only
 `[]<><<A>>_v` and `<>[][A]_v` of the liveness forms and rejects the rest
 with error 2214 (`tests/ref/ActionTemporal`, `ActionStutter`).
+`F -+-> G` (§16.2.4, `WhilePlus`) is decided for `F` and `G`
+conjunctions of state predicates, `[]P` and `[][A]_v`, without a
+`CONSTRAINT` (`While.check`, `While.check_sound`; `tests/ref/OpenArrow`, `OpenUnfair`, `OpenCycle`);
+of other forms, and of an `F` no state satisfies, it is unknown.
 `[]b ~> (Head(<<>>) = x)` with `b` never
 TRUE is unknown, though it holds whatever `Head(<<>>)` is; and the fairness
 of a specification is of its own conjuncts (`mkModel_fairness`), so of
@@ -443,8 +447,12 @@ extended (`NoExt`), and traces with a wrong initial state, step, loop or
 in each of its parts and checks that some case catches each one.
 
 `\EE` is read as Lamport's *The Temporal Logic of Actions* defines it,
-formula (49): first add stuttering, then change the hidden variable
-(`Manyanlib/Ref/Open.lean`, not yet trusted or wired in). The formula
+formula (49): first add stuttering, then change the hidden variable, as
+his *Hiding, Refinement, and Auxiliary Variables* (2019, corrected 2020),
+section 2, also says: `b` satisfies `\EE v : F` iff some behavior got from
+`b` by adding and removing stuttering steps can be given values of `v`
+that make `F` true
+(`Hidden`, `Manyanlib/Ref/Open.lean`, which no command checks yet). The formula
 `σ ∼x τ` of *Specifying Systems* p. 316 is read as a slip: it drops only
 the steps that repeat the whole state, `x` included, so the hidden
 variable could never step alone. It differs even for safety: of a
@@ -454,7 +462,8 @@ behavior of `x = 0 /\ [][x' = (x+1)%3]_x`,
 of `h` alone before each of `x`, and false by that formula.
 
 No test runs the definition the proofs are of (`Spec/Logic.lean`,
-`Spec/Den.lean`, `Spec/Instance.lean`, and `TSat` of `Temporal.lean`).
+`Spec/Den.lean`, `Spec/Instance.lean`, `TSat` of `Temporal.lean`, and
+`Open.lean`'s `-+->` and `\EE`, which only `While.check` reads).
 `Spec/Laws.lean` proves of it 48 laws *Specifying Systems* states, and
 `make mutants-spec` plants a plausible bug in each of its parts and prints
 the theorems that no longer build: each bug must break one.

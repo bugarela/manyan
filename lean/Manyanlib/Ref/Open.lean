@@ -3,9 +3,10 @@ import Manyanlib.Ref.Temporal
 /-!
 # `-+->` and `\EE`, as *Specifying Systems* defines them
 
-PROPOSED, NOT YET TRUSTED: these definitions say what the two operators
-mean, so they join the trusted base only with the user's approval.
-Nothing imports this file yet, and `TSat` is unchanged.
+Trusted: these definitions say what the two operators mean, as the user
+approved them; a change to one needs a new approval. `TSat` does not read
+the operators: `While.check` (`OpenCheck.lean`) decides `-+->`, and
+`\EE` is not decided yet.
 
 Both quantify over behaviors, which here are sequences of `Behaving`
 states: each variable given, in order, each value as ref writes it (in
