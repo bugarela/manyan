@@ -942,6 +942,21 @@ static ManyanValue *json_string(Json *j) {
     return v;
 }
 
+/* Gson's getAsInt of a JSON number, Java's BigDecimal(text).intValue():
+   the low 32 bits of its integer part, the fraction cut off. */
+static uint32_t json_low_bits(const char *t) {
+    int neg = *t == '-';
+    t += neg || *t == '+';
+    const char *e = t + strcspn(t, "eE");
+    long exp = *e ? strtol(e + 1, NULL, 10) : 0;
+    long point = (long)strcspn(t, ".eE") + (exp < -(1L << 40) ? -(1L << 40) : exp > 1L << 40 ? 1L << 40 : exp), k = 0;   /* digits before it */
+    uint32_t v = 0;
+    for (const char *p = t; p < e && k < point; p++)
+        if (*p != '.') v = v * 10 + (uint32_t)(*p - '0'), k++;
+    for (; k < point && v; k++) v *= 10;   /* 10^32 is 0 mod 2^32: it ends */
+    return neg ? 0u - v : v;
+}
+
 static ManyanValue *json_value(Json *j) {
     json_space(j);
     if (j->p == j->end) json_bad(j);
@@ -984,13 +999,9 @@ static ManyanValue *json_value(Json *j) {
     if (n == 0 || n >= sizeof number) json_bad(j);
     memcpy(number, word, n), number[n] = 0;
     errno = 0;
-    long long i = strtoll(number, &end, 10);   /* getAsInt: an int's low bits, or a decimal's truncated */
-    if (*end || errno) {
-        double d = strtod(number, &end);
-        if (*end) { j->p = word; json_bad(j); }
-        i = d >= 9.2e18 || d <= -9.2e18 ? 0 : (long long)d;
-    }
-    return manyan_int((int32_t)(uint32_t)(unsigned long long)i);
+    strtod(number, &end);
+    if (*end) { j->p = word; json_bad(j); }
+    return manyan_int((int32_t)json_low_bits(number));
 }
 
 /* The file at path, or TLC's error that it cannot be read. */

@@ -1,0 +1,16 @@
+<< 2147483647,
+   -2147483648,
+   1,
+   -1,
+   0,
+   -1,
+   1661992959,
+   -1661992959,
+   1073741824,
+   1 >>
+<<0, -1, 127, 429496729, 100, 0>>
+Finished computing initial states: 1 distinct state generated.
+Model checking completed. No error has been found.
+2 states generated, 1 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 1.
+exit 0

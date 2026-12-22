@@ -22,6 +22,9 @@ Unreleased:
   in, for ToString, ToJson and JsonSerialize, as TLC; it had the order
   of its names in the module, and such an assumption could be found
   false that holds, or true that does not (Specular D-27).
+- JsonDeserialize and ndJsonDeserialize read a number past 64 bits, or
+  a decimal past them, as 0: it is the low 32 bits of its integer part,
+  as TLC's Gson and BigDecimal give it (Specular D-29).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
