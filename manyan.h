@@ -227,6 +227,9 @@ ManyanNode manyan_ir_model_value(ManyanIR *, const char *name);   /* in a value 
 ManyanNode manyan_ir_model(ManyanIR *, ManyanModel, const char *name);
 ManyanNode manyan_ir_assign(ManyanIR *, const char *constant, ManyanNode value);   /* CONSTANT c = v: v of numbers, strings, Booleans, model values and sets of them */
 ManyanNode manyan_ir_replace(ManyanIR *, const char *constant, const char *definition);   /* CONSTANT c <- d */
+/* CONSTANT c(args) = [module] v, and c <- [module] d: module NULL for none; args values as v */
+ManyanNode manyan_ir_assign_in(ManyanIR *, const char *module, const char *constant, size_t n, const ManyanNode *args, ManyanNode value);
+ManyanNode manyan_ir_replace_in(ManyanIR *, const char *module, const char *constant, const char *definition);
 /* Check it, or load it to step, as manyan_check and manyan_explore do,
    with its root module and model for options' spec and config. */
 int manyan_check_ir(const ManyanIR *, const ManyanOptions *);

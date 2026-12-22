@@ -32836,22 +32836,33 @@ ManyanNode manyan_ir_model(ManyanIR *ir, ManyanModel kind, const char *name) {
     return h && ir_stmt(ir, h) ? h : 0;
 }
 
-ManyanNode manyan_ir_assign(ManyanIR *ir, const char *constant, ManyanNode value) {
+/* CONSTANT constant(args) = [module] value, or constant <- [module]
+   definition: kids the arguments, then the value; names the definition,
+   then the module. */
+static ManyanNode ir_constant_line(ManyanIR *ir, const char *module, const char *constant, size_t n, const ManyanNode *args, ManyanNode value,
+                                   const char *definition, const char *what) {
     IR_OK(ir);
-    if (!value) return ir_fail(ir, "manyan_ir_assign: no value");
-    ManyanNode h = ir_make(ir, IR_STMT, IRK_CFG, '=', constant, 0, 0, NULL, 0, value, IR_EXPR, "manyan_ir_assign");
-    return h && ir_stmt(ir, h) ? h : 0;
+    if (!value && !definition) return ir_fail(ir, "%s: no value", what);
+    char *d = definition ? ir_name(ir, definition, what) : NULL, *m = module ? ir_name(ir, module, what) : NULL;
+    char **names = ir->error ? NULL : ir_alloc(ir, NULL, 2, sizeof *names);
+    ManyanNode h = names ? ir_make(ir, IR_STMT, IRK_CFG, value ? '=' : '<', constant, 0, n, args, IR_EXPR, value, IR_EXPR, what) : 0;
+    if (!h) { free(d), free(m), free(names); return 0; }
+    uint32_t nn = 0;
+    if (d) names[nn++] = d;
+    if (m) names[nn++] = m;
+    ir->nodes[h].names = names, ir->nodes[h].nnames = nn;
+    return ir_stmt(ir, h) ? h : 0;
 }
 
-ManyanNode manyan_ir_replace(ManyanIR *ir, const char *constant, const char *definition) {
-    IR_OK(ir);
-    char *d = ir_name(ir, definition, "manyan_ir_replace");
-    ManyanNode h = d ? ir_make(ir, IR_STMT, IRK_CFG, '<', constant, 0, 0, NULL, 0, 0, 0, "manyan_ir_replace") : 0;
-    if (!h) { free(d); return 0; }
-    ir->nodes[h].names = ir_alloc(ir, NULL, 1, sizeof(char *));
-    if (!ir->nodes[h].names) { free(d); return 0; }
-    ir->nodes[h].names[0] = d, ir->nodes[h].nnames = 1;
-    return ir_stmt(ir, h) ? h : 0;
+ManyanNode manyan_ir_assign(ManyanIR *ir, const char *constant, ManyanNode value) { return manyan_ir_assign_in(ir, NULL, constant, 0, NULL, value); }
+ManyanNode manyan_ir_replace(ManyanIR *ir, const char *constant, const char *definition) { return manyan_ir_replace_in(ir, NULL, constant, definition); }
+ManyanNode manyan_ir_assign_in(ManyanIR *ir, const char *module, const char *constant, size_t n, const ManyanNode *args, ManyanNode value) {
+    if (ir && !ir->error && !value) return ir_fail(ir, "manyan_ir_assign: no value");
+    return ir_constant_line(ir, module, constant, n, args, value, NULL, "manyan_ir_assign");
+}
+ManyanNode manyan_ir_replace_in(ManyanIR *ir, const char *module, const char *constant, const char *definition) {
+    if (ir && !ir->error && !definition) return ir_fail(ir, "manyan_ir_replace: no definition");
+    return ir_constant_line(ir, module, constant, 0, NULL, 0, definition, "manyan_ir_replace");
 }
 
 /* A check of a builder: it makes the modules the parser would of what the
@@ -33196,13 +33207,17 @@ static void ir_config(int scanning) {
         const IrNode *x = &cur_ir->nodes[cur_ir->stmts[i]];
         if (x->kind != IRK_CFG) continue;
         if (scanning) {
-            if (x->op == '=') ir_scan_value(x->kids[0], 0);
+            for (uint32_t j = 0; x->op == '=' && j < x->nkids; j++) ir_scan_value(x->kids[j], 0);
             continue;
         }
         const char *key = x->op == '=' || x->op == '<' ? "CONSTANT" : ir_model_keys[x->op];
         for (int k = 0; cfg_keywords[k]; k++) if (!strcmp(cfg_keywords[k], key)) key = cfg_keywords[k];
-        if (x->op == '=') cfg_add(key, intern(x->s), '=', ir_value(x->kids[0], x->s), 0, 0, NULL);
-        else if (x->op == '<') cfg_add(key, intern(x->s), '<', NULL, intern(x->names[0]), 0, NULL);
+        int module = x->nnames > (uint32_t)(x->op == '<') ? intern(x->names[x->nnames - 1]) : 0;
+        if (x->op == '=') {
+            List args = {0};
+            for (uint32_t j = 0; j + 1 < x->nkids; j++) list_add(&args, ir_value(x->kids[j], x->s));
+            cfg_add(key, intern(x->s), '=', ir_value(x->kids[x->nkids - 1], x->s), 0, module, args.n ? tuple_of(&args) : NULL);
+        } else if (x->op == '<') cfg_add(key, intern(x->s), '<', NULL, intern(x->names[0]), module, NULL);
         else if (x->op == MANYAN_MODEL_CHECK_DEADLOCK) cfg_add(key, 0, 0, strcmp(x->s, "TRUE") ? FALSEV : TRUEV, 0, 0, NULL);
         else cfg_add(key, intern(x->s), 0, NULL, 0, 0, NULL);
     }
@@ -33470,10 +33485,13 @@ static void ir_again_config(void) {
         static const char *const plural[] = {"", "", "", "INVARIANTS", "PROPERTIES", "CONSTRAINTS", "ACTION_CONSTRAINTS", "", "", "", "POSTCONDITIONS", ""};
         int key = 0;
         while (key < (int)(sizeof ir_model_keys / sizeof *ir_model_keys) && strcmp(it->keyword, ir_model_keys[key]) && strcmp(it->keyword, plural[key])) key++;
-        if (it->args || it->module) ir_out("a configuration's line with arguments or [M]");
-        else if (!strncmp(it->keyword, "CONSTANT", 8)) {
-            if (it->op == '=') manyan_ir_assign(ir, S(it->name), ir_export_value(ir, it->value));
-            else manyan_ir_replace(ir, S(it->name), S(it->target));
+        if (!strncmp(it->keyword, "CONSTANT", 8)) {
+            const char *module = it->module ? S(it->module) : NULL;
+            int n = it->args ? it->args->n : 0;
+            ManyanNode *args = NEWN(ManyanNode, n + 1);
+            for (int j = 0; j < n; j++) args[j] = ir_export_value(ir, it->args->u.fcn.vals[j]);
+            if (it->op == '=') manyan_ir_assign_in(ir, module, S(it->name), (size_t)n, args, ir_export_value(ir, it->value));
+            else manyan_ir_replace_in(ir, module, S(it->name), S(it->target));
         } else if (key == (int)(sizeof ir_model_keys / sizeof *ir_model_keys)) ir_out("a configuration's statement of Manyan's own");
         else manyan_ir_model(ir, (ManyanModel)key, key == MANYAN_MODEL_CHECK_DEADLOCK ? it->value == TRUEV ? "TRUE" : "FALSE" : S(it->name));
     }
