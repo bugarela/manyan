@@ -211,9 +211,7 @@ TLA⁺ that TLC does not check:
   symbolic engine bounds the steps; past it, k-induction or IC3 over the
   same encoding can prove an invariant of every reachable state, and
   report a counterexample of any length.
-- **Reals.** The Reals module's operators, exactly: rationals for `+`,
-  `-`, `*` and `/`, and real arithmetic in the symbolic engine's solver.
-  The prover gives `Reals` and `RealTime` their meaning, with proof rules where a
+- **Reals.** The prover gives `Reals` and `RealTime` their meaning, with proof rules where a
   lower and an upper bound on a step turn a liveness claim into a safety one;
   the checker keeps TLC's error and points to it ([#159](https://github.com/soasme/manyan/issues/159)).
 - **`\EE` and `\AA`.** Temporal quantification hides a variable. On a
@@ -245,8 +243,11 @@ TLA⁺ that TLC does not check:
   prover, `\EE` and `-+->` outside their fragments to refinement mappings
   and the prover. Under `-strict` only; the default keeps TLC's message and
   exit status ([#165](https://github.com/soasme/manyan/issues/165)).
-- Done: temporal formulas past TLC's fragment, `<><<A>>_v` and `[][A]_v`
-  nested anywhere, and `F -+-> G` of safety formulas, with `-strict` ([#151](https://github.com/soasme/manyan/issues/151), [#152](https://github.com/soasme/manyan/issues/152)).
+- Done for 0.35.0, with `-strict`: temporal formulas past TLC's fragment,
+  `<><<A>>_v` and `[][A]_v` nested anywhere ([#151](https://github.com/soasme/manyan/issues/151)), `F -+-> G` of safety
+  formulas ([#152](https://github.com/soasme/manyan/issues/152)), and `\EE` and `\AA` of a safety formula over a small
+  finite hidden domain ([#154](https://github.com/soasme/manyan/issues/154)). Their oracle, `manyan-sem`,
+  does not decide `\EE` yet ([#150](https://github.com/soasme/manyan/issues/150)).
 - Done for 0.35.0: `-strict -lint` warns where a specification may not be machine closed
   ([#153](https://github.com/soasme/manyan/issues/153)). `-vacuity` warns of what a passing check passed for want of anything
   to check: an action never enabled, an implication whose antecedent never holds, a
