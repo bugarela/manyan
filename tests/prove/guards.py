@@ -38,6 +38,10 @@ def guard(name, premise, world):
 def main(lean, check):
     text = open(check).read()
     block = re.search(r"^-- premises\n(.*?)^-- end premises\n", text, re.M | re.S)
+    # one marker without its other would leave the file as it is
+    marks = re.findall(r"^-- (end )?premises$", text, re.M)
+    if marks != (["", "end "] if block else []):
+        sys.exit(f"guards.py: {check}: `-- premises` and `-- end premises` not paired")
     if block:
         lines = re.findall(r"^-- world (\w+) = (.*)\n", block[1], re.M)
         out = "".join(f"-- world {v} = {x}\n" for v, x in lines)
