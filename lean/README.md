@@ -1235,7 +1235,10 @@ read, `h_ok` (`modOk?` finds it of the fragment) and `h_ev_s` (ref's `ev`
 of `s` there, at the primed state of nothing, gives `.set vs`); and under
 `hι`, that the model tells model values apart (`M.Fresh`), as every
 verdict theorem of ref assumes (`den_set_of_ev`, `Spec/ToLtlSet.lean`).
-Only these theorems assume `h_ok`, `h_ev_s` and `hι`; `h_ok` also checks
+A set written in place (`\A x \in S \cup T`, `\A x \in 1..N`) is read the
+same way, its premises named after the theorem (`h_v_LiveAt1`) with one
+more, `h_set_LiveAt1`: ref's `setE?` finds it a set expression of the
+fragment. Only these theorems assume `h_ok`, `h_ev_s` and `hι`; `h_ok` also checks
 that each constant's value is canonical and apart. Their premises hold at
 a greater depth than a constant's (3 to 6 for those of `FairSet`). Such a
 theorem is written only where the generator finds values that meet the
@@ -1374,8 +1377,10 @@ Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
-for `s` not a name (a set written in place), nor of a set ref's soundness
-does not read, or of a module with operator constants.
+for `s` a set ref's soundness does not read, or of a module with operator
+constants. A theorem with a `\A` over a temporal formula, of a set that
+reaches a variable, is not read at all: TLA⁺ takes the set in the first
+state.
 
 Where flattening a module with instances would list a definition twice (one
 two modules extend, as `TLAPS`), the file reads it, and each module it

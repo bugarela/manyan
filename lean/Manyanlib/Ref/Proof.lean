@@ -568,6 +568,8 @@ structure Live where
   `[][n]_v` unless `noBox`. -/
   ev : Bool := false
   noBox : Bool := false
+  /-- What a set written in place is called in `<Thm>_spec`'s premises. -/
+  keys : List (Expr × String) := []
 
 /-- `label` as a Lean name. -/
 def leanName (label : String) : String :=
@@ -691,6 +693,13 @@ def liveShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : 
       else some { init, n, v, fair, p, q, bound }
     | _ => none
   | _ => none
+
+/-- The name a `\A`'s set has in `<Thm>_spec`'s premises. -/
+def Live.key (l : Live) (set : Expr) : String :=
+  match l.keys.find? (sameE set ·.1), set with
+  | some (_, k), _ => k
+  | none, .name x => leanName x
+  | none, _ => "_"
 
 /-- What a liveness claim assumes of `b`, `SEM` each expression's meaning,
 and the names its proof gives them. -/
@@ -1176,19 +1185,19 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
     if !calmAtom e || !(l.init.any (sameE e)) then none
     return (s!"(writes_atom {calmP} {reads})", "H0", [(0, "(atom_sat.1 H0)")])
   -- `\A x \in s : WF_v(a)`, `s` a constant: of each of its values `w`
-  if let .bind .all x (.name set) (.op o [v, a]) := e then
+  if let .bind .all x set (.op o [v, a]) := e then
     if o != "WF_" && o != "SF_" then none
-    let k ← l.fair.findIdx? fun f => f.bound.any (fun (y, t) => y == x && sameE t (.name set)) &&
+    let k ← l.fair.findIdx? fun f => f.bound.any (fun (y, t) => y == x && sameE t set) &&
       f.strong == (o == "SF_") && sameE f.v v && sameE f.a a
     if !calm T v || !calm T a || !sameE a.unmark a || (enabledMarks (.op "<<A>>_" [a, v])).isSome then none
     let (rule, sat) := if o == "SF_" then ("writes_sf_den", "sf_sat") else ("writes_wf_den", "wf_sat")
     let none_ (y : String) := s!"(S_none M _ {y.quote} (by decide +kernel))"
     let lk (y : String) := s!"(lk_in {x.quote} w {y.quote} rfl rfl)"
-    return (s!"(writes_all (x := {x.quote}) (s := {exprLit (.name set)}) h_v_{leanName set} " ++
+    return (s!"(writes_all (x := {x.quote}) (s := {exprLit set}) h_v_{l.key set} " ++
       s!"(temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => {rule} " ++
       s!"(Δ := ({x.quote}, .exp fun _ => M.ofVal ι w) :: S M c) {(none_ "ENABLED").replace "M _" "M c"} {(none_ "<<A>>_").replace "M _" "M c"} " ++
       s!"(hr_in [({x.quote}, .val w)]) rfl rfl {lk "ENABLED"} {lk "<<A>>_"}))", s!"F{k}",
-      [(2 + k, s!"((forall_set h ι hA_{leanName set} _).1 (fun w hw => {sat}.1 (F{k} w hw)))")])
+      [(2 + k, s!"((forall_set h ι hA_{l.key set} _).1 (fun w hw => {sat}.1 (F{k} w hw)))")])
   let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
   match e with
   | .name x => match γ.lookup [] x with
@@ -1254,17 +1263,17 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
     let rec goal (fuel : Nat) (g : Expr) : Option (String × (String → String)) := do
       if fuel == 0 then none
       let hot := (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
-      if let .bind .all x (.name set) (.op "~>" [p, q]) := g then
-        if !(l.bound.any fun (y, t) => y == x && sameE t (.name set)) || l.ev || !sameE p l.p || !sameE q l.q then none
+      if let .bind .all x set (.op "~>" [p, q]) := g then
+        if !(l.bound.any fun (y, t) => y == x && sameE t set) || l.ev || !sameE p l.p || !sameE q l.q then none
         -- the atoms, `x` a value `w`
         let ok (a : Expr) := calm T a && !γ.constLevel 100 [(x, .val (.bool true))] a &&
           (match a with | .op "ENABLED" _ => false | _ => true)
         if !ok p || !ok q then none
         let c := "(temporal_calm_values calm_world (Temporal.values_cons Temporal.values_nil _ _) (by decide +kernel) 64)"
         let r := "(reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr_in _ _ (fun _ h => by simp at h)))"
-        return (s!"(writes_all (x := {x.quote}) (s := {exprLit (.name set)}) h_v_{leanName set} " ++
+        return (s!"(writes_all (x := {x.quote}) (s := {exprLit set}) h_v_{l.key set} " ++
           s!"(temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => writes_leadsTo {c} {c} {r} {r}))",
-          fun s => s!"fun w hw => leadsTo_sat.2 ((forall_set h ι hA_{leanName set} _).2 ({s}) w hw)")
+          fun s => s!"fun w hw => leadsTo_sat.2 ((forall_set h ι hA_{l.key set} _).2 ({s}) w hw)")
       match g with
       | .name x => match γ.lookup [] x with
         | some (.expr d []) | some (.op [] d []) =>
@@ -1724,14 +1733,16 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
   -- a set the module defines that ref's soundness reads, and whose premises
   -- hold of a sample: no `<Thm>_spec` rests on premises none meet (a set ref
   -- keeps unevaluated, as `Nat`, or one of the state)
-  let defined (x : String) : Bool := fragOk && !allc.contains x && D'.any (fun q => q.1 == x && q.2.1.isEmpty) &&
-    !(Spec.Model.reserved ++ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ++ fRs).contains x &&
+  let meets (e : Expr) : Bool := fragOk && (T.all fun y => !mentions? y e) &&
     samples.any fun γ =>
-      let isSet (w : World) (σ : St) := match (tie Oracle.exec w 100).ev σ [] (.name x) with
+      let isSet (w : World) (σ : St) := match (tie Oracle.exec w 100).ev σ [] e with
         | .ok (.set _) => true
         | _ => false
       Spec.Model.modOk? θ γ D' vars fS fRs && isSet (Spec.Model.modWorld γ D vars) .empty &&
         isSet (Spec.Model.modWorld γ D' vars) (.mk [] none true)
+  let defined (x : String) : Bool := !allc.contains x && D'.any (fun q => q.1 == x && q.2.1.isEmpty) &&
+    !(Spec.Model.reserved ++ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ++ fRs).contains x && meets (.name x)
+  let usable (e : Expr) : Bool := calm T e && Spec.Model.setE? θ (Spec.Model.opsOf D' fS) fRs e && meets e
   let names (p : String → Bool) := strsLit ((D'.map (·.1)).filter p)
   let θLit := s!"\{ params := fun x => (([{", ".intercalate ((D'.filter fun q => !(θ.params q.1).isEmpty).map fun q =>
       s!"({q.1.quote}, {(θ.params q.1).toString})")}] : List (_root_.String × List Bool)).lookup x).getD []\n    " ++
@@ -1896,9 +1907,17 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let range (x : String) : Option (Expr × Expr) := match D.find? (·.1 == x) with
           | some (_, [], .op ".." [a, b]) => if end_ a && end_ b then some (a, b) else none
           | _ => none
+        -- a set written in place, by the theorem and a number, as no name is
+        let inPlace := (bounds.map (·.2)).foldl (init := ([] : List (Expr × String))) fun ks s =>
+          match s with
+          | .name _ => ks
+          | _ => if ks.any (sameE s ·.1) || !usable s then ks else ks ++ [(s, s!"{leanName base}At{ks.length + 1}")]
         let sets := (bounds.filterMap fun (_, s) => match s with
           | .name x => if allc.contains x || (range x).isSome || defined x then some x else none
-          | _ => none).eraseDups
+          | _ => none).eraseDups ++ inPlace.map (·.2)
+        let setExpr (x : String) : Expr := match inPlace.find? (·.2 == x) with
+          | some (e, _) => e
+          | none => .name x
         -- the constants a range ends at: integers
         let ints := (sets.filterMap range |>.flatMap fun (a, b) => [a, b].filterMap fun
           | .name c => some c
@@ -1911,8 +1930,8 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let elems (x : String) : String := match range x with
           | some (a, b) => s!"((List.range ({num b} - {num a} + 1).toNat).map fun (i : _root_.Nat) => Val.int ({num a} + i))"
           | none => s!"vs_{leanName x}"
-        let live := if !bridged || bounds.any (fun (_, s) => !sets.any (sameE s <| .name ·)) then none else shaped.bind fun l =>
-          specProof γ T closed l s!"{base}_steps M c h hA"
+        let live := if !bridged || bounds.any (fun (_, s) => !sets.any (sameE s <| setExpr ·)) then none else shaped.bind fun l =>
+          specProof γ T closed { l with keys := inPlace } s!"{base}_steps M c h hA"
             (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) (inlineSubsts fm)
             (", ".intercalate ((D.map (·.1)).filter (·.contains '$') |>.map lookupName)) 64 t.stmt
         -- INV1 has a `<Thm>_spec` of `specSys` too
@@ -1929,18 +1948,23 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
           let setVals := String.join ((sets.filter (range · |>.isNone)).map fun x => s!"(vs_{leanName x} : List Val) ") ++
             String.join (ints.map fun c => s!"(k_{leanName c} : _root_.Int) ")
           let evals := String.join (sets.map fun x =>
-            s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] (.name {x.quote}) = .ok (.set {elems x}))")
-          let others := sets.filter fun x => defined x && (range x).isNone
+            s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] ({" ".intercalate ((exprLit (setExpr x)).splitOn "\n")}) = .ok (.set {elems x}))")
+          let others := sets.filter fun x => inPlace.any (·.2 == x) || defined x && (range x).isNone
           let frag := if others.isEmpty then "" else
             "\n    (hι : M.Fresh ι)" ++
             s!"\n    (h_ok : modOk? fragKinds {Γ} (timeless temporals D) {strsLit vars} {strsLit fS} {strsLit fRs} = true)" ++
+            String.join ((inPlace.map (·.2)).map fun x =>
+              s!"\n    (h_set_{x} : setE? fragKinds (opsOf (timeless temporals D) {strsLit fS}) {strsLit fRs} ({" ".intercalate ((exprLit (setExpr x)).splitOn "\n")}) = true)") ++
             String.join (others.map fun x =>
-              s!"\n    (h_ev_{leanName x} : (tie Oracle.exec (modWorld {Γ} (timeless temporals D) {strsLit vars}) n).ev (.mk [] none true) [] (.name {x.quote}) = .ok (.set {elems x}))")
+              s!"\n    (h_ev_{leanName x} : (tie Oracle.exec (modWorld {Γ} (timeless temporals D) {strsLit vars}) n).ev (.mk [] none true) [] ({" ".intercalate ((exprLit (setExpr x)).splitOn "\n")}) = .ok (.set {elems x}))")
           let members := String.join (sets.map fun x =>
-            let head := s!"  have hA_{leanName x} : ∀ m, M.den (S M c) (.name {x.quote}) m = M.ofVal ι (.set {elems x}) :=\n"
-            if defined x && (range x).isNone then head ++
+            let head := s!"  have hA_{leanName x} : ∀ m, M.den (S M c) ({" ".intercalate ((exprLit (setExpr x)).splitOn "\n")}) m = M.ofVal ι (.set {elems x}) :=\n"
+            if others.contains x then
+              let cs := if inPlace.any (·.2 == x) then s!"(setE?_sound h_set_{x})"
+                else "(.name (by decide) (by decide) (by decide))"
+              head ++
               s!"    fun m => by\n      unfold S; rw [← hκ]\n" ++
-              s!"      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_{leanName x} m\n"
+              s!"      exact den_set_of_ev (T := temporals) h hι h_ok {cs} (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_{leanName x} m\n"
             else match range x with
             | none => head ++ s!"    fun m => by simp only [Model.den, const_{leanName x}]; rfl\n"
             | some (a, b) =>

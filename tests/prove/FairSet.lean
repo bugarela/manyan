@@ -1519,7 +1519,7 @@ theorem Cup_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
   have hA_CupAll : ∀ m, M.den (S M c) (.name "CupAll") m = M.ofVal ι (.set vs_CupAll) :=
     fun m => by
       unfold S; rw [← hκ]
-      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_CupAll m
+      exact den_set_of_ev (T := temporals) h hι h_ok (.name (by decide) (by decide) (by decide)) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_CupAll m
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
   "/\\"
@@ -1659,7 +1659,7 @@ theorem Cross_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
   have hA_CrossAll : ∀ m, M.den (S M c) (.name "CrossAll") m = M.ofVal ι (.set vs_CrossAll) :=
     fun m => by
       unfold S; rw [← hκ]
-      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_CrossAll m
+      exact den_set_of_ev (T := temporals) h hι h_ok (.name (by decide) (by decide) (by decide)) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_CrossAll m
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
   "/\\"
@@ -1799,7 +1799,7 @@ theorem Sub_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
   have hA_SubAll : ∀ m, M.den (S M c) (.name "SubAll") m = M.ofVal ι (.set vs_SubAll) :=
     fun m => by
       unfold S; rw [← hκ]
-      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_SubAll m
+      exact den_set_of_ev (T := temporals) h hι h_ok (.name (by decide) (by decide) (by decide)) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_SubAll m
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
   "/\\"
@@ -1939,7 +1939,7 @@ theorem Filt_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
   have hA_FiltAll : ∀ m, M.den (S M c) (.name "FiltAll") m = M.ofVal ι (.set vs_FiltAll) :=
     fun m => by
       unfold S; rw [← hκ]
-      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_FiltAll m
+      exact den_set_of_ev (T := temporals) h hι h_ok (.name (by decide) (by decide) (by decide)) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_FiltAll m
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
   "/\\"
@@ -2079,7 +2079,7 @@ theorem Map_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
   have hA_MapAll : ∀ m, M.den (S M c) (.name "MapAll") m = M.ofVal ι (.set vs_MapAll) :=
     fun m => by
       unfold S; rw [← hκ]
-      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_MapAll m
+      exact den_set_of_ev (T := temporals) h hι h_ok (.name (by decide) (by decide) (by decide)) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_ev_MapAll m
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
   "/\\"

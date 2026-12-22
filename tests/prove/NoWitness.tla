@@ -1,5 +1,5 @@
 ---- MODULE NoWitness ----
-\* open:
+\* open: Lit_qed
 \* FairSet over sets ref never gives as a finite set: Nat, a union with it and
 \* a set of the state. No premises could hold, so no <Thm>_spec is written;
 \* and a bound of the state, which TLA+ takes in the first state, is not read
@@ -36,6 +36,10 @@ THEOREM Var == VarSpec => \A p \in VarAll : (p \notin done ~> p \in done)
   BY <1>1, <1>2, <1>3, PTL DEF VarSpec
 HeldSpec == Init /\ [][InfNext]_vars /\ \A p \in done : WF_vars(Finish(p))
 THEOREM Held == HeldSpec => (done = {} ~> done # {})
+<1> QED
+  OBVIOUS
+LitSpec == Init /\ [][InfNext]_vars /\ \A p \in Nat \cup {0} : WF_vars(Finish(p))
+THEOREM Lit == LitSpec => \A p \in Nat \cup {0} : (p \notin done ~> p \in done)
 <1> QED
   OBVIOUS
 CatAll == Nat \cup {0}
