@@ -10763,17 +10763,17 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
     case X_OP: {
         /* As SANY, the operator before its arguments. */
         if (e->named) {   /* +(a, b) or +: a name, so first whether it names anything, then its arity */
-            Tok *t = e->mod->toks;
-            while (t->pos < e->pos) t++;
-            Def core = {.kind = D_OP, .nparams = op_info(t, INFIX) ? 2 : 1};
+            Tok *t = e->mod->toks;   /* none in a module of the IR */
+            while (t && t->pos < e->pos) t++;
+            Def core = {.kind = D_OP, .nparams = (t ? op_info(t, INFIX) : fmt_op_info(e->op, INFIX)) ? 2 : 1};
             int is_core = 0;
             for (int i = 0; core_ops[i].name && !is_core; i++) is_core = !strcmp(core_ops[i].name, S(e->op));
             Def *d = is_core ? &core : scope_lookup(sc, e->op);
             Sym *sym = d ? NULL : module_lookup(cur_module, e->op);
             if (sym) d = sym->def;
-            Expr at = text_span(e->mod, t->pos, t->end);
+            Expr at = t ? text_span(e->mod, t->pos, t->end) : *e;
             if (!d) {   /* as SANY, going on, its arguments unresolved */
-                semantic_note(&at, "Unknown operator: `%s'.", S(t->id));
+                semantic_note(&at, "Unknown operator: `%s'.", S(t ? t->id : e->op));
                 unresolved(e);
                 return;
             }
@@ -33017,6 +33017,7 @@ static Expr *ir_expr(uint32_t h) {
         if (x->nnames == 1 && ir_symbol(name)) {   /* +, as an argument; +(a, b) */
             if (!n) { e->kind = X_OPREF, e->op = name; break; }
             e->kind = X_OP, e->op = n == 1 && name == intern("-") ? intern("-.") : name, e->n = (int)n, e->args = ir_exprs(k, n);
+            e->named = (unsigned char)is_core_op(e->op);   /* \in(a, S): by its name; manyan_ir_op writes it infix */
             break;
         }
         e->segs = NEWN(Seg, x->nnames);
@@ -33378,10 +33379,10 @@ static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
     case X_OP: {
         int core = -1;
         for (int i = 0; core_ops[i].name && core < 0; i++) if (!strcmp(core_ops[i].name, S(e->op))) core = i;
-        if (e->named && (!n || core >= 0)) return ir_out("an operator applied by its name");
+        if (e->named && !n) return ir_out("an operator applied by its name to no arguments");
         k = ir_export_all(ir, e->args, n);
         ir_here(ir, e);
-        if (core < 0) return manyan_ir_call(ir, S(e->op), (size_t)n, k);
+        if (core < 0 || e->named) return manyan_ir_call(ir, S(e->op), (size_t)n, k);
         if (e->bullet) core = core == MANYAN_OP_AND ? MANYAN_OP_AND_LIST : MANYAN_OP_OR_LIST;
         return manyan_ir_op(ir, (ManyanOp)core, (size_t)n, k);
     }
