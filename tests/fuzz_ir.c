@@ -44,7 +44,7 @@ static ManyanNode part(In *in, int sort) {
 }
 
 static const char *const names[] = {"x", "y", "Init", "Next", "Inv", "Naturals", "Sequences", "FiniteSets", "TLC", "M", "+", "-", "-.",
-                                    "\\cup", "..", "Len", "Append", "f", "S", "p", "q", "Integers", "\\div", "<", "N", NULL};
+                                    "\\cup", "..", "Len", "Append", "f", "S", "p", "q", "Integers", "\\div", "<", "N", "1", "<<", ":", "()", "lab", "\\in", NULL};
 static const char *name(In *in) {
     unsigned b = take(in);
     return b == 255 ? NULL : b == 254 ? "" : names[b % (sizeof names / sizeof *names - 1)];
@@ -67,7 +67,7 @@ static void run(const uint8_t *data, size_t size) {
         unsigned op = take(&in), n = take(&in) % 4 + (take(&in) < 10 ? 0 : 1);
         for (unsigned i = 0; i < 8; i++) ns[i] = name(&in);
         if (take(&in) < 30) manyan_ir_locate(ir, (int)take(&in) - (take(&in) < 8), (int)take(&in), (int)take(&in), (int)take(&in));
-        switch (op % 34) {
+        switch (op % 42) {
         case 0: put(E, manyan_ir_bool(ir, (int)take(&in) & 1)); break;
         case 1: put(E, manyan_ir_int(ir, (int64_t)take(&in) - 20)); break;
         case 2: put(E, manyan_ir_string(ir, ns[0] ? ns[0] : NULL, ns[0] ? strlen(ns[0]) : take(&in))); break;
@@ -93,7 +93,7 @@ static void run(const uint8_t *data, size_t size) {
             for (unsigned i = 0; i < n; i++) g[i] = part(&in, E), a[i] = part(&in, E);
             put(E, manyan_ir_case(ir, n, g, a, take(&in) & 1 ? part(&in, E) : 0)); break; }
         case 11: case 12: for (unsigned i = 0; i < n; i++) k[i] = part(&in, E);
-            put(E, (op % 34 == 11 ? manyan_ir_record : manyan_ir_record_set)(ir, n, ns, k)); break;
+            put(E, (op % 42 == 11 ? manyan_ir_record : manyan_ir_record_set)(ir, n, ns, k)); break;
         case 13: k[0] = part(&in, E); put(E, manyan_ir_field(ir, k[0], ns[0])); break;
         case 14: { const char *f[4];
             for (unsigned i = 0; i < n; i++) f[i] = take(&in) & 1 ? ns[i] : NULL, k[i] = f[i] ? 0 : part(&in, E);
@@ -125,13 +125,26 @@ static void run(const uint8_t *data, size_t size) {
         case 27: k[0] = part(&in, E); put(U, manyan_ir_theorem(ir, take(&in) & 1 ? ns[0] : NULL, k[0])); break;
         case 28: manyan_ir_add(ir, part(&in, D), take(&in) < 30); break;
         case 29: manyan_ir_add(ir, part(&in, U), take(&in) < 3); break;
-        case 30: { unsigned m = take(&in) % 13;
-            manyan_ir_model(ir, (ManyanModel)(m == 13 ? 13 : m % 12), m % 12 == MANYAN_MODEL_CHECK_DEADLOCK && take(&in) > 8 ? "FALSE" : ns[0]); break; }
+        case 30: { unsigned m = take(&in) % 16;
+            manyan_ir_model(ir, (ManyanModel)m, m == MANYAN_MODEL_CHECK_DEADLOCK && take(&in) > 8 ? "FALSE" : ns[0]); break; }
         case 31: manyan_ir_assign(ir, ns[0], part(&in, E)); break;
         case 32: { ManyanNode pre = part(&in, N);
             for (unsigned i = 0; i < n; i++) k[i] = part(&in, E);
             put(E, manyan_ir_through(ir, pre, ns[0], n, k)); break; }
         case 33: if (npool[N] && take(&in) < 40) manyan_ir_locate_part(ir, pool[N][take(&in) % npool[N]], 0, 1, 1, 1, 2); break;
+        case 34: k[0] = part(&in, E); put(E, manyan_ir_label(ir, ns[0], n, ns + 1, k[0])); break;
+        case 35: { for (unsigned i = 0; i < n; i++) k[i] = part(&in, E);
+            ManyanNode goal = part(&in, E);
+            put(E, manyan_ir_assume_prove(ir, n, k, goal)); break; }
+        case 36: k[0] = part(&in, E); put(U, manyan_ir_axiom(ir, take(&in) & 1 ? ns[0] : NULL, k[0])); break;
+        case 37: manyan_ir_nested(ir, ns[0]); break;
+        case 38: manyan_ir_end(ir); break;
+        case 39: { for (unsigned i = 0; i < n; i++) k[i] = part(&in, E);
+            ManyanNode v = part(&in, E);
+            manyan_ir_assign_in(ir, take(&in) & 1 ? ns[1] : NULL, ns[0], n, k, v); break; }
+        case 40: manyan_ir_replace_in(ir, take(&in) & 1 ? ns[1] : NULL, ns[0], ns[2]); break;
+        case 41: { static const char *const nums[] = {"7", "\\h1F", "\\b101", "\\o17", "1.5", "\\h", "1.", "\\x1", "0042", "99999999999999999999999"};
+            put(E, manyan_ir_numeral(ir, nums[take(&in) % 10])); break; }
         }
     }
     sound += !manyan_ir_error(ir);

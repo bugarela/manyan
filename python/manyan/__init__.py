@@ -289,13 +289,14 @@ class IR:
               "through": "eszN", "op": "izN", "lambda": "zNe", "bounds": "zSie", "bind": "izNe", "let": "zNe",
               "if": "eee", "case": "zNNe", "record": "zSN", "record_set": "zSN", "field": "es", "path": "zNS",
               "except": "ezNN", "at": "", "fairness": "iee", "model_value": "s", "model": "is", "assign": "se",
-              "replace": "ss", "locate": "iiii", "locate_part": "eziiii"}
+              "replace": "ss", "locate": "iiii", "locate_part": "eziiii", "label": "szSe", "assume_prove": "zNe",
+              "axiom": "se", "nested": "s", "end": "", "assign_in": "sszNe", "replace_in": "sss"}
     AND, OR, NOT, IMPLIES, EQUIV, EQ, NEQ, IN, NOTIN, CUP, CAP, SETMINUS, SUBSETEQ, SUBSET, UNION, DOMAIN, \
         PRIME, UNCHANGED, ENABLED, ALWAYS, EVENTUALLY, LEADSTO, TIMES, CDOT, WHILE, BOOLEAN, STRING, AND_LIST, \
         OR_LIST, SET_ENUM, TUPLE, APPLY, FUNCTION_SET, SQ_ACTION, ANGLE_ACTION = range(35)   # ManyanOp
     FORALL, EXISTS, CHOOSE, FILTER, MAP, FUNCTION, TFORALL, TEXISTS = range(8)   # ManyanBinder
     INIT, NEXT, SPECIFICATION, INVARIANT, PROPERTY, CONSTRAINT, ACTION_CONSTRAINT, SYMMETRY, VIEW, ALIAS, \
-        POSTCONDITION, CHECK_DEADLOCK = range(12)   # ManyanModel
+        POSTCONDITION, CHECK_DEADLOCK, POSSIBLE, PERIODIC, RL_REWARD = range(15)   # ManyanModel
 
     def __init__(self, version=1):
         self._lib = _load()

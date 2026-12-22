@@ -503,6 +503,23 @@ class TestIR(unittest.TestCase):
             ir.model(kind, name)
         self.assertEqual(ir.check().result.states, [{"r": {"a": "s"}}, {"r": {"a": "t\u00e9"}}])
 
+    def test_more(self):
+        ir = manyan.IR()   # tests/ir.c's more: a nested module, a label, a selector, \h2A, an AXIOM, a row
+        ir.module("V"), ir.extends("Naturals")
+        ir.nested("Inner"), ir.extends("Naturals"), ir.add(ir.constant("K", 0), 0)
+        ir.add(ir.define("Twice", [], ir.label("lab", [], ir.call("*", [ir.int(2), ir.name("K")]))), 0)
+        ir.end()
+        ir.add(ir.instance("I", [], "Inner", ["K"], [ir.int(21)]), 0)
+        ir.add(ir.constant("D", 1), 0)
+        ir.add(ir.axiom(None, ir.bool(0)), 0)
+        ir.add(ir.theorem(None, ir.assume_prove([ir.bool(1)], ir.bool(1))), 0)
+        lab = ir.through(ir.through(ir.name("I"), "Twice", []), "lab", [])
+        row = ir.op(ir.EQ, [ir.call("D", [ir.int(0)]), ir.int(5)])
+        ir.add(ir.assume(None, ir.op(ir.AND, [ir.op(ir.EQ, [lab, ir.numeral("\\h2A")]), row])), 0)
+        ir.assign_in(None, "D", [ir.int(0)], ir.int(5))
+        run = ir.check()
+        self.assertEqual((run.status, run.error), (0, None))
+
     def test_misuse(self):
         ir = manyan.IR()
         ir.module("M")

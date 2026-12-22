@@ -18,7 +18,8 @@ export const CALLS = {
   numeral: "s", string: "sz", name: "s", call: "szN", through: "eszN", op: "izN", lambda: "zNe", bounds: "zSie",
   bind: "izNe", let: "zNe", if: "eee", case: "zNNe", record: "zSN", record_set: "zSN", field: "es", path: "zNS",
   except: "ezNN", at: "", fairness: "iee", model_value: "s", model: "is", assign: "se", replace: "ss",
-  locate: "iiii", locate_part: "eziiii",
+  locate: "iiii", locate_part: "eziiii", label: "szSe", assume_prove: "zNe", axiom: "se", nested: "s", end: "",
+  assign_in: "sszNe", replace_in: "sss",
 };
 
 const names = (s) => Object.fromEntries(s.split(" ").map((n, i) => [n, i]));
@@ -27,7 +28,7 @@ const Op = names("AND OR NOT IMPLIES EQUIV EQ NEQ IN NOTIN CUP CAP SETMINUS SUBS
   "FUNCTION_SET SQ_ACTION ANGLE_ACTION");
 const Binder = names("FORALL EXISTS CHOOSE FILTER MAP FUNCTION TFORALL TEXISTS");
 const Statement = names("INIT NEXT SPECIFICATION INVARIANT PROPERTY CONSTRAINT ACTION_CONSTRAINT SYMMETRY VIEW " +
-  "ALIAS POSTCONDITION CHECK_DEADLOCK");
+  "ALIAS POSTCONDITION CHECK_DEADLOCK POSSIBLE PERIODIC RL_REWARD");
 
 export class IR {
   /** The calls made: [name, args] each, the node of the i-th (from 1) i. */

@@ -54,6 +54,63 @@ static ManyanIR *counter(int failing) {
     return ir;
 }
 
+/* ---- MODULE more ----
+   EXTENDS Naturals
+   ---- MODULE Inner ----
+   EXTENDS Naturals
+   CONSTANT K
+   Twice == lab :: 2 * K
+   ====
+   I == INSTANCE Inner WITH K <- 21
+   CONSTANT D(_)
+   VARIABLE x
+   AXIOM FALSE                           (not evaluated)
+   ASSUME I!Twice!lab = \h2A /\ D(0) = 5
+   THEOREM ASSUME x = 0 PROVE x < 1
+   Init == x = 0
+   Next == x' = 1 - x
+   Reached == x = 1
+   ====
+   CONSTANT D(0) = 5
+   _POSSIBLE Reached */
+static ManyanIR *more(void) {
+    ManyanIR *ir = manyan_ir_new(MANYAN_IR_VERSION);
+    manyan_ir_module(ir, "more");
+    manyan_ir_extends(ir, "Naturals");
+    manyan_ir_nested(ir, "Inner");
+    manyan_ir_extends(ir, "Naturals");
+    manyan_ir_add(ir, manyan_ir_constant(ir, "K", 0), 0);
+    ManyanNode twice[] = {manyan_ir_int(ir, 2), manyan_ir_name(ir, "K")};
+    manyan_ir_add(ir, manyan_ir_define(ir, "Twice", 0, NULL, manyan_ir_label(ir, "lab", 0, NULL, manyan_ir_call(ir, "*", 2, twice))), 0);
+    manyan_ir_end(ir);
+    const char *k = "K";
+    ManyanNode with = manyan_ir_int(ir, 21);
+    manyan_ir_add(ir, manyan_ir_instance(ir, "I", 0, NULL, "Inner", 1, &k, &with), 0);
+    manyan_ir_add(ir, manyan_ir_constant(ir, "D", 1), 0);
+    manyan_ir_add(ir, manyan_ir_variable(ir, "x"), 0);
+    manyan_ir_add(ir, manyan_ir_axiom(ir, NULL, manyan_ir_bool(ir, 0)), 0);
+    ManyanNode lab[] = {manyan_ir_through(ir, manyan_ir_through(ir, manyan_ir_name(ir, "I"), "Twice", 0, NULL), "lab", 0, NULL), manyan_ir_numeral(ir, "\\h2A")};
+    ManyanNode zero = manyan_ir_int(ir, 0), row[] = {manyan_ir_call(ir, "D", 1, &zero), manyan_ir_int(ir, 5)};
+    ManyanNode both[] = {manyan_ir_op(ir, MANYAN_OP_EQ, 2, lab), manyan_ir_op(ir, MANYAN_OP_EQ, 2, row)};
+    manyan_ir_add(ir, manyan_ir_assume(ir, NULL, manyan_ir_op(ir, MANYAN_OP_AND, 2, both)), 0);
+    ManyanNode is0[] = {manyan_ir_name(ir, "x"), manyan_ir_int(ir, 0)}, below[] = {manyan_ir_name(ir, "x"), manyan_ir_int(ir, 1)};
+    ManyanNode a = manyan_ir_op(ir, MANYAN_OP_EQ, 2, is0);
+    manyan_ir_add(ir, manyan_ir_theorem(ir, NULL, manyan_ir_assume_prove(ir, 1, &a, manyan_ir_call(ir, "<", 2, below))), 0);
+    ManyanNode init[] = {manyan_ir_name(ir, "x"), manyan_ir_int(ir, 0)};
+    manyan_ir_add(ir, manyan_ir_define(ir, "Init", 0, NULL, manyan_ir_op(ir, MANYAN_OP_EQ, 2, init)), 0);
+    ManyanNode x = manyan_ir_name(ir, "x"), minus[] = {manyan_ir_int(ir, 1), manyan_ir_name(ir, "x")};
+    ManyanNode next[] = {manyan_ir_op(ir, MANYAN_OP_PRIME, 1, &x), manyan_ir_call(ir, "-", 2, minus)};
+    manyan_ir_add(ir, manyan_ir_define(ir, "Next", 0, NULL, manyan_ir_op(ir, MANYAN_OP_EQ, 2, next)), 0);
+    ManyanNode one[] = {manyan_ir_name(ir, "x"), manyan_ir_int(ir, 1)};
+    manyan_ir_add(ir, manyan_ir_define(ir, "Reached", 0, NULL, manyan_ir_op(ir, MANYAN_OP_EQ, 2, one)), 0);
+    manyan_ir_model(ir, MANYAN_MODEL_INIT, "Init");
+    manyan_ir_model(ir, MANYAN_MODEL_NEXT, "Next");
+    manyan_ir_model(ir, MANYAN_MODEL_POSSIBLE, "Reached");
+    ManyanNode arg = manyan_ir_int(ir, 0);
+    manyan_ir_assign_in(ir, NULL, "D", 1, &arg, manyan_ir_int(ir, 5));
+    return ir;
+}
+
 static int quiet_check(const ManyanIR *ir, ManyanOptions *o) {
     fflush(stdout);
     int saved = dup(1);
@@ -98,6 +155,24 @@ int main(void) {
     EXPECT(!status && initial && strstr(initial, "\"x\":0"), "explored: %d %s", status, initial ? initial : "NULL");
     manyan_ir_free(ir);
 
+    ir = more();   /* nested modules, labels, selectors, numerals, AXIOM, ASSUME ... PROVE, rows and _POSSIBLE */
+    EXPECT(!manyan_ir_error(ir), "more's builder failed: %s", manyan_ir_error(ir));
+    status = quiet_check(ir, &o);
+    EXPECT(status == MANYAN_OK && r.distinct == 2, "more's status %d, %lld distinct", status, (long long)r.distinct);
+    manyan_ir_free(ir);
+    ir = manyan_ir_new(MANYAN_IR_VERSION);   /* ASSUME ... PROVE as an expression */
+    manyan_ir_module(ir, "M");
+    ManyanNode goal = manyan_ir_bool(ir, 1);
+    manyan_ir_add(ir, manyan_ir_assume(ir, NULL, manyan_ir_assume_prove(ir, 0, NULL, goal)), 0);
+    EXPECT(quiet_check(ir, &o) == MANYAN_ERROR_PARSE && manyan_error() && strstr(manyan_error(), "ASSUME ... PROVE"), "ASSUME ... PROVE assumed: %s", manyan_error() ? manyan_error() : "NULL");
+    manyan_ir_free(ir);
+    ir = manyan_ir_new(MANYAN_IR_VERSION);   /* \in(a) by its name: SANY's arity check */
+    manyan_ir_module(ir, "M");
+    ManyanNode in = manyan_ir_int(ir, 1);
+    manyan_ir_add(ir, manyan_ir_assume(ir, NULL, manyan_ir_call(ir, "\\in", 1, &in)), 0);
+    EXPECT(quiet_check(ir, &o) == MANYAN_ERROR_PARSE, "\\in of one argument checked");
+    manyan_ir_free(ir);
+
     /* Misuse: each call failing keeps the first error, and a check refuses the builder. */
     ir = manyan_ir_new(MANYAN_IR_VERSION);
     EXPECT(!manyan_ir_new(MANYAN_IR_VERSION + 1), "a version past the library's read");
@@ -122,6 +197,18 @@ int main(void) {
     manyan_ir_free(ir);
     ir = manyan_ir_new(MANYAN_IR_VERSION);
     EXPECT(!manyan_ir_call(ir, NULL, 0, NULL) && !manyan_ir_name(ir, "") && manyan_ir_error(ir), "a NULL or empty name");
+    manyan_ir_free(ir);
+    ir = manyan_ir_new(MANYAN_IR_VERSION);
+    manyan_ir_module(ir, "M");
+    EXPECT(!manyan_ir_end(ir) && manyan_ir_error(ir), "an end with no nested module");
+    manyan_ir_free(ir);
+    ir = manyan_ir_new(MANYAN_IR_VERSION);
+    EXPECT(!manyan_ir_numeral(ir, "\\h2G") && manyan_ir_error(ir), "a numeral of no base's digits");
+    manyan_ir_free(ir);
+    ir = manyan_ir_new(MANYAN_IR_VERSION);
+    manyan_ir_module(ir, "M");
+    manyan_ir_nested(ir, "N");
+    EXPECT(!manyan_ir_module(ir, "P") && manyan_ir_error(ir), "a module begun in a nested one");
     manyan_ir_free(ir);
     ir = manyan_ir_new(MANYAN_IR_VERSION);
     ManyanNode p = manyan_ir_param(ir, "p", 0);

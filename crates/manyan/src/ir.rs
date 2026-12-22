@@ -104,6 +104,10 @@ pub enum Statement {
     Alias,
     Postcondition,
     CheckDeadlock,
+    /// Manyan's own `_POSSIBLE`, `_PERIODIC` and `_RL_REWARD`.
+    Possible,
+    Periodic,
+    RlReward,
 }
 
 /// Where in the frontend's source: lines and columns from 1.
@@ -206,9 +210,12 @@ macro_rules! names {
 names! {
     /// Begin a module; the first begun is the root, which messages name.
     fn module(name) => manyan_ir_module;
+    /// Begin a module nested in the module begun last, after what it holds; [`Ir::end`] ends it.
+    fn nested(name) => manyan_ir_nested;
     fn extends(module) => manyan_ir_extends;
     fn variable(name) => manyan_ir_variable;
-    fn numeral(digits) => manyan_ir_numeral;
+    /// As TLA+ writes it: `42`, `\h2A`, `4.2`.
+    fn numeral(numeral) => manyan_ir_numeral;
     /// A name in scope, or an operator passed as an argument.
     fn name(name) => manyan_ir_name;
     /// A model value, in a value of [`Ir::assign`].
@@ -218,6 +225,11 @@ names! {
 }
 
 impl Ir {
+    /// End the nested module begun last: what is added next is the module's it is in.
+    pub fn end(&mut self) -> Node {
+        Node(unsafe { sys::manyan_ir_end(self.raw) })
+    }
+
     /// A unit to the module begun last; `local` for a LOCAL definition or instance.
     pub fn add(&mut self, unit: Node, local: bool) -> Node {
         Node(unsafe { sys::manyan_ir_add(self.raw, unit.0, local as c_int) })
@@ -273,6 +285,17 @@ impl Ir {
         Node(unsafe { sys::manyan_ir_assume(self.raw, name.as_ref().map_or(ptr::null(), |s| s.as_ptr()), e.0) })
     }
 
+    /// An assumption TLC does not evaluate.
+    pub fn axiom(&mut self, name: Option<&str>, e: Node) -> Node {
+        let name = name.map(|s| self.c(s));
+        Node(unsafe { sys::manyan_ir_axiom(self.raw, name.as_ref().map_or(ptr::null(), |s| s.as_ptr()), e.0) })
+    }
+
+    /// `ASSUME assumptions PROVE goal`: a theorem's statement, or an assumption of one.
+    pub fn assume_prove(&mut self, assumptions: &[Node], goal: Node) -> Node {
+        Node(unsafe { sys::manyan_ir_assume_prove(self.raw, assumptions.len(), Self::n(assumptions), goal.0) })
+    }
+
     /// A theorem, without its proof.
     pub fn theorem(&mut self, name: Option<&str>, e: Node) -> Node {
         let name = name.map(|s| self.c(s));
@@ -297,7 +320,8 @@ impl Ir {
         Node(unsafe { sys::manyan_ir_call(self.raw, name.as_ptr(), args.len(), Self::n(args)) })
     }
 
-    /// `prefix!name(args)`: prefix a name, call or through.
+    /// `prefix!name(args)`: prefix a name, call or through; `name` may be a
+    /// subexpression selector, `1`, `<<`, `>>`, `:`, `@`, or `()` for `!(args)`.
     pub fn through(&mut self, prefix: Node, name: &str, args: &[Node]) -> Node {
         let name = self.c(name);
         Node(unsafe { sys::manyan_ir_through(self.raw, prefix.0, name.as_ptr(), args.len(), Self::n(args)) })
@@ -367,6 +391,13 @@ impl Ir {
         Node(unsafe { sys::manyan_ir_at(self.raw) })
     }
 
+    /// `name(params) :: body`
+    pub fn label(&mut self, name: &str, params: &[&str], body: Node) -> Node {
+        let name = self.c(name);
+        let (_p, params) = self.cs(params);
+        Node(unsafe { sys::manyan_ir_label(self.raw, name.as_ptr(), params.len(), params.as_ptr(), body.0) })
+    }
+
     /// `WF_vars(action)`, or `SF_vars(action)` with `strong`.
     pub fn fairness(&mut self, strong: bool, vars: Node, action: Node) -> Node {
         Node(unsafe { sys::manyan_ir_fairness(self.raw, strong as c_int, vars.0, action.0) })
@@ -382,6 +413,22 @@ impl Ir {
     pub fn assign(&mut self, constant: &str, value: Node) -> Node {
         let constant = self.c(constant);
         Node(unsafe { sys::manyan_ir_assign(self.raw, constant.as_ptr(), value.0) })
+    }
+
+    /// `CONSTANT c(args) = [module] value`; `module` `None` for none, `args` values as `value`.
+    pub fn assign_in(&mut self, module: Option<&str>, constant: &str, args: &[Node], value: Node) -> Node {
+        let module = module.map(|s| self.c(s));
+        let constant = self.c(constant);
+        let m = module.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+        Node(unsafe { sys::manyan_ir_assign_in(self.raw, m, constant.as_ptr(), args.len(), Self::n(args), value.0) })
+    }
+
+    /// `CONSTANT c <- [module] d`
+    pub fn replace_in(&mut self, module: Option<&str>, constant: &str, definition: &str) -> Node {
+        let module = module.map(|s| self.c(s));
+        let (constant, definition) = (self.c(constant), self.c(definition));
+        let m = module.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+        Node(unsafe { sys::manyan_ir_replace_in(self.raw, m, constant.as_ptr(), definition.as_ptr()) })
     }
 }
 

@@ -132,10 +132,14 @@ export class IR {
   readonly FUNCTION: number; readonly TFORALL: number; readonly TEXISTS: number;
   readonly INIT: number; readonly NEXT: number; readonly SPECIFICATION: number; readonly INVARIANT: number; readonly PROPERTY: number;
   readonly CONSTRAINT: number; readonly ACTION_CONSTRAINT: number; readonly SYMMETRY: number; readonly VIEW: number; readonly ALIAS: number;
-  readonly POSTCONDITION: number; readonly CHECK_DEADLOCK: number;
+  readonly POSTCONDITION: number; readonly CHECK_DEADLOCK: number; readonly POSSIBLE: number; readonly PERIODIC: number;
+  readonly RL_REWARD: number;
   locate(line: number, col: number, endLine: number, endCol: number): void;
   locate_part(node: Node, part: number, line: number, col: number, endLine: number, endCol: number): void;
   module(name: string): Node;
+  /** A module nested in the one begun last, after what it holds; end ends it. */
+  nested(name: string): Node;
+  end(): Node;
   extends(module: string): Node;
   add(unit: Node, local: 0 | 1): Node;
   constant(name: string, arity: number): Node;
@@ -146,13 +150,19 @@ export class IR {
   recursive(name: string, arity: number): Node;
   instance(name: string | null, params: Node[], module: string, targets: string[], exprs: Node[]): Node;
   assume(name: string | null, e: Node): Node;
+  /** An assumption TLC does not evaluate. */
+  axiom(name: string | null, e: Node): Node;
   theorem(name: string | null, e: Node): Node;
+  /** ASSUME assumptions PROVE goal: a theorem's statement, or an assumption of one. */
+  assume_prove(assumptions: Node[], goal: Node): Node;
   bool(b: boolean | 0 | 1): Node;
   int(n: number | bigint): Node;
-  numeral(digits: string): Node;
+  /** As TLA+ writes it: "42", "\\h2A", "4.2". */
+  numeral(numeral: string): Node;
   string(s: string): Node;
   name(name: string): Node;
   call(name: string, args: Node[]): Node;
+  /** prefix!name(args); name may be a subexpression selector, "1", "<<", ">>", ":", "@", or "()" for !(args). */
   through(prefix: Node, name: string, args: Node[]): Node;
   op(op: number, args: Node[]): Node;
   lambda(params: Node[], body: Node): Node;
@@ -168,11 +178,17 @@ export class IR {
   path(steps: (Node | string)[]): Node;
   except(f: Node, paths: Node[], values: Node[]): Node;
   at(): Node;
+  /** name(params) :: body */
+  label(name: string, params: string[], body: Node): Node;
   fairness(strong: 0 | 1, vars: Node, action: Node): Node;
   model_value(name: string): Node;
   model(statement: number, name: string): Node;
   assign(constant: string, value: Node): Node;
   replace(constant: string, definition: string): Node;
+  /** CONSTANT c(args) = [module] value; module null for none. */
+  assign_in(module: string | null, constant: string, args: Node[], value: Node): Node;
+  /** CONSTANT c <- [module] definition */
+  replace_in(module: string | null, constant: string, definition: string): Node;
   /** Check it with the command line `args` of run, but for SPEC and -config, which the IR gives. */
   check(args?: string[], options?: { signal?: AbortSignal }): Promise<IRResult>;
 }

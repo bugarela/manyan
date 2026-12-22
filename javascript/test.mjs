@@ -242,4 +242,20 @@ const counter = (fail) => {
   rec.model(rec.INIT, "Init"), rec.model(rec.NEXT, "Next"), rec.model(rec.INVARIANT, "Inv");
   assert.deepEqual((await rec.check()).result.states, [{ r: { a: "s" } }, { r: { a: "t\u00e9" } }]);
   console.log("PASS an IR's records, strings and EXCEPT");
+  const more = new IR();   // tests/ir.c's more: a nested module, a label, a selector, \h2A, an AXIOM, a row
+  more.module("V"), more.extends("Naturals");
+  more.nested("Inner"), more.extends("Naturals"), more.add(more.constant("K", 0), 0);
+  more.add(more.define("Twice", [], more.label("lab", [], more.call("*", [more.int(2), more.name("K")]))), 0);
+  more.end();
+  more.add(more.instance("I", [], "Inner", ["K"], [more.int(21)]), 0);
+  more.add(more.constant("D", 1), 0);
+  more.add(more.axiom(null, more.bool(0)), 0);
+  more.add(more.theorem(null, more.assume_prove([more.bool(1)], more.bool(1))), 0);
+  const lab = more.through(more.through(more.name("I"), "Twice", []), "lab", []);
+  const row = more.op(more.EQ, [more.call("D", [more.int(0)]), more.int(5)]);
+  more.add(more.assume(null, more.op(more.AND, [more.op(more.EQ, [lab, more.numeral("\\h2A")]), row])), 0);
+  more.assign_in(null, "D", [more.int(0)], more.int(5));
+  const v = await more.check();
+  assert.deepEqual([v.status, v.error], [0, null]);
+  console.log("PASS an IR's nested module, label, selector, numeral, AXIOM and row");
 }

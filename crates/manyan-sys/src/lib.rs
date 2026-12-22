@@ -221,6 +221,10 @@ unsafe extern "C" {
     ) -> ManyanNode;
     pub fn manyan_ir_assume(ir: *mut ManyanIR, name: *const c_char, e: ManyanNode) -> ManyanNode;
     pub fn manyan_ir_theorem(ir: *mut ManyanIR, name: *const c_char, e: ManyanNode) -> ManyanNode;
+    pub fn manyan_ir_axiom(ir: *mut ManyanIR, name: *const c_char, e: ManyanNode) -> ManyanNode;
+    pub fn manyan_ir_assume_prove(ir: *mut ManyanIR, n: usize, assumptions: *const ManyanNode, goal: ManyanNode) -> ManyanNode;
+    pub fn manyan_ir_nested(ir: *mut ManyanIR, name: *const c_char) -> ManyanNode;
+    pub fn manyan_ir_end(ir: *mut ManyanIR) -> ManyanNode;
     pub fn manyan_ir_bool(ir: *mut ManyanIR, b: c_int) -> ManyanNode;
     pub fn manyan_ir_int(ir: *mut ManyanIR, i: i64) -> ManyanNode;
     pub fn manyan_ir_numeral(ir: *mut ManyanIR, digits: *const c_char) -> ManyanNode;
@@ -242,11 +246,22 @@ unsafe extern "C" {
     pub fn manyan_ir_path(ir: *mut ManyanIR, n: usize, keys: *const ManyanNode, fields: *const *const c_char) -> ManyanNode;
     pub fn manyan_ir_except(ir: *mut ManyanIR, f: ManyanNode, n: usize, paths: *const ManyanNode, values: *const ManyanNode) -> ManyanNode;
     pub fn manyan_ir_at(ir: *mut ManyanIR) -> ManyanNode;
+    pub fn manyan_ir_label(ir: *mut ManyanIR, name: *const c_char, n: usize, params: *const *const c_char, body: ManyanNode) -> ManyanNode;
     pub fn manyan_ir_fairness(ir: *mut ManyanIR, strong: c_int, vars: ManyanNode, action: ManyanNode) -> ManyanNode;
     pub fn manyan_ir_model_value(ir: *mut ManyanIR, name: *const c_char) -> ManyanNode;
     pub fn manyan_ir_model(ir: *mut ManyanIR, statement: c_int, name: *const c_char) -> ManyanNode;
     pub fn manyan_ir_assign(ir: *mut ManyanIR, constant: *const c_char, value: ManyanNode) -> ManyanNode;
     pub fn manyan_ir_replace(ir: *mut ManyanIR, constant: *const c_char, definition: *const c_char) -> ManyanNode;
+    pub fn manyan_ir_assign_in(
+        ir: *mut ManyanIR,
+        module: *const c_char,
+        constant: *const c_char,
+        n: usize,
+        args: *const ManyanNode,
+        value: ManyanNode,
+    ) -> ManyanNode;
+    pub fn manyan_ir_replace_in(ir: *mut ManyanIR, module: *const c_char, constant: *const c_char, definition: *const c_char)
+    -> ManyanNode;
     pub fn manyan_check_ir(ir: *const ManyanIR, options: *const ManyanOptions) -> c_int;
     pub fn manyan_explore_ir(ir: *const ManyanIR, options: *const ManyanOptions) -> c_int;
     pub fn manyan_error() -> *const c_char;

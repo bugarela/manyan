@@ -89,6 +89,51 @@ fn records_strings_except() {
 }
 
 #[test]
+fn more() {
+    let mut ir = Ir::new(); // tests/ir.c's more: a nested module, a label, a selector, \h2A, an AXIOM, a row
+    ir.module("V");
+    ir.extends("Naturals");
+    ir.nested("Inner");
+    ir.extends("Naturals");
+    let k = ir.constant("K", 0);
+    ir.add(k, false);
+    let (two, k) = (ir.int(2), ir.name("K"));
+    let times = ir.call("*", &[two, k]);
+    let lab = ir.label("lab", &[], times);
+    let twice = ir.define("Twice", &[], lab);
+    ir.add(twice, false);
+    ir.end();
+    let n = ir.int(21);
+    let i = ir.instance(Some("I"), &[], "Inner", &["K"], &[n]);
+    ir.add(i, false);
+    let d = ir.constant("D", 1);
+    ir.add(d, false);
+    let no = ir.bool(false);
+    let axiom = ir.axiom(None, no);
+    ir.add(axiom, false);
+    let (a, g) = (ir.bool(true), ir.bool(true));
+    let goal = ir.assume_prove(&[a], g);
+    let theorem = ir.theorem(None, goal);
+    ir.add(theorem, false);
+    let i = ir.name("I");
+    let twice = ir.through(i, "Twice", &[]);
+    let lab = ir.through(twice, "lab", &[]);
+    let h2a = ir.numeral("\\h2A");
+    let left = ir.op(Op::Eq, &[lab, h2a]);
+    let zero = ir.int(0);
+    let d0 = ir.call("D", &[zero]);
+    let five = ir.int(5);
+    let right = ir.op(Op::Eq, &[d0, five]);
+    let both = ir.op(Op::And, &[left, right]);
+    let assume = ir.assume(None, both);
+    ir.add(assume, false);
+    let (zero, five) = (ir.int(0), ir.int(5));
+    ir.assign_in(None, "D", &[zero], five);
+    let outcome = ir.check(&Options::default()).unwrap();
+    assert_eq!((outcome.status, outcome.error), (Status::Ok, None));
+}
+
+#[test]
 fn misuse() {
     let mut ir = Ir::new();
     ir.module("M");

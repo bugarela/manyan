@@ -87,16 +87,19 @@ sort it expects:
 
 | Sort | Made by |
 |---|---|
-| expression | `bool`, `int`, `numeral`, `string`, `name`, `call`, `through`, `op`, `lambda`, `bind`, `let`, `if`, `case`, `record`, `record_set`, `field`, `except`, `at`, `fairness`, `model_value` |
+| expression | `bool`, `int`, `numeral`, `string`, `name`, `call`, `through`, `op`, `lambda`, `bind`, `let`, `if`, `case`, `record`, `record_set`, `field`, `except`, `at`, `label`, `fairness`, `assume_prove`, `model_value` |
 | parameter | `param`: a definition's or lambda's parameter, of arity 0 or more |
 | bound | `bounds`: `x, y \in S`, `<<x, y>> \in S`, or unbounded names |
 | path | `path`: the `!.a[k]` of an EXCEPT |
-| unit | `constant`, `variable`, `define`, `function_def`, `recursive`, `instance`, `assume`, `theorem` |
+| unit | `constant`, `variable`, `define`, `function_def`, `recursive`, `instance`, `assume`, `axiom`, `theorem` |
 
 **Modules.** `manyan_ir_module` begins a module. The first one begun is
 the root, the one checked, and messages name modules by their names.
 `manyan_ir_extends` and `manyan_ir_add` apply to the module begun last.
 `manyan_ir_add(ir, unit, local)` adds a unit, LOCAL where `local` is 1.
+`manyan_ir_nested(ir, name)` begins a module nested in the module begun
+last, after what that holds; what is added next is the nested module's,
+until `manyan_ir_end(ir)`. As in text, what is made after it ends sees it.
 A module can extend or instantiate another IR module, or a standard
 module (Naturals, Sequences, FiniteSets, TLC, Apalache and the
 CommunityModules). Their operators, natives included, work as they do
@@ -112,7 +115,11 @@ has them: `+`, `-`, `-.` (prefix minus), `\div`, `..`, `Append`,
 | TLA⁺ | Call |
 |---|---|
 | `TRUE`, `42`, `"s"` | `bool(1)`, `int(42)` (or `numeral("42")`, of any size), `string("s", 1)` |
+| `\h2A`, `1.5` | `numeral("\\h2A")`, `numeral("1.5")`: any numeral as TLA⁺ writes it |
 | `x`, `F(a, b)`, `I!F(a)` | `name("x")`, `call("F", 2, args)`, `through(name("I"), "F", 1, args)` |
+| `\in(a, S)`, by its name | `call("\\in", 2, args)`; `op(MANYAN_OP_IN, …)` is `a \in S` |
+| `F(x)!2!<<`, `F!(a)` | `through(through(call("F", …), "2", 0, NULL), "<<", 0, NULL)`; `1`…, `<<`, `>>`, `:`, `@`, and `()` with its arguments |
+| `lab(x) :: e` | `label("lab", 1, {"x"}, e)` |
 | `a = b`, `x'`, `{a, b}`, `<<a, b>>`, `f[a]`, `[S -> T]` | `op(MANYAN_OP_EQ, …)`, `PRIME`, `SET_ENUM`, `TUPLE`, `APPLY`, `FUNCTION_SET` |
 | `/\` and `\/` as bulleted lists | `op(MANYAN_OP_AND_LIST, n, …)`, `OR_LIST` |
 | `[A]_v`, `<<A>>_v`, `WF_v(A)` | `op(MANYAN_OP_SQ_ACTION, 2, {A, v})`, `ANGLE_ACTION`, `fairness(0, v, A)` |
@@ -125,7 +132,8 @@ has them: `+`, `-`, `-.` (prefix minus), `\div`, `..`, `Append`,
 | `[f EXCEPT ![k].a = @ + 1]` | `except(f, 1, {path(2, {k, 0}, {NULL, "a"})}, {… at() …})` |
 | `F(x) == e`, `f[x \in S] == e` | `define("F", 1, {param("x", 0)}, e)`, `function_def("f", 1, {bounds(…)}, e)` |
 | `I == INSTANCE M WITH c <- e` | `instance("I", 0, NULL, "M", 1, {"c"}, {e})` |
-| `ASSUME p`, `THEOREM T == p` | `assume(NULL, p)`, `theorem("T", p)` |
+| `ASSUME p`, `AXIOM p`, `THEOREM T == p` | `assume(NULL, p)`, `axiom(NULL, p)`, `theorem("T", p)` |
+| `THEOREM ASSUME a PROVE g` | `theorem(NULL, assume_prove(1, {a}, g))`, an assumption of one too |
 
 **Locations.** `manyan_ir_locate(ir, line, col, end_line, end_col)` gives
 the frontend's location of the nodes made after it, until the next call.
@@ -153,11 +161,17 @@ manyan_ir_model(ir, MANYAN_MODEL_CHECK_DEADLOCK, "FALSE");
 manyan_ir_assign(ir, "N", manyan_ir_int(ir, 3));          /* CONSTANT N = 3 */
 manyan_ir_assign(ir, "Procs", set_of_model_values);       /* model values: manyan_ir_model_value */
 manyan_ir_replace(ir, "Max", "MaxImpl");                  /* CONSTANT Max <- MaxImpl */
+manyan_ir_assign_in(ir, NULL, "D", 1, args, value);       /* CONSTANT D(0) = 5: a row of D */
+manyan_ir_replace_in(ir, "Lib", "Limit", "Small");        /* CONSTANT Limit <- [Lib] Small */
 ```
 
 INIT, NEXT, SPECIFICATION, SYMMETRY, VIEW, ALIAS and CHECK_DEADLOCK come
-at most once each. An assigned value is made of numbers, strings,
-Booleans, model values and sets of them.
+at most once each, as Manyan's own `_PERIODIC` and `_RL_REWARD`
+(`MANYAN_MODEL_PERIODIC`, `MANYAN_MODEL_RL_REWARD`); `_POSSIBLE`
+(`MANYAN_MODEL_POSSIBLE`) is a list. An assigned value, and an argument
+of `assign_in`, is made of numbers, strings, Booleans, model values and
+sets of them; a numeral past 64 bits is `-strict`'s integer, as in a
+`.cfg` file.
 
 ## Checking
 
@@ -228,14 +242,8 @@ yet.
 
 ## What IR version 1 leaves out
 
-- Proofs, `ASSUME … PROVE`, `USE` and `HIDE`. A theorem is its statement
-  only.
-- Labels and subexpression selectors (`A!2`, `lab:: e`).
-- Nested modules: make separate IR modules instead.
-- Decimal numbers (`1.5`), and numerals written in other bases.
-  `numeral("31")` is any decimal integer.
-- Configuration statements with arguments or `[M]`, and Manyan's own
-  configuration statements. A configuration's value is at most 64 bits.
+- Proofs, `USE` and `HIDE`, which only TLAPS reads. A theorem is its
+  statement only, and an `ASSUME … PROVE` declares nothing with `NEW`.
 - A JSON form of the IR. The builder is the one interface.
 
 `make test-ir` counts the tests of `tests/spec` that use these, by reason,
