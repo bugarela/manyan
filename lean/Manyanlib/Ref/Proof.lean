@@ -64,8 +64,9 @@ inductive ProofStep where
   | have_ (label : String) (e : Expr) (pf : Proof)
   /-- `WITNESS e1, ...`, of a goal `\E x1 \in s1 : ...`. -/
   | witness (label : String) (es : List Expr) (pf : Proof)
-  /-- `DEFINE x(ps) == d`: written out in the steps after it. -/
-  | define (label x : String) (ps : List String) (d : Expr)
+  /-- `DEFINE x(ps) == d ...`, or `x[y \in s] == d`: written out in the steps
+  after it. -/
+  | define (label : String) (ds : List (String × List String × Expr))
   /-- `CASE p`: the goal, `p` assumed. -/
   | case_ (label : String) (p : Expr) (pf : Proof)
   /-- A step of a kind not read: its keyword. -/
@@ -73,7 +74,8 @@ inductive ProofStep where
   deriving Repr, Inhabited
 end
 
-/-- A theorem: `ASSUME hyps PROVE goal`, or `goal` (`hyps` none). -/
+/-- A theorem: `ASSUME hyps PROVE goal`, or `goal` (`hyps` none). `uses`
+and `defs` are what the module's `USE`s before it give its proof. -/
 structure Theorem where
   name : Option String
   hyps : List Hyp := []
@@ -81,6 +83,8 @@ structure Theorem where
   pf : Proof
   /-- The names the file declares by `NEW VARIABLE`: of no definition. -/
   vars : List String := []
+  uses : List Fact := []
+  defs : List String := []
   deriving Repr, Inhabited
 
 /-- What a theorem claims. -/
@@ -166,20 +170,48 @@ partial def qualP (x : String) : P String := do
     qualP (x ++ "!" ++ (← ident))
   else pure x
 
-/-- Facts, separated by commas, up to `DEF`, `DEFS` or the end. -/
+/-- A positional name's `!2`, `!(a)`, `!:`, `!<<` after a name or a step
+label: what it names is part of that fact, so the whole is cited. -/
+partial def positionP : P Unit := do
+  while ← isSym "!" do
+    let _ ← next
+    match ← next with
+    | .sym "(" =>
+      let mut depth := 1
+      while depth > 0 do
+        let t ← next
+        if t == .sym "(" then depth := depth + 1
+        if t == .sym ")" then depth := depth - 1
+        if t == .sym "end" then throw "a positional name"
+    | _ => pure ()
+
+/-- Whether no more of the fact before it follows. -/
+def factEnds : P Bool := do
+  let first := (← peekToken).all (·.col == 1)
+  let t ← peek
+  pure (first || t == .sym "," || t == .id "DEF" || t == .id "DEFS" || t == .sym "====" || (stepLevel t).isSome)
+
+/-- Facts, separated by commas, up to `DEF`, `DEFS` or the end. A fact that
+is an expression, no name or step, is not cited: the step has less to go by. -/
 partial def factsP : P (List Fact) := do
   let mut out := []
   repeat
-    match ← peek with
-    | .id "DEF" | .id "DEFS" => break
-    | t =>
-      if let some _ := stepLevel t then
-        let .id x ← next | throw "a step"
-        out := out ++ [.step x]
-      else if let .id x := t then
-        let _ ← next
-        out := out ++ [.name (← qualP x)]
-      else break
+    let t ← peek
+    if let some _ := stepLevel t then
+      let .id x ← next | throw "a step"
+      positionP
+      out := out ++ [.step x]
+    else if t == .id "DEF" || t == .id "DEFS" then break
+    else
+      let name ← try some <$> (do
+          let x ← qualP (← ident)
+          positionP
+          if !(← factEnds) then throw "an expression"
+          pure x)
+        catch _ => pure none
+      match name with
+      | some x => out := out ++ [.name x]
+      | none => let _ ← expr
     if !(← isSym ",") then break
     let _ ← next
   pure out
@@ -191,26 +223,17 @@ def defsP : P (List String) := do
     let mut out := []
     repeat
       out := out ++ [← qualP (← ident)]
+      positionP
       if !(← isSym ",") then break
       let _ ← next
     pure out
   else pure []
 
-/-- A definition `x == d` or `x(p1, ..., pn) == d` of a step. -/
+/-- A step's definition, any a module has: `x == d`, `x(p) == d`,
+`x[y \in s] == d`. -/
 partial def defP : P (String × List String × Expr) := do
-  let x ← ident
-  let mut ps := []
-  if ← isSym "(" then
-    let _ ← next
-    repeat
-      ps := ps ++ [← ident]
-      if !(← isSym ",") then break
-      let _ ← next
-    if !(← isSym ")") then throw "a definition"
-    let _ ← next
-  if !(← isSym "==") then throw "a definition"
-  let _ ← next
-  pure (x, ps, lower (← expr))
+  let (x, ps, d) ← definition
+  pure (x, ps, lower d)
 
 /-- `ASSUME h1, ..., hn PROVE g` after its `ASSUME`: what it assumes, and
 `g`. `NEW x \in S`, `NEW x` and `NEW CONSTANT x` are `\A x`. `NEW
@@ -266,6 +289,12 @@ partial def proofP (n : Nat) : P Proof := do
     | some k => if k > n then pure (.steps (← stepsP k)) else pure .none
     | none => pure .none
 
+/-- Whether a step, or what follows its proof, begins here. -/
+partial def stepEnds : P Bool := do
+  let first := (← peekToken).all (·.col == 1)
+  let t ← peek
+  pure (first || (stepLevel t).isSome || t == .sym "end" || t == .sym "====")
+
 /-- The steps of level `k`, up to their `QED`. -/
 partial def stepsP (k : Nat) : P (List ProofStep) := do
   let mut out := []
@@ -279,10 +308,15 @@ partial def stepsP (k : Nat) : P (List ProofStep) := do
     let .id label ← next | throw "a step"
     let qed := (← peek) == .id "QED"
     -- a step that does not parse (a positional name, a form not read): skipped, open
-    match ← try some <$> stepP label k lost catch _ => pure none with
-    | some (.define _ x ps d, l) =>
-      let f := σ
-      σ := fun e => f (e.unfoldDef x ps d); lost := l
+    let mut read ← try some <$> stepP label k lost catch _ => pure none
+    -- one that leaves tokens before the next step was not read to its end
+    if !qed && !(← stepEnds) then read := none
+    match read with
+    | some (.define _ ds, l) =>
+      for (x, ps, d) in ds do
+        let f := σ
+        σ := fun e => f (e.unfoldDef x ps d)
+      lost := l
     | some (st, l) => out := out ++ [st.mapE σ]; lost := l
     | none =>
       repeat
@@ -345,7 +379,14 @@ partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Boo
     let e := lower (← expr)
     let pf ← proofP k
     pure (if lost then .other label "HAVE" else .have_ label e pf, lost)
-  | .id "DEFINE" => let _ ← next; let (x, ps, d) ← defP; pure (.define label x ps d, lost)
+  | .id "DEFINE" =>
+    let _ ← next
+    let mut ds := [← defP]
+    repeat
+      match ← try some <$> defP catch _ => pure none with
+      | some d => ds := ds ++ [d]
+      | none => break
+    pure (.define label ds, lost)
   | .id "PICK" =>
     let _ ← next
     let x ← ident
@@ -367,7 +408,7 @@ partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Boo
       pure (if lost then .other label w else .witness label es pf, lost)
     -- `x == d`, a definition without `DEFINE`
     else match ← try some <$> defP catch _ => pure none with
-      | some (x, ps, d) => pure (.define label x ps d, lost)
+      | some d => pure (.define label [d], lost)
       | none => pure (← claimP label lost k, lost)
   | _ => pure (← claimP label lost k, lost)
 
@@ -381,9 +422,24 @@ end
 /-- The `THEOREM`s of the tokens of a file, in order. -/
 partial def theoremsP : P (List Theorem) := do
   let mut out := []
+  let mut uses : List Fact := []
+  let mut defs : List String := []
   repeat
+    -- a `USE` or `HIDE` of the module's, at no indent: a step's is indented
+    let top := (← peekToken).any (·.col == 1)
     match ← peek with
     | .sym "end" => break
+    | .id "USE" =>
+      let _ ← next
+      let fs ← factsP
+      let ds ← defsP
+      if top then uses := uses ++ fs; defs := defs ++ ds
+    | .id "HIDE" =>
+      let _ ← next
+      let fs ← factsP
+      let ds ← defsP
+      if top then
+        uses := uses.filter (!fs.contains ·); defs := defs.filter (!ds.contains ·)
     | .id "THEOREM" | .id "LEMMA" | .id "PROPOSITION" | .id "COROLLARY" =>
       let _ ← next
       let name ← if (← peek 1) == .sym "==" then do
@@ -401,7 +457,7 @@ partial def theoremsP : P (List Theorem) := do
             pure (some { name, goal, pf := ← proofP 0 }))
         catch _ => pure none
       match t with
-      | some (some t) => out := out ++ [t]
+      | some (some t) => out := out ++ [{ t with uses, defs }]
       | some none => pure ()
       | none => skip
     | _ => skip
@@ -423,8 +479,8 @@ def theoremsOf (s : String) : Except String (List Theorem) := do
 def exprLit (e : Expr) : String :=
   (((repr e).pretty 100).replace "Manyanlib.Ref.Expr." ".").replace "Manyanlib.Ref.Binder." "."
 
-/-- `a` and `b` are the same expression (`print` gives none of some). -/
-def sameE (a b : Expr) : Bool := reprStr a == reprStr b
+/-- `a` and `b` are written alike. -/
+def sameE (a b : Expr) : Bool := a.same b
 
 def strsLit (xs : List String) : String := toString (xs.map String.quote)
 
@@ -825,7 +881,7 @@ def refOf (facts : List (String × Expr)) (i n v ai an w : Expr) : Option (Expr 
   let find (c : Expr) := (facts.find? fun (_, c') => sameE c' c).map (·.1)
   let f1 ← find (.op "=>" [i, ai])
   facts.findSome? fun (f2, c2) => match c2 with
-    | .op "=>" [i', I] => if print i' != print i then none else do
+    | .op "=>" [i', I] => if !sameE i' i then none else do
       let f3 ← find (.op "=>" [.op "/\\" [I, .op "[A]_" [n, v]], .op "'" [I]])
       let f4 ← find (.op "=>" [.op "/\\" [I, .op "[A]_" [n, v]], .op "[A]_" [an, w]])
       pure (I, f1, f2, f3, f4)
@@ -1201,6 +1257,7 @@ proofs: of every model of TLAPS's axioms, each constant of any value (`c`)
 the assumptions hold of. Written by `manyan-sem prove`. -/
 
 set_option linter.unusedVariables false
+set_option autoImplicit false
 
 namespace {ns}
 open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
@@ -1471,10 +1528,12 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
     let mut claimOf : List (String × Expr) := []
     -- an assumption `ASSUME A == e` is a fact by its name
     let named := assumes.filterMap fun | Expr.name x => some (x, x) | _ => none
-    for g in proofGoals base named [] [] t.hyps t.goal s!"THEOREM {(print t.stmt).getD "?"}" t.pf do
+    for g in proofGoals base named (factNames named t.uses) t.defs t.hyps t.goal s!"THEOREM {(print t.stmt).getD "?"}" t.pf do
       reads := reads ++ g.claim.uses
       -- a cited step: of its statement, a temporal one's too
-      let hyps := g.facts.map fun f => match stmts.find? (·.1 == f) with
+      -- the steps cited; an assumption is of `hA`, no hypothesis of its own
+      let cites := g.facts.filter fun f => !named.any (·.1 == f)
+      let hyps := cites.map fun f => match stmts.find? (·.1 == f) with
         | some (_, st, _, _) => s!"\n    (h_{f} : {st})"
         | none => s!"\n    (h_{f} : Valid M c claim_{f})"
       -- the goal, `SEM` each expression's meaning; and the expressions
@@ -1576,7 +1635,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
       | some st =>
         thms := thms ++
           s!"\n{if body.endsWith "| sorry\n" then "set_option maxHeartbeats 4000000 in\n" else ""}theorem {g.name} \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c){String.join hyps} :\n    {st}{body}"
-        stmts := stmts ++ [(g.name, st, g.facts, (shape.map fun (_, es, h) => (h, es)).getD ("", []))]
+        stmts := stmts ++ [(g.name, st, cites, (shape.map fun (_, es, h) => (h, es)).getD ("", []))]
       | none => thms := thms ++ s!"\n-- {g.name}: a temporal claim of none of the forms read, left open\n"
     -- the theorem, of its steps: its goal, or its proof's QED's
     let top := provedBy base t.pf

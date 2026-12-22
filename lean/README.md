@@ -1175,10 +1175,14 @@ change in any release.
 `manyan-sem prove M.tla` reads `M`'s `THEOREM`s and their proofs
 (`<n>x.` steps, `BY`, `DEF`, `OBVIOUS`, `OMITTED`, `USE`, `HIDE`, `QED`;
 `ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `WITNESS`,
-`DEFINE`; a step that does not parse is left open)
+`DEFINE`, of several definitions and of functions (`f[x \in S] == e`) too;
+a step that does not parse is left open)
 and writes a Lean file with one goal for each step, in every model of
 TLAPS's axioms and for any values of the constants its `ASSUME`s hold
-of. A step's goal is of the module's definitions in order (`Valid`, of
+of. A `USE` or `HIDE` of the module's gives or takes back facts and
+definitions of the theorems after it. A `BY` fact of a positional name
+(`<1>1!2`, `A!:`) cites the whole step or name; one that is an expression
+is not cited. A step's goal is of the module's definitions in order (`Valid`, of
 `S`); the theorem is then proved of `modSem`, the module as written
 (`<Thm>_holds`, by `sem_eq`). A temporal claim is stated only in the
 forms below (INV1, leads-to, refinement); other temporal steps are left open,
