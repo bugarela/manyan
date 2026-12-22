@@ -908,6 +908,18 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   a lasso as any other's. Under `SYMMETRY` or a `VIEW`, and where the
   formula's disjunctive normal form, with the fairness, has more than 4096
   disjuncts, the check keeps TLC's error.
+- `F -+-> G`, the assumption/guarantee formula: TLC cannot handle it, as
+  Manyan; with `-strict` a property checks it where `F` and `G` are safety
+  formulas in canonical form, conjunctions of state predicates, `[]P` and
+  `[][A]_v` (through definitions). It holds where `F => G` does and `G`
+  holds of each prefix one state longer than `F` does (*Specifying
+  Systems* §10.7); a violation is a finite behavior, or with fairness a
+  lasso. The empty prefix satisfies `F` where some behavior does: where
+  `G` fails in an initial state, a state found that satisfies `F`'s state
+  predicates shows it, and with none the check stops, as whether `F` is
+  satisfiable is not known. Not where `-+->` is negated, under a `~` or as
+  an assumption of `=>`, not with `-symbolic`, and under `SYMMETRY` or a
+  `VIEW` only where neither `F` nor `G` has a `[][A]_v`.
 - a `CASE` in a temporal formula ("TLC cannot handle the temporal
   formula"): with `-strict` it is checked when deciding its `IF`s and
   `CASE`s whose guards are constants, expanding its `RECURSIVE` calls,

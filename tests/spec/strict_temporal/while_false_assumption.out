@@ -1,0 +1,4 @@
+Finished computing initial states: 1 distinct state generated.
+Error: TLC cannot handle the temporal formula F -+-> G: G fails in an initial state, and no state found
+satisfies F's state predicates, so whether F is satisfiable is not known.
+exit 255

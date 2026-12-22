@@ -35203,10 +35203,18 @@ typedef struct TF {
     int index;         /* TF_EVENTUALLY: its acceptance set; TF_ATOM: its cache slot */
     int id;            /* unique id for canonical tableau hashing */
     struct TF *next;   /* ()this, once made */
+    /* TF_EVENTUALLY of a strong until, guard U a, as -+->'s negation takes
+       it: a, or the guard and the until again from the next state on. */
+    struct TF *guard, *until;
 } TF;
 
 static TF **eventualities;
 static int neventualities;
+/* The F and G of each -+-> translated, their state predicates at the first
+   state: G's can fail there only where F is satisfiable, which a state
+   satisfying F's shows (empty_prefixes). */
+static TF **while_f0, **while_g0;
+static int nwhiles;
 static TF **atoms;
 static int natoms;
 static TF **tf_ht;
@@ -35216,6 +35224,7 @@ static void tf_reset(void) {
     neventualities = 0;
     natoms = 0;
     tf_count = 0;
+    nwhiles = 0;
     if (tf_ht) memset(tf_ht, 0, sizeof(TF *) * (size_t)tf_ht_size);
 }
 
@@ -35375,6 +35384,90 @@ static Value *stateless_value(Expr *e, Ctx c) {
     return v;
 }
 
+static TF *tf_next(TF *f);
+
+static TF *tf_until(TF *guard, TF *goal) {
+    if (guard->op == TF_FALSE || goal->op == TF_FALSE || goal->op == TF_TRUE) return goal;
+    if (guard->op == TF_TRUE) return tf_new(TF_EVENTUALLY, goal, NULL);
+    TF *t = NEW(TF);
+    t->op = TF_EVENTUALLY; t->a = goal; t->guard = guard;
+    t->id = ++tf_count;
+    t->index = neventualities;
+    eventualities = xrealloc(eventualities, sizeof(TF *) * (size_t)(neventualities + 1));
+    eventualities[neventualities++] = t;
+    t->until = tf_new(TF_AND, guard, tf_next(t));
+    return t;
+}
+
+/* The canonical safety form of a side of -+->, I /\\ []V /\\ [][A]_v: its
+   parts, each a state predicate or an action. */
+typedef struct { Expr **e; Ctx *c; int n; } Preds;
+typedef struct { Preds init, inv, act; } Safety;
+
+static void preds_add(Preds *l, Expr *e, Ctx c) {
+    Expr **es = NEWN(Expr *, l->n + 1);
+    Ctx *cs = NEWN(Ctx, l->n + 1);
+    if (l->n) memcpy(es, l->e, sizeof(Expr *) * (size_t)l->n), memcpy(cs, l->c, sizeof(Ctx) * (size_t)l->n);
+    es[l->n] = e, cs[l->n] = c;
+    l->e = es, l->c = cs, l->n++;
+}
+
+/* Whether e, in c, is of that form, through definitions. */
+static int safety_form(Expr *e, Ctx c, Safety *f) {
+    Expr *own = e->n ? NULL : replaced_call(e);
+    if (own) return safety_form(own, root_ctx, f);
+    e = unfold(e);
+    if (level_in(e, c) <= 1) { preds_add(&f->init, e, c); return 1; }
+    switch (e->kind) {
+    case K_AND:
+        for (int i = 0; i < e->n; i++) if (!safety_form(e->args[i], c, f)) return 0;
+        return 1;
+    case K_ALWAYS: {
+        Expr *a = unfold(e->args[0]);
+        if (a->kind == X_SQACT) preds_add(&f->act, a, c);
+        else if (level_in(e->args[0], c) <= 1) preds_add(&f->inv, e->args[0], c);
+        else return 0;
+        return 1;
+    }
+    case X_LET: return safety_form(e->args[0], temporal_let(e, c), f);
+    case K_CALL: {
+        Def *d = e->def->replacement ? e->def->replacement : e->def;
+        if (d->kind != D_OP || d->native || d->recursive) return 0;
+        return safety_form(d->body, call_ctx(d, d->local == 2 ? env_find(c.env, d)->ctx_env : NULL, c.inst, e->args, c), f);
+    }
+    case K_INSTCALL:
+        return e->def->kind == D_OP && !e->def->native && safety_form(e->def->body, instance_ctx(e, c), f);
+    default: return 0;
+    }
+}
+
+/* The parts' conjunction, or with neg its negation. */
+static TF *preds_tf(Preds l, int neg) {
+    TF *t = tf_new(neg ? TF_FALSE : TF_TRUE, NULL, NULL);
+    for (int i = 0; i < l.n; i++) t = tf_new(neg ? TF_OR : TF_AND, t, to_tf(l.e[i], l.c[i], neg));
+    return t;
+}
+
+static TF *tf_later(TF *f) { return f->op == TF_TRUE || f->op == TF_FALSE ? f : tf_next(f); }
+
+/* ~(F -+-> G), F => G and G a step longer than F (§10.7): G fails at the
+   first state, or F holds there and, while F holds, a step or the next
+   state breaks G. A prefix of a safety F or G satisfies it just where its
+   states and steps do, as stuttering extends it. */
+static TF *not_while(Expr *e, Ctx c) {
+    Safety f = {0}, g = {0};
+    if (!safety_form(e->args[0], c, &f) || !safety_form(e->args[1], c, &g)) return NULL;
+    TF *f0 = tf_new(TF_AND, preds_tf(f.init, 0), preds_tf(f.inv, 0));
+    TF *g0 = tf_new(TF_AND, preds_tf(g.init, 0), preds_tf(g.inv, 0));
+    TF *holds = tf_new(TF_AND, preds_tf(f.act, 0), tf_later(preds_tf(f.inv, 0)));
+    TF *breaks = tf_new(TF_OR, preds_tf(g.act, 1), tf_later(preds_tf(g.inv, 1)));
+    TF *start = tf_new(TF_OR, preds_tf(g.init, 1), preds_tf(g.inv, 1));
+    while_f0 = xrealloc(while_f0, sizeof(TF *) * (size_t)(nwhiles + 1));
+    while_g0 = xrealloc(while_g0, sizeof(TF *) * (size_t)(nwhiles + 1));
+    while_f0[nwhiles] = f0, while_g0[nwhiles++] = g0;
+    return tf_new(TF_OR, start, tf_new(TF_AND, f0, tf_until(holds, breaks)));
+}
+
 /* The formula e (negated when neg) in negation normal form. */
 /* A call's body, d's, as TLC expands it (Liveness.astToLiveAppl): any error
    within, its own or a formula it cannot handle there, is the call's, a
@@ -35417,6 +35510,10 @@ static void tf_constants(Expr *e, Ctx c) {
 
 static TF *to_tf(Expr *e, Ctx c, int neg) {
     if (e->kind == X_LET) return to_tf(e->args[0], temporal_let(e, c), neg);
+    if (e->kind == K_WHILE && strict && neg && !symbolic_mode) {   /* as the property; TLC cannot handle it */
+        TF *t = not_while(e, c);
+        if (t) return t;
+    }
     int level = level_in(e, c);
     if (level <= 2) {
         if (!strict) {   /* -strict: as TLA+ defines them */
@@ -35687,7 +35784,7 @@ static TF *tf_next(TF *f) {
 
 /* The second part of a formula the tableau splits: B of A /\ B and
    A \/ B, ()F of []F and <>F; the first is f->a. */
-static TF *tf_part(TF *f) { return f->op == TF_AND || f->op == TF_OR ? f->b : tf_next(f); }
+static TF *tf_part(TF *f) { return f->op == TF_AND || f->op == TF_OR ? f->b : f->until ? f->until : tf_next(f); }
 
 /* The conjunctions and [] (alphas) and the disjunctions and <> (betas)
    among the formulas f is made of, in the order TLC's positive closure
@@ -35698,6 +35795,7 @@ static void tf_triples(TF *f, TFList *seen, TFList *alphas, TFList *betas) {
     if (f->op == TF_AND || f->op == TF_ALWAYS) tfl_add(alphas, f);
     if (f->op == TF_OR || f->op == TF_EVENTUALLY) tfl_add(betas, f);
     if (f->op == TF_AND || f->op == TF_OR) tf_triples(f->b, seen, alphas, betas);
+    if (f->until) tf_triples(f->until, seen, alphas, betas);
     if (f->a) tf_triples(f->a, seen, alphas, betas);
 }
 
@@ -35719,6 +35817,7 @@ static void tf_chain(TF *f, int op, TF ***v, int *n) {
    (LiveExprNode.makeBinary). The shape orders a particle's literals,
    which a tableau node checks in turn. */
 static TF *tf_binary(TF *f) {
+    if (f->until) return f;
     if (f->op == TF_ALWAYS || f->op == TF_EVENTUALLY) return tf_new(f->op, tf_binary(f->a), NULL);
     if (f->op != TF_AND && f->op != TF_OR) return f;
     TF **v = NULL;
@@ -36903,7 +37002,15 @@ static int holds_on_lasso(TF *t, Value ***ls, int n, int cyc, int pos) {
     case TF_OR: return holds_on_lasso(t->a, ls, n, cyc, pos) || holds_on_lasso(t->b, ls, n, cyc, pos);
     case TF_ATOM:
         return holds_in(t->atom, t->c, ls[pos], t->action ? pos + 1 < n ? ls[pos + 1] : lasso_back ? lasso_back : ls[cyc] : NULL) != t->neg;
+    case TF_NEXT: return holds_on_lasso(t->a, ls, n, cyc, pos + 1 < n ? pos + 1 : cyc);
     default: {   /* from pos on, which in the cycle is all of it */
+        if (t->until) {   /* a, or the guard at each state before */
+            for (int i = pos, k = n - (pos < cyc ? pos : cyc); k > 0; k--, i = i + 1 < n ? i + 1 : cyc) {
+                if (holds_on_lasso(t->a, ls, n, cyc, i)) return 1;
+                if (!holds_on_lasso(t->guard, ls, n, cyc, i)) return 0;
+            }
+            return 0;
+        }
         int always = t->op == TF_ALWAYS;
         for (int i = pos < cyc ? pos : cyc; i < n; i++)
             if (holds_on_lasso(t->a, ls, n, cyc, i) != always) return !always;
@@ -36979,12 +37086,17 @@ static void print_violated(Value ***ls, int n, int cyc) {
     atoms_quiet = 0;   /* as TLC evaluates them again */
     int *names = NEWN(int, ntemporal_props + 1), nnames = 0;
     for (int p = 0; p < ntemporal_props; p++) {
-        EvalState saved = eval_save();
-        sigjmp_buf here;
-        handler = &here;
         volatile int violated = 0;
-        if (!sigsetjmp(here, 0)) violated = !holds_on_lasso(to_tf(temporal_props[p].expr, temporal_props[p].ctx, 0), ls, n, cyc, 0);
-        eval_restore(saved);
+        for (volatile int neg = 0; neg <= strict; neg++) {   /* -+-> only as its negation */
+            EvalState saved = eval_save();
+            sigjmp_buf here;
+            handler = &here;
+            if (!sigsetjmp(here, 0)) {
+                violated = holds_on_lasso(to_tf(temporal_props[p].expr, temporal_props[p].ctx, neg), ls, n, cyc, 0) == neg;
+                neg = strict;
+            }
+            eval_restore(saved);
+        }
         int name = temporal_props[p].def->name, seen = 0;
         for (int i = 0; i < nnames; i++) seen |= names[i] == name;
         if (violated && !seen) names[nnames++] = name;
@@ -37261,7 +37373,8 @@ static int tf_tableau(TF *f) {
 static int tf_has(TF *f, int temporal) {
     if (!f) return 0;
     if (f->op == TF_ATOM) return !temporal && f->action;
-    return (temporal && (f->op == TF_ALWAYS || f->op == TF_EVENTUALLY)) || tf_has(f->a, temporal) || tf_has(f->b, temporal);
+    return (temporal && (f->op == TF_ALWAYS || f->op == TF_EVENTUALLY)) || tf_has(f->a, temporal) || tf_has(f->b, temporal) ||
+           tf_has(f->guard, temporal);
 }
 
 static int tf_box(TF *f) { return f && (f->op == TF_ALWAYS || tf_box(f->a) || tf_box(f->b)); }
@@ -39152,7 +39265,29 @@ static int pem_violated(void) {
     return violated;
 }
 
+/* The empty prefix satisfies F of F -+-> G where some behavior does: a
+   state satisfying F's state predicates shows one, stuttering. Where G
+   fails at an initial state and no state found is one, whether F is
+   satisfiable is not known, and the property is not checked. */
+static void empty_prefixes(void) {
+    if (!strict) return;
+    tf_reset();
+    for (int p = 0; p < ntemporal_props; p++) to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1);
+    for (int w = 0; w < nwhiles; w++) {
+        int fails = 0, witness = 0;
+        for (int s = 0; s < nstates && !fails; s++)
+            fails = states[s].parent == -1 && !eval_live(while_g0[w], state_values(s), NULL);
+        for (int s = 0; s < nstates && fails && !witness; s++) witness = eval_live(while_f0[w], state_values(s), NULL);
+        if (fails && !witness) {
+            message(2213, M_ERROR, "TLC cannot handle the temporal formula F -+-> G: G fails in an initial state, and no state found\n"
+                    "satisfies F's state predicates, so whether F is satisfiable is not known.\n");
+            stop(MANYAN_ERROR);
+        }
+    }
+}
+
 static int live_violated(void) {
+    empty_prefixes();
     if (!sim_n) tlc_fps_fill();   /* once, before the workers fork to check */
     int cut = live_cut_violated();
     if (cut) return cut;

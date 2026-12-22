@@ -1,0 +1,2 @@
+Error: TLC cannot handle the temporal formula line 6, col 6 to line 6, col 25 of module while_initial_tlc
+exit 255

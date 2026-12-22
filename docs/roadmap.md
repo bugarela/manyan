@@ -193,12 +193,11 @@ TLA⁺ that TLC does not check:
   finite model `\EE x : F` is the projection of F's automaton, so a
   property with a hidden variable is checked without a refinement mapping
   to write.
-- **`-+->`.** An assumption/guarantee spec: M holds one step longer than
-  E has. Its safety parts check on prefixes, as invariants of the product
-  with E's automaton.
-- **Temporal formulas past TLC's fragment,** as `<><<A>>_v` and any nesting
-  of `[]`, `<>` and actions: a tableau for the whole of TLA's temporal
-  logic, with TLC's output where TLC checks the formula.
+- **`-+->` with liveness.** `-strict` checks `F -+-> G` of safety `F` and
+  `G`; a machine-closed `G` with fairness would check as its safety part
+  and `F => G`.
+- Done: temporal formulas past TLC's fragment, `<><<A>>_v` and `[][A]_v`
+  nested anywhere, and `F -+-> G` of safety formulas, with `-strict`.
 
 Properties that are not TLA⁺-shaped, in spec languages that make them
 first-class, on the state graph the search already builds:
