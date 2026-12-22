@@ -948,8 +948,8 @@ static uint32_t json_low_bits(const char *t) {
     int neg = *t == '-';
     t += neg || *t == '+';
     const char *e = t + strcspn(t, "eE");
-    long exp = *e ? strtol(e + 1, NULL, 10) : 0;
-    long point = (long)strcspn(t, ".eE") + (exp < -(1L << 40) ? -(1L << 40) : exp > 1L << 40 ? 1L << 40 : exp), k = 0;   /* digits before it */
+    long long exp = *e ? strtoll(e + 1, NULL, 10) : 0, cap = 1LL << 40;
+    long long point = (long long)strcspn(t, ".eE") + (exp < -cap ? -cap : exp > cap ? cap : exp), k = 0;   /* digits before it */
     uint32_t v = 0;
     for (const char *p = t; p < e && k < point; p++)
         if (*p != '.') v = v * 10 + (uint32_t)(*p - '0'), k++;
