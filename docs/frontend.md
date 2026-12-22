@@ -72,6 +72,34 @@ x = 1
 ...
 ```
 
+## A whole frontend
+
+[`examples/ir/guards.py`](../examples/ir/guards.py) is a frontend in 89
+lines of Python: Guards, a made-up language of guarded rules. It reads a
+source, builds its model, checks it, and prints the trace in the
+source's own lines:
+
+```
+var small = 0
+var big = 0
+rule fill: small < 3 -> small := 3
+rule pour: small > 0 and big < 5 -> small := small - 1, big := big + 1
+rule empty: big == 5 -> big := 0
+check big != 4
+```
+
+```
+start                                                                  {'small': 0, 'big': 0}
+rule fill: small < 3 -> small := 3                                     {'small': 3, 'big': 0}
+rule pour: small > 0 and big < 5 -> small := small - 1, big := big + 1 {'small': 2, 'big': 1}
+...
+fails: check big != 4
+```
+
+Each rule is a definition, located at its line; `Next` is their
+disjunction. A trace's actions name those definitions and their places,
+so each step maps back to its rule.
+
 ## The builder
 
 Each `manyan_ir_` call makes a node and returns its handle, a

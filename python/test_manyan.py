@@ -491,6 +491,16 @@ class TestIR(unittest.TestCase):
         self.assertEqual(run.at, ("Counter", 7, 8, 7, 14))
         self.assertIn("The second argument of \\div is 0.", run.error)
 
+    def test_guards(self):
+        """examples/ir/guards.py, a frontend of its own: its trace in its source's lines."""
+        out = subprocess.run([sys.executable, "-c", "import sys, manyan, runpy; lib = sys.argv.pop(1); manyan.find_manyan_lib = lambda: lib; "
+                              "runpy.run_path(sys.argv.pop(1), run_name='__main__')", os.environ["MANYAN_LIB"],
+                              str(ROOT / "examples/ir/guards.py")], capture_output=True, text=True,
+                             env={**os.environ, "PYTHONPATH": str(ROOT / "python")}).stdout.splitlines()
+        self.assertEqual(len(out), 8)
+        self.assertTrue(out[1].startswith("rule fill: ") and out[1].endswith("{'small': 3, 'big': 0}"))
+        self.assertEqual(out[-1], "fails: check big != 4")
+
     def test_except(self):
         ir = manyan.IR()   # r = [a |-> "s"]; r' = [r EXCEPT !.a = "t\u00e9"]; Inv: r.a = "s"
         ir.module("R")
