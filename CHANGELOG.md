@@ -25,6 +25,12 @@ Unreleased:
   (`checking/invariant_leaves`, `config/definition_value`, `tlc/test23`).
 - Manyanlib.Types: the rules type `SelectSeq` (T94) and `EXCEPT` of any
   path and any number of updates.
+- Parsing as SANY (#144): in its own definition, a function of a tuple
+  applied to two arguments, `f[x - 1, y]`, is accepted; a temporal
+  argument to a `RECURSIVE` operator is a level error; and an unbounded
+  quantifier over a tuple, `\A <<x, y>> : P`, is a parse error.
+- A value kept with a lazy one in the current state alone is not copied
+  with the state (#145): `walk` is back within 2% of 0.32.3, from 4%.
 
 2026-12-22 0.33.2:
 

@@ -4227,7 +4227,7 @@ static void bound_name(Bound *b) {
     PUSH(b->names, b->n, expect_ident());
 }
 
-/* `x, y \in S, <<a, b>> \in T` or, unbounded, `x, y`. */
+/* `x, y \in S, <<a, b>> \in T` or, unbounded (allow_unbounded 1), `x, y`; with 2, `<<a, b>>` too. */
 static void parse_bounds(Expr *e, int allow_unbounded) {
     for (;;) {
         Bound b = {.tuple = is_op(peek(), "<<"), .pos = peek()->pos};
@@ -4247,7 +4247,7 @@ static void parse_bounds(Expr *e, int allow_unbounded) {
         if (is_op(peek(), "\\in")) {
             next();
             b.set = parse_expr();
-        } else if (!allow_unbounded) {
+        } else if (!allow_unbounded || (b.tuple && allow_unbounded < 2)) {   /* as SANY, a quantifier's tuple is bound to a set */
             syntax_error("expected \\in");
         }
         PUSH(e->bounds, e->nb, b);
@@ -4485,7 +4485,7 @@ static Expr *parse_primary(void) {
         if (is_kw(t, "CHOOSE")) {
             next();
             e = mk_expr(X_CHOOSE, t);
-            parse_bounds(e, 1);
+            parse_bounds(e, 2);
             if (e->nb != 1 || (!e->bounds[0].tuple && e->bounds[0].n != 1))
                 parse_error(P->file, t->line, t->col, "CHOOSE takes one bound variable or tuple");
             expect_op(":");
@@ -5327,7 +5327,7 @@ static Expr *parse_step(int level) {
     } else if (kind == S_INSTANCE) {
         PUSH(e->defs, e->ndefs, parse_instance(t, 0));
     } else if (kind == S_TAKE || kind == S_PICK) {
-        parse_bounds(e, 1);
+        parse_bounds(e, 2);
         if (kind == S_PICK) expect_op(":"), PUSH(e->args, e->n, parse_expr());
     } else if (kind == S_WITNESS) {
         do PUSH(e->args, e->n, parse_expr()); while (is_op(peek(), ",") && next());
@@ -10847,6 +10847,7 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
         resolve_args(e->args, e->n, sc);
         if (e->n > 2 && (e->args[0]->kind == K_CALL || e->args[0]->kind == K_INSTCALL) && e->args[0]->def->kind == D_FCN) {
             Def *f = e->args[0]->def;
+            for (int i = 0; i < nopen_defs; i++) if (open_defs[i] == f) return;   /* as SANY, unchecked in its own definition */
             int k = 0;
             for (int i = 0; i < f->nb; i++) k += f->bounds[i].tuple ? 1 : f->bounds[i].n;
             if (e->n - 1 != k)
@@ -11705,8 +11706,10 @@ static void check_levels_of(Expr *e, int max) {
                 check_argument(e, name.s, at, e->segs[k].args[i], used ? level_max(in->params[i]) : 3, max);
             }
         }
-        for (int i = 0; i < e->n; i++)
-            check_argument(e, name.s, at + i, e->args[i], i < d->nparams ? level_max(d->params[i]) : 3, max);
+        for (int i = 0; i < e->n; i++) {   /* as SANY, a recursive operator's argument is at most an action */
+            int cap = i < d->nparams ? level_max(d->params[i]) : 3;
+            check_argument(e, name.s, at + i, e->args[i], d->recursive && cap > 2 ? 2 : cap, max);
+        }
         xfree(name.s);
         for (int i = 0; i < e->n && i < d->nparams; i++)
             if (d->params[i]->arity > 0)
