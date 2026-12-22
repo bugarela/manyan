@@ -1387,6 +1387,7 @@ modules (`etcd_raft`, `PaxosCommit_proof`, `Consensus/Voting`; not `tcp_proof`,
 `bcastByz`, `BlockingQueueFair_proofs`, which keep the instance's duplicates,
 nor `EWD998_proof`, `BlockingQueueFair`, which fail another premise). Nor an instance of a module with `ENABLED` whose variables it
 substitutes (`EWD998_proof`, `BlockingQueueFair`).
+
 A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
 in the order of `vs`, as it does where `vs` is canonical: not yet proved of
 every value `mkWorld` makes (nor that each is apart, which `h_ok` asks), so
