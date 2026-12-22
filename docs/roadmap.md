@@ -180,6 +180,11 @@ a small model's verdict, with proofs ([reference.md](reference.md)).
 Left: a proof that the tableau decides temporal properties, and one
 that enumerating an action's states leaves none out.
 
+A check that passes for want of anything to check is warned of by
+`-vacuity`: a dead part of the next-state relation, an antecedent or a
+`P ~> Q` that never happens, fairness never used. Left: the other
+subformulas of a property.
+
 TLA⁺ that TLC does not check:
 
 - **Unbounded models.** A variable over `Nat` with no constraint, a
