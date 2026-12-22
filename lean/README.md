@@ -1219,8 +1219,9 @@ definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not
 hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. A refinement
-`S => AInit /\ [][AN]_w` written out, not by `INSTANCE`, gets the same
-`<Thm>_spec`. And, for
+`S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
+`<Thm>_spec`: the formula has the flattened module's definitions, whose
+atoms are proved to read as the substituted expressions the steps prove. And, for
 an INV1 theorem, `<Thm>_toLtl`, the same of its `toLtl` formula, and, of
 the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
@@ -1345,8 +1346,7 @@ theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under
 `\A x \in s`, or with fairness under it (`toLtl` makes a conjunction of the
-values it finds in `s`), or of a module with operator constants or
-instances (so none of a refinement by `INSTANCE`).
+values it finds in `s`), or of a module with operator constants.
 
 ## Checked, not proved
 

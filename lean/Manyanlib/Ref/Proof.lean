@@ -1177,9 +1177,11 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
 /-- `writesProof` of the whole claim `S => G`, its names unfolded: the
 `Writes` term and the proof of what it says of every behavior. `G` is
 `P ~> Q`, `[]P`, or of a refinement `ref` (`AInit`, `AN`, `w`) the
-conjunction `AInit /\ [][AN]_w`. -/
+conjunction `AInit /\ [][AN]_w`, whose atoms `_steps` may have `inl`ined:
+what an instance substitutes (`I!$c`, `substs` their lookups) written as it
+is, and so read the same. -/
 partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (steps : String)
-    (ref : Option (Expr × Expr × Expr)) (fuel : Nat) (e : Expr) :
+    (ref : Option (Expr × Expr × Expr)) (inl : Expr → Expr) (substs : String) (fuel : Nat) (e : Expr) :
     Option (String × String) := do
   if fuel == 0 || !temporal γ [] 64 e then none
   let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
@@ -1187,7 +1189,7 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
   | .name x => match γ.lookup [] x with
     | some (.expr d []) | some (.op [] d []) =>
       let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-      let (t, pf) ← specProof γ T closed l steps ref (fuel - 1) d
+      let (t, pf) ← specProof γ T closed l steps ref inl substs (fuel - 1) d
       return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", pf)
     | _ => none
   | .op "=>" [s, g] =>
@@ -1198,11 +1200,15 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
       (match a with | .op "ENABLED" _ => false | _ => true)
     let c := "(temporal_calm calm_world (by decide +kernel) 64)"
     let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
+    -- an atom of the goal as written, read as `_steps` has it
+    let read (a : Expr) := if sameE a (inl a) then r else
+      s!"(reads_of_atom (nf _ (by {closed})) ((hr _ (fun _ h => by simp at h)).trans " ++
+        s!"(by simp only [Model.den, Model.denList, Model.denArgs, List.isEmpty_cons, Bool.false_eq_true, ite_false, {substs}])))"
     -- a refinement's `AInit`
     let atom (g : Expr) : Option (String × (String → String)) := do
       let (ai, _, _) ← ref
-      if !sameE g ai || !ok g then none
-      return (s!"(writes_atom {c} {r})", fun s => s!"atom_sat.2 ({s}).1")
+      if !sameE (inl g) ai || !ok g then none
+      return (s!"(writes_atom {c} {read g})", fun s => s!"atom_sat.2 ({s}).1")
     let rec goal (fuel : Nat) (g : Expr) : Option (String × (String → String)) := do
       if fuel == 0 then none
       let hot := (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
@@ -1223,8 +1229,8 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
         let (want, part) := match ref with
           | some (_, an, w) => (Expr.op "[A]_" [an, w], ".2")
           | none => (l.q, "")
-        if l.ev || !sameE p want || !ok p then none
-        return (s!"(writes_box {c} {r})", fun s => s!"box_sat.2 ({s}){part}")
+        if l.ev || !sameE (inl p) want || !ok p then none
+        return (s!"(writes_box {c} {read p})", fun s => s!"box_sat.2 ({s}){part}")
       | .op "<>" [q] =>
         if !l.ev || !sameE q l.q || !ok q then none
         return (s!"(writes_eventually {c} {r})", fun s => s!"ev_sat.2 ({s})")
@@ -1525,7 +1531,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
   -- the kernel decides a closed fact; one of the constants' values, variables, is by unfolding
   let closed := if allc.isEmpty then "decide +kernel" else "with_unfolding_all rfl"
   let T := D.filterMap fun (x, _, _) => if temporal γ [] 64 (.name x) then some x else none
-  let bridged := plain && arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
+  let bridged := arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
   let mut world := false
   let mut claims := ""
   let mut thms := ""
@@ -1676,7 +1682,8 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let live := if !bridged then none else shaped.bind fun l =>
           if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
           specProof γ T closed l s!"{base}_steps M c h hA"
-            (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) 64 t.stmt
+            (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) (inlineSubsts fm)
+            (", ".intercalate ((D.map (·.1)).filter (·.contains '$') |>.map lookupName)) 64 t.stmt
         -- INV1 has a `<Thm>_spec` of `specSys` too
         let named := if inv.isSome then s!"{base}_toLtl" else s!"{base}_spec"
         if let some (w, pf) := live then
