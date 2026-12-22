@@ -1,0 +1,53 @@
+# The gates that need a Linux host or hours: fuzz-model against manyan-sem,
+# the IR's builder under libFuzzer with ASan and UBSan, and the sanitized
+# build over the suites and mutated models. Run by hand, or by a push to a
+# gates/ branch; each job fails on any disagreement or sanitizer report.
+name: gates
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs: { description: "fuzz-model and fuzz runs", default: "1000" }
+      seed: { description: "their seed", default: "1" }
+      minutes: { description: "libFuzzer's time on fuzz_ir", default: "45" }
+  push:
+    branches: ["gates/**"]
+
+env:
+  RUNS: ${{ inputs.runs || '1000' }}
+  SEED: ${{ inputs.seed || '1' }}
+  MINUTES: ${{ inputs.minutes || '45' }}
+
+jobs:
+  fuzz-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+      - run: make manyan
+      - run: make fuzz-model RUNS=$RUNS SEED=$SEED
+
+  fuzz-ir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -DFUZZING -DMANYAN_NO_MAIN tests/fuzz_ir.c manyan.c manyan-std.c -lm -pthread -o fuzz-ir
+      - run: mkdir -p corpus && ulimit -s 65536 && ./fuzz-ir -max_total_time=$((MINUTES * 60)) -rss_limit_mb=4096 -timeout=60 -print_final_stats=1 corpus
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-ir-crash
+          path: |
+            crash-*
+            timeout-*
+            oom-*
+            leak-*
+
+  sanitize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: make sanitize fuzz RUNS=$RUNS SEED=$SEED
