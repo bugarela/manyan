@@ -1,7 +1,7 @@
 ---- MODULE FairOneBad ----
-\* open: One_qed Two_qed
+\* open: One_qed Two_qed Lit_qed
 \* The fairness is of Few only: neither One's q nor t need be in it (TLC
-\* finds both violated).
+\* finds both violated). Lit's is of process 2 only.
 EXTENDS TLAPS
 CONSTANTS t, u
 Procs == {t, u}
@@ -32,4 +32,18 @@ THEOREM Two == Spec => ((t \notin done) ~> (t \in done))
   BY DEF Step, vars
 <1> QED
   BY <1>0, <1>1, <1>2, <1>3 DEF Spec
+VARIABLE n
+Set(p, y) == p \notin n /\ n' = n \cup {p} /\ y = y
+NSpec == n = {} /\ [][\E p \in {1, 2} : Set(p, 0)]_n /\ \A p \in {2} : WF_n(Set(p, 0))
+THEOREM Lit == NSpec => ((1 \notin n) ~> (1 \in n))
+<1>0. 1 \in {1, 2}
+  OBVIOUS
+<1>1. 1 \notin n /\ [\E p \in {1, 2} : Set(p, 0)]_n => (1 \notin n)' \/ (1 \in n)'
+  OBVIOUS
+<1>2. 1 \notin n /\ <<(\E p \in {1, 2} : Set(p, 0)) /\ Set(1, 0)>>_n => (1 \in n)'
+  BY DEF Set
+<1>3. 1 \notin n => ENABLED <<Set(1, 0)>>_n
+  BY DEF Set
+<1> QED
+  BY <1>0, <1>1, <1>2, <1>3 DEF NSpec
 ====

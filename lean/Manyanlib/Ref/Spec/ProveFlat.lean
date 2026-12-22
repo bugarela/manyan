@@ -511,3 +511,99 @@ theorem mem_const {ρ : Scope U} {t : _root_.String} {s : Expr} {u : U}
   rwa [hs m ⟨m.cur, m.nxt, false⟩ rfl]
 
 end Manyanlib.Ref.Spec.Model
+
+/-! ## Fairness of one element that is a literal
+
+`\A y \in s : WF_v(o(.., y, ..))` at a literal `t \in s`: `o(.., t, ..)`
+means what `o(.., y, ..)` does where `y` has `t`'s value. -/
+
+namespace Manyanlib.Ref.Spec.Model
+open Manyanlib.Ref
+variable {U : Type _} {M : Model U}
+
+/-- The argument `a`, `t` written for it where it is `y`. -/
+def litArg (y : _root_.String) (t : Expr) : Expr → Expr
+  | .name z => if z = y then t else .name z
+  | a => a
+
+/-- An integer or a string. -/
+def isLit : Expr → Bool
+  | .int _ | .str _ => true
+  | _ => false
+
+/-- Whether an argument is `y`, or does not mention it and is no `LAMBDA`. -/
+def litOk (y : _root_.String) : Expr → Bool
+  | .name _ => true
+  | .lambda .. => false
+  | a => !(allNames a).contains y
+
+theorem den_lit_args {ρ : Scope U} {y : _root_.String} {t : Expr} {u : U} (ht : isLit t = true)
+    (hu : ∀ ρ' : Scope U, M.den ρ' t = fun _ => u) : ∀ args : List Expr, args.all (litOk y) = true →
+    M.denList ρ (args.map (litArg y t)) = M.denList ((y, .exp fun _ => u) :: ρ) args ∧
+    M.denArgs ρ (args.map (litArg y t)) = M.denArgs ((y, .exp fun _ => u) :: ρ) args
+  | [], _ => by simp [denList, denArgs]
+  | a :: args, h => by
+    rw [List.all_cons, Bool.and_eq_true] at h
+    obtain ⟨hl, ha⟩ := den_lit_args (ρ := ρ) ht hu args h.2
+    have arg : ∀ e, isLit e = true → ∀ ρ' : Scope U, ∀ l, M.denArgs ρ' (e :: l) = .exp (M.den ρ' e) :: M.denArgs ρ' l :=
+      fun e he ρ' l => by
+        cases e <;> simp [isLit] at he <;> (conv => lhs; unfold denArgs)
+    have other : ∀ z, z ≠ y → List.lookup z (((y, Meaning.exp fun _ => u) :: ρ) : Scope U) = ρ.lookup z := fun z hz => by
+      simp only [List.lookup, beq_false_of_ne hz]
+    by_cases hn : ∃ z, a = .name z
+    · obtain ⟨z, rfl⟩ := hn
+      by_cases hz : z = y
+      · subst hz
+        have e : M.den (((z, .exp fun _ => u) :: ρ) : Scope U) (.name z) = fun _ => u := by
+          rw [den]; simp [List.lookup]
+        have r : M.denArgs (((z, .exp fun _ => u) :: ρ) : Scope U) (.name z :: args) =
+            .exp (fun _ => u) :: M.denArgs ((z, .exp fun _ => u) :: ρ) args := by
+          conv => lhs; unfold denArgs
+          simp [List.lookup, e]
+        simp only [List.map_cons, litArg, ↓reduceIte, denList, hl, e, hu, arg t ht, r, ha, and_self]
+      · have e : M.den (((y, .exp fun _ => u) :: ρ) : Scope U) (.name z) = M.den ρ (.name z) := by
+          rw [den, den, other z hz]
+        simp only [List.map_cons, litArg, if_neg hz, denList, hl, e, denArgs, ha, other z hz, and_self]
+    · have hm : litArg y t a = a := by
+        unfold litArg; split
+        · exact absurd ⟨_, rfl⟩ hn
+        · rfl
+      have hlam : ∀ ps b, a ≠ .lambda ps b := fun ps b e => by rw [e] at h; simp [litOk] at h
+      have hy : y ∉ allNames a := by
+        have h1 := h.1
+        unfold litOk at h1
+        split at h1
+        · exact absurd ⟨_, rfl⟩ hn
+        · exact absurd rfl (hlam _ _)
+        · simpa using h1
+      have e := den_cons_fresh (M := M) (ρ := ρ) (w := .exp fun _ => u) hy
+      refine ⟨by simp only [List.map_cons, hm, denList, hl, e], ?_⟩
+      have d : ∀ ρ' : Scope U, ∀ l, M.denArgs ρ' (a :: l) = .exp (M.den ρ' a) :: M.denArgs ρ' l := fun ρ' l => by
+        conv => lhs; unfold denArgs
+        split
+        · exact absurd rfl (hlam _ _)
+        · exact absurd ⟨_, rfl⟩ hn
+        · rfl
+      rw [List.map_cons, hm, d, d, ha, e]
+
+/-- `o` applied, a literal `t` written for the arguments that are `y`. -/
+theorem den_lit {ρ : Scope U} {y o : _root_.String} {t : Expr} {u : U} {args : List Expr} {a' : Expr}
+    (ha' : a' = .op o (args.map (litArg y t))) (ht : isLit t = true) (hu : ∀ ρ' : Scope U, M.den ρ' t = fun _ => u)
+    (ho : o ≠ y) (h : args.all (litOk y) = true) :
+    M.den ρ a' = M.den ((y, .exp fun _ => u) :: ρ) (.op o args) := by
+  obtain ⟨hl, ha⟩ := den_lit_args (M := M) (ρ := ρ) ht hu args h
+  have e : List.lookup o (((y, Meaning.exp fun _ => u) :: ρ) : Scope U) = ρ.lookup o := by
+    simp only [List.lookup, beq_false_of_ne ho]
+  rw [ha', den, den, e, hl, ha]
+  simp only [List.isEmpty_map]
+
+/-- An expression of one value everywhere, of a set of state level: a cited
+`t \in s`. -/
+theorem mem_lit {ρ : Scope U} {t s : Expr} {u : U} (ht : M.den ρ t = fun _ => u) (hs : StatePred (M.den ρ s))
+    (hi : ρ.lookup "\\in" = none) (h : ∀ c n, M.holds (M.den ρ (.op "\\in" [t, s]) { cur := c, nxt := n }))
+    (m : Moment U) : M.holds (M.mem u (M.den ρ s m)) := by
+  have h' := h m.cur m.nxt
+  rw [den_prim2 hi, ht] at h'
+  rwa [hs m ⟨m.cur, m.nxt, false⟩ rfl]
+
+end Manyanlib.Ref.Spec.Model

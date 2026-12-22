@@ -1283,8 +1283,10 @@ A fairness condition `\A y \in s : WF_v(A)` (or `SF_v(A)`) is also that
 of one `t` in `s`, `A` with `t` written for `y` (`den_elem`): `t` the
 claim's own `\A t \in s`, by another name, or a constant a cited step
 `t \in s` puts in `s`. `t` is a name, neither bound nor free in `A`; a
-state variable is none of those. `FairOne` is proved so; `FairOneBad`,
-whose fairness is of another set, leaves both `QED`s open.
+state variable is none of those. `t` may also be a literal (`A(1)`), where
+`A` is `o(..)`, an operator applied, each argument `y` or without it
+(`den_lit`). `FairOne` is proved so; `FairOneBad`, whose fairness is of
+another set or action, leaves each `QED` open.
 A refinement `Spec => ASpec`, `Spec` being `Init /\ [][N]_v` and `ASpec`
 `AInit /\ [][AN]_w` (the abstract specification written in definitions of
 the concrete variables), is proved by `refine_rule` of the cited
@@ -1332,8 +1334,8 @@ An operator constant `CONSTANT F(_)` is any operator of values: the
 goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
-`ACTION` and `TEMPORAL`, the fairness of an element that is not a name
-(`A(1)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with
+`ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
+nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with
 fairness under it (`toLtl` makes a conjunction of the values it finds in
 `s`), of a `[]P => <>Q`, or of a module with operator constants or
 instances (so none of a refinement by `INSTANCE`).

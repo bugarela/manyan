@@ -3,6 +3,7 @@ import Manyanlib.Ref.Context
 import Manyanlib.Ref.Print
 import Manyanlib.Ref.Spec.FlatCheck
 import Manyanlib.Ref.Spec.ToLtl
+import Manyanlib.Ref.Spec.ProveFlat
 
 /-!
 # Theorems and their proofs, as goals for Lean
@@ -731,6 +732,26 @@ def liveProof (l : Live) (facts : List (String × Expr)) (lives : List (String �
             s!"    exact F{k} (c.val {t.quote}) (mem_const (const_{leanName t} M c) " ++
             s!"(by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel)) " ++
             s!"(S_none M c \"\\\\in\" (by decide +kernel)) h_{g})\n  ")
+        -- or a literal, `A` an operator applied to `y`
+        | .op "\\in" [t, s'] =>
+          let value := match t with
+            | .int n => some s!"M.ofInt ({n})"
+            | .str str => some s!"M.str {str.quote}"
+            | _ => none
+          match value, f.a with
+          | some value, .op o args =>
+            if !same s s' || (Spec.Model.allNames f.v).contains y || o == y || !args.all (Spec.Model.litOk y) then none else
+            let a' := Expr.op o (args.map (Spec.Model.litArg y t))
+            let val := s!"(u := {value}) "
+            some ({ f with a := a', bound := none }, s!"G{k}_{g}",
+              s!"have G{k}_{g} : M.{fair} (M.den (S M c) ({exprLit a'})) (M.den (S M c) ({exprLit f.v})) b := by\n" ++
+              s!"    rw [den_lit (ρ := S M c) (y := {y.quote}) (o := {o.quote}) (t := {exprLit t}) {val}(args := [{", ".intercalate (args.map exprLit)}]) " ++
+              s!"(a' := {exprLit a'}) (by simp [litArg]) rfl (fun _ => by rw [Model.den]) (by decide +kernel) (by decide +kernel),\n" ++
+              s!"      den_skip (y := {y.quote}) (w := .exp fun _ => {value}) (e := {exprLit f.v}) (by decide +kernel)]\n" ++
+              s!"    exact F{k} ({value}) (mem_lit (t := {exprLit t}) (u := {value}) (by rw [Model.den]) " ++
+              s!"(by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel)) " ++
+              s!"(S_none M c \"\\\\in\" (by decide +kernel)) h_{g})\n  ")
+          | _, _ => none
         | _ => none)
   let fairs : List (Fair × String) := l.fair.zipIdx.map (fun (f, k) => (f, s!"F{k}")) ++ insts.map fun (f, n, _) => (f, n)
   -- the instances a proof uses, before it
