@@ -1342,7 +1342,20 @@ static Value *atom_of(Value **at, int kind, int id) {
 /* This process's V_STR (model 0) or V_MODEL of string id, NULL if not made. */
 static Value **str_atom(int id, int model) { return &str_atoms[2 * id + model]; }
 static Value *mk_str(int id) { return atom_of(str_atom(id, 0), V_STR, id); }
-static Value *mk_model(int id) { return atom_of(str_atom(id, 1), V_MODEL, id); }
+static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
+
+/* TLC's typed model values: a name of three or more characters whose
+   second is _, typed by its first. TLC fails comparing one with a value
+   not a model value, or with a model value of another type; -strict finds
+   them unequal, as other model values. While one is made, model values are
+   not the atoms compared by id (ID_ATOM), so that vcmp and veq see them. */
+static int typed_models;
+#define ID_ATOM(k) ((k) < V_MODEL || ((k) == V_MODEL && !typed_models))
+static int mv_type(Value *v) { return typed_models && v->kind == V_MODEL && S((int)v->u.i)[1] == '_' && S((int)v->u.i)[2] ? S((int)v->u.i)[0] : 0; }
+static Value *mk_model(int id) {
+    if (!strict && S(id)[1] == '_' && S(id)[2]) typed_models = 1;
+    return atom_of(str_atom(id, 1), V_MODEL, id);
+}
 
 /* One array of fields for each list of field names, in the permanent
    arena: records with the same fields share it, so comparing them skips
@@ -1570,7 +1583,6 @@ static Value *printed_product(Value *v) {
     return v->kind == V_SET && v->u.set.product && (terse || v->n >= 2000) ? v->u.set.product : NULL;
 }
 
-static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
 
 /* A function whose domain is 1..n prints as a tuple. */
 static int fcn_is_tuple(Value *f) {
@@ -2047,7 +2059,7 @@ static __attribute__((cold)) int big_vcmp(Value *a, Value *b) {
 }
 static inline int atoms_cmp(Value **x, Value **y, int n) {
     for (int i = 0; i < n; i++) {
-        if (x[i]->kind != y[i]->kind || x[i]->kind > V_MODEL) return NOT_ATOMS;
+        if (x[i]->kind != y[i]->kind || !ID_ATOM(x[i]->kind)) return NOT_ATOMS;
         if (x[i]->u.i != y[i]->u.i) return x[i]->u.i < y[i]->u.i ? -1 : 1;
     }
     return 0;
@@ -2061,7 +2073,7 @@ static int tuples_cmp(Value *a, Value *b, int depth) {
     for (int i = 0; i < a->n; i++) {
         Value *x = a->u.fcn.vals[i], *y = b->u.fcn.vals[i];
         int c;
-        if (x->kind == y->kind && x->kind <= V_MODEL) c = (x->u.i > y->u.i) - (x->u.i < y->u.i);
+        if (x->kind == y->kind && ID_ATOM(x->kind)) c = (x->u.i > y->u.i) - (x->u.i < y->u.i);
         else if (x->kind == V_TUPLE && y->kind == V_TUPLE && depth < 4) c = tuples_cmp(x, y, depth + 1);
         else return NOT_ATOMS;
         if (c) return c;
@@ -2079,8 +2091,20 @@ static Value *not_interval_key(Value *a, Value *b) {
     Value *k = ia != ib && a->n ? fcn_key(ia ? b : a, 0) : NULL;
     return k && k->kind != V_INT ? k : NULL;
 }
+/* TLC's error comparing a and b for equality (eq) or order, where one is
+   a typed model value and the other is not a model value of its type. */
+static void typed_error(Value *a, Value *b, int eq) {
+    int ta = mv_type(a), tb = mv_type(b);
+    if (a->kind == V_MODEL && b->kind == V_MODEL ? !ta || !tb || ta == tb : !ta && !tb) return;
+    if (silent_errors) raise_error();
+    if (a->kind == V_MODEL && b->kind == V_MODEL)
+        fail("Attempted to %s the differently-typed model values %s and %s", eq ? "check equality of" : "compare", pretty(a), pretty(b));
+    if (ta) fail(eq ? "Attempted to check equality of typed model value %s and non-model value\n%s"
+                    : "Attempted to compare the typed model value %s and non-model value\n%s", pretty(a), pretty(b));
+    fail("Attempted to %s the typed model value %s and the non-model value\n%s", eq ? "check equality of" : "compare", pretty(b), pretty(a));
+}
 static int vcmp(Value *a, Value *b) {
-    if (a->kind == b->kind && a->kind <= V_MODEL) return (a->u.i > b->u.i) - (a->u.i < b->u.i);
+    if (a->kind == b->kind && ID_ATOM(a->kind)) return (a->u.i > b->u.i) - (a->u.i < b->u.i);
     if (a == b) return 0;
     if (a->kind == b->kind && (a->kind == V_SET || a->kind == V_TUPLE)) {   /* of atoms, as the cases below */
         if (a->n != b->n) return a->n < b->n ? -1 : 1;
@@ -2103,13 +2127,14 @@ static int vcmp(Value *a, Value *b) {
         fp_enter(src);
         for (int i = 0; i < a->n && !c; i++) {
             Value *x = a->u.fcn.vals[i], *y = b->u.fcn.vals[i];
-            c = x->kind == y->kind && x->kind <= V_MODEL ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
+            c = x->kind == y->kind && ID_ATOM(x->kind) ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
         }
         fp_leave(src);
         return c;
     }
     if (number_set(a) && number_set(b)) return (a->lazy > b->lazy) - (a->lazy < b->lazy);
     if (a->kind == V_MODEL || b->kind == V_MODEL) {
+        if (typed_models) typed_error(a, b, 0);
         if (a->kind != b->kind) return a->kind == V_MODEL ? -1 : 1;
         return a->u.i < b->u.i ? -1 : a->u.i > b->u.i;
     }
@@ -2121,11 +2146,11 @@ static int vcmp(Value *a, Value *b) {
                                                    : "Attempted to compare integer with non-integer\n%s.", pretty(k));
         for (int i = 0; i < a->n && !c && (a->kind != V_TUPLE || b->kind != V_TUPLE); i++) {   /* the domains first, as TLC */
             Value *x = fcn_key(a, i), *y = fcn_key(b, i);
-            c = x->kind == y->kind && x->kind <= V_MODEL ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
+            c = x->kind == y->kind && ID_ATOM(x->kind) ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
         }
         for (int i = 0; i < a->n && !c; i++) {
             Value *x = a->u.fcn.vals[i], *y = b->u.fcn.vals[i];
-            c = x->kind == y->kind && x->kind <= V_MODEL ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
+            c = x->kind == y->kind && ID_ATOM(x->kind) ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
         }
         fp_leave(src);
         return c;
@@ -2152,7 +2177,7 @@ static int vcmp(Value *a, Value *b) {
         fp_enter(src);
         for (int i = 0; i < a->n && !c; i++) {
             Value *x = a->u.set.elems[i], *y = b->u.set.elems[i];
-            c = x->kind == y->kind && x->kind <= V_MODEL ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
+            c = x->kind == y->kind && ID_ATOM(x->kind) ? (x->u.i > y->u.i) - (x->u.i < y->u.i) : vcmp(x, y);
         }
         fp_leave(src);
         return c;
@@ -2167,7 +2192,7 @@ static int vcmp(Value *a, Value *b) {
 
 /* vcmp, inline for atoms and tuples of atoms, the common elements of sets. */
 static inline int vcmp_quick(Value *a, Value *b) {
-    if (a->kind == b->kind && a->kind <= V_MODEL) return (a->u.i > b->u.i) - (a->u.i < b->u.i);
+    if (a->kind == b->kind && ID_ATOM(a->kind)) return (a->u.i > b->u.i) - (a->u.i < b->u.i);
     if (a->kind == V_TUPLE && b->kind == V_TUPLE) {
         int c = tuples_cmp(a, b, 0);
         if (c != NOT_ATOMS) return c;
@@ -2231,7 +2256,10 @@ static __attribute__((noinline)) int in_product(Value *p, Value *b, Value *a) {
 static int veq(Value *a, Value *b) {
     if (a == b) return 1;
     if (a->kind == V_LAMBDA || b->kind == V_LAMBDA) realize_both(&a, &b);
-    if (a->kind == V_MODEL || b->kind == V_MODEL) return a->kind == b->kind && a->u.i == b->u.i;
+    if (a->kind == V_MODEL || b->kind == V_MODEL) {
+        if (typed_models) typed_error(a, b, 1);
+        return a->kind == b->kind && a->u.i == b->u.i;
+    }
     Expr *src = value_source(a);   /* named in an error in its parts, as vcmp */
     int same = 1;
     if (is_fcn(a) && is_fcn(b)) {
@@ -2918,13 +2946,17 @@ static _Noreturn void not_a_set(Value *v, Value *s) {
          s->kind == V_FCN || s->kind == V_LAMBDA ? "function" : kind_name(s), pretty(s));
 }
 
+static _Noreturn void typed_member(Value *v, Value *s) {
+    fail("Attempted to check if the typed model value %s is an element of\n%s", pretty(v), pretty(s));
+}
+
 static int set_member(Value *v, Value *s) {
     if (!is_set(s)) not_a_set(v, s);
     v = realize(v);
     switch (s->kind) {
     case V_SET: {
         int lo = 0, hi = s->n;
-        if (v->kind == V_MODEL || (s->n && s->u.set.elems[0]->kind == V_MODEL)) {
+        if (!typed_models && (v->kind == V_MODEL || (s->n && s->u.set.elems[0]->kind == V_MODEL))) {
             for (int i = 0; i < s->n; i++) if (veq(v, s->u.set.elems[i])) return 1;
             return 0;
         }
@@ -2940,13 +2972,14 @@ static int set_member(Value *v, Value *s) {
     }
     case V_INTERVAL:
         if (v->kind != V_INT) {
-            if (v->kind == V_MODEL || v->kind == V_BIG || !s->n) return 0;   /* TLC finds nothing in an empty interval */
+            if ((v->kind == V_MODEL && !mv_type(v)) || v->kind == V_BIG || !s->n) return 0;   /* TLC finds nothing in an empty interval */
             fail("Attempted to check if the value:\n%s\nis in the integer interval %s", pretty(v), pretty(s));
         }
         return v->u.i >= s->u.range.lo && v->u.i <= s->u.range.hi;
     case V_LAZY:
         switch (s->lazy) {
         case L_NAT: case L_INT: case L_STRING:
+            if (mv_type(v)) typed_member(v, s);
             if (v->kind == V_MODEL) return 0;
             if (v->kind != (s->lazy == L_STRING ? V_STR : V_INT)) {
                 if (v->kind == V_BIG && s->lazy != L_STRING) return s->lazy != L_NAT || !v->u.big.neg;
@@ -3204,6 +3237,10 @@ static Value *lambda_apply(Value *f, Value *a);
 /* The index of a in the domain of the function or tuple f, or -1. */
 static int fcn_index(Value *f, Value *a) {
     if (f->kind == V_TUPLE) return a->kind == V_INT && a->u.i >= 1 && a->u.i <= f->n ? (int)a->u.i - 1 : -1;
+    if (typed_models && (a->kind == V_MODEL || (f->n && f->u.fcn.keys[0]->kind == V_MODEL))) {   /* each key in turn, as TLC */
+        for (int i = 0; i < f->n; i++) if (veq(f->u.fcn.keys[i], a)) return i;
+        return -1;
+    }
     int models = f->n && f->u.fcn.keys[0]->kind == V_MODEL && f->u.fcn.keys[f->n - 1]->kind == V_MODEL;
     if (a->kind == V_MODEL ? !models : f->n && f->u.fcn.keys[0]->kind == V_MODEL) {
         /* A domain mixing model values with others: compare for equality. */
@@ -13664,7 +13701,7 @@ static void written_elements(List *l, Expr *set, Value *s, Ctx c) {
    written, compared for equality with x (SetEnumValue.member); as written
    in c, or without c of a literal. */
 static int member_as_held(Value *x, Expr *sx, Value *s, Ctx *c) {
-    if (sx->kind != X_SETENUM || s->kind != V_SET || !s->n || (x->kind == s->u.set.elems[0]->kind && x->kind <= V_MODEL))
+    if (sx->kind != X_SETENUM || s->kind != V_SET || !s->n || (x->kind == s->u.set.elems[0]->kind && ID_ATOM(x->kind)))
         return set_member(x, s);
     List l = {0};
     if (c || literal(sx)) written_elements(&l, sx, s, c ? *c : (Ctx){0});
@@ -13729,7 +13766,7 @@ static __attribute__((noinline)) Value *ev_in(Expr *e, Ctx c) {
         in = seq_member(eval(x, c), t, c);
     } else if (x->kind == X_TUPLE && x->n <= 4) {
         int atoms = 1;
-        for (int i = 0; i < x->n; i++) atoms &= (xs[i] = eval(x->args[i], c))->kind <= V_MODEL;
+        for (int i = 0; i < x->n; i++) xs[i] = eval(x->args[i], c), atoms &= ID_ATOM(xs[i]->kind);
         s = eval(e->args[1], c);
         if (atoms && s->kind == V_SET && !s->u.set.product && !(s->n && s->u.set.elems[0]->kind == V_MODEL))
             in = tuple_member(xs, x->n, s);
@@ -20651,7 +20688,7 @@ static Fast fast_none;   /* a check that does not compile */
 #define FRUN(name) static Value *name(Fast *f, Value **s)
 #define RUN(x) ((x)->run((x), s))
 
-static inline int fast_atom(Value *v) { return v->kind <= V_MODEL; }
+static inline int fast_atom(Value *v) { return ID_ATOM(v->kind); }
 
 FRUN(fr_const) { (void)s; return f->v; }
 FRUN(fr_var) { (void)s; return cur_state[f->i]; }
@@ -23904,7 +23941,7 @@ static void jit_compile(void) {
                "#define GG(g) (*(void *const **)((char *)(g) + %zu))\n", offsetof(Fast, jt), offsetof(GNode, jt), offsetof(GNode, jg));
     buf_puts(&b, "#define GEN(c, k) ((*(GenF *)G[c])(G[c], s, k))\n#define SUCC (*A->succ)\n");
     buf_puts(&b, "#define INT(v) ((v) >= -1 && (v) < 1023 && A->small[(v) + 1] ? A->small[(v) + 1] : A->mk_int(v))\n");
-    buf_puts(&b, "#define EQ(x, y) ((x) == (y) || (K(x) == K(y) && K(x) <= 3 ? I(x) == I(y) : A->eq(x, y)))\n");
+    buf_printf(&b, "#define EQ(x, y) ((x) == (y) || (K(x) == K(y) && K(x) <= %d ? I(x) == I(y) : A->eq(x, y)))\n", typed_models ? V_STR : V_MODEL);
     /* apply_node: a tuple's, consecutive numbers' or model values', a key of x's kind of at most 64, else its own */
     buf_printf(&b, "static inline V *AP(void *f, V *g, V *x) {\n"
                    "if (K(g) == %d && K(x) == %d && I(x) >= 1 && I(x) <= N(g)) return VALS(g)[I(x) - 1];\n"
@@ -47333,7 +47370,7 @@ static void reset_check(void) {
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
     Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(jit_last); Z(jit_looked); Z(jit_loads); Z(forked_jit); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
-    Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(in_worker); Z(exit_requested); Z(handler);
+    Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(typed_models); Z(in_worker); Z(exit_requested); Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);
     Z(frames); Z(frozen); Z(capframes); Z(small_ints); Z(root); Z(P); Z(stack_limit); Z(stack_floor); Z(breakpoint); Z(initial_count); Z(unassigned_read); Z(unchanged_enabled); Z(deciding); Z(decided); Z(replay_fps); Z(replay_fresh); Z(apalache_library);

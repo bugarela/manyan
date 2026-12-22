@@ -868,6 +868,13 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\ y' = 1`, `I!Try(F)`
   is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE), and the book's own
   `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE (TLC: FALSE).
+- a typed model value: TLC types a model value named with a letter, `_`
+  and more by its letter, `p_1` of type `p`, and stops at an error
+  comparing it with a model value of another type or with a value that
+  is not a model value, as `p_1 = 1` or `p_1 \in {l_1}`; so does Manyan.
+  With `-strict` it is unequal to any other value, as every model value.
+  Where TLC holds a set unsorted, its error may name another pair, or
+  say "check equality" where Manyan says "compare".
 - a `[][Next]_v` whose `v` leaves out a variable: with `-strict` Manyan
   stops (exit 151), as exploring `Next` alone may miss a violation
   ([What is checked](#what-is-checked)).
@@ -1084,13 +1091,6 @@ Not supported, by decision, each for the reason given:
   sorted: seeking a value of another kind in it names another element
   than TLC's, or says "compare" where TLC says "check equality". The
   verdict is the same.
-- TLC's typed model values: a model value named with a letter, `_` and
-  more, as `p_1`, has that letter as its type, and TLC stops at an error
-  comparing it with a model value of another type or with a value that
-  is not one. Manyan compares it as any model value, unequal to all
-  others, as the book does: such an invariant holds where TLC stops.
-  Matching TLC would put the check in each comparison of atoms, and its
-  message depends on which pair TLC's search of a set compares first.
 - where an error stops a simulation, Manyan counts the states and
   behaviors generated up to it. TLC's worker runs on until the error
   stops it, so its counts are larger, and vary from run to run.
@@ -1145,11 +1145,6 @@ action constant.
 which Manyan, holding both alike, does not yet tell apart.
 
 Known gaps, not decisions, each to be closed:
-
-- TLC types a model value by its name, `p_1` of type `p`, and comparing two
-  of different types, or a typed one with another kind of value, is an
-  error. To Manyan it is `FALSE`, as of any two model values, so an
-  invariant that compares the wrong ones passes without a word.
 
 - An `e` of `{e : <<a, b>> \in S}` or `[<<a, b>> \in S |-> e]` that names
   `a` or `b` is TLC's error on an element that is no pair, even where it
