@@ -1,4 +1,4 @@
-2026-12-22 0.33.2:
+Unreleased:
 
 - manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean
   file with a goal for each step of `M`'s `THEOREM`s, each proved where it
@@ -19,6 +19,15 @@
 - manyan-sem: a parameter of a recursive operator primed (`a'`,
   `UNCHANGED a`, a subscript, or passed to an operator that primes it)
   is refused, as SANY refuses it (Specular CR-D-23, `tests/ref/recprimed`).
+- manyan-sem proof: a definition the configuration replaces, `D <- E` or
+  `D = e`, is proved as written: the module without it, `D` a constant
+  (`asWritten`). 13 lines of tests/spec gain "as written"
+  (`checking/invariant_leaves`, `config/definition_value`, `tlc/test23`).
+- Manyanlib.Types: the rules type `SelectSeq` (T94) and `EXCEPT` of any
+  path and any number of updates.
+
+2026-12-22 0.33.2:
+
 - A state-level definition read from compiled code, in a lazy function or
   a filter, kept its value from another state: while Init assigned the
   state, or under a prime the interpreter evaluates. Initial states were
@@ -118,10 +127,6 @@
   does, where Manyan wrapped them at 80 columns (tla-py).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
-- manyan-sem proof: a definition the configuration replaces, `D <- E` or
-  `D = e`, is proved as written: the module without it, `D` a constant
-  (`asWritten`). 13 lines of tests/spec gain "as written"
-  (`checking/invariant_leaves`, `config/definition_value`, `tlc/test23`).
 - manyan-sem: with a constraint, a property that is a conjunction or a
   state predicate could be said to hold though a part of it is violated.
   Each conjunct that is a state predicate, `[]P` or `[][A]_v` is now
@@ -133,8 +138,6 @@
   every model of TLAPS's axioms, where its partial operators are applied
   within their domains (`hasTy_sound`). 80 rows of the type annotation
   standard are stated and typed in Lean (`typedRows`).
-  The rules type `SelectSeq` (T94) and `EXCEPT` of any path and any number
-  of updates.
 - manyan-sem: `(-1)^(2^70)`, `1^(2^70)` and `0^(2^70)` are 1, 1 and 0,
   where it crashed (Lean's runtime refuses so large an exponent).
 - manyan-sem proof: each line that says "proved" is built from the theorem
