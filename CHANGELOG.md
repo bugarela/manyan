@@ -1,5 +1,19 @@
 2026-12-22 0.33.2:
 
+- manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean
+  file with a goal for each step of `M`'s `THEOREM`s, each proved where it
+  can be and left `sorry` where it cannot: INV1, WF1 and SF1 (fairness
+  under `\A` too), refinement, `ASSUME`/`PROVE`, `SUFFICES`, `CASE`,
+  `PICK`, `TAKE`, `HAVE`, `DEFINE`, and `grind` on the rest. A theorem
+  none of whose steps is left open is proved of the module as written; a
+  temporal one, of the formula the checker's verdicts read. What it reads
+  and writes may change in any release (`lean/README.md`).
+- manyan-sem: a module that extends a file named as a standard module,
+  as SANY's VoteProof does, was refused with "undefined"; its operators
+  are now in scope (`tests/ref/localstd`).
+- manyan-sem: a parameter of a recursive operator primed (`a'`,
+  `UNCHANGED a`, a subscript, or passed to an operator that primes it)
+  is refused, as SANY refuses it (Specular CR-D-23, `tests/ref/recprimed`).
 - A state-level definition read from compiled code, in a lazy function or
   a filter, kept its value from another state: while Init assigned the
   state, or under a prime the interpreter evaluates. Initial states were

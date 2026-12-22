@@ -1169,6 +1169,9 @@ way).
 
 ## A module's own theorems (`manyan-sem prove`)
 
+Experimental: what it reads, the Lean it writes and the names in it may
+change in any release.
+
 `manyan-sem prove M.tla` reads `M`'s `THEOREM`s and their proofs
 (`<n>x.` steps, `BY`, `DEF`, `OBVIOUS`, `OMITTED`, `USE`, `HIDE`, `QED`;
 `ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `DEFINE`;
