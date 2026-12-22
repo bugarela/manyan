@@ -192,16 +192,12 @@ theorem D_later_0 : laterUses? (D.drop 0) = true := laterUses?_at (by decide +ke
 
 theorem D_later : Later D := laterUses?_sound D_later_0
 
-/-- Its names as numbers, which the kernel compares far faster than strings. -/
-theorem D_nodup : (D.map (·.1)).Nodup := by
-  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
-  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
-  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
+theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
 
 /-- The module as written means what its definitions do. -/
 theorem sem_eq {U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl, Model.sem, scopeRec_flat D_later]
   rfl
 
@@ -1108,7 +1104,7 @@ theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states ena
 
 /-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
 theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c) D e = M.den (S M c) e := by
-  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [Model.sem, scopeRec_flat D_later]
   rfl
 
 /-- The operators' parameters and sets, as ref's `kindsOf` guesses them of
@@ -1152,7 +1148,7 @@ theorem Two_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
   have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
   have hS : M.scopeRec (κ M c ++ M.preludeScope) D = S M c := by
-    rw [scopeRec_flat (laterUses?_sound (by decide +kernel))]; rfl
+    rw [scopeRec_flat D_later]; rfl
   have hr_in : ∀ ρ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) →
       M.atomIn ι (κ M c) D ρ e = M.den (M.constScope ι (vals ρ) ++ S M c) e :=
     fun ρ e he => by rw [atomIn_of_none he, semIn, hS]

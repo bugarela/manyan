@@ -1275,6 +1275,73 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
       s!"fun b {pat} => {goalPf s!"{steps} b {" ".intercalate (args.map (·.2))}"}")
   | _ => none
 
+/-- `flat_ok`, `flatOk?` of `m` a part at a time (`flatOk?_parts`): each
+instance unit's parts, then the units around them. -/
+def flatOkLean (m : Module) : String := Id.run do
+  let k := "mods.length"
+  let mut out := s!"
+theorem bad_eq : m.instances.flatMap (instSubsts mods {k}) ++ hidExt mods {k} m = bad := by decide +kernel
+
+theorem fm_defs : fm.defs = D := sameDefs?_sound (by decide +kernel)
+
+theorem W_eq : extFlat mods {k} m ++ (units m).flatMap (unitDefs mods {k} m) = D := sameDefs?_sound (by decide +kernel)
+"
+  -- `units m` cut at its instances, and the definitions before each
+  let us := Spec.Model.units m
+  let cuts := us.zipIdx.filterMap fun | (.inr _, p) => some p | _ => none
+  let seg (a b : Nat) := s!"(((units m).drop {a}).take {b - a})"
+  let mut before := s!"(extFlat mods {k} m)"
+  let mut start := 0
+  let mut shape := ""
+  let mut proof := ""
+  for (p, j) in cuts.zipIdx do
+    let D := s!"({before} ++ {seg start p}.flatMap (unitDefs mods {k} m))"
+    let n' := s!"(hideLocals F{j})"
+    let part (name claim : String) := s!"theorem I{j}_{name} : {claim} = true := by decide +kernel\n"
+    let decl := s!"({n'}.vars ++ {n'}.consts)"
+    let dn := s!"({n'}.defs.map (·.1))"
+    let i := s!"I{j}"
+    out := out ++ s!"
+def I{j} : Instance := m.instances[{j}]'(by decide)
+def N{j} : Module := (mods.find? (·.name == I{j}.module)).getD m
+def F{j} : Module := okOr (flattenParts mods N{j} [] {k} false) m
+theorem F{j}_flat : flattenParts mods N{j} [] {k} false = .ok F{j} :=
+  eq_ok_of_isOk (x := flattenParts mods N{j} [] {k} false) m (by decide +kernel)
+theorem I{j}_nodup : {decl}.Nodup := nodup_of_keys (by decide +kernel)
+theorem I{j}_names : {dn}.Nodup := nodup_of_keys (by decide +kernel)
+" ++ part "plain" s!"plain? mods {k} N{j}"
+      ++ part "scoped" s!"scopedFast? mods ((flatPlain mods {k} N{j}).map (·.1)) {k} N{j}"
+      ++ part "enabled" s!"({n'}.defs.all (fun q => q.2.2.enabledActs.isEmpty) || {n'}.vars.all (instKept {i} ·))"
+      ++ part "apart" s!"({decl}.all (fun c => !{dn}.contains c) && {decl}.all (fun c => {dn}.all fun x => instInner {i} {n'} c != instPre {i} ++ x))"
+      ++ part "kept" s!"({decl}.all (fun c => !instKept {i} c || (!(substNames {i} {n'}).contains c && (isExp? {D} cnames c || unbound? {D} cnames c && keptFree? {i} {n'} c))) && {decl}.all (fun c => !instKept {i} c || declaredArity mods {k} N{j} c == 0))"
+      ++ part "subs" s!"(({decl}.filter (!instKept {i} ·)).all (fun c => (substNames {i} {n'}).all fun z => (instSub {i} {n'} c).1.contains z || !mentions? z (instSub {i} {n'} c).2) && ({decl}.filter (!instKept {i} ·)).all (subOk? mods {k} N{j} {i} {n'} {D}))"
+      ++ part "self" s!"{n'}.defs.all (fun q => !mentions? q.1 q.2.2)"
+      ++ part "later" s!"laterUses? {n'}.defs"
+      ++ part "free" s!"freeAll (fun y => {decl}.contains y || (!({decl}.map (instInner {i} {n'})).contains y && bare? {D} cnames y)) [] {n'}.defs"
+      ++ part "untouched" s!"untouched? {i} {n'} [\"@\", \"$self\", \"$any\", \"SelectSeq\"]"
+      ++ part "clash" s!"({n'}.defs.all fun q => untouched? {i} {n'} q.2.2.binders && untouched? {i} {n'} q.2.1 && (allNames q.2.2).all fun z => !mentions? z q.2.2 || ({decl} ++ {dn}).contains z || ({decl} ++ {dn}).all fun y => instInner {i} {n'} y != z)"
+      ++ part "inner" s!"(instNames mods {k} {i} N{j} {n'}).all bad.contains"
+      ++ part "args" s!"(declared mods {k} N{j}).all (fun c => avoids? bad (instEs {i} c))"
+      ++ part "drop" s!"dropOk? {D} (earlier m {i}) (instanceDefs {i} {n'}) [] (instanceDefs {i} {n'})"
+      ++ s!"theorem I{j}_unit : unitOk? mods {k} (nestOk? mods {k}) bad m {D} cnames (.inr I{j}) = true :=
+  unitOk?_inst (N := N{j}) (by rfl) F{j}_flat
+    (instOk?_parts (by decide +kernel) I{j}_plain I{j}_scoped I{j}_enabled I{j}_nodup I{j}_names I{j}_apart
+      I{j}_kept I{j}_subs I{j}_self I{j}_later I{j}_free I{j}_untouched I{j}_clash) I{j}_inner I{j}_args I{j}_drop
+"
+    shape := shape ++ s!"{seg start p} ++ .inr I{j} :: ("
+    proof := proof ++ s!"unitsOk?_split (by decide +kernel) I{j}_unit ("
+    before := s!"({D} ++ unitDefs mods {k} m (.inr I{j}))"
+    start := p + 1
+  let close := String.ofList (List.replicate cuts.length ')')
+  return out ++ s!"
+theorem units_ok : unitsOk? mods {k} (nestOk? mods {k}) bad m cnames (extFlat mods {k} m) (units m) = true := by
+  rw [show units m = {shape}((units m).drop {start}){close} from rfl]
+  exact {proof}(by decide +kernel){close}
+
+theorem flat_ok : flatOk? mods {k} m fm D cnames (.name \"TRUE\") = true :=
+  flatOk?_parts bad_eq W_eq fm_defs (by decide +kernel) units_ok D_nodup D_later_0 (by decide +kernel) (by decide +kernel)
+"
+
 /-- The Lean file of the goals of module `m`'s theorems, `mods` the
 modules it uses, as `modSem` reads them. -/
 def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except String String := do
@@ -1286,6 +1353,12 @@ def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except Str
     match flattenParts mods m [] (mods.length + 1) with
     | .ok fm => pure fm.defs
     | .error e => throw s!"{m.name}: {repr e}"
+  -- `flatOk?` a part at a time, where the lemmas for that apply
+  let split := !plain && m.instances.all (fun i => i.params.isEmpty &&
+      (mods.find? (·.name == i.module)).any (Spec.Model.plain? mods mods.length)) &&
+    Spec.Model.sameDefs? (Spec.Model.extFlat mods mods.length m ++
+      (Spec.Model.units m).flatMap (Spec.Model.unitDefs mods mods.length m)) D
+  let bad := m.instances.flatMap (Spec.Model.instSubsts mods mods.length) ++ Spec.Model.hidExt mods mods.length m
   let ns := leanName m.name
   -- a `NEW VARIABLE` of a name defined or declared, which SANY rejects, would read as it
   if let some x := (ts.flatMap (·.vars)).find? (D.map (·.1) ++ allc ++ Spec.prelude.map (·.1)).contains then
@@ -1342,8 +1415,11 @@ def D : List (_root_.String × List _root_.String × Expr) := [
   {",\n  ".intercalate (D.map fun (x, ps, d) => s!"({x.quote}, {strsLit ps}, {exprLit d})")}]
 
 /-- An expression that names none of the names the flattening makes. -/
-def ok (e : Expr) : Bool := avoids? (m.instances.flatMap (instSubsts mods mods.length) ++ hidExt mods mods.length m) e
-"}
+{if split then s!"def bad : List _root_.String := {strsLit bad}
+
+def ok (e : Expr) : Bool := avoids? bad e
+" else "def ok (e : Expr) : Bool := avoids? (m.instances.flatMap (instSubsts mods mods.length) ++ hidExt mods mods.length m) e
+"}"}
 /-- The scope they make. -/
 noncomputable def S \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
   M.scopeOf (κ M c ++ M.preludeScope) D
@@ -1355,19 +1431,15 @@ theorem D_later_{D.length} : laterUses? (D.drop {D.length}) = true := by decide 
   s!"theorem D_later_{i} : laterUses? (D.drop {i}) = true := laterUses?_at (by decide +kernel) D_later_{i+1}\n")}
 theorem D_later : Later D := laterUses?_sound D_later_0
 
-/-- Its names as numbers, which the kernel compares far faster than strings. -/
-theorem D_nodup : (D.map (·.1)).Nodup := by
-  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
-  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
-  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
-
+theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
+{if split then flatOkLean m else ""}
 /-- The module as written means what its definitions do. -/
 theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
   {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
     (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
-    (flatOk?_avoids (e := .name \"TRUE\") (by decide +kernel) he)"}, Model.sem, scopeRec_flat D_later]
+    (flatOk?_avoids (e := .name \"TRUE\") " ++ (if split then "flat_ok (by rw [bad_eq]; exact he))" else "(by decide +kernel) he)")}, Model.sem, scopeRec_flat D_later]
   rfl
 
 {"".intercalate (D.zipIdx.map fun ((x, ps, d), i) =>

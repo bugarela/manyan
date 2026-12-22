@@ -135,16 +135,12 @@ theorem D_later_0 : laterUses? (D.drop 0) = true := laterUses?_at (by decide +ke
 
 theorem D_later : Later D := laterUses?_sound D_later_0
 
-/-- Its names as numbers, which the kernel compares far faster than strings. -/
-theorem D_nodup : (D.map (·.1)).Nodup := by
-  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
-  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
-  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
+theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
 
 /-- The module as written means what its definitions do. -/
 theorem sem_eq {U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl, Model.sem, scopeRec_flat D_later]
   rfl
 

@@ -1105,6 +1105,114 @@ def flatOk? (mods : List Module) (k : _root_.Nat) (m fm : Module) (D : List (_ro
   D.all (hasDef? fm.defs) && fm.defs.all (hasDef? D) && laterUses? W && laterUses? D && unitsLater? mods k (units m) &&
   avoids? bad e
 
+/-! ## `flatOk?` from its parts
+
+One kernel check of `flatOk?` runs out of memory on a module of some two
+hundred definitions with an instance: each part is checked alone. -/
+
+/-- A name as a number, which the kernel compares far faster than a string. -/
+def nameKey (x : _root_.String) : _root_.Nat := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
+
+omit M in
+theorem nodup_of_keys {l : List _root_.String} (h : (l.map nameKey).Nodup) : l.Nodup :=
+  (List.pairwise_map.1 h).imp fun h e => h (congrArg nameKey e)
+
+/-- Whether two lists of definitions are the same, in order. -/
+def sameDefs? : List (_root_.String × List _root_.String × Expr) → List (_root_.String × List _root_.String × Expr) → Bool
+  | [], [] => true
+  | p :: a, q :: b => p.1 == q.1 && p.2.1 == q.2.1 && p.2.2.same q.2.2 && sameDefs? a b
+  | _, _ => false
+
+omit M in
+theorem sameDefs?_sound : ∀ {a b}, sameDefs? a b = true → a = b
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | (x, ps, d) :: a, (y, qs, e) :: b, h => by
+    simp only [sameDefs?, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+    rw [h1, h2, Expr.eq_of_same _ h3, sameDefs?_sound h4]
+
+omit M in
+/-- `flatOk?` where the flattening, and the units' definitions, are `D`. -/
+theorem flatOk?_parts {mods : List Module} {k : _root_.Nat} {m fm : Module}
+    {D : List (_root_.String × List _root_.String × Expr)} {Γ bad : List _root_.String} {e : Expr}
+    (eb : m.instances.flatMap (instSubsts mods k) ++ hidExt mods k m = bad)
+    (eW : extFlat mods k m ++ (units m).flatMap (unitDefs mods k m) = D) (eF : fm.defs = D)
+    (h1 : (m.extends_.all (fun x => match mods.find? (·.name == x) with
+        | some n => plainL? mods k n
+        | none => true) && partsOk? mods k m && m.defs.all (fun q => !decide ("$capture" ∈ q.2.2.uses)) &&
+      m.instances.all (·.after ≤ m.defs.length)) = true)
+    (hu : unitsOk? mods k (nestOk? mods k) bad m Γ (extFlat mods k m) (units m) = true)
+    (hnd : (D.map (·.1)).Nodup) (hl : laterUses? D = true) (hlu : unitsLater? mods k (units m) = true)
+    (he : avoids? bad e = true) : flatOk? mods k m fm D Γ e = true := by
+  have hD : D.all (hasDef? D) = true := List.all_eq_true.2 fun q hq =>
+    List.any_eq_true.2 ⟨q, hq, by simp [Expr.same_refl]⟩
+  simp only [Bool.and_eq_true] at h1
+  obtain ⟨⟨⟨a, b⟩, c⟩, d⟩ := h1
+  unfold flatOk?
+  simp only [eb, eW, eF, a, b, c, d, hu, decide_eq_true hnd, hD, hl, hlu, he, Bool.and_self]
+
+omit M in
+/-- `unitsOk?` of units around `u`, each part checked alone. -/
+theorem unitsOk?_split {mods : List Module} {k : _root_.Nat} {nest : Module → Bool} {bad Γ : List _root_.String}
+    {m : Module} {u : (_root_.String × List _root_.String × Expr) ⊕ Instance}
+    {B : List ((_root_.String × List _root_.String × Expr) ⊕ Instance)} : ∀ {A D},
+    unitsOk? mods k nest bad m Γ D A = true →
+    unitOk? mods k nest bad m (D ++ A.flatMap (unitDefs mods k m)) Γ u = true →
+    unitsOk? mods k nest bad m Γ (D ++ A.flatMap (unitDefs mods k m) ++ unitDefs mods k m u) B = true →
+    unitsOk? mods k nest bad m Γ D (A ++ u :: B) = true
+  | [], D, _, hu, hB => by
+    simp only [List.flatMap_nil, List.append_nil] at hu hB
+    simp only [List.nil_append, unitsOk?, hu, hB, Bool.and_self]
+  | v :: A, D, hA, hu, hB => by
+    simp only [unitsOk?, Bool.and_eq_true] at hA
+    simp only [List.flatMap_cons, ← List.append_assoc] at hu hB
+    simp only [List.cons_append, unitsOk?, hA.1, Bool.true_and]
+    exact unitsOk?_split hA.2 hu hB
+
+omit M in
+/-- `instOk?` of an instance without parameters of a plain module, a part at a time. -/
+theorem instOk?_parts {mods : List Module} {n : _root_.Nat} {nt : Bool} {i : Instance} {N n' : Module}
+    {D : List (_root_.String × List _root_.String × Expr)} {Γ : List _root_.String}
+    (hi : i.params.isEmpty = true) (hp : plain? mods n N = true)
+    (hs : scopedFast? mods ((flatPlain mods n N).map (·.1)) n N = true)
+    (hen : (n'.defs.all (fun q => q.2.2.enabledActs.isEmpty) || n'.vars.all (instKept i ·)) = true)
+    (hd : (n'.vars ++ n'.consts).Nodup) (hdn : (n'.defs.map (·.1)).Nodup)
+    (h1 : ((n'.vars ++ n'.consts).all (fun c => !(n'.defs.map (·.1)).contains c) &&
+      (n'.vars ++ n'.consts).all (fun c => (n'.defs.map (·.1)).all fun x => instInner i n' c != instPre i ++ x)) = true)
+    (h2 : ((n'.vars ++ n'.consts).all (fun c => !instKept i c || (!(substNames i n').contains c &&
+        (isExp? D Γ c || unbound? D Γ c && keptFree? i n' c))) &&
+      (n'.vars ++ n'.consts).all (fun c => !instKept i c || declaredArity mods n N c == 0)) = true)
+    (h3 : (((n'.vars ++ n'.consts).filter (!instKept i ·)).all (fun c => (substNames i n').all fun z =>
+        (instSub i n' c).1.contains z || !mentions? z (instSub i n' c).2) &&
+      ((n'.vars ++ n'.consts).filter (!instKept i ·)).all (subOk? mods n N i n' D)) = true)
+    (hself : n'.defs.all (fun q => !mentions? q.1 q.2.2) = true) (hl : laterUses? n'.defs = true)
+    (hf : freeAll (fun y => (n'.vars ++ n'.consts).contains y ||
+      (!((n'.vars ++ n'.consts).map (instInner i n')).contains y && bare? D Γ y)) [] n'.defs = true)
+    (hu : untouched? i n' ["@", "$self", "$any", "SelectSeq"] = true)
+    (ha : (n'.defs.all fun q => untouched? i n' q.2.2.binders && untouched? i n' q.2.1 &&
+      (allNames q.2.2).all fun z => !mentions? z q.2.2 || (n'.vars ++ n'.consts ++ n'.defs.map (·.1)).contains z ||
+        (n'.vars ++ n'.consts ++ n'.defs.map (·.1)).all fun y => instInner i n' y != z) = true) :
+    instOk? mods n nt i N n' D Γ = true := by
+  rw [← scoped?_fast] at hs
+  simp only [Bool.and_eq_true] at h1 h2 h3
+  unfold instOk?
+  simp only [hi, hp, hs, hen, decide_eq_true hd, decide_eq_true hdn, h1.1, h1.2, h2.1, h2.2, h3.1, h3.2, hself, hl,
+    hf, hu, ha, Bool.and_self, Bool.true_and, Bool.and_true, Bool.true_or]
+
+omit M in
+/-- `unitOk?` of an instance without parameters, a part at a time. -/
+theorem unitOk?_inst {mods : List Module} {k : _root_.Nat} {nest : Module → Bool} {bad Γ : List _root_.String}
+    {m N fN : Module} {D : List (_root_.String × List _root_.String × Expr)} {i : Instance}
+    (hf : mods.find? (·.name == i.module) = some N) (hfl : flattenParts mods N [] k false = .ok fN)
+    (h1 : instOk? mods k (nest N) i N (hideLocals fN) D Γ = true)
+    (h2 : (instNames mods k i N (hideLocals fN)).all bad.contains = true)
+    (h3 : ((declared mods k N).all fun c => avoids? bad (instEs i c)) = true)
+    (h4 : dropOk? D (earlier m i) (instanceDefs i (hideLocals fN)) [] (instanceDefs i (hideLocals fN)) = true) :
+    unitOk? mods k nest bad m D Γ (.inr i) = true := by
+  simp only [unitOk?, hf, hfl, h1, h2, h3, h4, Bool.true_or, Bool.and_self]
+
 /-- Where `flatOk?` holds, the meaning of `e` in `m` as written, with
 the bindings `P` above and the constants `κ` (each of `Γ` a value, or any
 meaning in a module with no instances), is its meaning in the definitions
