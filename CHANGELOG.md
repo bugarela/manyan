@@ -75,6 +75,11 @@ Unreleased:
 - A recursive operator whose argument is primed by UNCHANGED, as a
   subscript ([A]_a, <<A>>_a, WF_a(A)) or by an operator it is passed to
   is SANY's error, as a' is; the module was checked (Specular D-23).
+- Manyan never finished reading some modules TLC checks in seconds, such
+  as tla-py's translated ones: a definition's level and what it may do
+  are found once, where a LET definition's level for a parameter, a
+  definition's own level while its parameters were probed, and what a
+  group of recursive operators may do were found again along every path.
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

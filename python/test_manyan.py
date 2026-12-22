@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -185,6 +186,22 @@ Inv == m # M""", "CONSTANT M = M\nINIT Init\nNEXT Next\nINVARIANT Inv\n")).resul
                 os.chdir(here)
             self.assertEqual(out[0].status, 255)
             self.assertIn("StackOverflowError", out[0].output)
+
+    def test_recursive_group_analysis_ends(self):
+        # 60 operators defined in terms of each other: what each may do and its level are found once, where
+        # they were found again along every path through the group (tla-py's translated models never ended).
+        # TLC takes as long on this one, so it is no test of tests/spec.
+        names = [f"F{i}" for i in range(60)]
+        body = "EXTENDS Integers\nVARIABLE x\nRECURSIVE " + ", ".join(f"{f}(_)" for f in names) + "\n" + "".join(
+            f"{f}(n) == IF n <= 0 THEN 0 ELSE {names[(i + 1) % 60]}(n - 1) + {names[(i + 2) % 60]}(n - 1)\n" for i, f in enumerate(names))
+        body += "Init == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == x >= 0 \\/ F0(x) = 0"
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in spec("G", body, "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n").items():
+                Path(d, name).write_text(text)
+            done = subprocess.run([manyan.find_manyan_bin(), "G"], cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stdout)
+            self.assertIn("3 distinct states found", done.stdout)
 
     def test_tlcset_encode_error_no_crash(self):
         run = check(["R"], spec("R", """EXTENDS Naturals, TLC, TLCExt

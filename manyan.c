@@ -3431,6 +3431,7 @@ struct Def {
     int level_busy;
     Def *level_probe;     /* a LET definition's: the parameter probed when its level was found */
     unsigned level_mask;  /* 1 + twice the bits of the parameters a call's level depends on; 0 unknown */
+    unsigned primed_mask; /* 1 + twice the bits of the parameters it primes; 0 unknown */
     int level_bound;      /* TLC's bound on its level, plus 1; 0 unknown */
     int level_max;        /* a parameter's or declaration's: the highest level its uses allow, plus 1; 0 for any */
     int *arg_min;         /* a higher-order parameter's or declaration's: min level each param of its operator arg must allow */
@@ -3444,6 +3445,10 @@ struct Def {
     int effectful;        /* one that had an effect as it was computed */
     unsigned char scan;   /* what def_scan found: SCAN_ bits */
     int scan_depth;       /* while def_scan scans it: its depth in the scan */
+    unsigned scan_act;    /* while def_scan scans it: that scan's number */
+    struct Def *scan_of;  /* a scan not whole: the definition, further out, it reached */
+    unsigned scan_of_act; /* in that one's scan numbered so */
+    unsigned char scan_part;   /* what it found */
     unsigned char memo;   /* 0 unknown, 1 its calls are memoized, 2 not */
     void *fast_rec;       /* a recursive operator's compiled body (fast_rec) */
     void *fast_fcn;       /* a function definition's compiled bodies (lambda_fast) */
@@ -9856,17 +9861,17 @@ static int param_primed(Expr *e, Def *p, int under) {
     return 0;
 }
 
-/* Whether d primes its parameter i: not followed into a definition it is
-   already in, as a recursive one. */
+/* Whether d primes its parameter i, found once for all of them: a
+   recursive call, while they are being found, primes none. */
 static int primes_param(Def *d, int i) {
-    static Def *in[64];
-    static int nin;
-    if (d->kind != D_OP || !d->body || i >= d->nparams || nin == 64) return 0;
-    for (int k = 0; k < nin; k++) if (in[k] == d) return 0;
-    in[nin++] = d;
-    int r = param_primed(d->body, d->params[i], 0);
-    nin--;
-    return r;
+    if (d->kind != D_OP || !d->body || i >= d->nparams || i >= 31) return 0;
+    if (!d->primed_mask) {
+        d->primed_mask = 1;
+        unsigned m = 0;
+        for (int k = 0; k < d->nparams && k < 31; k++) if (param_primed(d->body, d->params[k], 0)) m |= 1u << k;
+        d->primed_mask = 1 | m << 1;
+    }
+    return d->primed_mask >> (i + 1) & 1;
 }
 
 /* As SANY, each argument recursive operator d primes, going on. */
@@ -11887,6 +11892,8 @@ static int def_level(Def *d) {
         return every_argument ? d->level_bound - 1 : d->level;
     if (d->level_busy) return 0;
     d->level_busy = 1;
+    Def *probe = level_probe;   /* only a LET definition can use the parameter probed: another's level is its own */
+    if (d->local != 2) level_probe = NULL;
     int l = 0;
     if (d->kind == D_VAR || (every_argument && (d->native == n_tlcget || d->native == n_counterexample)))
         l = 1;   /* the minLevel of TLCGet and CounterExample */
@@ -11900,8 +11907,9 @@ static int def_level(Def *d) {
         }
     }
     d->level_busy = 0;
+    level_probe = probe;
     if (every_argument) d->level_bound = l + 1;
-    else if (l < 4) {   /* else the probe reached it */
+    else if (l < 4 || d->local == 2) {   /* a definition the probe reached: a LET's, for that probe */
         d->level = l;
         d->level_probe = level_probe;   /* a LET definition may use the probe */
     }
@@ -17952,6 +17960,9 @@ static int const_scan(Def *d) {
    that meets a definition still being scanned further out is not all of
    it, and is not kept (scan_cut, the outermost depth met). */
 static int scan_depth, scan_cut = INT_MAX;
+static unsigned scan_acts;
+static Def **scan_stack;   /* the definitions being scanned, by depth */
+static int capscan_stack;
 static int def_scan(Def *d) {
     if (d->replacement) d = d->replacement;
     if (d->scan & SCAN_BUSY) {   /* recursion */
@@ -17959,6 +17970,11 @@ static int def_scan(Def *d) {
         return SCAN_LOOPS;
     }
     if (d->scan & SCAN_DONE) return d->scan & (SCAN_LOOPS | SCAN_IMPURE | SCAN_PRINTS | SCAN_PARAM);
+    Def *a = d->scan_of;   /* a part, still of the same scan of a: what a finds holds the rest */
+    if (a && a->scan & SCAN_BUSY && a->scan_act == d->scan_of_act) {
+        if (a->scan_depth < scan_cut) scan_cut = a->scan_depth;
+        return d->scan_part;
+    }
     int f = 0;
     if (d->native) f = (impure_native(d) ? SCAN_IMPURE : 0) | (d->native == n_print || d->native == n_printt ? SCAN_PRINTS : 0);
     else {
@@ -17966,11 +17982,15 @@ static int def_scan(Def *d) {
         scan_cut = INT_MAX;
         d->scan = SCAN_BUSY;
         d->scan_depth = ++scan_depth;
+        d->scan_act = ++scan_acts;
+        if (scan_depth >= capscan_stack) scan_stack = xrealloc(scan_stack, sizeof(Def *) * (size_t)(capscan_stack = 2 * scan_depth + 16));
+        scan_stack[scan_depth] = d;
         f = d->kind == D_CONST && d->arity ? const_scan(d) : expr_scan(d->body);
         for (int i = 0; i < d->nb; i++) f |= expr_scan(d->bounds[i].set);
         scan_depth--;
         d->scan = 0;
         int whole = scan_cut >= d->scan_depth;
+        if (!whole) d->scan_of = scan_stack[scan_cut], d->scan_of_act = scan_stack[scan_cut]->scan_act, d->scan_part = (unsigned char)f;
         scan_cut = whole || cut < scan_cut ? cut : scan_cut;
         if (!whole) return f;
     }
