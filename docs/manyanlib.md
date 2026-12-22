@@ -187,6 +187,16 @@ Everything else is proved against it. `lean/Manyanlib/Ref/Audit.lean`
 fails the build if a headline theorem rests on an axiom beyond Lean's
 three (`propext`, `Classical.choice`, `Quot.sound`).
 
+### A module's own theorems (experimental)
+
+`manyan-sem prove M.tla` writes a Lean file with a goal for each step of
+`M`'s `THEOREM`s, proved where it can (INV1, WF1 and SF1, refinement,
+`ASSUME`/`PROVE` and its kin, `grind` on the rest) and left `sorry`
+where it cannot. A theorem none of whose steps is left open is proved of
+the module as written, and a temporal one of the formula the checker's
+verdicts read. Its input and output may change in any release;
+`lean/README.md` ("A module's own theorems") says what it reads.
+
 ### Types
 
 `Manyanlib.Types` says what a type annotation means and proves it of the
