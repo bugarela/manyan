@@ -209,7 +209,7 @@ ManyanNode manyan_ir_assume_prove(ManyanIR *, size_t n, const ManyanNode *assump
 /* Expressions */
 ManyanNode manyan_ir_bool(ManyanIR *, int);
 ManyanNode manyan_ir_int(ManyanIR *, int64_t);   /* a negative one is -. of its numeral */
-ManyanNode manyan_ir_numeral(ManyanIR *, const char *digits);   /* any size, as -strict reads it */
+ManyanNode manyan_ir_numeral(ManyanIR *, const char *numeral);   /* as TLA+ writes it: 42, \h2A, 4.2; any size, as -strict reads it */
 ManyanNode manyan_ir_string(ManyanIR *, const char *, size_t);
 ManyanNode manyan_ir_name(ManyanIR *, const char *name);   /* a name in scope, or an operator passed as an argument */
 ManyanNode manyan_ir_call(ManyanIR *, const char *name, size_t n, const ManyanNode *args);

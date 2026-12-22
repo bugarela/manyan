@@ -32647,13 +32647,24 @@ ManyanNode manyan_ir_assume_prove(ManyanIR *ir, size_t n, const ManyanNode *assu
 
 ManyanNode manyan_ir_bool(ManyanIR *ir, int b) { IR_OK(ir); return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_BOOL, .op = !!b}); }
 
-/* A numeral: decimal digits, op 1 if negated. */
+/* The base of TLA+'s numeral s: 2, 8 or 16 for \b, \o or \h, else 10; 0 for none. */
+static int numeral_base(const char *s) { return s[0] != '\\' ? 10 : !s[1] ? 0 : strchr("bB", s[1]) ? 2 : strchr("oO", s[1]) ? 8 : strchr("hH", s[1]) ? 16 : 0; }
+
+/* Whether s is a numeral as TLA+ writes it: digits, those of \b, \o or \h, or a decimal. */
+static int numeral_text(const char *s) {
+    int base = numeral_base(s);
+    const char *p = s + (base == 10 ? 0 : 2), *q = p;
+    while (base && isxdigit((unsigned char)*q) && digit_value(*q) < base) q++;
+    if (q == p) return 0;
+    if (base == 10 && *q == '.' && isdigit((unsigned char)q[1])) for (q++; isdigit((unsigned char)*q); q++) {}
+    return !*q;
+}
+
+/* A numeral, op 1 if negated. */
 static ManyanNode ir_numeral(ManyanIR *ir, const char *digits, int negative) {
     IR_OK(ir);
     size_t n = digits ? strnlen(digits, IR_MAX_NAME + 1) : 0;
-    int ok = n && n <= IR_MAX_NAME;
-    for (size_t i = 0; ok && i < n; i++) ok = digits[i] >= '0' && digits[i] <= '9';
-    if (!ok) return ir_fail(ir, "manyan_ir_numeral: not decimal digits");
+    if (!n || n > IR_MAX_NAME || !numeral_text(digits)) return ir_fail(ir, "manyan_ir_numeral: not a numeral");
     char *s = ir_name(ir, digits, "manyan_ir_numeral");
     return s ? ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_NUM, .op = negative, .s = s, .len = n}) : 0;
 }
@@ -32967,11 +32978,9 @@ static void ir_bounds(Expr *e, const uint32_t *k, uint32_t n) {
 /* A numeral's value, NUM_HUGE past 64 bits, as the lexer's. */
 static Expr *ir_numeral_expr(const IrNode *x, uint32_t h) {
     Expr *e = ir_at(x, X_NUM, h);
-    uint64_t v = 0;
-    for (const char *p = x->s; *p && e->num != NUM_HUGE; p++)
-        if (v > ((uint64_t)INT64_MAX - (uint64_t)(*p - '0')) / 10) e->num = NUM_HUGE;
-        else v = v * 10 + (uint64_t)(*p - '0');
-    if (e->num != NUM_HUGE) e->num = (int64_t)v;
+    int base = numeral_base(x->s);
+    const char *d = x->s + (base == 10 ? 0 : 2);
+    e->num = strchr(d, '.') ? NUM_REAL : numeral(d, (int)strlen(d), base);
     e->op = intern(x->s);
     if (e->num == NUM_HUGE && strict && wide_ints) e->value = huge_literal(x->s);
     if ((e->num < 0 || !int_fits(e->num)) && !e->value && !ir_mod->odd[ir_section]) ir_mod->odd[ir_section] = e;
@@ -33232,6 +33241,8 @@ static void ir_scan_value(uint32_t h, int depth) {
 
 static Value *ir_value(uint32_t h, const char *constant) {
     const IrNode *x = &cur_ir->nodes[h];
+    if (x->kind == X_NUM && strspn(x->s, "0123456789") != strlen(x->s))
+        config_error("The value of the constant %s in the model is not a number, string, Boolean, model value or set of them.", constant);
     if (x->kind == X_NUM) {
         uint64_t v = 0;
         int big = 0;
@@ -33337,13 +33348,7 @@ static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
     }
     int n = e->n;
     switch (e->kind) {
-    case X_NUM: {
-        if (e->num == NUM_REAL) return ir_out("a decimal number");
-        const char *t = S(e->op);
-        if (strspn(t, "0123456789") != strlen(t)) return ir_out("a numeral not decimal, as \\h1F");
-        ir_here(ir, e);
-        return manyan_ir_numeral(ir, t);
-    }
+    case X_NUM: ir_here(ir, e); return manyan_ir_numeral(ir, S(e->op));
     case X_STR: ir_here(ir, e); return manyan_ir_string(ir, e->text, (size_t)e->len);
     case X_BOOL: ir_here(ir, e); return manyan_ir_bool(ir, (int)e->num);
     case X_OPREF: ir_here(ir, e); return manyan_ir_name(ir, S(e->op));
