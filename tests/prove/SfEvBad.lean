@@ -78,7 +78,22 @@ def m : Module :=
    .op
      "~>"
      [.op "=" [.name "y", .int 0],
-      .op "=" [.name "y", .int 1]]])] }
+      .op "=" [.name "y", .int 1]]]),
+      ("Never", [], .op
+  "=>"
+  [.op
+     "/\\"
+     [.op
+        "[]"
+        [.op "=" [.name "y", .int 0]],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op
+     "<>"
+     [.op "=" [.name "y", .int 1]]])] }
 
 def mods : List Module := [
   { name := "TLAPS", extends_ := [], consts := [], vars := [],
@@ -236,6 +251,26 @@ theorem «lookup_Live» {U : Type} (M : Model U) (c : Consts U) :
      "~>"
      [.op "=" [.name "y", .int 0],
       .op "=" [.name "y", .int 1]]]))) :=
+  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+    (by decide +kernel)
+
+/-- Never == [] (y = 0) /\ [] [Next]_vars => <> (y = 1) -/
+theorem «lookup_Never» {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "Never" = some (.exp (M.den (S M c) (.op
+  "=>"
+  [.op
+     "/\\"
+     [.op
+        "[]"
+        [.op "=" [.name "y", .int 0]],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op
+     "<>"
+     [.op "=" [.name "y", .int 1]]]))) :=
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
@@ -473,21 +508,21 @@ theorem none_12 {U : Type} (M : Model U) (c : Consts U) :
 theorem none_13 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "~>" = none := S_none M c _ (by decide +kernel)
 
-/-- <<A>>_ -/
+/-- <> -/
 theorem none_14 {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "<>" = none := S_none M c _ (by decide +kernel)
+
+/-- <<A>>_ -/
+theorem none_15 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "<<A>>_" = none := S_none M c _ (by decide +kernel)
 
 /-- ENABLED -/
-theorem none_15 {U : Type} (M : Model U) (c : Consts U) :
+theorem none_16 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "ENABLED" = none := S_none M c _ (by decide +kernel)
 
 /-- WF_ -/
-theorem none_16 {U : Type} (M : Model U) (c : Consts U) :
-    (S M c).lookup "WF_" = none := S_none M c _ (by decide +kernel)
-
-/-- <> -/
 theorem none_17 {U : Type} (M : Model U) (c : Consts U) :
-    (S M c).lookup "<>" = none := S_none M c _ (by decide +kernel)
+    (S M c).lookup "WF_" = none := S_none M c _ (by decide +kernel)
 
 /-- <1>1. y = 0 /\ [Next]_vars => (y = 0)' \/ (y = 1)' -/
 def claim_Live_11 : Expr :=
@@ -786,12 +821,37 @@ def claim_Live_qed : Expr :=
      [.op "=" [.name "y", .int 0],
       .op "=" [.name "y", .int 1]]]
 
+/-- <1>1. y = 0 => y = 1 -/
+def claim_Never_11 : Expr :=
+  .op
+  "=>"
+  [.op "=" [.name "y", .int 0],
+   .op "=" [.name "y", .int 1]]
+
+/-- <1> QED of THEOREM [] (y = 0) /\ [] [Next]_vars => <> (y = 1) -/
+def claim_Never_qed : Expr :=
+  .op
+  "=>"
+  [.op
+     "/\\"
+     [.op
+        "[]"
+        [.op "=" [.name "y", .int 0]],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op
+     "<>"
+     [.op "=" [.name "y", .int 1]]]
+
 /-- Unfolds the claims, TLAPS's operators, and the definitions whose
 `lookup_X` it is given: the others stay as they are, as `DEF` has it. -/
 syntax "unfold_defs" " [" Lean.Parser.Tactic.simpLemma,* "]" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| unfold_defs [$ls,*] $[$loc]?) =>
-    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Live_11, claim_Live_12, claim_Live_13_21, claim_Live_13_22, claim_Live_13_23, claim_Live_13_24, claim_Live_13_25, claim_Live_13_26, claim_Live_13_27, claim_Live_13_28, claim_Live_13_29, claim_Live_13_210, claim_Live_13_211, claim_Live_13_qed, claim_Live_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
+    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Live_11, claim_Live_12, claim_Live_13_21, claim_Live_13_22, claim_Live_13_23, claim_Live_13_24, claim_Live_13_25, claim_Live_13_26, claim_Live_13_27, claim_Live_13_28, claim_Live_13_29, claim_Live_13_210, claim_Live_13_211, claim_Live_13_qed, claim_Live_qed, claim_Never_11, claim_Never_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
 
 /-- A step's goal, and the steps it cites, unfolded (of the definitions
 given) and closed by `grind`. -/
@@ -1046,7 +1106,7 @@ theorem toLtlWorld_w (Γ n states enabled) :
   cases n <;> rfl
 
 /-- Its temporal definitions. -/
-def temporals : List _root_.String := ["Spec", "Live"]
+def temporals : List _root_.String := ["Spec", "Live", "Never"]
 
 theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states enabled) temporals :=
   calmWorld_of (D := D) (vars := ["x", "y"]) (by rw [toLtlWorld_w]) (by decide +kernel)
@@ -1108,5 +1168,78 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
            [.name "Next", .name "vars"]]],
    .op "SF_" [.name "vars", .name "A"]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_sf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl)))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
     (by decide) (fun b ⟨⟨H0, Hb⟩, F0⟩ => leadsTo_sat.2 (Live_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb) (sf_sat.1 F0)))
+
+set_option maxHeartbeats 4000000 in
+theorem Never_11 {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ s t, M.holds (M.den (S M c) claim_Never_11 { cur := s, nxt := t }) := by
+  first | tla [] | sorry
+
+theorem Never_qed {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c)
+    (h_Never_11 : ∀ s t, M.holds (M.den (S M c) claim_Never_11 { cur := s, nxt := t })) :
+    ∀ b, (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.name "Next", .name "vars"]) (stepAt b k))) →
+      (∀ k, M.holds (M.den (S M c) (.op "=" [.name "y", .int 0]) (stepAt b k))) →
+      ∃ j, M.holds (M.den (S M c) (.op "=" [.name "y", .int 1]) (stepAt b j)) := by
+  intro b Hb HP
+  exact (imp_lt M c h_Never_11 b 0 (HP 0)).elim fun j h => ⟨j, h.2⟩
+
+/-- Never, of its steps, in the module's definitions. -/
+theorem Never_steps {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ b, (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.name "Next", .name "vars"]) (stepAt b k))) →
+      (∀ k, M.holds (M.den (S M c) (.op "=" [.name "y", .int 0]) (stepAt b k))) →
+      ∃ j, M.holds (M.den (S M c) (.op "=" [.name "y", .int 1]) (stepAt b j)) :=
+  (Never_qed M c h hA (Never_11 M c h hA))
+
+/-- Never, in the module as written. -/
+theorem Never_holds {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ b, (ltlBox (sem M c (.op "[A]_" [.name "Next", .name "vars"]))).Sat (stepI M) b →
+      (ltlBox (sem M c (.op "=" [.name "y", .int 0]))).Sat (stepI M) b →
+      (Ltl.eventually (.atom (sem M c (.op "=" [.name "y", .int 1])) true)).Sat (stepI M) b := by
+  rw [sem_eq M c (.op "[A]_" [.name "Next", .name "vars"]) (by decide +kernel), sem_eq M c (.op "=" [.name "y", .int 0]) (by decide +kernel), sem_eq M c (.op "=" [.name "y", .int 1]) (by decide +kernel)]
+  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat, ev_sat] using Never_steps M c h hA
+
+/-- Never, of the formula `toLtl` writes of it in a context of the module's
+definitions, its constants of any values `v`: each behavior satisfies it,
+its atoms read as the checker's `atomIn` has them, the constants the same
+values' (`constScope`, as `specSys`'s). -/
+theorem Never_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
+    (n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
+    ∃ f, toLtl (toLtlWorld [] n states enabled) [] true (.op
+  "=>"
+  [.op
+     "/\\"
+     [.op
+        "[]"
+        [.op "=" [.name "y", .int 0]],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op
+     "<>"
+     [.op "=" [.name "y", .int 1]]]) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι []) D a.2 a.1)) b := by
+  let c : Consts U := ⟨cOf M ι [], fun _ _ => M.default⟩
+  have hκ : M.constScope ι [] = κ M c := by rw [constScope_eq (by simp)]; rfl
+  rw [hκ]
+  have calm_world := calm_world [] n states enabled
+  have hd : (toLtlWorld [] n states enabled).w.defs = (modWorld [] D ["x", "y"]).defs := by rw [toLtlWorld_w]
+  have lk : ∀ x v, (modWorld [] D ["x", "y"]).defs.lookup x = some v → (toLtlWorld [] n states enabled).lookup [] x = some v :=
+    fun x v h => by simp [Ctx.lookup, hd, h]
+  have lk_none : ∀ x, (modWorld [] D ["x", "y"]).defs.lookup x = none → (toLtlWorld [] n states enabled).lookup [] x = none :=
+    fun x h => by simp [Ctx.lookup, hd, h]
+  have nf : ∀ e, (toLtlWorld [] 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld [] n states enabled) [] e = none :=
+    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have hA : Assumed M c := trivial
+  have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
+    fun e he => (atomIn_reads e he).trans (sem_D M c e)
+  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
+    (writes_imp (temporal_hot calm_world (.left (by decide) (.left (by decide) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.op (n := 0) (by decide))) (by decide)) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_eventually (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
+    (by decide) (fun b ⟨HP, Hb⟩ => ev_sat.2 (Never_steps M c h hA b (box_sat.1 Hb) (box_sat.1 HP)))
 
 end SfEvBad

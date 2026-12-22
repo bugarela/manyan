@@ -1325,7 +1325,8 @@ VARIABLE x` assumes nothing: a claim is of every state, so of any values
 of a name the module does not define. `NEW STATE`, `ACTION` and
 `TEMPORAL` are not read: a variable is not an arbitrary state function
 (`ENABLED` gives it any next value), and an action is a meaning of two
-states, which the context, of values, does not quantify over. A step's definition (`DEFINE x(ps) == d`, or
+states, a temporal formula one of behaviors, which the context, of values,
+does not quantify over. A step's definition (`DEFINE x(ps) == d`, or
 without `DEFINE`) is written out in the steps after it. A step that cites `e => claim` and `e` of one context
 is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
 (`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not
@@ -1335,9 +1336,9 @@ goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
-nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with
-fairness under it (`toLtl` makes a conjunction of the values it finds in
-`s`), of a `[]P => <>Q`, or of a module with operator constants or
+nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under
+`\A x \in s`, or with fairness under it (`toLtl` makes a conjunction of the
+values it finds in `s`), or of a module with operator constants or
 instances (so none of a refinement by `INSTANCE`).
 
 ## Checked, not proved

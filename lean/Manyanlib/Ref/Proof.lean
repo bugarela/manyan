@@ -500,6 +500,10 @@ structure Live where
   q : Expr
   /-- The `x \in s` the claim is of each of, if any: `\A x \in s : P ~> Q`. -/
   bound : Option (String × Expr)
+  /-- For `<Thm>_spec`: the claim is `S => <>q`, `S` having `[]p` (`Ev`), and
+  `[][n]_v` unless `noBox`. -/
+  ev : Bool := false
+  noBox : Bool := false
 
 /-- `label` as a Lean name. -/
 def leanName (label : String) : String :=
@@ -1100,8 +1104,11 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
     let (tb, pb, xb) ← writesProof γ T closed l (fuel - 1) b
     return (s!"(writes_and {hot} {ta} {tb})", s!"⟨{pa}, {pb}⟩", xa ++ xb)
   | .op "[]" [a] =>
-    if !calmAtom a || !(sameE a (.op "[A]_" [l.n, l.v])) then none
-    return (s!"(writes_box {calmP} {reads})", "Hb", [(1, "(box_sat.1 Hb)")])
+    if !calmAtom a then none
+    if !l.noBox && sameE a (.op "[A]_" [l.n, l.v]) then
+      return (s!"(writes_box {calmP} {reads})", "Hb", [(1, "(box_sat.1 Hb)")])
+    if !(l.ev && sameE a l.p) then none
+    return (s!"(writes_box {calmP} {reads})", "HP", [(2 + l.fair.length, "(box_sat.1 HP)")])
   | .op o [v, a] =>
     if o != "WF_" && o != "SF_" then none
     let k ← l.fair.findIdx? fun f => f.strong == (o == "SF_") && f.bound.isNone && sameE f.v v && sameE f.a a
@@ -1154,14 +1161,17 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
           | none => atom g
         | _ => none
       | .op "~>" [p, q] =>
-        if ref.isSome || !sameE p l.p || !sameE q l.q || !ok p || !ok q then none
+        if l.ev || ref.isSome || !sameE p l.p || !sameE q l.q || !ok p || !ok q then none
         return (s!"(writes_leadsTo {c} {c} {r} {r})", fun s => s!"leadsTo_sat.2 ({s})")
       | .op "[]" [p] =>
         let (want, part) := match ref with
           | some (_, an, w) => (Expr.op "[A]_" [an, w], ".2")
           | none => (l.q, "")
-        if !sameE p want || !ok p then none
+        if l.ev || !sameE p want || !ok p then none
         return (s!"(writes_box {c} {r})", fun s => s!"box_sat.2 ({s}){part}")
+      | .op "<>" [q] =>
+        if !l.ev || !sameE q l.q || !ok q then none
+        return (s!"(writes_eventually {c} {r})", fun s => s!"ev_sat.2 ({s})")
       | .op "/\\" [a, b] =>
         if ref.isNone then none
         let (ta, pa) ← goal (fuel - 1) a
@@ -1170,7 +1180,8 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
       | _ => atom g
     let (tg, goalPf) ← goal fuel g
     let args := args.toArray.qsort (·.1 < ·.1) |>.toList
-    let want := (if l.init.isSome then [0] else []) ++ [1] ++ (List.range l.fair.length).map (2 + ·)
+    let want := (if l.init.isSome then [0] else []) ++ (if l.noBox then [] else [1]) ++
+      (List.range l.fair.length).map (2 + ·) ++ (if l.ev then [2 + l.fair.length] else [])
     if args.map (·.1) != want then none
     return (s!"(writes_imp {hot} {ts} {tg})",
       s!"fun b {pat} => {goalPf s!"{steps} b {" ".intercalate (args.map (·.2))}"}")
@@ -1599,7 +1610,10 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let shaped : Option Live := match inv, liveShape fm t.stmt with
           | some (i, n, v, p), _ => some (safe i n v p)
           | none, some l => some l
-          | none, none => (refShape fm t.stmt).map fun (i, n, v, ai, _, _) => safe i n v ai
+          | none, none => ((refShape fm t.stmt).map fun (i, n, v, ai, _, _) => safe i n v ai) <|>
+            (evShape fm t.stmt).map fun l =>
+              let (n, v) := l.box.getD (.name "", .name "")
+              { p := l.p, q := l.q, init := none, n, v, bound := none, fair := l.fair, ev := true, noBox := l.box.isNone }
         let live := if !bridged then none else shaped.bind fun l =>
           if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
           specProof γ T closed l s!"{base}_steps M c h hA"

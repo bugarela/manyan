@@ -1,5 +1,6 @@
 import Manyanlib.Ref.Spec.FlatCheck
 import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ToLtl
 
 /-! # A module with instances, its constants any values
 
@@ -605,5 +606,28 @@ theorem mem_lit {ρ : Scope U} {t s : Expr} {u : U} (ht : M.den ρ t = fun _ => 
   have h' := h m.cur m.nxt
   rw [den_prim2 hi, ht] at h'
   rwa [hs m ⟨m.cur, m.nxt, false⟩ rfl]
+
+end Manyanlib.Ref.Spec.Model
+
+/-! ## `toLtl`'s formula of `<>q` -/
+
+namespace Manyanlib.Ref.Spec.Model
+open Manyanlib.Ref
+variable {U : Type _} {M : Model U} {c : Ctx} {r : Expr × Env → Exp U} {ρ : Env}
+
+/-- `<>x`, `x` not temporal: `<>`'s formula. -/
+theorem writes_eventually {k : _root_.Nat} {x : Expr} {P : Exp U} (ht : temporal c ρ 64 x = false)
+    (h : M.Reads c r ρ x P) :
+    M.Writes c r ρ (k + 1) (.op "<>" [x]) ((Ltl.eventually (.atom P true)).Sat (stepI M)) := by
+  intro pos d hk
+  have hT : temporal c ρ 64 (.op "<>" [x]) = true := temporal_op _ (by decide)
+  have hd : ¬ d > 1000 := by omega
+  refine ⟨if pos then .eventually (leaf c ρ pos x) else .always (leaf c ρ pos x), ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, toLtl_leaf ht]
+    rfl
+  cases pos <;>
+    simp only [Ltl.Sat, leaf_reads h, Bool.false_eq_true, ite_false, ite_true] <;>
+    simp [stepI]
 
 end Manyanlib.Ref.Spec.Model

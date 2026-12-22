@@ -1228,4 +1228,48 @@ theorem Again_holds {U : Type} (M : Model U) (c : Consts U)
   rw [sem_eq M c (.op "[A]_" [.name "Next", .name "vars"]) (by decide +kernel), sem_eq M c (.name "Up") (by decide +kernel), sem_eq M c (.name "vars") (by decide +kernel), sem_eq M c (.op "=" [.name "y", .int 0]) (by decide +kernel)]
   simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat, ev_sat] using Again_steps M c h hA
 
+/-- Again, of the formula `toLtl` writes of it in a context of the module's
+definitions, its constants of any values `v`: each behavior satisfies it,
+its atoms read as the checker's `atomIn` has them, the constants the same
+values' (`constScope`, as `specSys`'s). -/
+theorem Again_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
+    (n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
+    ∃ f, toLtl (toLtlWorld [] n states enabled) [] true (.op
+  "=>"
+  [.op
+     "/\\"
+     [.op
+        "/\\"
+        [.op
+           "[]"
+           [.op "=" [.name "y", .int 0]],
+         .op
+           "[]"
+           [.op
+              "[A]_"
+              [.name "Next", .name "vars"]]],
+      .op "WF_" [.name "vars", .name "Up"]],
+   .op
+     "<>"
+     [.op "=" [.name "y", .int 0]]]) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι []) D a.2 a.1)) b := by
+  let c : Consts U := ⟨cOf M ι [], fun _ _ => M.default⟩
+  have hκ : M.constScope ι [] = κ M c := by rw [constScope_eq (by simp)]; rfl
+  rw [hκ]
+  have calm_world := calm_world [] n states enabled
+  have hd : (toLtlWorld [] n states enabled).w.defs = (modWorld [] D ["x", "y"]).defs := by rw [toLtlWorld_w]
+  have lk : ∀ x v, (modWorld [] D ["x", "y"]).defs.lookup x = some v → (toLtlWorld [] n states enabled).lookup [] x = some v :=
+    fun x v h => by simp [Ctx.lookup, hd, h]
+  have lk_none : ∀ x, (modWorld [] D ["x", "y"]).defs.lookup x = none → (toLtlWorld [] n states enabled).lookup [] x = none :=
+    fun x h => by simp [Ctx.lookup, hd, h]
+  have nf : ∀ e, (toLtlWorld [] 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld [] n states enabled) [] e = none :=
+    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have hA : Assumed M c := trivial
+  have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
+    fun e he => (atomIn_reads e he).trans (sem_D M c e)
+  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
+    (writes_imp (temporal_hot calm_world (.left (by decide) (.left (by decide) (.left (by decide) (.op (n := 0) (by decide))))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.left (by decide) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.op (n := 0) (by decide))) (by decide)) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_wf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl))) (writes_eventually (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
+    (by decide) (fun b ⟨⟨HP, Hb⟩, F0⟩ => ev_sat.2 (Again_steps M c h hA b (box_sat.1 Hb) (wf_sat.1 F0) (box_sat.1 HP)))
+
 end SfEv

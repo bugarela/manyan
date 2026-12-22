@@ -1,7 +1,7 @@
 ---- MODULE SfEvBad ----
-\* open: Live_qed
+\* open: Live_qed Never_11
 \* SfEv with no fairness of Up in Spec: `<1>3`, which assumes it, does not
-\* give the QED SF1's premise (TLC finds Live violated).
+\* give the QED SF1's premise (TLC finds Live violated). Never is false too.
 EXTENDS TLAPS
 VARIABLES x, y
 vars == <<x, y>>
@@ -43,4 +43,9 @@ THEOREM Live == Spec => ((y = 0) ~> (y = 1))
     BY <2>10, <2>11
 <1> QED
   BY <1>1, <1>2, <1>3 DEF Spec
+THEOREM Never == [](y = 0) /\ [][Next]_vars => <>(y = 1)
+<1>1. y = 0 => y = 1
+  OBVIOUS
+<1> QED
+  BY <1>1
 ====
