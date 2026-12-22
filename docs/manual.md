@@ -875,6 +875,10 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   With `-strict` it is unequal to any other value, as every model value.
   Where TLC holds a set unsorted, its error may name another pair, or
   say "check equality" where Manyan says "compare".
+- a module the user supplies with a standard module's name, as their
+  own `FiniteSets.tla`: TLC loads its Java operators by the name, so
+  `Cardinality` is TLC's whatever the module defines, and so it is in
+  Manyan. With `-strict` the module's own definitions are its meaning.
 - a `[][Next]_v` whose `v` leaves out a variable: with `-strict` Manyan
   stops (exit 151), as exploring `Next` alone may miss a violation
   ([What is checked](#what-is-checked)).

@@ -3594,6 +3594,7 @@ struct Module {
     int failed;           /* whether resolving it found semantic errors */
     int constant;         /* SANY's: 1 a constant module, 2 not, 0 unknown */
     int standard;         /* read from the text of a standard module */
+    int supplied;         /* read from the user's files, or -DTLA-Library's */
     int instantiated;     /* the target of an INSTANCE */
     int sany_seen;        /* the search for the next module to read has been through it */
     Expr *odd[3];         /* its first decimal or too big integer: in a definition, an assumption, a theorem */
@@ -6841,7 +6842,7 @@ static Module *read_module(int name, Module *from) {
         file = n > 4 && (!strncmp(d + n - 4, ".jar", 4) || !strncmp(d + n - 4, ".zip", 4)) ? read_jar(path, n) : read_file(path);
         d += n + !!d[n];
     }
-    int standard = 0;
+    int standard = 0, supplied = file != NULL;
     if (file) text = file;
     else {
         for (int i = 0; standard_modules[i].name; i++)
@@ -6860,7 +6861,7 @@ static Module *read_module(int name, Module *from) {
     Module *m = parse_text(text, path);
     if (file && ir_roundtrip) m = ir_again(m);
     xfree(file);
-    m->standard = standard;
+    m->standard = standard, m->supplied = supplied;
     return m;
 }
 
@@ -16547,10 +16548,12 @@ static char native_intop(Native f) {
 
 /* Attaches the native operators to the modules of the standard modules'
    names, as TLC loads its classes by the module's name: one the user
-   supplies too, where an operator of the native's arity is the native. */
+   supplies too, where an operator of the native's arity is the native;
+   but with -strict, where the module's own definitions are its meaning. */
 static void bind_natives(void) {
     for (int i = 0; i < nmodules; i++) {
         Module *m = modules[i];
+        if (strict && m->supplied) continue;
         for (int u = 0; u < m->nunits; u++) {
             Def *d = m->units[u].def;
             if (m->units[u].kind != 0 || !d) continue;

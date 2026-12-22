@@ -1,5 +1,9 @@
 Unreleased:
 
+- With -strict, a module the user supplies with a standard module's name
+  (their own FiniteSets.tla) means what it defines: its Cardinality, not
+  TLC's Java one, which Manyan still gives without -strict, as TLC.
+
 - At an error evaluating the spec, TLC's nested expressions, the
   positions it was evaluating, are printed as TLC prints them (message
   2103), where Manyan printed only the blank line that ends them: for an
