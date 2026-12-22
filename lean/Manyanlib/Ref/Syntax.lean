@@ -345,6 +345,72 @@ def reaching (defs : List (String × List String × Expr)) (pick : List String �
   (List.range (defs.length + 1)).foldl (fun acc _ =>
     defs.filterMap fun (d, ps, e) => if pick ps e || e.uses.any acc.contains then some d else none) []
 
+/-- A pass of `reaching`, each definition a row of its name, whether it is
+picked, and its uses. -/
+def reachingStep (rows : List (String × Bool × List String)) (acc : List String) : List String :=
+  rows.filterMap fun (d, p, us) => if p || us.any acc.contains then some d else none
+
+/-- Passes until one adds none, at most `n`. -/
+def reachingLoop (rows : List (String × Bool × List String)) : Nat → List String → List String
+  | 0, acc => acc
+  | n + 1, acc =>
+    let next := reachingStep rows acc
+    if next.length == acc.length then acc else reachingLoop rows n next
+
+/-- As `reaching`, each definition's uses read once, and no pass after one
+that adds none. -/
+def reachingFast (defs : List (String × List String × Expr)) (pick : List String → Expr → Bool) : List String :=
+  reachingLoop (defs.map fun (d, ps, e) => (d, pick ps e, e.uses.eraseDups)) (defs.length + 1) []
+
+/-- A pass keeps what the last one found, so one that adds none changes
+nothing. -/
+theorem reachingStep_sub (rows : List (String × Bool × List String)) {a b : List String} (h : ∀ x ∈ a, x ∈ b) :
+    (reachingStep rows a).Sublist (reachingStep rows b) := by
+  induction rows with
+  | nil => exact .slnil
+  | cons r rows ih =>
+    have mono : (r.2.1 || r.2.2.any a.contains) = true → (r.2.1 || r.2.2.any b.contains) = true := by
+      simp only [Bool.or_eq_true, List.any_eq_true, List.contains_iff_mem]
+      exact Or.imp_right fun ⟨u, hu, hm⟩ => ⟨u, hu, h u hm⟩
+    unfold reachingStep at ih ⊢
+    simp only [List.filterMap_cons]
+    by_cases ha : (r.2.1 || r.2.2.any a.contains) = true
+    · simp only [ha, mono ha, ite_true]; exact ih.cons_cons _
+    · by_cases hb : (r.2.1 || r.2.2.any b.contains) = true
+      · simp only [ha, hb, ite_true]; exact ih.cons _
+      · simp only [ha, hb]; exact ih
+
+theorem reachingLoop_eq (rows : List (String × Bool × List String)) (n : Nat) (acc : List String)
+    (h : acc.Sublist (reachingStep rows acc)) :
+    reachingLoop rows n acc = (List.range n).foldl (fun a _ => reachingStep rows a) acc := by
+  induction n generalizing acc with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ_eq_map, List.foldl_cons, List.foldl_map]
+    unfold reachingLoop
+    dsimp only
+    split
+    · rename_i hl
+      have e : acc = reachingStep rows acc := h.eq_of_length (by simpa using Eq.symm (by simpa using hl))
+      rw [← e]
+      clear ih hl
+      induction n with
+      | zero => rfl
+      | succ n ih => rw [List.range_succ, List.foldl_append, ← ih]; exact e
+    · exact ih _ (reachingStep_sub rows fun x hx => h.subset hx)
+
+@[csimp] theorem reaching_fast : @reaching = @reachingFast := by
+  funext defs pick
+  unfold reaching reachingFast
+  rw [reachingLoop_eq _ _ _ (List.nil_sublist _)]
+  congr 1
+  funext acc _
+  unfold reachingStep
+  rw [List.filterMap_map]
+  congr 1
+  funext ⟨d, ps, e⟩
+  simp [List.any_eq]
+
 /-- The marker an expansion leaves where it cannot go on: `ref` answers
 `unknown` where it is evaluated. -/
 def cannotExpand (why : String) : Expr := .op s!"an instance's ENABLED over {why}" []
@@ -434,15 +500,37 @@ def Expr.markAt (xs : List String) (defs : List (String × List String × Expr))
 `xs` in it and whose definitions are `defs`, as Specifying Systems has
 it (above): each call of a definition that reaches an `ENABLED`, or that
 is passed one, expanded, then each `ENABLED` marked (`markAt`). -/
-def Expr.instEnabled (xs : List String) (defs : List (String × List String × Expr)) (e : Expr) : Expr :=
-  if xs.isEmpty then e else
-  let en := reaching defs fun _ e => !e.enabledActs.isEmpty || e.uses.contains "$in"
-  let impure := reaching defs (primesHere xs)
+def Expr.instEnabledOf (xs : List String) (defs : List (String × List String × Expr)) (en impure : List String)
+    (e : Expr) : Expr :=
   let carries (a : Expr) := !a.enabledActs.isEmpty || a.uses.any fun y => en.contains y || y == "$in"
   let want (x : String) (args : List Expr) := en.contains x || impure.contains x && args.any carries
   -- a LET's definition that primes, of a body with an `ENABLED`, is expanded too
   let letWant (ps : List String) (d body : Expr) :=
     carries d || !body.enabledActs.isEmpty && (primesHere xs ps d || d.uses.any impure.contains)
   (do e.expand defs want letWant 64 >>= Expr.markAt xs defs impure 10000).run' 0
+
+def Expr.instEnabled (xs : List String) (defs : List (String × List String × Expr)) (e : Expr) : Expr :=
+  if xs.isEmpty then e else
+  let en := reaching defs fun _ e => !e.enabledActs.isEmpty || e.uses.contains "$in"
+  let impure := reaching defs (primesHere xs)
+  e.instEnabledOf xs defs en impure
+
+/-- `instEnabled` of each definition of `ds`. -/
+def instEnabledAll (xs : List String) (defs ds : List (String × List String × Expr)) :
+    List (String × List String × Expr) :=
+  ds.map fun (d, ps, e) => (d, ps, e.instEnabled xs defs)
+
+/-- As `instEnabledAll`, what `defs` reach read once for them all. -/
+def instEnabledAllFast (xs : List String) (defs ds : List (String × List String × Expr)) :
+    List (String × List String × Expr) :=
+  if xs.isEmpty then ds else
+  let en := reaching defs fun _ e => !e.enabledActs.isEmpty || e.uses.contains "$in"
+  let impure := reaching defs (primesHere xs)
+  ds.map fun (d, ps, e) => (d, ps, e.instEnabledOf xs defs en impure)
+
+@[csimp] theorem instEnabledAll_fast : @instEnabledAll = @instEnabledAllFast := by
+  funext xs defs ds
+  unfold instEnabledAll instEnabledAllFast Expr.instEnabled
+  split <;> simp
 
 end Manyanlib.Ref

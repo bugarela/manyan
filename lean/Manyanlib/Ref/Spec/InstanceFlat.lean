@@ -84,7 +84,7 @@ theorem instanceDefs_simple {i : Instance} {n : Module} (hp : i.params = [])
   -- the names `ENABLED` takes as its own: none, with no `ENABLED` or each variable kept
   rw [show ∀ (P : Prop) [Decidable P] (b : List _root_.String), (¬ P → b = []) → (if P then [] else b) = [] from
     fun P _ b h => ite_eq_left_iff.2 h]
-  · simp only [List.isEmpty_nil, ite_true, instEnabled_nil, List.map_map, List.append_nil, List.contains_nil, Bool.false_eq_true,
+  · simp only [List.isEmpty_nil, ite_true, instEnabledAll, instEnabled_nil, List.map_map, List.append_nil, List.contains_nil, Bool.false_eq_true,
       ite_false]
     congr 1
     · refine filterMap_ite fun v _ _ => ?_
