@@ -32400,7 +32400,8 @@ static ManyanNode ir_fail(ManyanIR *ir, const char *fmt, ...) {
 
 static void *ir_alloc(ManyanIR *ir, void *p, size_t n, size_t size) {
     if (size && n > SIZE_MAX / size) return ir_fail(ir, "out of memory"), NULL;
-    void *q = realloc(p, n * size ? n * size : 1);
+    size_t bytes = n * size;
+    void *q = realloc(p, bytes ? bytes : 1);
     if (!q) ir_fail(ir, "out of memory");
     return q;
 }
