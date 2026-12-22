@@ -1,0 +1,2 @@
+Error: TLC cannot handle the temporal formula line 5, col 6 to line 5, col 73 of module strict_ee_violated_tlc
+exit 255
