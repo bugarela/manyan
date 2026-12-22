@@ -180,3 +180,11 @@ DefReplaced
 DefValueInst
 BoundSet
 BoundSetOk
+test214
+complicated_use_hide
+hide_multiple_definitions
+simple_use_or_hide
+use_hide_modules
+E4200_Use_Test
+E4294_Use_or_Hide_Test
+E4357_Test
