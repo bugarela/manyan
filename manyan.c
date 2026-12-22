@@ -19956,7 +19956,7 @@ static int replay_error(Value **from) {
 /* An action property c that failed to evaluate on the step from `from`
    to `to`, evaluated there again, as TLC does to report where: its call
    stack. */
-static void replay_action_check(Check *c, Value **from, Value **to) {
+static void replay_check(Check *c, Value **from, Value **to) {   /* a state constraint's with no from */
     sigjmp_buf here, *saved = handler;
     int saved_lazy = keep_lazy, was = tracking, saved_shifted = shifted;
     uint64_t saved_prime = prime_now;
@@ -19967,7 +19967,7 @@ static void replay_action_check(Check *c, Value **from, Value **to) {
     for (int i = 0; i <= K_WHILE; i++) eval_tracking[i] = eval_tracked;
     eval_fns = eval_tracking;
     nframes = 0;
-    if (!sigsetjmp(here, 0)) check_actions(c, 1, from, to);
+    if (!sigsetjmp(here, 0)) from ? check_actions(c, 1, from, to) : check_list(c, 1, to);
     tracking = was;
     eval_fns = fns;
     keep_lazy = saved_lazy, shifted = saved_shifted, prime_now = saved_prime;
@@ -31154,8 +31154,7 @@ static int search(void) {
                     }
                 }
             }
-            else if (nfp && checking(action_constraints, naction_constraints))   /* its call stack, as an action property's */
-                replay_action_check(error_check, decode_state(expanding), error_state);
+            else replay_check(error_check, checking(action_constraints, naction_constraints) ? decode_state(expanding) : NULL, error_state);   /* its call stack */
             if (!over && (nfp || bad < 0)) print_unfingerprinted(fps, nfp);   /* after its NullPointerException, nothing */
             print_counts(outside ? nstates - expanded : 0);
             return error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
@@ -31178,7 +31177,7 @@ static int search(void) {
                 if (unfingerprinted) print_trace(expanding, error_state, cur_action);
                 else if (keep_going) print_next_failure(expanding, error_state, cur_action, status);
             }
-            if (nfp) replay_action_check(error_check, decode_state(expanding), error_state);
+            replay_check(error_check, decode_state(expanding), error_state);
             print_unfingerprinted(fps, nfp);
             print_counts(nstates - expanded - violation_fresh);
             return failed ? failed : error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;

@@ -61,6 +61,13 @@ x = 1
 State 3: <Next line 8, col 9 to line 8, col 27 of module action_property_eval_continue>
 x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 9, column 11 to line 9, column 39 in action_property_eval_continue
+1. Line 9, column 12 to line 9, column 36 in action_property_eval_continue
+2. Line 9, column 22 to line 9, column 36 in action_property_eval_continue
+3. Line 9, column 22 to line 9, column 32 in action_property_eval_continue
+
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 75

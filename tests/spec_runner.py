@@ -71,12 +71,7 @@ NESTED = "The error occurred when TLC was evaluating the nested"
 NESTED_KNOWN = {
     "checking/infinite_function_state.tla",
     "checking/temporal_constraint.tla",
-    "errors/action_property_error.tla",
-    "errors/action_property_eval_continue.tla",
-    "errors/action_property_not_boolean.tla",
     "errors/as_error_except.tla",
-    "errors/constraint_error_continue.tla",
-    "errors/constraint_error.tla",
     "errors/constraint_numeral.tla",
     "errors/lazy_context_domain.tla",
     "errors/lazy_domain_cascade.tla",
@@ -97,7 +92,6 @@ NESTED_KNOWN = {
     "liveness/fairness_subscript_spec.tla",
     "liveness/live_error_after_violation.tla",
     "parsing/fairness_subscript_call.tla",
-    "stdlib/tlc_ext_pick_successor_error.tla",
 }
 # With -tool each message is framed with its code; one of noise only is left out.
 FRAMED = re.compile(r"^@!@!@STARTMSG \d+:\d @!@!@\n((?:.*\n)*?)@!@!@ENDMSG \d+ @!@!@\n", re.M)
