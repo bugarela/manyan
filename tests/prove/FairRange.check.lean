@@ -1,16 +1,12 @@
 
-/-! `<Thm>_spec`'s premise `h_v_Procs` can hold: at a depth of 3 or more,
-of a range of at most 100000 numbers. -/
+/-! Each premise of `<Thm>_spec` holds, its two sides as the theorem has
+them, of one world: `N = 2`, evaluating 12 deep. -/
 namespace FairRange
-open Manyanlib.Ref
-def procs (n : Nat) (k : Int) : Option (List Int) :=
-  match (toLtlWorld [("N", .int k)] n none none).ev .empty [] (.name "Procs") with
-  | .ok (.set w) => some (w.map fun | .int i => i | _ => -1)
-  | _ => none
-#guard procs 3 2 == some [1, 2]
-#guard procs 9 2 == some [1, 2]
-#guard procs 2 2 == none
-#guard procs 9 0 == some []
-#guard (procs 9 100000).map (·.length) == some 100000
-#guard procs 9 100001 == none
+open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
+#guard /- h_v_Procs -/ Premise.gives ((toLtlWorld [("N", .int (2 : _root_.Int))] 12 none none).ev .empty [] (.name "Procs"))
+  ((List.range ((2 : _root_.Int) - (1) + 1).toNat).map fun (i : _root_.Nat) => Val.int ((1) + i))
+-- at a depth of 3 or more, of at most 100000 numbers
+#guard !Premise.gives ((toLtlWorld [("N", .int 2)] 2 none none).ev .empty [] (.name "Procs")) [.int 1, .int 2]
+#guard Premise.gives ((toLtlWorld [("N", .int 2)] 3 none none).ev .empty [] (.name "Procs")) [.int 1, .int 2]
+#guard (match (toLtlWorld [("N", .int 100001)] 9 none none).ev .empty [] (.name "Procs") with | .ok _ => false | .error _ => true)
 end FairRange

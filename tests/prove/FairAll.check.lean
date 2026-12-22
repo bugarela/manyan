@@ -1,15 +1,11 @@
 
-/-! `<Thm>_spec`'s premise `h_v_Procs` can hold, so the theorem says
-something: of a set in canonical order, at any depth above 0. -/
+/-! Each premise of `<Thm>_spec` holds, its two sides as the theorem has
+them, of one world: `Procs = {1, 2}`, evaluating 12 deep. -/
 namespace FairAll
-open Manyanlib.Ref
-def procs (n : Nat) (vs : List Val) : Option (List Int) :=
-  match (toLtlWorld [("Procs", .set vs)] n none none).ev .empty [] (.name "Procs") with
-  | .ok (.set w) => some (w.map fun | .int i => i | _ => -1)
-  | _ => none
-#guard procs 1 [.int 1, .int 2] == some [1, 2]
-#guard procs 9 [.int 1, .int 2] == some [1, 2]
-#guard procs 0 [.int 1, .int 2] == none
--- not canonical: ref gives the set back in another order, the premise fails
-#guard procs 9 [.int 2, .int 1] == some [1, 2]
+open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
+#guard /- h_v_Procs -/ Premise.gives ((toLtlWorld [("Procs", .set [.int 1, .int 2])] 12 none none).ev .empty [] (.name "Procs"))
+  [.int 1, .int 2]
+-- not at depth 0; and of values not canonical, `vs` is not as given
+#guard !Premise.gives ((toLtlWorld [("Procs", .set [.int 1, .int 2])] 0 none none).ev .empty [] (.name "Procs")) [.int 1, .int 2]
+#guard Premise.gives ((toLtlWorld [("Procs", .set [.int 2, .int 1])] 12 none none).ev .empty [] (.name "Procs")) [.int 1, .int 2]
 end FairAll

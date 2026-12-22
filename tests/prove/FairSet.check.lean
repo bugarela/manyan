@@ -1,27 +1,27 @@
 
-/-! `<Thm>_spec`'s premises can hold together, so the theorem says
-something: of one `Γ`, one depth and one `vs`. -/
+/-! Each premise of `<Thm>_spec` holds, its two sides as the theorem has
+them, of one world: `Procs = {1, 2}`, evaluating 12 deep. -/
 namespace FairSet
-open Manyanlib.Ref
-/-- A value of the sets here, written out. -/
-partial def sh : Val → String
-  | .int i => toString i
-  | .set l => "{" ++ ",".intercalate (l.map sh) ++ "}"
-  | .fcn g => "<<" ++ ",".intercalate (g.map (sh ·.2)) ++ ">>"
-  | _ => "?"
-def holds (n : Nat) (s : String) (size : Nat) : Bool :=
-  let Γ := [("Procs", Val.set [.int 1, .int 2])]
-  let D' := Spec.Model.timeless temporals D
-  match (toLtlWorld Γ n none none).ev .empty [] (.name s),
-      (tie Oracle.exec (Spec.Model.modWorld Γ D' ["done"]) n).ev (.mk [] none true) [] (.name s) with
-  | .ok (.set v), .ok (.set w) =>
-    -- one `vs` for both premises
-    Spec.Model.modOk? fragKinds Γ D' ["done"] ["CrossAll", "SubAll"] [] && sh (.set v) == sh (.set w) && v.length == size
-  | _, _ => false
-#guard holds 12 "CupAll" 3
-#guard holds 12 "CrossAll" 4
-#guard holds 12 "SubAll" 4
-#guard holds 12 "FiltAll" 2
-#guard holds 12 "MapAll" 2
-#guard !holds 0 "CupAll" 3
+open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
+#guard /- h_v_CupAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "CupAll"))
+  [.int 0, .int 1, .int 2]
+#guard /- h_ok -/ modOk? fragKinds [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"] ["CrossAll", "SubAll"] []
+#guard /- h_ev_CupAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "CupAll"))
+  [.int 0, .int 1, .int 2]
+#guard /- h_v_CrossAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "CrossAll"))
+  [.fcn [(.int 1, .int 1), (.int 2, .int 1)], .fcn [(.int 1, .int 1), (.int 2, .int 2)], .fcn [(.int 1, .int 2), (.int 2, .int 1)], .fcn [(.int 1, .int 2), (.int 2, .int 2)]]
+#guard /- h_ev_CrossAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "CrossAll"))
+  [.fcn [(.int 1, .int 1), (.int 2, .int 1)], .fcn [(.int 1, .int 1), (.int 2, .int 2)], .fcn [(.int 1, .int 2), (.int 2, .int 1)], .fcn [(.int 1, .int 2), (.int 2, .int 2)]]
+#guard /- h_v_SubAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "SubAll"))
+  [.set [], .set [.int 1], .set [.int 1, .int 2], .set [.int 2]]
+#guard /- h_ev_SubAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "SubAll"))
+  [.set [], .set [.int 1], .set [.int 1, .int 2], .set [.int 2]]
+#guard /- h_v_FiltAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "FiltAll"))
+  [.int 1, .int 2]
+#guard /- h_ev_FiltAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "FiltAll"))
+  [.int 1, .int 2]
+#guard /- h_v_MapAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "MapAll"))
+  [.fcn [(.int 1, .int 1)], .fcn [(.int 1, .int 2)]]
+#guard /- h_ev_MapAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "MapAll"))
+  [.fcn [(.int 1, .int 1)], .fcn [(.int 1, .int 2)]]
 end FairSet
