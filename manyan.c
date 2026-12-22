@@ -14869,7 +14869,7 @@ static __attribute__((cold)) Value *big_op(Value *x, Value *y, char op) {
         if (b.neg) fail_module("The second argument of ^ should be a natural number, but instead it is:\n%s", pretty(y));
         r = (BigInt){.n = 1, .w = {1}};
         if (a.n == 1 && a.w[0] == 1) { r.neg = a.neg && b.w[0] & 1; break; }   /* 1 or -1, to any power */
-        if (!a.n) { r.n = 0; break; }   /* 0^0 is 64 bits' */
+        if (!a.n) { r = (BigInt){0}; break; }   /* 0^0 is 64 bits' */
         if (y->kind == V_BIG) { r = big_past(); break; }
         for (int64_t e = y->u.i;; e >>= 1) {   /* by squaring, as n_pow */
             if (e & 1) r = big_mul(r, a);

@@ -36,6 +36,8 @@ Unreleased:
   as TLC on its class path: of two entries of one name the last, and
   from a jar with a script in front or an end record's signature in its
   comment, where it was missed or taken from another (Specular D-36).
+- With -strict, `0^n` for n of 2^63 or more was 1: it is 0 (Specular
+  D-2).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

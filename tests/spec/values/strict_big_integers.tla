@@ -47,4 +47,5 @@ ASSUME PrintT({2^64} \cup {1, 3})
 ASSUME PrintT({2^64, 5} \ {5})
 ASSUME PrintT(CHOOSE x \in {2^64, 2^65} : x > 2^64)
 ASSUME PrintT([i \in {2^64} |-> i][2^64])
+ASSUME PrintT(<<0^(2^63), 0^(2^64), 0^(2^63 - 1)>>)
 ====
