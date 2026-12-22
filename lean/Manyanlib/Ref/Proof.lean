@@ -1704,11 +1704,31 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
             (evShape fm t.stmt).map fun l =>
               let (n, v) := l.box.getD (.name "", .name "")
               { p := l.p, q := l.q, init := none, n, v, bound := none, fair := l.fair, ev := true, noBox := l.box.isNone }
-        -- the sets a `\A x \in s` is over: constants only
+        -- the sets a `\A x \in s` is over: constants, and ranges `a..b` of
+        -- numbers and constants, by name
         let bounds := (shaped.map fun l => l.bound.toList ++ l.fair.filterMap (·.bound)).getD []
+        let end_ : Expr → Bool
+          | .int _ => true
+          | .name c => allc.contains c
+          | _ => false
+        let range (x : String) : Option (Expr × Expr) := match D.find? (·.1 == x) with
+          | some (_, [], .op ".." [a, b]) => if end_ a && end_ b then some (a, b) else none
+          | _ => none
         let sets := (bounds.filterMap fun (_, s) => match s with
-          | .name x => if allc.contains x then some x else none
+          | .name x => if allc.contains x || (range x).isSome then some x else none
           | _ => none).eraseDups
+        -- the constants a range ends at: integers
+        let ints := (sets.filterMap range |>.flatMap fun (a, b) => [a, b].filterMap fun
+          | .name c => some c
+          | _ => none).eraseDups.filter (!sets.contains ·)
+        let num : Expr → String
+          | .name c => s!"k_{leanName c}"
+          | .int n => s!"({n})"
+          | _ => ""
+        -- the values ref computes for a set, `vs` or a range's numbers
+        let elems (x : String) : String := match range x with
+          | some (a, b) => s!"((List.range ({num b} - {num a} + 1).toNat).map fun (i : _root_.Nat) => Val.int ({num a} + i))"
+          | none => s!"vs_{leanName x}"
         let live := if !bridged || bounds.any (fun (_, s) => !sets.any (sameE s <| .name ·)) then none else shaped.bind fun l =>
           specProof γ T closed l s!"{base}_steps M c h hA"
             (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) (inlineSubsts fm)
@@ -1719,16 +1739,33 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
           -- the values the constants have in the checker's context
           -- (a set a `\A` is over is one, of any values `vs`)
           let vals := (allc.zip (List.range allc.length)).filterMap fun (x, i) =>
-            if sets.contains x then none else some s!"v{i}"
+            if sets.contains x || ints.contains x then none else some s!"v{i}"
           let Γ := "[" ++ ", ".intercalate ((allc.zip (List.range allc.length)).map fun (x, i) =>
-            let v := if sets.contains x then s!".set vs_{leanName x}" else s!"v{i}"
+            let v := if sets.contains x then s!".set vs_{leanName x}"
+              else if ints.contains x then s!".int k_{leanName x}" else s!"v{i}"
             s!"({x.quote}, {v})") ++ "]"
-          let setVals := String.join (sets.map fun x => s!"(vs_{leanName x} : List Val) ")
+          let setVals := String.join ((sets.filter (range · |>.isNone)).map fun x => s!"(vs_{leanName x} : List Val) ") ++
+            String.join (ints.map fun c => s!"(k_{leanName c} : _root_.Int) ")
           let evals := String.join (sets.map fun x =>
-            s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] (.name {x.quote}) = .ok (.set vs_{leanName x}))")
+            s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] (.name {x.quote}) = .ok (.set {elems x}))")
           let members := String.join (sets.map fun x =>
-            s!"  have hA_{leanName x} : ∀ m, M.den (S M c) (.name {x.quote}) m = M.ofVal ι (.set vs_{leanName x}) :=\n" ++
-            s!"    fun m => by simp only [Model.den, const_{leanName x}]; rfl\n")
+            let head := s!"  have hA_{leanName x} : ∀ m, M.den (S M c) (.name {x.quote}) m = M.ofVal ι (.set {elems x}) :=\n"
+            match range x with
+            | none => head ++ s!"    fun m => by simp only [Model.den, const_{leanName x}]; rfl\n"
+            | some (a, b) =>
+              let ends := [a, b].filterMap fun
+                | .name c => some s!"const_{leanName c}"
+                | _ => none
+              head ++ s!"    fun m => by\n" ++
+              s!"      have e : M.den (S M c) (.name {x.quote}) m = M.intvl (M.ofInt {num a}) (M.ofInt {num b}) := by\n" ++
+              s!"        simp only [Model.den, Model.denList, «lookup_{x}», S_none M c \"..\" (by decide +kernel){String.join (ends.eraseDups.map (", " ++ ·))}]\n" ++
+              s!"        rw [prim_other (o := \"..\") (by decide +kernel)]\n" ++
+              s!"        show M.op \"..\" [_, _] = _\n" ++
+              s!"        rw [tla_intvl]\n" ++
+              (if ends.isEmpty then "" else
+                s!"        simp only [c, cOf, List.lookup, String.reduceBEq, Option.map_some, Option.getD_some, ofVal_int]\n") ++
+              s!"      rw [e, ofVal_set, List.map_map, ← enum_range h]\n" ++
+              s!"      exact congrArg _ (List.map_congr_left fun i _ => by simp [ofVal_int])\n")
           if !world then
             world := true
             thms := thms ++ s!"

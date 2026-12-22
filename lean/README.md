@@ -1214,7 +1214,8 @@ context of the module's definitions (`toLtlWorld`: its constants given any
 values, evaluating any depth, whatever states and `ENABLED` it has found),
 writes a formula, and every behavior satisfies it, its atoms read as the
 checker's `atomIn` has them, the constants of the same values as the
-context's (`constScope`, as `specSys` reads them). The world's facts are proved there, none assumed: which
+context's (`constScope`, as `specSys` reads them). The world's facts are proved there, none assumed (but `h_v_s`, below, of a
+`<Thm>_spec` over a set): which
 definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not
@@ -1222,8 +1223,12 @@ hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. Of `\A x \in s : P
 `S`, `s` a constant: `toLtl` writes a conjunction of the values `vs` it
 computes for `s`, so `<Thm>_spec` is of any `vs` with `s`'s value
 `.set vs`, under the premise `h_v_s` that ref's `ev` of `s` gives `.set vs`
-(it does at a depth above 0, where `vs` is in canonical order), and the
-model's `s` is the set of their images. A refinement
+(for a constant, `vs` in canonical order, at any depth above 0; for a range
+of at most 100000 numbers, at a depth of 3 or more; a longer one is
+`unknown`, so the premise holds at none), and the
+model's `s` is the set of their images. A name `s == a..b`, `a` and `b`
+numbers or constants, is read too: of any integers, `vs` the numbers from
+`a` to `b`. A refinement
 `S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
 `<Thm>_spec`: the formula has the flattened module's definitions, whose
 atoms are proved to read as the substituted expressions the steps prove. And, for
@@ -1350,10 +1355,10 @@ Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
-for `s` not a constant's name, or of a module with operator constants.
-The configuration's values are apart and canonical: a `<Thm>_spec` over a
-set checks it of that set (`h_v_s`), not yet proved of every value
-`mkWorld` makes.
+for `s` neither a constant's name nor a name defined as a range, or of a module with operator constants.
+A `<Thm>_spec` over a set assumes (`h_v_s`) that ref gives the set back in
+the order of `vs`, as it does where `vs` is canonical: not yet proved of
+every value `mkWorld` makes, so each user of the theorem checks it.
 
 ## Checked, not proved
 
