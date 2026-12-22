@@ -42,10 +42,13 @@ def m : Module :=
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])),
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])),
       ("Any", [], .bind
   (.ex)
   "x"
@@ -125,7 +128,7 @@ theorem «lookup_One» {U : Type} (M : Model U) (c : Consts U) :
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
-/-- Two == \A S : 1 \in S => \E x \in S : \E y \in {x} : y \in S -/
+/-- Two == \A S : 1 \in S => \E x \in S : \E y \in S : x \in S /\ y \in S -/
 theorem «lookup_Two» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Two" = some (.exp (M.den (S M c) (.bind
   (.all)
@@ -141,10 +144,13 @@ theorem «lookup_Two» {U : Type} (M : Model U) (c : Consts U) :
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])))) :=
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])))) :=
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
@@ -360,8 +366,12 @@ theorem none_4 {U : Type} (M : Model U) (c : Consts U) :
 theorem none_5 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "\\in" = none := S_none M c _ (by decide +kernel)
 
-/-- {} -/
+/-- /\ -/
 theorem none_6 {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "/\\" = none := S_none M c _ (by decide +kernel)
+
+/-- {} -/
+theorem none_7 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "{}" = none := S_none M c _ (by decide +kernel)
 
 /-- <1>2. WITNESS n -/
@@ -396,7 +406,7 @@ def claim_One_qed : Expr :=
     (.name "Nat")
     (.op "=" [.name "m", .name "n"]))
 
-/-- <1>1. SUFFICES \E x \in S : \E y \in {x} : y \in S -/
+/-- <1>1. SUFFICES \E x \in S : \E y \in S : x \in S /\ y \in S -/
 def claim_Two_11 : Expr :=
   .op
   "=>"
@@ -414,10 +424,15 @@ def claim_Two_11 : Expr :=
           (.bind
             (.ex)
             "y"
-            (.op "{}" [.name "x"])
+            (.name "S")
             (.op
-              "\\in"
-              [.name "y", .name "S"]))]),
+              "/\\"
+              [.op
+                 "\\in"
+                 [.name "x", .name "S"],
+               .op
+                 "\\in"
+                 [.name "y", .name "S"]]))]),
    .bind
      (.all)
      "S"
@@ -432,10 +447,15 @@ def claim_Two_11 : Expr :=
           (.bind
             (.ex)
             "y"
-            (.op "{}" [.name "x"])
+            (.name "S")
             (.op
-              "\\in"
-              [.name "y", .name "S"]))])]
+              "/\\"
+              [.op
+                 "\\in"
+                 [.name "x", .name "S"],
+               .op
+                 "\\in"
+                 [.name "y", .name "S"]]))])]
 
 /-- <1>2. WITNESS 1 -/
 def claim_Two_12 : Expr :=
@@ -461,9 +481,7 @@ def claim_Two_12w : Expr :=
        (.all)
        "x"
        (.op "{}" [.int 1])
-       (.op
-         "\\in"
-         [.int 1, .op "{}" [.name "x"]])])
+       (.op "\\in" [.int 1, .name "S"])])
 
 /-- <1>3. 1 \in S -/
 def claim_Two_13 : Expr :=
@@ -484,7 +502,7 @@ def claim_Two_13 : Expr :=
          (.op "{}" [.int 1])
          (.op "\\in" [.int 1, .name "S"]))])
 
-/-- <1> QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in {x} : y \in S -/
+/-- <1> QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in S : x \in S /\ y \in S -/
 def claim_Two_12w_qed : Expr :=
   .bind
   (.all)
@@ -502,10 +520,13 @@ def claim_Two_12w_qed : Expr :=
          "y"
          (.op "{}" [.int 1])
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])
 
-/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in {x} : y \in S -/
+/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in S : x \in S /\ y \in S -/
 def claim_Two_12_qed : Expr :=
   .bind
   (.all)
@@ -521,12 +542,15 @@ def claim_Two_12_qed : Expr :=
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])
 
-/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in {x} : y \in S -/
+/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in S : x \in S /\ y \in S -/
 def claim_Two_11_qed : Expr :=
   .bind
   (.all)
@@ -542,12 +566,15 @@ def claim_Two_11_qed : Expr :=
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])
 
-/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in {x} : y \in S -/
+/-- QED of THEOREM \A S : 1 \in S => \E x \in S : \E y \in S : x \in S /\ y \in S -/
 def claim_Two_qed : Expr :=
   .bind
   (.all)
@@ -563,10 +590,13 @@ def claim_Two_qed : Expr :=
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])
 
 /-- <1> QED of THEOREM \E x : x = 7 -/
 def claim_Any_11_qed : Expr :=
@@ -589,7 +619,7 @@ def claim_Any_qed : Expr :=
 syntax "unfold_defs" " [" Lean.Parser.Tactic.simpLemma,* "]" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| unfold_defs [$ls,*] $[$loc]?) =>
-    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_One_12, claim_One_12_qed, claim_One_qed, claim_Two_11, claim_Two_12, claim_Two_12w, claim_Two_13, claim_Two_12w_qed, claim_Two_12_qed, claim_Two_11_qed, claim_Two_qed, claim_Any_11_qed, claim_Any_qed, none_1, none_2, none_3, none_4, none_5, none_6, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
+    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_One_12, claim_One_12_qed, claim_One_qed, claim_Two_11, claim_Two_12, claim_Two_12w, claim_Two_13, claim_Two_12w_qed, claim_Two_12_qed, claim_Two_11_qed, claim_Two_qed, claim_Any_11_qed, claim_Any_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
 
 /-- A step's goal, and the steps it cites, unfolded (of the definitions
 given) and closed by `grind`. -/
@@ -647,10 +677,13 @@ theorem Two_11 {U : Type} (M : Model U) (c : Consts U)
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])) (by decide +kernel)
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])) (by decide +kernel)
 
 theorem Two_12 {U : Type} (M : Model U) (c : Consts U)
     (h : M.Axioms) (hA : Assumed M c) :
@@ -683,7 +716,10 @@ theorem Two_12_qed {U : Type} (M : Model U) (c : Consts U)
     ∀ s t, M.holds (M.den (S M c) claim_Two_12_qed { cur := s, nxt := t }) :=
   fun s t => closeE_witness (M := M) h (ρ := S M c) (hs := [Hyp.new "S" (.name "$any"),
  Hyp.fact (.op "\\in" [.int 1, .name "S"]),
- Hyp.new "x" (.op "{}" [.int 1])]) (x := "y") (d := .int 1) (p := .op "\\in" [.name "y", .name "S"]) (a := (.op "{}" [.name "x"]) ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Two_12w s t) (h_Two_12w_qed s t)
+ Hyp.new "x" (.op "{}" [.int 1])]) (x := "y") (d := .int 1) (p := .op
+  "/\\"
+  [.op "\\in" [.name "x", .name "S"],
+   .op "\\in" [.name "y", .name "S"]]) (a := (.name "S") ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Two_12w s t) (h_Two_12w_qed s t)
 
 theorem Two_11_qed {U : Type} (M : Model U) (c : Consts U)
     (h : M.Axioms) (hA : Assumed M c)
@@ -694,8 +730,11 @@ theorem Two_11_qed {U : Type} (M : Model U) (c : Consts U)
  Hyp.fact (.op "\\in" [.int 1, .name "S"])]) (x := "x") (d := .int 1) (p := .bind
   (.ex)
   "y"
-  (.op "{}" [.name "x"])
-  (.op "\\in" [.name "y", .name "S"])) (a := (.name "S") ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Two_12 s t) (h_Two_12_qed s t)
+  (.name "S")
+  (.op
+    "/\\"
+    [.op "\\in" [.name "x", .name "S"],
+     .op "\\in" [.name "y", .name "S"]])) (a := (.name "S") ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Two_12 s t) (h_Two_12_qed s t)
 
 theorem Two_qed {U : Type} (M : Model U) (c : Consts U)
     (h : M.Axioms) (hA : Assumed M c)
@@ -716,10 +755,13 @@ theorem Two_qed {U : Type} (M : Model U) (c : Consts U)
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])) (.bind
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])) (.bind
   (.all)
   "S"
   (.name "$any")
@@ -733,10 +775,13 @@ theorem Two_qed {U : Type} (M : Model U) (c : Consts U)
        (.bind
          (.ex)
          "y"
-         (.op "{}" [.name "x"])
+         (.name "S")
          (.op
-           "\\in"
-           [.name "y", .name "S"]))])) (by decide +kernel) h_Two_11 h_Two_11_qed
+           "/\\"
+           [.op "\\in" [.name "x", .name "S"],
+            .op
+              "\\in"
+              [.name "y", .name "S"]]))])) (by decide +kernel) h_Two_11 h_Two_11_qed
 
 /-- Two, of its steps, in the module's definitions. -/
 theorem Two_steps {U : Type} (M : Model U) (c : Consts U)
