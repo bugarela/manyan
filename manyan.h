@@ -200,6 +200,8 @@ ManyanNode manyan_ir_instance(ManyanIR *, const char *name, size_t np, const Man
                               size_t n, const char *const *targets, const ManyanNode *exprs);
 ManyanNode manyan_ir_assume(ManyanIR *, const char *name, ManyanNode e);    /* name NULL for none */
 ManyanNode manyan_ir_theorem(ManyanIR *, const char *name, ManyanNode e);   /* without a proof */
+/* ASSUME assumptions PROVE goal: a theorem's statement, or an assumption of one */
+ManyanNode manyan_ir_assume_prove(ManyanIR *, size_t n, const ManyanNode *assumptions, ManyanNode goal);
 /* Expressions */
 ManyanNode manyan_ir_bool(ManyanIR *, int);
 ManyanNode manyan_ir_int(ManyanIR *, int64_t);   /* a negative one is -. of its numeral */

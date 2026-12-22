@@ -32617,6 +32617,12 @@ ManyanNode manyan_ir_theorem(ManyanIR *ir, const char *name, ManyanNode e) {
     return ir_make(ir, IR_UNIT, IRK_THM, 0, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_theorem: no expression") : 0), IR_EXPR, "manyan_ir_theorem");
 }
 
+ManyanNode manyan_ir_assume_prove(ManyanIR *ir, size_t n, const ManyanNode *assumptions, ManyanNode goal) {
+    IR_OK(ir);
+    if (!goal) return ir_fail(ir, "manyan_ir_assume_prove: no goal");
+    return ir_make(ir, IR_EXPR, X_ASSUMEPROVE, 0, NULL, 1, n, assumptions, IR_EXPR, goal, IR_EXPR, "manyan_ir_assume_prove");
+}
+
 ManyanNode manyan_ir_bool(ManyanIR *ir, int b) { IR_OK(ir); return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_BOOL, .op = !!b}); }
 
 /* A numeral: decimal digits, op 1 if negated. */
@@ -32872,6 +32878,7 @@ ManyanNode manyan_ir_replace_in(ManyanIR *ir, const char *module, const char *co
 static Module *ir_mod;     /* the module being made */
 static int ir_section;     /* as unit_section: definitions 0, assumptions 1, theorems 2 */
 static int ir_depth;
+static int ir_proving;     /* the next expression made may be an ASSUME ... PROVE: a theorem's statement, or an assumption of one */
 
 static int ir_symbol(int id) { return fmt_op_info(id, INFIX) || fmt_op_info(id, PREFIX) || fmt_op_info(id, POSTFIX); }
 static int ir_intern(const char *s) { int id = canonical(intern(s)); return id; }
@@ -32959,6 +32966,8 @@ static Expr *ir_expr(uint32_t h) {
     const uint32_t *k = x->kids;
     uint32_t n = x->nkids;
     Expr *e = ir_at(x, x->kind, h);
+    int proving = ir_proving;
+    ir_proving = 0;
     switch (x->kind) {
     case X_BOOL: e->num = x->op; break;
     case X_NUM: e = ir_numeral_expr(x, h); break;
@@ -33033,11 +33042,17 @@ static Expr *ir_expr(uint32_t h) {
         break;
     }
     case X_AT: break;
+    case X_ASSUMEPROVE:
+        if (!proving) semantic_error(e, "ASSUME ... PROVE is only a theorem's statement, or an assumption of one.");
+        e->n = (int)n, e->args = NEWN(Expr *, n);
+        for (uint32_t i = 0; i < n; i++) ir_proving = i + 1 < n, e->args[i] = ir_expr(k[i]);
+        break;
     case IRK_LABEL: {   /* as parse_label: the expression labeled */
         Label *l = NEW(Label);
         l->name = intern(x->s), l->n = (int)x->nnames, l->line = x->l1, l->col = x->c1;
         l->names = NEWN(int, l->n + 1), l->at = NEWN(Expr *, l->n + 1);
         for (int i = 0; i < l->n; i++) l->names[i] = intern(x->names[i]), l->at[i] = ir_part(x, h, (uint32_t)i);
+        ir_proving = proving;   /* lab :: ASSUME ... PROVE */
         e = ir_expr(k[0]);
         l->in = e->label, e->label = l;
         break;
@@ -33142,9 +33157,12 @@ static Module *ir_module(uint32_t h) {
         Def *d = ir_unit(x->kids[i]);
         Unit *at;
         if (u->kind == IRK_ASSUME || u->kind == IRK_THM) {
+            ir_proving = u->kind == IRK_THM;
             Expr *e = ir_expr(u->kids[0]);
+            int assume = e->kind == X_ASSUMEPROVE;   /* only resolved, as parse_module keeps it */
             if (u->s) d->body = e, add_name(m, d);
-            at = add_unit(m, u->kind == IRK_ASSUME ? 2 : 6, u->s ? d : NULL, e, NULL, 0);
+            at = add_unit(m, u->kind == IRK_ASSUME ? 2 : 6, u->s ? d : NULL, assume ? NULL : e, NULL, 0);
+            if (assume) at->assume = e;
             at->where = ir_at(u, e->kind, x->kids[i]);
             at->kw = intern(u->kind == IRK_ASSUME ? "ASSUME" : "THEOREM");
         } else at = add_unit(m, u->kind == IRK_REC ? 4 : u->kind == IRK_INST && !u->s ? 1 : 0, d, NULL, NULL, local);
@@ -33382,6 +33400,11 @@ static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
         return manyan_ir_except(ir, f, (size_t)n - 1, p, v);
     }
     case X_AT: ir_here(ir, e); return manyan_ir_at(ir);
+    case X_ASSUMEPROVE:
+        for (int i = 0; i < n; i++) if (e->args[i]->kind == X_NEW) return ir_out("a NEW declaration of ASSUME ... PROVE");
+        k = ir_export_all(ir, e->args, n);
+        ir_here(ir, e);
+        return manyan_ir_assume_prove(ir, (size_t)n - 1, k, k[n - 1]);
     case X_WF: case X_SF: k = ir_export_all(ir, e->args, 2); ir_here(ir, e); return manyan_ir_fairness(ir, e->kind == X_SF, k[0], k[1]);
     case X_LAMBDA: {
         Def *d = e->def;
@@ -33438,10 +33461,11 @@ static void ir_export_module(ManyanIR *ir, Module *m) {
         if (u->kind == 3) ir_out("a nested module");
         else if (u->kind == 5 || (u->kind == 4 && u->def->kind == D_THM)) continue;   /* a separator; an assumption's or theorem's name, which it adds */
         else if (u->kind == 2 || u->kind == 6) {
-            if (u->proof || u->assume || !u->expr) { ir_out("a proof, ASSUME ... PROVE, USE or HIDE"); break; }
+            if (u->proof || !(u->assume || u->expr)) { ir_out("a proof, USE or HIDE"); break; }
             if (u->kind == 2 && u->kw == intern("AXIOM")) { ir_out("an AXIOM"); break; }
-            ManyanNode e = ir_export(ir, u->expr);
-            ir_here(ir, u->where ? u->where : u->expr);
+            Expr *x = u->assume ? u->assume : u->expr;
+            ManyanNode e = ir_export(ir, x);
+            ir_here(ir, u->where ? u->where : x);
             h = (u->kind == 2 ? manyan_ir_assume : manyan_ir_theorem)(ir, u->def ? S(u->def->name) : NULL, e);
         } else h = ir_export_def(ir, u->def);
         manyan_ir_add(ir, h, u->local);
@@ -47262,7 +47286,7 @@ static void reset_check(void) {
     Z(pc_jmp); Z(pc_src); Z(pc_nsrc); Z(rd); Z(tz_lines); Z(tz_line); Z(tz_tok); Z(tz_n); Z(tz_next); Z(tz_col); Z(tz_ncol);
     Z(tz_depth); Z(tz_quant); Z(tz_define); Z(tz_expr); Z(tz_end); Z(tz_prev); Z(tz_start); Z(tz_at_line); Z(tz_at_col); Z(pc_gen_error); Z(pc_why); Z(pa_called_at); tz_delim = ""; Z(pp_ind); Z(pp_depth); Z(pa); Z(pst);
     Z(eof_tok); Z(unit_section); Z(binary_nesting); Z(cfg_depth); Z(fmt_comments); Z(nfmt_comments); Z(fmt_mode); Z(fmt_group); Z(symbolic_mode); Z(wide_ints); Z(sym_cinit_name); Z(modules);
-    Z(first_error); Z(first_error_open); Z(first_error_expr); Z(ir_mod); Z(ir_section); Z(ir_depth); Z(ir_outside);
+    Z(first_error); Z(first_error_open); Z(first_error_expr); Z(ir_mod); Z(ir_section); Z(ir_depth); Z(ir_outside); Z(ir_proving);
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
