@@ -34753,12 +34753,13 @@ static List real_found;
 
 static int real_emit(void) {
     for (int i = 0; i < nvars; i++) if (!gen_target[i]) return 0;
+    if (check_list(constraints, nconstraints, gen_target) >= 0 || check_actions(action_constraints, naction_constraints, cur_state, gen_target) >= 0) return 0;   /* the model leaves it out */
     list_add(&real_found, (Value *)memcpy(NEWN(Value *, nvars), gen_target, sizeof(Value *) * (size_t)nvars));
     return 0;
 }
 
 /* The successors of the state of values cur by the n actions from a
-   generated again, into real_found, in the arena's region the caller
+   generated again, but those the model leaves out, into real_found, in the arena's region the caller
    opens. */
 static void generate_again(Value **cur, int a, int n) {
     Value **saved_cur = cur_state, **saved_next = next_state, **saved_target = gen_target;
@@ -36720,7 +36721,6 @@ static void tlc_again(int g, int s, Value **v, int t, int s0) {
         List found = real_found;
         for (int j = 0; j < found.n; j++) {
             Value **st = (Value **)found.v[j];
-            if (check_list(constraints, nconstraints, st) >= 0 || check_actions(action_constraints, naction_constraints, v, st) >= 0) continue;
             for (int i = 0; i < x->act.n; i++) eval_live(x->act.v[i], v, st);
             int to = fp_find(fingerprint(st, state_depth(s) + 1));
             for (int k = 0; k < next.n; k++)
@@ -36785,7 +36785,6 @@ static int tlc_real_succ(int s) {
     char *dup = NEWN(char, n);
     for (int k = 0; k < found.n; k++) {
         Value **st = (Value **)found.v[k];
-        if (check_list(constraints, nconstraints, st) >= 0 || check_actions(action_constraints, naction_constraints, state_values(s), st) >= 0) continue;
         uint64_t h = state_key(st);
         v[c] = st, same[c] = h, dup[c] = 0, pairs[2 * c] = c;
         for (int i = 0; i < c && !dup[c]; i++) dup[c] = same[i] == h;
