@@ -1185,6 +1185,15 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
           | _ => false
         if [.sym "====", .sym "----", .sym "end"].contains (← peek) || t.col ≤ c0 && !proof then break
         let _ ← next
+    | .id "USE" | .id "HIDE" =>
+      -- a proof's statement, of no meaning to the module: skipped, up to a token
+      -- no further in than it
+      let c0 := ((← peekToken).map (·.col)).getD 0
+      let _ ← next
+      repeat
+        let some t ← peekToken | break
+        if [.sym "====", .sym "----", .sym "end"].contains (← peek) || t.col ≤ c0 then break
+        let _ ← next
     | .id "LOCAL" =>
       let _ ← next
       if let .id k ← peek then   -- only a definition or instance is LOCAL (11.1.1)
