@@ -1343,7 +1343,8 @@ are of that context, as are those after a `SUFFICES ASSUME ... PROVE e`
 QED prove `e`, and `G` is of the two by modus ponens. `CASE p` claims the
 goal, `p` assumed. `PICK x \in S : p` claims `\E x \in S : p`, the
 steps after it of such an `x`; the goal, which does not mention `x`, is
-of the two (`closeE_pick`). `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
+of the two (`closeE_pick`); so of several, `PICK x \in S, y \in T : p`
+and `PICK x, y : p`, though not of a tuple. `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
 steps after it, of such an `x`; `HAVE e`, of `e' => g`, claims `e` of
 `e'`, and makes `g` the goal of the steps after it, of `e'`. `WITNESS d`, of a
 goal `\E x \in S : p` (or `\E x : p`; `WITNESS d \in S` too, `S` the

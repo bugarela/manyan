@@ -529,14 +529,16 @@ theorem self_imp {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a : Ex
   fun _ _ => closeE_imp_self (S_none M c "=>" (by decide +kernel)) (fun x s hm => by
     have := List.all_eq_true.1 hx _ hm; simpa using this) _
 
-/-- `PICK x \in s : p`, of a context `hs`. -/
-theorem pick {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (x : _root_.String) (s p g : Expr)
-    (hx : (hs.all fun | .new x _ => x != "=>" | .fact _ => true) = true) (hxx : (x != "=>") = true)
-    (hg : (allNames g).contains x = false)
-    (h1 : Valid M c (closeE hs (.bind .ex x s p))) (h2 : Valid M c (closeE hs (.bind .all x s (.op "=>" [p, g])))) :
+/-- `PICK xs : p`, of a context `hs`. -/
+theorem pick {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (xs : List (_root_.String × Expr)) (p g : Expr)
+    (hx : (hs.all fun | .new x _ => x != "=>" | .fact _ => true) = true)
+    (hxs : (xs.all fun q => q.1 != "=>" && !(allNames g).contains q.1) = true)
+    (h1 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .ex q.1 q.2 e) p)))
+    (h2 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .all q.1 q.2 e) (.op "=>" [p, g])))) :
     Valid M c (closeE hs g) :=
   fun s' t => closeE_pick (S_none M c "=>" (by decide +kernel)) (fun x s hm => by
-    have := List.all_eq_true.1 hx _ hm; simpa using this) (by simpa using hxx) (by simpa using hg) _ (h1 s' t) (h2 s' t)
+    have := List.all_eq_true.1 hx _ hm; simpa using this) (fun q hq => by
+    simpa using List.all_eq_true.1 hxs q hq) _ (h1 s' t) (h2 s' t)
 
 /-- Modus ponens, of a context `hs`. -/
 theorem mp {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a g : Expr)
@@ -1700,7 +1702,7 @@ theorem Pick_11_qed {U : Type} (M : Model U) (c : Consts U)
      (.ex)
      "y"
      (.name "S")
-     (.op "=" [.name "y", .int 3]))] "y" (.name "S") (.op "=" [.name "y", .int 3]) (.op "\\in" [.int 3, .name "S"]) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_Pick_12 h_Pick_12_qed
+     (.op "=" [.name "y", .int 3]))] [("y", .name "S")] (.op "=" [.name "y", .int 3]) (.op "\\in" [.int 3, .name "S"]) (by decide +kernel) (by decide +kernel) h_Pick_12 h_Pick_12_qed
 
 theorem Pick_qed {U : Type} (M : Model U) (c : Consts U)
     (h : M.Axioms) (hA : Assumed M c)
@@ -1783,7 +1785,7 @@ theorem PickBad_11_qed {U : Type} (M : Model U) (c : Consts U)
      (.ex)
      "y"
      (.name "S")
-     (.op "=" [.name "y", .int 3]))] "y" (.name "S") (.op "=" [.name "y", .int 4]) (.op "\\in" [.int 3, .name "S"]) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_PickBad_12 h_PickBad_12_qed
+     (.op "=" [.name "y", .int 3]))] [("y", .name "S")] (.op "=" [.name "y", .int 4]) (.op "\\in" [.int 3, .name "S"]) (by decide +kernel) (by decide +kernel) h_PickBad_12 h_PickBad_12_qed
 
 theorem PickBad_qed {U : Type} (M : Model U) (c : Consts U)
     (h : M.Axioms) (hA : Assumed M c)

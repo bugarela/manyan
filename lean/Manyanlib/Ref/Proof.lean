@@ -57,8 +57,8 @@ inductive ProofStep where
   /-- `SUFFICES ASSUME hs PROVE e` (`SUFFICES e`, `hs` none): what the steps
   after it prove, of its context, in place of the goal. -/
   | suffices (label : String) (hs : List Hyp) (e : Expr) (pf : Proof)
-  /-- `PICK x \in s : p`: the steps after it of such an `x`. -/
-  | pick (label x : String) (s p : Expr) (pf : Proof)
+  /-- `PICK x \in s, y \in t : p`: the steps after it of such an `x` and `y`. -/
+  | pick (label : String) (xs : List (String × Expr)) (p : Expr) (pf : Proof)
   /-- `TAKE x1 \in s1, ...`, of a goal `\A x1 \in s1 : ...`. -/
   | take (label : String) (xs : List (String × Expr))
   /-- `HAVE e`, of a goal `e' => g`: `e` of `e'`. -/
@@ -107,7 +107,7 @@ partial def ProofStep.mapE (f : Expr → Expr) : ProofStep → ProofStep
   | .assume l hs g pf => .assume l (hs.map (·.mapE f)) (f g) (pf.mapE f)
   | .suffices l hs e pf => .suffices l (hs.map (·.mapE f)) (f e) (pf.mapE f)
   | .case_ l p pf => .case_ l (f p) (pf.mapE f)
-  | .pick l x s p pf => .pick l x (f s) (f p) (pf.mapE f)
+  | .pick l xs p pf => .pick l (xs.map fun (x, s) => (x, f s)) (f p) (pf.mapE f)
   | .take l xs => .take l (xs.map fun (x, s) => (x, f s))
   | .have_ l e pf => .have_ l (f e) (pf.mapE f)
   | .witness l es pf => .witness l (es.map f) (pf.mapE f)
@@ -328,6 +328,20 @@ partial def stepsP (k : Nat) : P (List ProofStep) := do
     if qed then break
   pure out
 
+/-- `x, y \in S, z \in T`, or `x, y` of no set. -/
+partial def boundsP : P (List (String × Expr)) := do
+  let mut xs := []
+  let mut names := []
+  repeat
+    names := names ++ [← ident]
+    if ← isSym "\\in" then
+      let _ ← next
+      let set := lower (← expr)
+      xs := xs ++ names.map (·, set); names := []
+    if !(← isSym ",") then break
+    let _ ← next
+  return xs ++ names.map (·, Expr.name "$any")
+
 /-- A step of level `k` after its label, and whether the steps after it are
 of a context not known. -/
 partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Bool) := do
@@ -362,18 +376,7 @@ partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Boo
     pure (if lost then .other label "CASE" else .case_ label p pf, lost)
   | .id "TAKE" =>
     let _ ← next
-    -- `x, y \in S, z \in T`, or `x, y` of no set
-    let mut xs := []
-    let mut names := []
-    repeat
-      names := names ++ [← ident]
-      if ← isSym "\\in" then
-        let _ ← next
-        let set := lower (← expr)
-        xs := xs ++ names.map (·, set); names := []
-      if !(← isSym ",") then break
-      let _ ← next
-    xs := xs ++ names.map (·, Expr.name "$any")
+    let xs ← boundsP
     pure (if lost then .other label "TAKE" else .take label xs, lost)
   | .id "HAVE" =>
     let _ ← next
@@ -390,13 +393,12 @@ partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Boo
     pure (.define label ds, lost)
   | .id "PICK" =>
     let _ ← next
-    let x ← ident
-    let s ← if ← isSym "\\in" then do let _ ← next; pure (lower (← expr)) else pure (.name "$any")
-    if !(← isSym ":") then throw "PICK of several"
+    let xs ← boundsP
+    if !(← isSym ":") then throw "PICK of a tuple"
     let _ ← next
     let p := lower (← expr)
     let pf ← proofP k
-    pure (if lost then .other label "PICK" else .pick label x s p pf, lost)
+    pure (if lost then .other label "PICK" else .pick label xs p pf, lost)
   | .id w =>
     if w == "WITNESS" then
       let _ ← next
@@ -968,7 +970,9 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
     -- their goal `e`: `claim` of the two
     | .suffices l hs' e pf => after l (.op "=>" [closeE hs' e, claim]) s!"SUFFICES {(print e).getD "?"}" pf hs' e
     -- `PICK x \in s : p`: `\E x \in s : p`, the steps after it of such an `x`
-    | .pick l x s p pf => after l (.bind .ex x s p) s!"PICK {x}" pf [.new x s, .fact p] claim
+    | .pick l xs p pf =>
+      after l (xs.foldr (fun (x, s) e => .bind .ex x s e) p) s!"PICK {", ".intercalate (xs.map (·.1))}" pf
+        (xs.map (fun (x, s) => .new x s) ++ [.fact p]) claim
     | .qed l pf => proofGoals qed known uf ud hs claim s!"{l} QED of {text}" pf
     | .use _ fs ds => stepsGoals base qed known (uf ++ factNames known fs) (ud ++ ds) hs claim text ss
     | .hide _ fs ds =>
@@ -1019,15 +1023,19 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
     | .other .. | .define .. => stepsGoals base qed known uf ud hs claim text ss
 end
 
-/-- `c = closeE hs g`, `c1 = closeE hs (\E x \in s : p)` and
-`c2 = closeE hs (\A x \in s : p => g)`, `g` not of `x`: `(hs, x, s, p, g)`. -/
-partial def pickOf (c c1 c2 : Expr) : Option (List Hyp × String × Expr × Expr × Expr) :=
-  match c1, c2 with
-  | .bind .ex x s p, .bind .all x' s' (.op "=>" [p', g]) =>
-    if x == x' && sameE s s' && sameE p p' && sameE g c && !(Spec.Model.allNames c).contains x then
-      some ([], x, s, p, c) else peel
-  | _, _ => peel
+/-- `c = closeE hs g`, `c1 = closeE hs (\E xs : p)` and
+`c2 = closeE hs (\A xs : p => g)`, `g` of none of `xs`: `(hs, xs, p, g)`. -/
+partial def pickOf (c c1 c2 : Expr) : Option (List Hyp × List (String × Expr) × Expr × Expr) :=
+  match binds c1 c2 with
+  | some (x :: xs, p) => some ([], x :: xs, p, c)
+  | _ => peel
 where
+  binds : Expr → Expr → Option (List (String × Expr) × Expr)
+    | p, .op "=>" [p', g] => if sameE p p' && sameE g c then some ([], p) else none
+    | .bind .ex x s p, .bind .all x' s' q =>
+      if x == x' && sameE s s' && !(Spec.Model.allNames c).contains x then
+        (binds p q).map fun (xs, p) => ((x, s) :: xs, p) else none
+    | _, _ => none
   peel := match c, c1, c2 with
     | .op "=>" [h, c], .op "=>" [h1, c1], .op "=>" [h2, c2] =>
       if sameE h h1 && sameE h h2 then (pickOf c c1 c2).map fun (hs, r) => (.fact h :: hs, r) else none
@@ -1600,14 +1608,16 @@ theorem self_imp \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a : E
   fun _ _ => closeE_imp_self (S_none M c \"=>\" (by decide +kernel)) (fun x s hm => by
     have := List.all_eq_true.1 hx _ hm; simpa using this) _
 
-/-- `PICK x \\in s : p`, of a context `hs`. -/
-theorem pick \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (x : _root_.String) (s p g : Expr)
-    (hx : (hs.all fun | .new x _ => x != \"=>\" | .fact _ => true) = true) (hxx : (x != \"=>\") = true)
-    (hg : (allNames g).contains x = false)
-    (h1 : Valid M c (closeE hs (.bind .ex x s p))) (h2 : Valid M c (closeE hs (.bind .all x s (.op \"=>\" [p, g])))) :
+/-- `PICK xs : p`, of a context `hs`. -/
+theorem pick \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (xs : List (_root_.String × Expr)) (p g : Expr)
+    (hx : (hs.all fun | .new x _ => x != \"=>\" | .fact _ => true) = true)
+    (hxs : (xs.all fun q => q.1 != \"=>\" && !(allNames g).contains q.1) = true)
+    (h1 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .ex q.1 q.2 e) p)))
+    (h2 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .all q.1 q.2 e) (.op \"=>\" [p, g])))) :
     Valid M c (closeE hs g) :=
   fun s' t => closeE_pick (S_none M c \"=>\" (by decide +kernel)) (fun x s hm => by
-    have := List.all_eq_true.1 hx _ hm; simpa using this) (by simpa using hxx) (by simpa using hg) _ (h1 s' t) (h2 s' t)
+    have := List.all_eq_true.1 hx _ hm; simpa using this) (fun q hq => by
+    simpa using List.all_eq_true.1 hxs q hq) _ (h1 s' t) (h2 s' t)
 
 /-- Modus ponens, of a context `hs`. -/
 theorem mp \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a g : Expr)
@@ -1754,7 +1764,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
                 if hasTemporal g.claim then none else facts.findSome? fun (f1 : String × Expr) =>
                   facts.findSome? fun (f2 : String × Expr) => (mpOf g.claim f1.2 f2.2).map fun r => (f1.1, f2.1, r)
               let hyps (hs : List Hyp) := reprStr hs |>.replace "Manyanlib.Ref.Hyp." "Hyp." |>.replace "Manyanlib.Ref.Expr." "." |>.replace "Manyanlib.Ref.Binder." "."
-              let pk : Option (String × String × List Hyp × String × Expr × Expr × Expr) :=
+              let pk : Option (String × String × List Hyp × List (String × Expr) × Expr × Expr) :=
                 if hasTemporal g.claim then none else facts.findSome? fun (f1 : String × Expr) =>
                   facts.findSome? fun (f2 : String × Expr) => (pickOf g.claim f1.2 f2.2).map fun r => (f1.1, f2.1, r)
               let wit : Option (String × List Hyp × String × Expr × Expr × Expr) :=
@@ -1769,9 +1779,10 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
                   (if sameE s (.name "$any") then "" else s!"(a := {ex}) ") ++
                   s!"(fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ [\"=>\", \"\\\\in\", \"\{}\"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ {args}\n"
               else match mp, selfOf g.claim, pk with
-              | _, _, some (f1, f2, hs, x, s, p, g') =>
-                s!" :=\n  pick M c {hyps hs} {x.quote} ({exprLit s}) ({exprLit p}) ({exprLit g'}) (by decide +kernel) " ++
-                  s!"(by decide +kernel) (by decide +kernel) h_{f1} h_{f2}\n"
+              | _, _, some (f1, f2, hs, xs, p, g') =>
+                let xs := ", ".intercalate (xs.map fun ((x, s) : String × Expr) => s!"({x.quote}, {exprLit s})")
+                s!" :=\n  pick M c {hyps hs} [{xs}] ({exprLit p}) ({exprLit g'}) (by decide +kernel) " ++
+                  s!"(by decide +kernel) h_{f1} h_{f2}\n"
               | _, some (hs, a), none => s!" :=\n  self_imp M c {hyps hs} ({exprLit a}) (by decide +kernel)\n"
               | some (f1, f2, hs, a, g'), none, none =>
                 s!" :=\n  mp M c {hyps hs} ({exprLit a}) ({exprLit g'}) (by decide +kernel) h_{f1} h_{f2}\n"

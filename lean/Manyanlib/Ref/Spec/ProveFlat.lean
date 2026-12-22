@@ -86,13 +86,13 @@ theorem holds_den_ex {ρ : Scope U} {x : _root_.String} {s b : Expr} {m : Moment
     simp only [e, Bool.false_eq_true, ↓reduceIte, holds_bEx]
     exact ⟨fun ⟨u, hu, h⟩ => ⟨u, fun _ => hu, h⟩, fun ⟨u, hu, h⟩ => ⟨u, hu hs, h⟩⟩
 
-/-- `PICK x \in s : p` of a context: `\E x \in s : p`, and `g` of each
-such `x`, give `g`, where `g` does not mention `x`. -/
-theorem closeE_pick {hs : List Hyp} {ρ : Scope U} {x : _root_.String} {s p g : Expr}
-    (hρ : ρ.lookup "=>" = none) (hx : ∀ y t, Hyp.new y t ∈ hs → y ≠ "=>") (hxx : x ≠ "=>")
-    (hg : x ∉ allNames g) (m : Moment U)
-    (h1 : M.holds (M.den ρ (closeE hs (.bind .ex x s p)) m))
-    (h2 : M.holds (M.den ρ (closeE hs (.bind .all x s (.op "=>" [p, g]))) m)) :
+/-- `PICK xs : p` of a context: `\E xs : p`, and `g` of each such `xs`, give
+`g`, where `g` mentions none of them. -/
+theorem closeE_pick {hs : List Hyp} {ρ : Scope U} {xs : List (_root_.String × Expr)} {p g : Expr}
+    (hρ : ρ.lookup "=>" = none) (hx : ∀ y t, Hyp.new y t ∈ hs → y ≠ "=>")
+    (hxs : ∀ q ∈ xs, q.1 ≠ "=>" ∧ q.1 ∉ allNames g) (m : Moment U)
+    (h1 : M.holds (M.den ρ (closeE hs (xs.foldr (fun q e => .bind .ex q.1 q.2 e) p)) m))
+    (h2 : M.holds (M.den ρ (closeE hs (xs.foldr (fun q e => .bind .all q.1 q.2 e) (.op "=>" [p, g]))) m)) :
     M.holds (M.den ρ (closeE hs g) m) := by
   have cons_none : ∀ {ρ : Scope U} {y : _root_.String} (u : Exp U), ρ.lookup "=>" = none → y ≠ "=>" →
       (((y, Meaning.exp u) :: ρ) : Scope U).lookup "=>" = none := fun {ρ y} u hρ hy => by
@@ -101,14 +101,20 @@ theorem closeE_pick {hs : List Hyp} {ρ : Scope U} {x : _root_.String} {s p g : 
   induction hs generalizing ρ with
   | nil =>
     simp only [closeE] at h1 h2 ⊢
-    obtain ⟨u, hu, hp⟩ := holds_den_ex.1 h1
-    have h := holds_den_all.1 h2 u hu
-    rw [den_prim2 (cons_none _ hρ hxx)] at h
-    have hgu := holds_imp.1 h hp
-    rwa [den_agree g fun y hy => by
-      have hyx : y ≠ x := fun e => hg (e ▸ mentions_allNames hy)
-      show List.lookup y ((x, _) :: ρ) = List.lookup y ρ
-      rw [List.lookup, beq_false_of_ne hyx]] at hgu
+    induction xs generalizing ρ with
+    | nil =>
+      simp only [List.foldr_nil] at h1 h2
+      rw [den_prim2 hρ] at h2
+      exact holds_imp.1 h2 h1
+    | cons q xs ih =>
+      obtain ⟨hq, hg⟩ := hxs q (.head _)
+      simp only [List.foldr_cons] at h1 h2
+      obtain ⟨u, hu, hp⟩ := holds_den_ex.1 h1
+      have hgu := ih (fun q h => hxs q (.tail _ h)) (cons_none _ hρ hq) hp (holds_den_all.1 h2 u hu)
+      rwa [den_agree g fun y hy => by
+        have hyx : y ≠ q.1 := fun e => hg (e ▸ mentions_allNames hy)
+        show List.lookup y ((q.1, _) :: ρ) = List.lookup y ρ
+        rw [List.lookup, beq_false_of_ne hyx]] at hgu
   | cons h hs ih =>
     have hx1 : ∀ y t, Hyp.new y t ∈ hs → y ≠ "=>" := fun y t hm => hx y t (.tail _ hm)
     cases h with
