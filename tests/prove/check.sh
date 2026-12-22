@@ -23,7 +23,10 @@ for t in tests/prove/*.tla; do
   done
   c=tests/prove/$m.check.lean
   [ -f "$c" ] && { python3 -I tests/prove/guards.py "$l" "$c" | diff -u "$c" - || fail=1; }
-  for h in $(awk '/^theorem [A-Za-z0-9_]*_(spec|toLtl) /{p=1} p && /^    \(h_[A-Za-z0-9_]+ :/{sub(/^ *\(/, ""); print $1} /∃ f/{p=0}' "$l" | sort -u); do
+  hs=$(awk '/^theorem [A-Za-z0-9_]*_(spec|toLtl) /{p=1} p && /^    \(h_[A-Za-z0-9_]+ :/{sub(/^ *\(/, ""); print $1} /∃ f/{p=0}' "$l" | sort -u)
+  # without its block, guards.py would leave the check file as it is
+  [ -z "$hs" ] || grep -qx -e '-- premises' "$c" 2>/dev/null || { echo "$m: no -- premises block in $c"; fail=1; }
+  for h in $hs; do
     grep -E '^(#guard|example)' "$c" 2>/dev/null | grep -qw "$h" || { echo "$m: no witness of $h in $c"; fail=1; }
   done
   out=$({ cat "$l"; [ -f "$c" ] && cat tests/prove/premise.lean "$c"; grep -oE '^theorem [A-Za-z0-9_]*_(spec|toLtl)' "$l" | sed "s/^theorem /#print axioms $m./"; } |
