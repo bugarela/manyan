@@ -103,7 +103,37 @@ def m : Module :=
    .op
      "~>"
      [.op "\\notin" [.int 1, .name "n"],
-      .op "\\in" [.int 1, .name "n"]]])] }
+      .op "\\in" [.int 1, .name "n"]]]),
+      ("SSpec", [], .op
+  "/\\"
+  [.op
+     "/\\"
+     [.op "=" [.name "n", .op "{}" []],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.bind
+              (.ex)
+              "p"
+              (.op "{}" [.str "a", .str "b"])
+              (.op "Set" [.name "p", .int 0]),
+            .name "n"]]],
+   .bind
+     (.all)
+     "p"
+     (.op "{}" [.str "b"])
+     (.op
+       "WF_"
+       [.name "n",
+        .op "Set" [.name "p", .int 0]])]),
+      ("Str", [], .op
+  "=>"
+  [.name "SSpec",
+   .op
+     "~>"
+     [.op "\\notin" [.str "a", .name "n"],
+      .op "\\in" [.str "a", .name "n"]]])] }
 
 def mods : List Module := [
   { name := "TLAPS", extends_ := [], consts := [], vars := [],
@@ -302,6 +332,46 @@ theorem «lookup_Lit» {U : Type} (M : Model U) (c : Consts U) :
      "~>"
      [.op "\\notin" [.int 1, .name "n"],
       .op "\\in" [.int 1, .name "n"]]]))) :=
+  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+    (by decide +kernel)
+
+/-- SSpec == n = {} /\ [] [\E p \in {"a", "b"} : Set(p, 0)]_n /\ \A p \in {"b"} : WF_n(Set(p, 0)) -/
+theorem «lookup_SSpec» {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "SSpec" = some (.exp (M.den (S M c) (.op
+  "/\\"
+  [.op
+     "/\\"
+     [.op "=" [.name "n", .op "{}" []],
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.bind
+              (.ex)
+              "p"
+              (.op "{}" [.str "a", .str "b"])
+              (.op "Set" [.name "p", .int 0]),
+            .name "n"]]],
+   .bind
+     (.all)
+     "p"
+     (.op "{}" [.str "b"])
+     (.op
+       "WF_"
+       [.name "n",
+        .op "Set" [.name "p", .int 0]])]))) :=
+  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+    (by decide +kernel)
+
+/-- Str == SSpec => "a" \notin n ~> "a" \in n -/
+theorem «lookup_Str» {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "Str" = some (.exp (M.den (S M c) (.op
+  "=>"
+  [.name "SSpec",
+   .op
+     "~>"
+     [.op "\\notin" [.str "a", .name "n"],
+      .op "\\in" [.str "a", .name "n"]]]))) :=
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
@@ -794,12 +864,87 @@ def claim_Lit_qed : Expr :=
      [.op "\\notin" [.int 1, .name "n"],
       .op "\\in" [.int 1, .name "n"]]]
 
+/-- <1>0. "a" \in {"a", "b"} -/
+def claim_Str_10 : Expr :=
+  .op
+  "\\in"
+  [.str "a",
+   .op "{}" [.str "a", .str "b"]]
+
+/-- <1>1. "a" \notin n /\ [\E p \in {"a", "b"} : Set(p, 0)]_n => ("a" \notin n)' \/ ("a" \in n)' -/
+def claim_Str_11 : Expr :=
+  .op
+  "=>"
+  [.op
+     "/\\"
+     [.op "\\notin" [.str "a", .name "n"],
+      .op
+        "[A]_"
+        [.bind
+           (.ex)
+           "p"
+           (.op "{}" [.str "a", .str "b"])
+           (.op "Set" [.name "p", .int 0]),
+         .name "n"]],
+   .op
+     "\\/"
+     [.op
+        "'"
+        [.op "\\notin" [.str "a", .name "n"]],
+      .op
+        "'"
+        [.op "\\in" [.str "a", .name "n"]]]]
+
+/-- <1>2. "a" \notin n /\ <<(\E p \in {"a", "b"} : Set(p, 0)) /\ Set("a", 0)>>_n => ("a" \in n)' -/
+def claim_Str_12 : Expr :=
+  .op
+  "=>"
+  [.op
+     "/\\"
+     [.op "\\notin" [.str "a", .name "n"],
+      .op
+        "<<A>>_"
+        [.op
+           "/\\"
+           [.bind
+              (.ex)
+              "p"
+              (.op "{}" [.str "a", .str "b"])
+              (.op "Set" [.name "p", .int 0]),
+            .op "Set" [.str "a", .int 0]],
+         .name "n"]],
+   .op
+     "'"
+     [.op "\\in" [.str "a", .name "n"]]]
+
+/-- <1>3. "a" \notin n => ENABLED <<Set("a", 0)>>_n -/
+def claim_Str_13 : Expr :=
+  .op
+  "=>"
+  [.op "\\notin" [.str "a", .name "n"],
+   .op
+     "ENABLED"
+     [.op
+        "<<A>>_"
+        [.op "Set" [.str "a", .int 0],
+         .name "n"]]]
+
+/-- <1> QED of THEOREM SSpec => "a" \notin n ~> "a" \in n -/
+def claim_Str_qed : Expr :=
+  .op
+  "=>"
+  [.name "SSpec",
+   .op
+     "~>"
+     [.op "\\notin" [.str "a", .name "n"],
+      .op "\\in" [.str "a", .name "n"]]]
+
 /-- Unfolds the claims, TLAPS's operators, and the definitions whose
 `lookup_X` it is given: the others stay as they are, as `DEF` has it. -/
 syntax "unfold_defs" " [" Lean.Parser.Tactic.simpLemma,* "]" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| unfold_defs [$ls,*] $[$loc]?) =>
-    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_One_11, claim_One_12, claim_One_13, claim_One_qed, claim_Two_10, claim_Two_11, claim_Two_12, claim_Two_13, claim_Two_qed, claim_Lit_10, claim_Lit_11, claim_Lit_12, claim_Lit_13, claim_Lit_qed, const_t, const_u, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
+    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_One_11, claim_One_12, claim_One_13, claim_One_qed, claim_Two_10, claim_Two_11, claim_Two_12, claim_Two_13, claim_Two_qed, claim_Lit_10, claim_Lit_11, claim_Lit_12, claim_Lit_13, claim_Lit_qed, claim_Str_10, claim_Str_11, claim_Str_12, claim_Str_13, claim_Str_qed, const_t, const_u, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
 
 /-- A step's goal, and the steps it cites, unfolded (of the definitions
 given) and closed by `grind`. -/
@@ -981,5 +1126,76 @@ theorem Lit_holds {U : Type} (M : Model U) (c : Consts U)
   (.op "{}" [.int 1, .int 2])
   (.op "Set" [.name "p", .int 0]), .name "n"]) (by decide +kernel), sem_eq M c (.op "{}" [.int 2]) (by decide +kernel), sem_eq M c (.op "\\notin" [.int 1, .name "n"]) (by decide +kernel), sem_eq M c (.op "\\in" [.int 1, .name "n"]) (by decide +kernel)]
   simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Lit_steps M c h hA
+
+set_option maxHeartbeats 4000000 in
+theorem Str_10 {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ s t, M.holds (M.den (S M c) claim_Str_10 { cur := s, nxt := t }) := by
+  first | tla [] | sorry
+
+set_option maxHeartbeats 4000000 in
+theorem Str_11 {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ s t, M.holds (M.den (S M c) claim_Str_11 { cur := s, nxt := t }) := by
+  first | tla [] | sorry
+
+set_option maxHeartbeats 4000000 in
+theorem Str_12 {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ s t, M.holds (M.den (S M c) claim_Str_12 { cur := s, nxt := t }) := by
+  first | tla [«lookup_Set»] | sorry
+
+set_option maxHeartbeats 4000000 in
+theorem Str_13 {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ s t, M.holds (M.den (S M c) claim_Str_13 { cur := s, nxt := t }) := by
+  first | tla [«lookup_Set»] | sorry
+
+theorem Str_qed {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c)
+    (h_Str_10 : ∀ s t, M.holds (M.den (S M c) claim_Str_10 { cur := s, nxt := t }))
+    (h_Str_11 : ∀ s t, M.holds (M.den (S M c) claim_Str_11 { cur := s, nxt := t }))
+    (h_Str_12 : ∀ s t, M.holds (M.den (S M c) claim_Str_12 { cur := s, nxt := t }))
+    (h_Str_13 : ∀ s t, M.holds (M.den (S M c) claim_Str_13 { cur := s, nxt := t })) :
+    ∀ b, M.holds (M.den (S M c) (.op "=" [.name "n", .op "{}" []]) (stepAt b 0)) →
+      (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.bind
+  (.ex)
+  "p"
+  (.op "{}" [.str "a", .str "b"])
+  (.op "Set" [.name "p", .int 0]), .name "n"]) (stepAt b k))) →
+      (∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.op "{}" [.str "b"]) m))) → M.WF (M.den (("p", .exp fun _ => u) :: S M c) (.op "Set" [.name "p", .int 0])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "n")) b) →
+      ∀ k, M.holds (M.den (S M c) (.op "\\notin" [.str "a", .name "n"]) (stepAt b k)) → ∃ j, k ≤ j ∧ M.holds (M.den (S M c) (.op "\\in" [.str "a", .name "n"]) (stepAt b j)) := by
+  sorry
+
+/-- Str, of its steps, in the module's definitions. -/
+theorem Str_steps {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ b, M.holds (M.den (S M c) (.op "=" [.name "n", .op "{}" []]) (stepAt b 0)) →
+      (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.bind
+  (.ex)
+  "p"
+  (.op "{}" [.str "a", .str "b"])
+  (.op "Set" [.name "p", .int 0]), .name "n"]) (stepAt b k))) →
+      (∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.op "{}" [.str "b"]) m))) → M.WF (M.den (("p", .exp fun _ => u) :: S M c) (.op "Set" [.name "p", .int 0])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "n")) b) →
+      ∀ k, M.holds (M.den (S M c) (.op "\\notin" [.str "a", .name "n"]) (stepAt b k)) → ∃ j, k ≤ j ∧ M.holds (M.den (S M c) (.op "\\in" [.str "a", .name "n"]) (stepAt b j)) :=
+  (Str_qed M c h hA (Str_10 M c h hA) (Str_11 M c h hA) (Str_12 M c h hA) (Str_13 M c h hA))
+
+/-- Str, in the module as written. -/
+theorem Str_holds {U : Type} (M : Model U) (c : Consts U)
+    (h : M.Axioms) (hA : Assumed M c) :
+    ∀ b, (Ltl.atom (sem M c (.op "=" [.name "n", .op "{}" []])) true).Sat (stepI M) b →
+      (ltlBox (sem M c (.op "[A]_" [.bind
+  (.ex)
+  "p"
+  (.op "{}" [.str "a", .str "b"])
+  (.op "Set" [.name "p", .int 0]), .name "n"]))).Sat (stepI M) b →
+      (∀ u, (∀ m, M.holds (M.mem u (sem M c (.op "{}" [.str "b"]) m))) → (ltlWF M (M.den (("p", .exp fun _ => u) :: S M c) (.op "Set" [.name "p", .int 0])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "n"))).Sat (stepI M) b) →
+      (ltlLeadsTo (sem M c (.op "\\notin" [.str "a", .name "n"])) (sem M c (.op "\\in" [.str "a", .name "n"]))).Sat (stepI M) b := by
+  rw [sem_eq M c (.op "=" [.name "n", .op "{}" []]) (by decide +kernel), sem_eq M c (.op "[A]_" [.bind
+  (.ex)
+  "p"
+  (.op "{}" [.str "a", .str "b"])
+  (.op "Set" [.name "p", .int 0]), .name "n"]) (by decide +kernel), sem_eq M c (.op "{}" [.str "b"]) (by decide +kernel), sem_eq M c (.op "\\notin" [.str "a", .name "n"]) (by decide +kernel), sem_eq M c (.op "\\in" [.str "a", .name "n"]) (by decide +kernel)]
+  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Str_steps M c h hA
 
 end FairOneBad

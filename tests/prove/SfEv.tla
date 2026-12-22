@@ -49,4 +49,9 @@ THEOREM Again == [](y = 0) /\ [][Next]_vars /\ WF_vars(Up) => <>(y = 0)
   OBVIOUS
 <1> QED
   BY <1>1
+THEOREM Bare == [](y = 0) => <>(y = 0)
+<1>1. y = 0 => y = 0
+  OBVIOUS
+<1> QED
+  BY <1>1
 ====

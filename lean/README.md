@@ -1323,10 +1323,13 @@ goal's), claims `d \in S`; the steps after it prove `p` of each
 `x \in {d}`, and the goal follows (`closeE_witness`). `ASSUME NEW
 VARIABLE x` assumes nothing: a claim is of every state, so of any values
 of a name the module does not define. `NEW STATE`, `ACTION` and
-`TEMPORAL` are not read: a variable is not an arbitrary state function
-(`ENABLED` gives it any next value), and an action is a meaning of two
-states, a temporal formula one of behaviors, which the context, of values,
-does not quantify over. A step's definition (`DEFINE x(ps) == d`, or
+`TEMPORAL` are not read. A state function read as a variable would be
+wrong under `ENABLED`, which gives a variable any next value
+(`ENABLED (P' # P)`). `STATE` and `ACTION` could be read soundly, as an
+arbitrary meaning of one or two states put in the scope, but every goal
+and lemma generated is stated in the module's own scope, and no spec or
+proof we have needs them. `TEMPORAL`, a formula of behaviors, a meaning in
+a scope cannot be. A step's definition (`DEFINE x(ps) == d`, or
 without `DEFINE`) is written out in the steps after it. A step that cites `e => claim` and `e` of one context
 is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
 (`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not

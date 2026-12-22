@@ -1,7 +1,7 @@
 ---- MODULE FairOneBad ----
-\* open: One_qed Two_qed Lit_qed
-\* The fairness is of Few only: neither One's q nor t need be in it (TLC
-\* finds both violated). Lit's is of process 2 only.
+\* open: One_qed Two_qed Lit_qed Str_qed
+\* The fairness is of Few only: neither One's q nor t need be in it (manyan
+\* finds both violated). Lit's is of process 2 only, Str's of "b" only.
 EXTENDS TLAPS
 CONSTANTS t, u
 Procs == {t, u}
@@ -46,4 +46,16 @@ THEOREM Lit == NSpec => ((1 \notin n) ~> (1 \in n))
   BY DEF Set
 <1> QED
   BY <1>0, <1>1, <1>2, <1>3 DEF NSpec
+SSpec == n = {} /\ [][\E p \in {"a", "b"} : Set(p, 0)]_n /\ \A p \in {"b"} : WF_n(Set(p, 0))
+THEOREM Str == SSpec => (("a" \notin n) ~> ("a" \in n))
+<1>0. "a" \in {"a", "b"}
+  OBVIOUS
+<1>1. "a" \notin n /\ [\E p \in {"a", "b"} : Set(p, 0)]_n => ("a" \notin n)' \/ ("a" \in n)'
+  OBVIOUS
+<1>2. "a" \notin n /\ <<(\E p \in {"a", "b"} : Set(p, 0)) /\ Set("a", 0)>>_n => ("a" \in n)'
+  BY DEF Set
+<1>3. "a" \notin n => ENABLED <<Set("a", 0)>>_n
+  BY DEF Set
+<1> QED
+  BY <1>0, <1>1, <1>2, <1>3 DEF SSpec
 ====

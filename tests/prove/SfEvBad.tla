@@ -1,7 +1,7 @@
 ---- MODULE SfEvBad ----
 \* open: Live_qed Never_11
 \* SfEv with no fairness of Up in Spec: `<1>3`, which assumes it, does not
-\* give the QED SF1's premise (TLC finds Live violated). Never is false too.
+\* give the QED SF1's premise (manyan finds Live violated). Never is false too.
 EXTENDS TLAPS
 VARIABLES x, y
 vars == <<x, y>>
