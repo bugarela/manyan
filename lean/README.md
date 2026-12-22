@@ -1375,6 +1375,18 @@ theorem of the specification of a module with them, `NEW STATE`,
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
 for `s` not a name (a set written in place), nor of a set ref's soundness
 does not read, or of a module with operator constants.
+
+Not yet: a module with instances that lists a definition twice (its `D_nodup`
+is false, so the file does not build): one two modules extend (`TLAPS`,
+`Functions`), and one an unnamed `LOCAL INSTANCE` brings again, as
+`SequenceTheorems`' does `NaturalsInduction`. Dropping an `EXTENDS` changes
+what a module means (each extended module is read alone), so it would take the
+whole closure inlined, and that clears only three of the twelve TLAPS-Bench
+modules (`etcd_raft`, `PaxosCommit_proof`, `Consensus/Voting`; not `tcp_proof`,
+`SumSequence`, `OpenAddressing_proof`, `Quicksort`, `SchedulingAllocator_proof`,
+`bcastByz`, `BlockingQueueFair_proofs`, which keep the instance's duplicates,
+nor `EWD998_proof`, `BlockingQueueFair`, which fail another premise). Nor an instance of a module with `ENABLED` whose variables it
+substitutes (`EWD998_proof`, `BlockingQueueFair`).
 A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
 in the order of `vs`, as it does where `vs` is canonical: not yet proved of
 every value `mkWorld` makes (nor that each is apart, which `h_ok` asks), so
@@ -1441,8 +1453,8 @@ What the proofs rest on but do not cover, each checked another way:
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
   of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, each
   `e` for a constant that takes arguments, `Op(_)`, is a `LAMBDA` of
-  as many parameters or a name bound there
-  (flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
+  as many parameters, a name bound there or an operator of the prelude
+  (`Cardinality`; flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
   as `Op` reads them: `lambdaEntry_meaning`, `nameEntry_meaning`,
   `Manyanlib/Ref/Spec/OpConst.lean`; `tests/ref/OpSteps`), and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name
