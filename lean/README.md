@@ -1280,7 +1280,10 @@ without `DEFINE`) is written out in the steps after it. A step that cites `e => 
 is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
 (`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not
 read (a step left open, a theorem skipped).
-Not yet: operator constants (refused), SF1's premise as
+An operator constant `CONSTANT F(_)` is any operator of values: the
+goals are of each (`Consts`, `constsScope_state`), `OpConst`.
+Not yet: operator constants of a module with instances (refused), and a
+theorem of the specification of a module with them, SF1's premise as
 `[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
 (WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and a proof
 that `toLtl` writes the formulas `ltlLeadsTo`, `ltlWF` and `ltlSF` are

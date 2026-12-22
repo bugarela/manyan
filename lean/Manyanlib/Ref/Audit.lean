@@ -303,6 +303,8 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
 #assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
 #assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check
+  Spec.Model.constsScope_state Spec.Model.constsScope_none Spec.Model.statePred_of_scope
+  Spec.Model.statePred_cons_of_scope Spec.Model.constsScope_const Spec.Model.constsScope_op
 #assert_axioms Spec.Model.refine_rule Spec.Model.refine_den
 #assert_axioms flattenParts_unchecked flattenParts_unchecked' Spec.Model.modSem_flatOk Spec.Model.valScope_consts
 #assert_axioms Spec.Model.flatOk?_avoids Spec.Model.eq_ok_of_isOk

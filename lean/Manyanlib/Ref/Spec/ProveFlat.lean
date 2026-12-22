@@ -229,4 +229,103 @@ theorem sf1_all {ρ : Scope U} {x : _root_.String} {s P Q N A v : Expr}
       M.LeadsTo (M.den ((x, .exp fun _ => u) :: ρ) P) (M.den ((x, .exp fun _ => u) :: ρ) Q) b :=
   wf1_all hρ hx hP hQ hNv h1 h2 h3 b hb fun u hu => sf_wf (hsf u hu)
 
+/-- The constants of a module: each constant's value, and each operator
+constant's operator of values. -/
+structure Consts (U : Type _) where
+  val : _root_.String → U
+  op : _root_.String → List U → U
+
+/-- Operator constant `y`: `c.op y` of its arguments' values, at each
+moment (an operator constant is of constant level: of its arguments'
+values only). -/
+def opConst (c : Consts U) (y : _root_.String) : Meaning U :=
+  .op fun as m => c.op y (as.map fun a => Arg.toExp M a m)
+
+/-- The constants `xs` and operator constants `ys`, `c`'s. -/
+def constsScope (xs ys : List _root_.String) (c : Consts U) : Scope U :=
+  xs.map (fun y => (y, Meaning.exp fun _ => c.val y)) ++ ys.map fun y => (y, M.opConst c y)
+
+theorem constsScope_state (xs ys : List _root_.String) (c : Consts U) : AllState (M.constsScope xs ys c) :=
+  AllState.append (consts_state xs c.val) fun x v hv => by
+    obtain ⟨y, -, e⟩ := List.mem_map.1 (lookup_mem hv)
+    cases e
+    intro as has m m' hm
+    show c.op _ _ = c.op _ _
+    refine congrArg _ (List.map_congr_left fun a ha => ?_)
+    cases a with
+    | exp e => exact has _ ha m m' hm
+    | op _ => rfl
+
+theorem constsScope_nil (xs : List _root_.String) (c : Consts U) :
+    M.constsScope xs [] c = xs.map fun y => (y, Meaning.exp fun _ => c.val y) := by
+  simp [constsScope]
+
+/-- `statePred_of_check`, of any scope of state meanings. -/
+theorem statePred_of_scope {κ : Scope U} (hκ : AllState κ)
+    {D : List (_root_.String × List _root_.String × Expr)} {e : Expr} (h : stateOkR? D.reverse e = true) :
+    StatePred (M.den (M.scopeOf (κ ++ M.preludeScope) D) e) := by
+  have := stateOkR?_sound (M := M) (AllState.append hκ (preludeScope_state (M := M))) D.reverse e h
+  rw [List.reverse_reverse] at this
+  exact den_state e this
+
+/-- `statePred_cons_of_check`, of any scope of state meanings. -/
+theorem statePred_cons_of_scope {κ : Scope U} (hκ : AllState κ)
+    {D : List (_root_.String × List _root_.String × Expr)} {e : Expr} (h : stateOkR? D.reverse e = true)
+    (y : _root_.String) (u : U) :
+    StatePred (M.den ((y, .exp fun _ => u) :: M.scopeOf (κ ++ M.preludeScope) D) e) := by
+  have := stateOkR?_sound (M := M) (AllState.append hκ (preludeScope_state (M := M))) D.reverse e h
+  rw [List.reverse_reverse] at this
+  exact den_state e (StateIn.append (L := [(y, .exp fun _ => u)]) (fun x v hv => by
+    simp only [List.lookup] at hv; split at hv <;> cases hv; exact statePred_const u) this (fun _ hx _ => hx))
+
+/-- `scope_none`, of constants and operator constants. -/
+theorem constsScope_none {xs ys : List _root_.String} {c : Consts U} {D : List (_root_.String × List _root_.String × Expr)}
+    {x : _root_.String} (h : (D.map (·.1) ++ (xs ++ ys) ++ prelude.map (·.1)).contains x = false) :
+    (M.scopeOf (M.constsScope xs ys c ++ M.preludeScope) D).lookup x = none := by
+  simp only [List.contains_append, Bool.or_eq_false_iff] at h
+  have nm : ∀ {l : List _root_.String}, l.contains x = false → x ∉ l := fun h hm => by
+    rw [List.contains_iff_mem.2 hm] at h; cases h
+  rw [scopeOf_lookup (nm h.1.1), List.lookup_append, preludeScope_none (nm h.2), constsScope, List.lookup_append]
+  have hn : ∀ (l : List _root_.String) (f : _root_.String → Meaning U), x ∉ l → (l.map fun y => (y, f y)).lookup x = none :=
+    fun l f hx => by
+      cases hl : (l.map fun y => (y, f y)).lookup x with
+      | none => rfl
+      | some v =>
+        obtain ⟨y, hy, e⟩ := List.mem_map.1 (lookup_mem hl)
+        cases e; exact absurd hy hx
+  rw [hn xs _ (nm h.1.2.1), hn ys _ (nm h.1.2.2)]; rfl
+
+theorem lookup_map_mem {x : _root_.String} (f : _root_.String → Meaning U) :
+    ∀ {l : List _root_.String}, x ∈ l → (l.map fun y => (y, f y)).lookup x = some (f x)
+  | [], hx => by cases hx
+  | y :: l, hx => by
+    by_cases e : x = y
+    · subst e; simp [List.lookup]
+    · simp only [List.map_cons, List.lookup, beq_false_of_ne e]
+      exact lookup_map_mem f ((List.mem_cons.1 hx).resolve_left e)
+
+/-- `scope_const`, of constants and operator constants. -/
+theorem constsScope_const {xs ys : List _root_.String} {c : Consts U} {D : List (_root_.String × List _root_.String × Expr)}
+    {x : _root_.String} (hd : (D.map (·.1)).contains x = false) (hx : xs.contains x = true) :
+    (M.scopeOf (M.constsScope xs ys c ++ M.preludeScope) D).lookup x = some (.exp fun _ => c.val x) := by
+  have hD : x ∉ D.map (·.1) := fun hm => by rw [List.contains_iff_mem.2 hm] at hd; cases hd
+  rw [scopeOf_lookup hD, constsScope, List.append_assoc, List.lookup_append,
+    lookup_map_mem (fun y => Meaning.exp fun _ => c.val y) (List.contains_iff_mem.1 hx)]
+  rfl
+
+/-- An operator constant's meaning, of constants and operator constants. -/
+theorem constsScope_op {xs ys : List _root_.String} {c : Consts U} {D : List (_root_.String × List _root_.String × Expr)}
+    {x : _root_.String} (hd : (D.map (·.1)).contains x = false) (hx : xs.contains x = false) (hy : ys.contains x = true) :
+    (M.scopeOf (M.constsScope xs ys c ++ M.preludeScope) D).lookup x = some (M.opConst c x) := by
+  have hD : x ∉ D.map (·.1) := fun hm => by rw [List.contains_iff_mem.2 hm] at hd; cases hd
+  have hn : (xs.map fun y => (y, Meaning.exp fun _ => c.val y)).lookup x = none := by
+    cases hl : (xs.map fun y => (y, Meaning.exp fun _ => c.val y)).lookup x with
+    | none => rfl
+    | some v =>
+      obtain ⟨y, hy', e⟩ := List.mem_map.1 (lookup_mem hl)
+      cases e; rw [List.contains_iff_mem.2 hy'] at hx; cases hx
+  rw [scopeOf_lookup hD, constsScope, List.append_assoc, List.lookup_append, hn, List.lookup_append,
+    lookup_map_mem (fun y => M.opConst c y) (List.contains_iff_mem.1 hy)]
+  rfl
+
 end Manyanlib.Ref.Spec.Model

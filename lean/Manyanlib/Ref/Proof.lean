@@ -815,9 +815,9 @@ def allConsts (mods : List Module) : Nat → Module → List String × List (Str
 modules it uses, as `modSem` reads them. -/
 def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except String String := do
   let (allc, arities, assumes) := allConsts mods (mods.length + 1) m
-  let allc := allc.eraseDups
-  if !arities.isEmpty then throw "operator constants: not yet"
+  let allc := allc.eraseDups.filter fun x => !arities.any (·.1 == x)
   let plain := Spec.Model.plain? mods (mods.length + 1) m
+  if !arities.isEmpty && !plain then throw "operator constants of a module with instances: not yet"
   let D ← if plain then pure (flatPlain mods (mods.length + 1) m) else
     match flattenParts mods m [] (mods.length + 1) with
     | .ok fm => pure fm.defs
@@ -846,13 +846,16 @@ def mods : List Module := [
 /-- The constants, of the module and those it extends. -/
 def cnames : List _root_.String := {strsLit allc}
 
-/-- The constants, each `c`'s value of it. -/
-noncomputable def κ \{U : Type} (c : _root_.String → U) : Scope U :=
-  cnames.map fun y => (y, .exp fun _ => c y)
+/-- The operator constants, of the module and those it extends. -/
+def onames : List _root_.String := {strsLit (arities.map (·.1)).eraseDups}
+
+/-- The constants, each `c`'s value or operator of values. -/
+noncomputable def κ \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
+  M.constsScope cnames onames c
 
 /-- What `e` means in the module as written. -/
-noncomputable def sem \{U : Type} (M : Model U) (c : _root_.String → U) (e : Expr) : Exp U :=
-  M.modSem mods (mods.length + 1) m (κ c) e
+noncomputable def sem \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : Exp U :=
+  M.modSem mods (mods.length + 1) m (κ M c) e
 
 {if plain then "/-- The definitions of the module and of those it extends, in order. -/
 def D : List (_root_.String × List _root_.String × Expr) := flatPlain mods (mods.length + 1) m
@@ -874,14 +877,15 @@ def D : List (_root_.String × List _root_.String × Expr) := [
 def ok (e : Expr) : Bool := avoids? (m.instances.flatMap (instSubsts mods mods.length) ++ hidExt mods mods.length m) e
 "}
 /-- The scope they make. -/
-noncomputable def S \{U : Type} (M : Model U) (c : _root_.String → U) : Scope U :=
-  M.scopeOf (κ c ++ M.preludeScope) D
+noncomputable def S \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
+  M.scopeOf (κ M c ++ M.preludeScope) D
 
 /-- The module as written means what its definitions do. -/
-theorem sem_eq \{U : Type} (M : Model U) (c : _root_.String → U) (e : Expr) (he : ok e = true) :
+theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
   {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) (by decide +kernel) (scoped?_sound (by decide +kernel))
-    (laterUses?_sound (by decide +kernel))" else "rw [sem, M.modSem_flatOk (κ := κ c) (D := D) (valScope_consts cnames c) hfl
+    (laterUses?_sound (by decide +kernel))" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
+    (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
     (flatOk?_avoids (e := .name \"TRUE\") (by decide +kernel) he)"}, Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
   rfl
 
@@ -889,7 +893,7 @@ theorem sem_eq \{U : Type} (M : Model U) (c : _root_.String → U) (e : Expr) (h
   let mean := if ps.isEmpty then s!".exp (M.den (S M c) ({exprLit d}))"
     else s!".op fun as => M.den (M.bindParams {strsLit ps} as ++ S M c) ({exprLit d})"
   s!"/-- {x}{if ps.isEmpty then "" else "(" ++ ", ".intercalate ps ++ ")"} == {(print d).getD "?"} -/
-theorem {lookupName x} \{U : Type} (M : Model U) (c : _root_.String → U) :
+theorem {lookupName x} \{U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup {x.quote} = some ({mean}) :=
   lookup_flat (D := D) (ps := {strsLit ps}) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
@@ -897,21 +901,21 @@ theorem {lookupName x} \{U : Type} (M : Model U) (c : _root_.String → U) :
 ")}
 /-- A name neither the module defines, nor a constant, nor the prelude:
 a variable, or an operator TLAPS has. -/
-theorem S_none \{U : Type} (M : Model U) (c : _root_.String → U) (x : _root_.String)
-    (h : (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains x = false) : (S M c).lookup x = none :=
-  scope_none h
+theorem S_none \{U : Type} (M : Model U) (c : Consts U) (x : _root_.String)
+    (h : (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains x = false) : (S M c).lookup x = none :=
+  constsScope_none h
 
 /-- `e` holds of every two states, in the module's definitions. -/
-def Valid \{U : Type} (M : Model U) (c : _root_.String → U) (e : Expr) : Prop :=
+def Valid \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : Prop :=
   ∀ s t, M.holds (M.den (S M c) e \{ cur := s, nxt := t })
 
 /-- The assumptions hold. -/
-def Assumed \{U : Type} (M : Model U) (c : _root_.String → U) : Prop :=
+def Assumed \{U : Type} (M : Model U) (c : Consts U) : Prop :=
   {if assumes.isEmpty then "True" else " ∧ ".intercalate (assumes.map fun a => s!"Valid M c ({exprLit a})")}
 
 /-- INV1: `Init /\\ [][Next]_v => []P` of an invariant `Inv` of `Init`
 and of `[Next]_v` that gives `P`, `Inv` a state predicate. -/
-theorem inv1 \{U : Type} (M : Model U) (c : _root_.String → U) \{i n v p : Expr} (Inv : Expr)
+theorem inv1 \{U : Type} (M : Model U) (c : Consts U) \{i n v p : Expr} (Inv : Expr)
     (hI : stateOkR? D.reverse Inv = true) (h1 : Valid M c (.op \"=>\" [i, Inv]))
     (h2 : Valid M c (.op \"=>\" [.op \"/\\\\\" [Inv, .op \"[A]_\" [n, v]], .op \"'\" [Inv]]))
     (h3 : Valid M c (.op \"=>\" [Inv, p])) :
@@ -920,14 +924,14 @@ theorem inv1 \{U : Type} (M : Model U) (c : _root_.String → U) \{i n v p : Exp
   intro b h0 hb k
   have hv : ∀ e, Valid M c e → ∀ s t, M.holds (M.den (S M c) e \{ cur := s, nxt := t }) :=
     fun e hv => hv
-  have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"'\", \"[A]_\"], (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains o = false := by
+  have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"'\", \"[A]_\"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false := by
     decide +kernel
-  exact inv_rule_den (fun o ho => S_none M c o (hs o ho)) (by unfold S κ; exact statePred_of_check hI)
+  exact inv_rule_den (fun o ho => S_none M c o (hs o ho)) (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) hI)
     (hv _ h1) (hv _ h2) (hv _ h3) b h0 hb k
 
 /-- Refinement: `Init /\\\\ [][N]_v => AInit /\\\\ [][AN]_w` of an
 invariant `Inv` under which `[N]_v`'s steps are `[AN]_w`'s. -/
-theorem refine \{U : Type} (M : Model U) (c : _root_.String → U) \{i n v ai an w : Expr} (Inv : Expr)
+theorem refine \{U : Type} (M : Model U) (c : Consts U) \{i n v ai an w : Expr} (Inv : Expr)
     (hI : stateOkR? D.reverse Inv = true) (h1 : Valid M c (.op \"=>\" [i, ai])) (h2 : Valid M c (.op \"=>\" [i, Inv]))
     (h3 : Valid M c (.op \"=>\" [.op \"/\\\\\" [Inv, .op \"[A]_\" [n, v]], .op \"'\" [Inv]]))
     (h4 : Valid M c (.op \"=>\" [.op \"/\\\\\" [Inv, .op \"[A]_\" [n, v]], .op \"[A]_\" [an, w]])) :
@@ -936,14 +940,14 @@ theorem refine \{U : Type} (M : Model U) (c : _root_.String → U) \{i n v ai an
   intro b h0 hb
   have hv : ∀ e, Valid M c e → ∀ s t, M.holds (M.den (S M c) e \{ cur := s, nxt := t }) :=
     fun e hv => hv
-  have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"'\", \"[A]_\"], (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains o = false := by
+  have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"'\", \"[A]_\"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false := by
     decide +kernel
-  exact refine_den (fun o ho => S_none M c o (hs o ho)) (by unfold S κ; exact statePred_of_check hI)
+  exact refine_den (fun o ho => S_none M c o (hs o ho)) (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) hI)
     (hv _ h1) (hv _ h2) (hv _ h3) (hv _ h4) b h0 hb
 
 /-- The progress rule of `<<A>>_v` taken where `P` holds from some state on,
 `P` and `Q` state predicates. -/
-theorem progress \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Expr}
+theorem progress \{U : Type} (M : Model U) (c : Consts U) \{n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (h1 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"[A]_\" [n, v]], .op \"\\\\/\" [.op \"'\" [p], .op \"'\" [q]]]))
     (h2 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"<<A>>_\" [.op \"/\\\\\" [n, a], v]], .op \"'\" [q]]))
@@ -952,19 +956,19 @@ theorem progress \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q
       ∃ j, i ≤ j ∧ M.holds (M.prim \"<<A>>_\" [M.den (S M c) a, M.den (S M c) v] (stepAt b j))) :
     M.LeadsTo (M.den (S M c) p) (M.den (S M c) q) b := by
   have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"\\\\/\", \"'\", \"[A]_\", \"<<A>>_\"],
-      (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains o = false := by
+      (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false := by
     decide +kernel
-  exact progress_den (fun o ho => S_none M c o (hs o ho)) (by unfold S κ; exact statePred_of_check hP)
-    (by unfold S κ; exact statePred_of_check hQ) h1 h2 b hb hfair
+  exact progress_den (fun o ho => S_none M c o (hs o ho)) (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) hP)
+    (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) hQ) h1 h2 b hb hfair
 
 /-- `ENABLED <<A>>_v` of the module's definitions: the prelude's. -/
-theorem den_enabled \{U : Type} (M : Model U) (c : _root_.String → U) (a v : Expr) :
+theorem den_enabled \{U : Type} (M : Model U) (c : Consts U) (a v : Expr) :
     M.den (S M c) (.op \"ENABLED\" [.op \"<<A>>_\" [a, v]]) =
       M.prim \"ENABLED\" [M.prim \"<<A>>_\" [M.den (S M c) a, M.den (S M c) v]] := by
   rw [den_prim1 (S_none M c _ (by decide +kernel)), den_prim2 (S_none M c _ (by decide +kernel))]
 
 /-- WF1: `[][N]_v /\\\\ WF_v(A) => (P ~> Q)` of its three premises. -/
-theorem wf1 \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Expr}
+theorem wf1 \{U : Type} (M : Model U) (c : Consts U) \{n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (h1 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"[A]_\" [n, v]], .op \"\\\\/\" [.op \"'\" [p], .op \"'\" [q]]]))
     (h2 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"<<A>>_\" [.op \"/\\\\\" [n, a], v]], .op \"'\" [q]]))
@@ -979,7 +983,7 @@ theorem wf1 \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Ex
     exact holds_imp.1 h3 hp) hwf)
 
 /-- SF1, of `P => ENABLED <<A>>_v`. -/
-theorem sf1 \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Expr}
+theorem sf1 \{U : Type} (M : Model U) (c : Consts U) \{n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (h1 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"[A]_\" [n, v]], .op \"\\\\/\" [.op \"'\" [p], .op \"'\" [q]]]))
     (h2 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"<<A>>_\" [.op \"/\\\\\" [n, a], v]], .op \"'\" [q]]))
@@ -991,7 +995,7 @@ theorem sf1 \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Ex
 
 /-- SF1: `[][N]_v /\\\\ SF_v(A) => (P ~> Q)`, its third premise
 `P ~> ENABLED <<A>>_v`. -/
-theorem sf1lt \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : Expr}
+theorem sf1lt \{U : Type} (M : Model U) (c : Consts U) \{n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (h1 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"[A]_\" [n, v]], .op \"\\\\/\" [.op \"'\" [p], .op \"'\" [q]]]))
     (h2 : Valid M c (.op \"=>\" [.op \"/\\\\\" [p, .op \"<<A>>_\" [.op \"/\\\\\" [n, a], v]], .op \"'\" [q]]))
@@ -1003,7 +1007,7 @@ theorem sf1lt \{U : Type} (M : Model U) (c : _root_.String → U) \{n v a p q : 
   progress M c hP hQ h1 h2 b hb (fair_sf (by rw [← den_enabled]; exact h3) hsf)
 
 /-- WF1 of each `x \\in s`: its premises of each, and a fairness condition of each. -/
-theorem wf1a \{U : Type} (M : Model U) (c : _root_.String → U) \{x : _root_.String} \{s n v a p q : Expr}
+theorem wf1a \{U : Type} (M : Model U) (c : Consts U) \{x : _root_.String} \{s n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (hx : x ∉ [\"=>\", \"/\\\\\", \"\\\\/\", \"'\", \"[A]_\", \"<<A>>_\", \"ENABLED\"])
     (hNv : x ∉ allNames (.op \"[A]_\" [n, v]))
@@ -1016,14 +1020,14 @@ theorem wf1a \{U : Type} (M : Model U) (c : _root_.String → U) \{x : _root_.St
     ∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) s m))) →
       M.LeadsTo (M.den ((x, .exp fun _ => u) :: S M c) p) (M.den ((x, .exp fun _ => u) :: S M c) q) b := by
   have hs : ∀ o ∈ [\"=>\", \"/\\\\\", \"\\\\/\", \"'\", \"[A]_\", \"<<A>>_\", \"ENABLED\"],
-      (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains o = false := by
+      (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false := by
     decide +kernel
   exact wf1_all (fun o ho => S_none M c o (hs o ho)) hx
-    (fun u => by unfold S κ; exact statePred_cons_of_check hP x u)
-    (fun u => by unfold S κ; exact statePred_cons_of_check hQ x u) hNv h1 h2 h3 b hb hwf
+    (fun u => by unfold S; exact statePred_cons_of_scope (constsScope_state _ _ _) hP x u)
+    (fun u => by unfold S; exact statePred_cons_of_scope (constsScope_state _ _ _) hQ x u) hNv h1 h2 h3 b hb hwf
 
 /-- SF1 of each `x \\in s`. -/
-theorem sf1a \{U : Type} (M : Model U) (c : _root_.String → U) \{x : _root_.String} \{s n v a p q : Expr}
+theorem sf1a \{U : Type} (M : Model U) (c : Consts U) \{x : _root_.String} \{s n v a p q : Expr}
     (hP : stateOkR? D.reverse p = true) (hQ : stateOkR? D.reverse q = true)
     (hx : x ∉ [\"=>\", \"/\\\\\", \"\\\\/\", \"'\", \"[A]_\", \"<<A>>_\", \"ENABLED\"])
     (hNv : x ∉ allNames (.op \"[A]_\" [n, v]))
@@ -1038,13 +1042,13 @@ theorem sf1a \{U : Type} (M : Model U) (c : _root_.String → U) \{x : _root_.St
   wf1a M c hP hQ hx hNv h1 h2 h3 b hb fun u hu => sf_wf (hsf u hu)
 
 /-- `a => a`, of a context `hs`. -/
-theorem self_imp \{U : Type} (M : Model U) (c : _root_.String → U) (hs : List Hyp) (a : Expr)
+theorem self_imp \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a : Expr)
     (hx : (hs.all fun | .new x _ => x != \"=>\" | .fact _ => true) = true) : Valid M c (closeE hs (.op \"=>\" [a, a])) :=
   fun _ _ => closeE_imp_self (S_none M c \"=>\" (by decide +kernel)) (fun x s hm => by
     have := List.all_eq_true.1 hx _ hm; simpa using this) _
 
 /-- `PICK x \\in s : p`, of a context `hs`. -/
-theorem pick \{U : Type} (M : Model U) (c : _root_.String → U) (hs : List Hyp) (x : _root_.String) (s p g : Expr)
+theorem pick \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (x : _root_.String) (s p g : Expr)
     (hx : (hs.all fun | .new x _ => x != \"=>\" | .fact _ => true) = true) (hxx : (x != \"=>\") = true)
     (hg : (allNames g).contains x = false)
     (h1 : Valid M c (closeE hs (.bind .ex x s p))) (h2 : Valid M c (closeE hs (.bind .all x s (.op \"=>\" [p, g])))) :
@@ -1053,14 +1057,14 @@ theorem pick \{U : Type} (M : Model U) (c : _root_.String → U) (hs : List Hyp)
     have := List.all_eq_true.1 hx _ hm; simpa using this) (by simpa using hxx) (by simpa using hg) _ (h1 s' t) (h2 s' t)
 
 /-- Modus ponens, of a context `hs`. -/
-theorem mp \{U : Type} (M : Model U) (c : _root_.String → U) (hs : List Hyp) (a g : Expr)
+theorem mp \{U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a g : Expr)
     (hx : (hs.all fun | .new x _ => x != \"=>\" | .fact _ => true) = true)
     (h1 : Valid M c (closeE hs (.op \"=>\" [a, g]))) (h2 : Valid M c (closeE hs a)) : Valid M c (closeE hs g) :=
   fun s t => closeE_mp (S_none M c \"=>\" (by decide +kernel)) (fun x s hm => by
     have := List.all_eq_true.1 hx _ hm; simpa using this) _ (h1 s t) (h2 s t)
 
 /-- `P => Q` gives `P ~> Q`. -/
-theorem imp_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
+theorem imp_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
     (h : Valid M c (.op \"=>\" [p, q])) (b : _root_.Nat → _root_.String → U) :
     ∀ k, M.holds (M.den (S M c) p (stepAt b k)) → ∃ j, k ≤ j ∧ M.holds (M.den (S M c) q (stepAt b j)) :=
   fun k hk => ⟨k, Nat.le_refl _, by
@@ -1069,8 +1073,8 @@ theorem imp_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
     exact holds_imp.1 h hk⟩
 
 /-- `P \\\\/ Q` of the module's definitions: the prelude's. -/
-theorem or_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
-    (hs : (D.map (·.1) ++ cnames ++ prelude.map (·.1)).contains \"\\\\/\" = false) (b : _root_.Nat → _root_.String → U) (k : _root_.Nat)
+theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
+    (hs : (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains \"\\\\/\" = false) (b : _root_.Nat → _root_.String → U) (k : _root_.Nat)
     (h : M.holds (M.den (S M c) (.op \"\\\\/\" [p, q]) (stepAt b k))) :
     M.holds (M.den (S M c) p (stepAt b k)) ∨ M.holds (M.den (S M c) q (stepAt b k)) := by
   rw [den_prim2 (S_none M c _ hs)] at h
@@ -1088,7 +1092,9 @@ theorem or_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
     let base := t.name.getD s!"thm{k}"
     let mut stmts : List (String × String × List String × String × List String) := []
     let mut claimOf : List (String × Expr) := []
-    for g in proofGoals base [] [] [] t.hyps t.goal s!"THEOREM {(print t.stmt).getD "?"}" t.pf do
+    -- an assumption `ASSUME A == e` is a fact by its name
+    let named := assumes.filterMap fun | Expr.name x => some (x, x) | _ => none
+    for g in proofGoals base named [] [] t.hyps t.goal s!"THEOREM {(print t.stmt).getD "?"}" t.pf do
       reads := reads ++ g.claim.uses
       -- a cited step: of its statement, a temporal one's too
       let hyps := g.facts.map fun f => match stmts.find? (·.1 == f) with
@@ -1160,12 +1166,19 @@ theorem or_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
                 -- else of the facts at the goal's two states, for `grind` instantiates no `∀ s t`
                 let inst := String.join (g.facts.filter (claimOf.lookup · |>.any (!hasTemporal ·)) |>.map fun f =>
                   s!"have := h_{f} s t; ")
+                -- and of each assumption `ASSUME A == e` cited by its name: its part of `hA`, `A` unfolded
+                let cited := (List.range assumes.length).filter fun i =>
+                  assumes[i]? |>.any fun | Expr.name x => g.facts.contains x && D.any (fun (d : String × List String × Expr) => d.1 == x) | _ => false
+                let inst := inst ++ String.join (cited.map fun i =>
+                  s!"have := hA{String.join (List.replicate i ".2")}{if i + 1 < assumes.length then ".1" else ""} s t; ")
+                let lookups := ", ".intercalate ((if lookups.isEmpty then [] else [lookups]) ++
+                  cited.filterMap fun i => match assumes[i]? with | some (Expr.name x) => some (lookupName x) | _ => none)
                 let again := if inst.isEmpty then "" else s!" | (intro s t; {inst}tla [{lookups}])"
                 s!" := by\n  first | tla [{lookups}]{again} | sorry\n"
       match stmt with
       | some st =>
         thms := thms ++
-          s!"\n{if body.endsWith "| sorry\n" then "set_option maxHeartbeats 4000000 in\n" else ""}theorem {g.name} \{U : Type} (M : Model U) (c : _root_.String → U)\n    (h : M.Axioms) (hA : Assumed M c){String.join hyps} :\n    {st}{body}"
+          s!"\n{if body.endsWith "| sorry\n" then "set_option maxHeartbeats 4000000 in\n" else ""}theorem {g.name} \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c){String.join hyps} :\n    {st}{body}"
         stmts := stmts ++ [(g.name, st, g.facts, (shape.map fun (_, es, h) => (h, es)).getD ("", []))]
       | none => thms := thms ++ s!"\n-- {g.name}: a temporal claim of none of the forms read, left open\n"
     -- the theorem, of its steps: its goal, or its proof's QED's
@@ -1179,41 +1192,46 @@ theorem or_lt \{U : Type} (M : Model U) (c : _root_.String → U) \{p q : Expr}
           pure s!"({n} M c h hA{String.join (args.map (" " ++ ·))})"
       if let some pf := term (stmts.length + 1) top then
         let rws := ", ".intercalate (es.eraseDups.map (s!"sem_eq M c {·} (by decide +kernel)"))
-        thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : _root_.String → U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
-        thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : _root_.String → U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
+        thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
+        thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
         -- and of the specification's behaviors, as `specSys` has them
-        if let some (i, n, v, p) := invShape fm t.stmt then
+        if let some (i, n, v, p) := (if arities.isEmpty then invShape fm t.stmt else none) then
           thms := thms ++ s!"
 /-- {base}: `{(print p).getD "?"}` holds at each state of each behavior of
 `specSys` where the constants have `Γ`'s values and the model `md` has
 `{(print i).getD "?"}` as an atom of the first state and `[{(print n).getD "?"}]_{(print v).getD "?"}` as an action of each step. -/
 theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
-    (Γ : List (_root_.String × Val)) (hΓ : Γ.map (·.1) = cnames) (hA : Assumed M (cOf M ι Γ)) (md : Manyanlib.Ref.Model)
+    (Γ : List (_root_.String × Val)) (hΓ : Γ.map (·.1) = cnames) (hA : Assumed M (⟨cOf M ι Γ, fun _ _ => M.default⟩)) (md : Manyanlib.Ref.Model)
     (hi : Ltl.atom (({exprLit i} : Expr), ([] : Env)) true ∈ md.init)
     (hb : ((.op \"[A]_\" [{exprLit n}, {exprLit v}] : Expr), ([] : Env)) ∈ md.box) :
     ∀ b, (specSys M ι Γ D md).Behaves b →
       ∀ k, M.holds (M.sem (M.constScope ι Γ) D ({exprLit p}) (M.moment ι (b k) (b k))) :=
-  spec_of_steps (ρ := S M (cOf M ι Γ))
+  spec_of_steps (ρ := S M (⟨cOf M ι Γ, fun _ _ => M.default⟩))
     (by rw [constScope_eq (by rw [hΓ]; decide +kernel), hΓ]; rfl)
     (laterUses?_sound (by decide +kernel)) (S_none M _ _ (by decide +kernel))
-    (by unfold S κ; exact statePred_of_check (by decide +kernel))
-    (by unfold S κ; exact statePred_of_check (by decide +kernel))
-    (by unfold S κ; exact statePred_of_check (by decide +kernel))
-    ({base}_steps M (cOf M ι Γ) h hA) hi hb
+    (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
+    (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
+    (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
+    ({base}_steps M (⟨cOf M ι Γ, fun _ _ => M.default⟩) h hA) hi hb
 "
   -- what the definitions and claims read that is not defined: a constant, else a variable or an operator of TLAPS
   let defined := D.map (·.1) ++ Spec.prelude.map (·.1)
   let free := (reads.filter (!defined.contains ·)).eraseDups
   let consts := free.filter allc.contains
-  let others := free.filter (!allc.contains ·)
+  let opcs := free.filter fun x => arities.any (·.1 == x)
+  let others := free.filter fun x => !allc.contains x && !opcs.contains x
+  for x in opcs do
+    out := out ++ s!"\ntheorem opc_{leanName x} \{U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup {x.quote} = some (M.opConst c {x.quote}) :=
+  constsScope_op (by decide +kernel) (by decide +kernel) (by decide +kernel)\n"
   for x in consts do
-    out := out ++ s!"\ntheorem const_{leanName x} \{U : Type} (M : Model U) (c : _root_.String → U) :
-    (S M c).lookup {x.quote} = some (.exp fun _ => c {x.quote}) :=
-  scope_const (by decide +kernel) (by decide +kernel)\n"
+    out := out ++ s!"\ntheorem const_{leanName x} \{U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup {x.quote} = some (.exp fun _ => c.val {x.quote}) :=
+  constsScope_const (by decide +kernel) (by decide +kernel)\n"
   let mut j := 0
   for x in others do
     j := j + 1
-    out := out ++ s!"\n/-- {x} -/\ntheorem none_{j} \{U : Type} (M : Model U) (c : _root_.String → U) :
+    out := out ++ s!"\n/-- {x} -/\ntheorem none_{j} \{U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup {x.quote} = none := S_none M c _ (by decide +kernel)\n"
   out := out ++ claims
   let lemmas := ["↓ Model.den_record", "↓ Model.den_recordSet", "Valid", "Model.den", "Model.denList", "Model.denArgs", "List.lookup", "List.map",
@@ -1223,6 +1241,7 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     "List.map_cons", "List.map_nil", "Nat.reduceAdd", "Nat.reduceSub", "Model.Arg.toExp",
     "Model.denUpdates", "List.foldl_cons", "List.foldl_nil"] ++ claimNames ++
     (consts.map (s!"const_{leanName ·}")) ++
+    (opcs.map (s!"opc_{leanName ·}")) ++ (if opcs.isEmpty then [] else ["Model.opConst"]) ++
     ((List.range j).map (s!"none_{· + 1}")) ++
     ["tla_enum", "tla_tuple", "tla_product", "tla_if", "tla_not", "tla_conj", "tla_disj", "tla_imp", "tla_iff", "tla_eq", "tla_neq", "tla_mem", "tla_notin", "tla_subseteq", "tla_subset", "tla_supseteq", "tla_supset", "tla_cup", "tla_cap", "tla_setminus", "tla_SUBSET", "tla_UNION", "tla_DOMAIN", "tla_app", "tla_funcSet", "tla_oneArg", "tla_extend", "tla_Seq", "tla_Len", "tla_add", "tla_sub", "tla_mul", "tla_div", "tla_mod", "tla_neg", "tla_le", "tla_ge", "tla_lt", "tla_gt", "tla_intvl"]
   out := out ++ s!"
