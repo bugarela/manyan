@@ -68,6 +68,10 @@ Unreleased:
 - With -jit on Linux, the generated code is built with no libc of its
   own: the static release executable died (SIGFPE) when it loaded the
   system's newer glibc (#146).
+- An instance's parameter substituted for a constant of a module with
+  variables takes, in an operator that uses the constant, an argument of
+  constant level only, as SANY: I(x)!D was checked, its constant changing
+  from state to state (Specular D-22).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

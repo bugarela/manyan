@@ -11763,7 +11763,7 @@ static void check_def_levels(Def *d) {
                               S(d->target->name), S(decl->name), max);
             if (decl->arity > 0 && x->def && is_non_leibniz(x->def))
                 semantic_note(d->where, "Error in instantiating module '%s':\n A non-Leibniz operator substituted for '%s'.", S(d->target->name), S(decl->name));
-            check_levels(x, level_max(decl));
+            check_levels(x, max);   /* a parameter in x bounded so: I(p)!D, D using it, takes p of level max at most */
             if (decl->arity > 0)
                 check_ho_arg(d->where, S(d->target->name), 1, decl, x, d->subst_decl, d->subst_expr, d->nsubst);
         }
