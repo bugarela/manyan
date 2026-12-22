@@ -4,7 +4,11 @@ import Manyanlib.Ref.Check
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ToLtl
+import Manyanlib.Ref.Spec.ToLtlSet
 import Manyanlib.Ref.Spec.ProveFlat
+import Manyanlib.Ref.Spec.Diamond
+import Manyanlib.Ref.Spec.Inline
 import Manyanlib.Ref.Sound
 import Manyanlib.Ref.Choice
 import Manyanlib.Ref.Canon
@@ -257,6 +261,8 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.sem_reorder Spec.Model.den_rename
 #assert_axioms Spec.Model.flatten_instances Spec.Model.instance_step
 #assert_axioms Spec.Model.flatOk?_sound Spec.Model.nestOk?_sound
+#assert_axioms Manyanlib.Ref.Spec.Model.modSem_once
+#assert_axioms Manyanlib.Ref.Spec.Model.modSem_inline
 #assert_axioms Spec.Model.den_agreeF Spec.Model.scopeOf_relF
 #assert_axioms Spec.Model.worldVal?_sound Spec.Model.scopeOf_substConsts
 #assert_axioms Spec.Model.scopeOf_overConsts Spec.Model.scopeOf_writtenConsts
@@ -300,9 +306,22 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.sf_wf Spec.Model.progress_rule Spec.Model.fair_wf Spec.Model.fair_sf
 #assert_axioms Spec.Model.progress_den Spec.Model.den_prim1 Spec.Model.den_prim2
 #assert_axioms Spec.Model.wf_sat Spec.Model.sf_sat Spec.Model.leadsTo_sat Spec.Model.box_sat Spec.Model.atom_sat
+-- (`Manyanlib/Ref/Spec/ToLtl.lean`: `toLtl` writes the formulas the prover states)
+#assert_axioms Spec.Model.writes_atom Spec.Model.writes_box Spec.Model.writes_leadsTo Spec.Model.writes_wf
+  Spec.Model.writes_sf Spec.Model.writes_and Spec.Model.writes_imp Spec.Model.writes_name Spec.Model.sat_of_writes
+  Spec.Model.writes_wf_den Spec.Model.writes_sf_den Spec.Model.constBool_action Spec.Model.atomIn_reads
+#assert_axioms temporal_calm temporal_hot calmWorld_of
+#assert_axioms temporal_calm_values temporal_all Spec.Model.writes_all Spec.Model.forall_set
+#assert_axioms Spec.Model.scopeOf_timeless Spec.Model.den_set_of_ev
 #assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
 #assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
 #assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check
+#assert_axioms Spec.Model.closeE_lift2 Spec.Model.closeE_witness Spec.Model.closeE_witness_any
+#assert_axioms Spec.Model.WF_suffix Spec.Model.SF_suffix Spec.Model.fair_sf_from Spec.Model.ev_sat
+#assert_axioms Spec.Model.den_elem Spec.Model.mem_const
+#assert_axioms Spec.Model.den_lit Spec.Model.mem_lit Spec.Model.writes_eventually
+  Spec.Model.constsScope_state Spec.Model.constsScope_none Spec.Model.statePred_of_scope
+  Spec.Model.statePred_cons_of_scope Spec.Model.constsScope_const Spec.Model.constsScope_op
 #assert_axioms Spec.Model.refine_rule Spec.Model.refine_den
 #assert_axioms flattenParts_unchecked flattenParts_unchecked' Spec.Model.modSem_flatOk Spec.Model.valScope_consts
 #assert_axioms Spec.Model.flatOk?_avoids Spec.Model.eq_ok_of_isOk

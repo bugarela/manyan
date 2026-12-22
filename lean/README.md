@@ -30,7 +30,7 @@ names in `lean-toolchain`:
 [[require]]
 name = "manyanlib"
 git = "https://github.com/soasme/manyan"
-rev = "v0.34.0"
+rev = "v0.33.1"
 ```
 
 Each release carries Manyanlib's build for Linux x86-64 and macOS arm64
@@ -1174,11 +1174,15 @@ change in any release.
 
 `manyan-sem prove M.tla` reads `M`'s `THEOREM`s and their proofs
 (`<n>x.` steps, `BY`, `DEF`, `OBVIOUS`, `OMITTED`, `USE`, `HIDE`, `QED`;
-`ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `DEFINE`;
-`WITNESS` is read and left open, as is a step that does not parse)
+`ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `WITNESS`,
+`DEFINE`, of several definitions and of functions (`f[x \in S] == e`) too;
+a step that does not parse is left open)
 and writes a Lean file with one goal for each step, in every model of
 TLAPS's axioms and for any values of the constants its `ASSUME`s hold
-of. A step's goal is of the module's definitions in order (`Valid`, of
+of. A `USE` or `HIDE` of the module's gives or takes back facts and
+definitions of the theorems after it. A `BY` fact of a positional name
+(`<1>1!2`, `A!:`) cites the whole step or name; one that is an expression
+is not cited. A step's goal is of the module's definitions in order (`Valid`, of
 `S`); the theorem is then proved of `modSem`, the module as written
 (`<Thm>_holds`, by `sem_eq`). A temporal claim is stated only in the
 forms below (INV1, leads-to, refinement); other temporal steps are left open,
@@ -1189,8 +1193,63 @@ verdicts in a model read a temporal formula (`property_holds_model`):
 the formula is as `toLtl` writes it (`ltlBox`, `ltlLeadsTo`, `ltlWF`,
 `ltlSF`), each atom what `modSem` gives its expression of the step
 (`stepI`). The prover's own `WF`, `SF` and `LeadsTo` are those formulas
-(`wf_sat`, `sf_sat`, `leadsTo_sat`). And, for
-an INV1 theorem, of the specification's behaviors (`<Thm>_spec`): `P`
+(`wf_sat`, `sf_sat`, `leadsTo_sat`). That `toLtl` writes them is
+proved (`Spec/ToLtl.lean`): of `[]x`, `p ~> q`, `WF_v(a)` and
+`SF_v(a)`, `p`, `q` and `x` not temporal, what it writes holds of the
+behaviors the prover's formula holds of, and of its negation where it
+does not (`Writes`; `writes_box`, `writes_leadsTo`, `writes_wf`,
+`writes_sf`, composed by `writes_and`, `writes_imp` and `writes_name`,
+so that a theorem proved of every behavior is one `toLtl`'s formula
+holds of, `sat_of_writes`). That is of any checker context whose
+folding of each atom of constant level agrees with the reading
+(`Reads`; an atom not folded need only be read as its expression is,
+as `den` and, unmarked, `atomIn` read it: `writes_wf_den`,
+`atomIn_reads`; `WF`'s and `SF`'s atoms are never folded,
+`constBool_action`).
+
+The generated file applies it to a leads-to theorem of a plain module
+with no constants, `S => (P ~> Q)`, `S` an `Init`, `[][N]_v` and `WF`s
+and `SF`s: `<Thm>_spec` says `toLtl`, of the theorem, in the checker's
+context of the module's definitions (`toLtlWorld`: its constants given any
+values, evaluating any depth, whatever states and `ENABLED` it has found),
+writes a formula, and every behavior satisfies it, its atoms read as the
+checker's `atomIn` has them, the constants of the same values as the
+context's (`constScope`, as `specSys` reads them). The world's facts are proved there, none assumed (but `h_v_s`, below, of a
+`<Thm>_spec` over a set): which
+definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
+since the kernel cannot compute `temporal`), that no atom is folded (none
+is of constant level, `constBool_none`), and each name's definition. Where one of these would not
+hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. Of `\A x \in s : P ~> Q`, and of `\A x \in s : WF_v(a)` or `SF_v(a)` in
+`S`, `s` a constant: `toLtl` writes a conjunction of the values `vs` it
+computes for `s`, so `<Thm>_spec` is of any `vs` with `s`'s value
+`.set vs`, under the premise `h_v_s` that ref's `ev` of `s` gives `.set vs`
+(for a constant, `vs` in canonical order, at any depth above 0; for a range
+of at most 100000 numbers, at a depth of 3 or more; a longer one is
+`unknown`, so the premise holds at none), and the
+model's `s` is the set of their images. A name `s == a..b`, `a` and `b`
+numbers or constants, is read too: of any integers, `vs` the numbers from
+`a` to `b`. So is any other set the module defines by name (a `\cup`, a
+`\X`, a `SUBSET`, a comprehension): `vs` any values, under `h_v_s` and,
+of the module without its temporal definitions, which ref's checks do not
+read, `h_ok` (`modOk?` finds it of the fragment) and `h_ev_s` (ref's `ev`
+of `s` there, at the primed state of nothing, gives `.set vs`); and under
+`hι`, that the model tells model values apart (`M.Fresh`), as every
+verdict theorem of ref assumes (`den_set_of_ev`, `Spec/ToLtlSet.lean`).
+A set written in place (`\A x \in S \cup T`, `\A x \in 1..N`) is read the
+same way, its premises named after the theorem (`h_v_LiveAt1`) with one
+more, `h_set_LiveAt1`: ref's `setE?` finds it a set expression of the
+fragment. Only these theorems assume `h_ok`, `h_ev_s` and `hι`; `h_ok` also checks
+that each constant's value is canonical and apart. Their premises hold at
+a greater depth than a constant's (3 to 6 for those of `FairSet`). Such a
+theorem is written only where the generator finds values that meet the
+premises (each constant tried as `{1, 2}` and as `2`): none of a set ref
+never gives as a finite set (`Nat`, one of the state: `NoWitness`), and
+none where only other values would. A refinement
+`S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
+`<Thm>_spec`: the formula has the flattened module's definitions, whose
+atoms are proved to read as the substituted expressions the steps prove. And, for
+an INV1 theorem, `<Thm>_toLtl`, the same of its `toLtl` formula, and, of
+the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
 checker's verdicts are proved of, where the model has `Init` as an atom
 of the first state and `[Next]_v` as an action of each step.
@@ -1199,7 +1258,8 @@ of INV1 (`Init => I`, `I /\ [Next]_v => I'`, `I => P`) is proved by
 `inv1`; any other is tried with `tla`, which unfolds the definitions,
 turns the model's sets and functions into Lean's propositions
 (`Spec/Tla.lean`) and calls `grind` on each conjunct of the goal, with a budget of 4000000
-heartbeats. A step it cannot prove is left
+heartbeats. Of sequences, `grind` has what `Seq(S)`, `Len`, `Head`, `Tail`,
+`Append` and `\o` give (`Spec/TlaSeq.lean`; `tests/prove/SeqFacts`). A step it cannot prove is left
 `sorry`, so Lean names it ("declaration uses `sorry`"), and the theorem
 rests on `sorryAx`. As in TLAPS, a step unfolds only the definitions
 its `DEF` names, or a `USE DEF` before it does and no `HIDE DEF` since;
@@ -1224,7 +1284,13 @@ gives `[]<><<A>>_v`). Its step is proved of the cited ones by:
 - implication, of `P => Q`;
 - WF1 of a weakly fair `A`, or SF1 of a strongly fair one
   (`progress_rule`); SF1's third premise is `P => ENABLED <<A>>_v` or
-  `S => (P ~> ENABLED <<A>>_v)` (`fair_sf`);
+  `S => (P ~> ENABLED <<A>>_v)` (`fair_sf`), or a step
+  `[]P /\ [][N]_v /\ F => <>ENABLED <<A>>_v` (`fair_sf_from`), `[][N]_v`
+  and the fairness conditions `F`, each one the goal's, optional. Such a
+  step, `S => <>Q` with no `Init` in `S`, is proved of a cited `P => Q`, or
+  of a cited `S' => (P ~> R)` that assumes no more, with `R = Q`, `R => Q`
+  or `P /\ R => Q`. `SfEv` is proved so; `SfEvBad`, whose `Spec` lacks the
+  fairness `<1>3` assumes, leaves its `QED` open (TLC finds it violated);
 - transitivity, of `S => (P ~> R)` and `S => (R ~> Q)`;
 - disjunction, of `S => (P1 ~> Q)` and `S => (P2 ~> Q)` for
   `P1 \/ P2`.
@@ -1245,6 +1311,14 @@ or SF1 of a fairness condition of the same `x \in s`, its premises steps
 `ASSUME NEW x \in s PROVE ...` (`wf1_all`, `sf1_all`), or by
 transitivity of such steps. `FairAll` is proved so; `FairAllBad`, its
 fairness of a `Noop`, leaves its `QED` open (TLC finds it violated).
+A fairness condition `\A y \in s : WF_v(A)` (or `SF_v(A)`) is also that
+of one `t` in `s`, `A` with `t` written for `y` (`den_elem`): `t` the
+claim's own `\A t \in s`, by another name, or a constant a cited step
+`t \in s` puts in `s`. `t` is a name, neither bound nor free in `A`; a
+state variable is none of those. `t` may also be a literal (`A(1)`), where
+`A` is `o(..)`, an operator applied, each argument `y` or without it
+(`den_lit`). `FairOne` is proved so; `FairOneBad`, whose fairness is of
+another set or action, leaves each `QED` open.
 A refinement `Spec => ASpec`, `Spec` being `Init /\ [][N]_v` and `ASpec`
 `AInit /\ [][AN]_w` (the abstract specification written in definitions of
 the concrete variables), is proved by `refine_rule` of the cited
@@ -1253,6 +1327,10 @@ the concrete variables), is proved by `refine_rule` of the cited
 `MutexLockBad` leaves the step simulation open (TLC finds `LSpec`
 violated). The constants and assumptions of a module are those of the
 modules it extends too.
+
+A module two others extend, as `TLAPS` often is, has its definitions once
+in a plain module's file, as SANY loads it once; `sem_eq` is then by
+`modSem_once` (`Spec/Diamond.lean`; `tests/prove/Diamond`).
 
 A module with instances is read as `ref` flattens it, without the static
 checks, which reject a module and change no definition
@@ -1273,18 +1351,59 @@ are of that context, as are those after a `SUFFICES ASSUME ... PROVE e`
 QED prove `e`, and `G` is of the two by modus ponens. `CASE p` claims the
 goal, `p` assumed. `PICK x \in S : p` claims `\E x \in S : p`, the
 steps after it of such an `x`; the goal, which does not mention `x`, is
-of the two (`closeE_pick`). `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
+of the two (`closeE_pick`); so of several, `PICK x \in S, y \in T : p`
+and `PICK x, y : p`, though not of a tuple. `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
 steps after it, of such an `x`; `HAVE e`, of `e' => g`, claims `e` of
-`e'`, and makes `g` the goal of the steps after it, of `e'`. A step's definition (`DEFINE x(ps) == d`, or
+`e'`, and makes `g` the goal of the steps after it, of `e'`. `WITNESS d`, of a
+goal `\E x \in S : p` (or `\E x : p`; `WITNESS d \in S` too, `S` the
+goal's), claims `d \in S`; the steps after it prove `p` of each
+`x \in {d}`, and the goal follows (`closeE_witness`). `ASSUME NEW
+VARIABLE x` assumes nothing: a claim is of every state, so of any values
+of a name the module does not define. `NEW STATE`, `ACTION` and
+`TEMPORAL` are not read. A state function read as a variable would be
+wrong under `ENABLED`, which gives a variable any next value
+(`ENABLED (P' # P)`). `STATE` and `ACTION` could be read soundly, as an
+arbitrary meaning of one or two states put in the scope, but every goal
+and lemma generated is stated in the module's own scope, and no spec or
+proof we have needs them. `TEMPORAL`, a formula of behaviors, a meaning in
+a scope cannot be. A step's definition (`DEFINE x(ps) == d`, or
 without `DEFINE`) is written out in the steps after it. A step that cites `e => claim` and `e` of one context
 is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
 (`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not
 read (a step left open, a theorem skipped).
-Not yet: operator constants (refused), SF1's premise as
-`[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
-(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and a proof
-that `toLtl` writes the formulas `ltlLeadsTo`, `ltlWF` and `ltlSF` are
-(each copied from it: its atoms are `leaf`s, read by `atomIn`).
+An operator constant `CONSTANT F(_)` is any operator of values: the
+goals are of each (`Consts`, `constsScope_state`), `OpConst`.
+Not yet: operator constants of a module with instances (refused), and a
+theorem of the specification of a module with them, `NEW STATE`,
+`ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
+nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
+for `s` a set ref's soundness does not read, or of a module with operator
+constants. A theorem with a `\A` over a temporal formula, of a set that
+reaches a variable, is not read at all: TLA⁺ takes the set in the first
+state.
+
+Where flattening a module with instances would list a definition twice (one
+two modules extend, as `TLAPS`), the file reads it, and each module it
+instantiates, with what it extends written in place of its `EXTENDS`
+(`inline`, `Spec/Inline.lean`; `modSem_inline` gives that this means the same
+where `inlines?` holds: what is extended is plain, no definition of it names
+one of a module it does not extend, and nothing is `LOCAL`;
+`tests/prove/Inline`). `sem` stays of the module as written.
+
+Not yet, so of TLAPS-Bench's twelve such modules only `Consensus/Voting` is
+read this way: one that extends a module with instances (`PaxosCommit_proof`,
+`etcd_raft`); one where the duplicates come of an unnamed `LOCAL INSTANCE`
+too, as `SequenceTheorems`' of `NaturalsInduction` (`tcp_proof`,
+`SumSequence`, `OpenAddressing_proof`, `Quicksort`,
+`SchedulingAllocator_proof`, `bcastByz`, `BlockingQueueFair_proofs`); and an
+instance of a module with `ENABLED` whose variables it substitutes
+(`EWD998_proof`, `BlockingQueueFair`). Their files do not build (`D_nodup` or
+`flat_ok` is false).
+
+A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
+in the order of `vs`, as it does where `vs` is canonical: not yet proved of
+every value `mkWorld` makes (nor that each is apart, which `h_ok` asks), so
+each user of the theorem checks it.
 
 ## Checked, not proved
 
@@ -1347,8 +1466,8 @@ What the proofs rest on but do not cover, each checked another way:
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
   of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, each
   `e` for a constant that takes arguments, `Op(_)`, is a `LAMBDA` of
-  as many parameters or a name bound there
-  (flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
+  as many parameters, a name bound there or an operator of the prelude
+  (`Cardinality`; flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
   as `Op` reads them: `lambdaEntry_meaning`, `nameEntry_meaning`,
   `Manyanlib/Ref/Spec/OpConst.lean`; `tests/ref/OpSteps`), and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name

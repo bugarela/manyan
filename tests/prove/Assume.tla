@@ -1,4 +1,5 @@
 ---- MODULE Assume ----
+\* unread: OpNew
 \* open: Wrong DefineBad_11
 \* ASSUME ... PROVE, read as the claim it makes: NEW x \in S as
 \* \A x \in S, NEW x as \A x, each other assumption an implication.

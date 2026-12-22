@@ -35,22 +35,6 @@ def overDef? (x y : _root_.String) (q : _root_.String × List _root_.String × E
   [x, y, q.1].all (fun z => !S.contains z && !q.2.1.contains z && !q.2.2.binders.contains z) && !mentions? y q.2.2
 
 omit M in
-/-- Whether two lists of definitions are one. -/
-def sameDefs? : List (_root_.String × List _root_.String × Expr) → List (_root_.String × List _root_.String × Expr) → Bool
-  | [], [] => true
-  | q :: D, q' :: D' => q.1 == q'.1 && q.2.1 == q'.2.1 && q.2.2.same q'.2.2 && sameDefs? D D'
-  | _, _ => false
-
-omit M in
-theorem sameDefs?_sound : ∀ {D D' : List (_root_.String × List _root_.String × Expr)}, sameDefs? D D' = true → D = D'
-  | [], [], _ => rfl
-  | (a, b, c) :: D, (a', b', c') :: D', h => by
-    simp only [sameDefs?, Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-    rw [h1, h2, Expr.eq_of_same _ h3, sameDefs?_sound h4]
-  | [], _ :: _, h | _ :: _, [], h => by cases h
-
-omit M in
 /-- Whether each definition before `y`'s does not mention `x`, nor `y`'s. -/
 def beforeY? (x y : _root_.String) : List (_root_.String × List _root_.String × Expr) → Bool
   | [] => true

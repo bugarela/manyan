@@ -492,6 +492,12 @@ theorem free_var {x : _root_.String} (hx : x ∉ ["Nat", "Int", "BOOLEAN", "STRI
     M.free x m = m.cur x := by
   unfold free; split <;> first | rfl | simp at hx
 
+/-- A built-in set is the same at every moment. -/
+theorem free_Nat (m : Moment U) : M.free "Nat" m = M.Nat := rfl
+theorem free_Int (m : Moment U) : M.free "Int" m = M.Int := rfl
+theorem free_BOOLEAN (m : Moment U) : M.free "BOOLEAN" m = M.enum [M.TRUE, M.FALSE] := rfl
+theorem free_STRING (m : Moment U) : M.free "STRING" m = M.String := rfl
+
 /-- The operators of actions, as `prim` reads them. -/
 theorem prim_prime (a : Exp U) : M.prim "'" [a] = M.prime a := rfl
 theorem prim_unchanged (a : Exp U) : M.prim "UNCHANGED" [a] = fun m => M.eq (M.prime a m) (a m) := rfl

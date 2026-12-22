@@ -5,7 +5,6 @@ test-model/CodePlexBug08/EWD840MC1.tla	ref counts a tab as one column in alignin
 test-model/CodePlexBug08/MCa.tla	ref counts a tab as one column in aligning a /\ or \/ list
 test-model/EmptySetEqTheorems_proofs.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/Github1521SemanticsProof.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
-test-model/Github604.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 test-model/Github807.tla	ref counts a tab as one column in aligning a /\ or \/ list
 test-model/KSubsetTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/ModuleSemanticsTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
@@ -15,12 +14,10 @@ test-model/PlusCalOptions.tla	SANY fails a module it cannot find or a file named
 test-model/PrimedFcnApplySemanticsProof.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/TESpecTest/TESpecDependencyTest.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/Test3.tla	ref counts a tab as one column in aligning a /\ or \/ list
-test-model/UseHideModuleDefsXml.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 test-model/UserModuleOverrideBase.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/ValueSemanticsTheorems.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/pcal/DetlefTest.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/suite/test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
-test-model/suite/test214.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 test-model/suite/test218.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/suite/test23bis.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 test-model/suite/testa.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
@@ -140,10 +137,6 @@ tla2sany/corpus/unicode/tuples-unicode/tuple_literal_with_jlist.tla	ref reads TL
 tla2sany/corpus/unit/instance_with_jlist_substitutions.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 tla2sany/corpus/unit/instance_with_operator_substitutions.tla	SANY cannot find M; ref only parses (with M, ref too rejects SUBSET <- and an undeclared * <-)
 tla2sany/corpus/unit/local_declarations.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
-tla2sany/corpus/use_or_hide/complicated_use_hide.tla	a proof, USE or HIDE of TLA+2, which ref does not read
-tla2sany/corpus/use_or_hide/hide_multiple_definitions.tla	a proof, USE or HIDE of TLA+2, which ref does not read
-tla2sany/corpus/use_or_hide/simple_use_or_hide.tla	a proof, USE or HIDE of TLA+2, which ref does not read
-tla2sany/corpus/use_or_hide/use_hide_modules.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 tla2sany/parser/OperatorPrecedenceTests/case_10475.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
 tla2sany/parser/OperatorPrecedenceTests/case_10590.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
 tla2sany/parser/OperatorPrecedenceTests/case_10715.tla	Specifying Systems 15.2.1: A * -B leaves no order open, so it is legal; SANY fails it (tlaplus/tlaplus#893)
@@ -193,7 +186,6 @@ tla2sany/semantic/TestLevelChecking/case_48.tla	ref reads TLA+ in ASCII only, no
 tla2sany/semantic/TestLevelChecking/case_49.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
 tla2sany/semantic/TestLevelChecking/case_50.tla	ref reads TLA+ in ASCII only, not its Unicode symbols
 tla2sany/semantic/corpus/NegativeOpTest.tla	an operator as a parameter or argument (_^+, -._, /\, =) ref does not read
-tla2sany/semantic/error_corpus/E4200_Use_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read
 tla2sany/semantic/error_corpus/E4220_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 tla2sany/semantic/error_corpus/E4221_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
 tla2sany/semantic/error_corpus/E4222_Instance_Test.tla	SANY fails a module it cannot find or a file named apart from its module; ref print reads the one file
@@ -202,5 +194,3 @@ tla2sany/semantic/error_corpus/E4244_Always_Test.tla	an operator as a substituti
 tla2sany/semantic/error_corpus/E4244_Eventually_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
 tla2sany/semantic/error_corpus/E4244_Prime_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
 tla2sany/semantic/error_corpus/E4246_Test.tla	an operator as a substitution ([], ') ref does not read; SANY reads it, then fails it
-tla2sany/semantic/error_corpus/E4294_Use_or_Hide_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read
-tla2sany/semantic/error_corpus/E4357_Test.tla	a proof, USE or HIDE of TLA+2, which ref does not read

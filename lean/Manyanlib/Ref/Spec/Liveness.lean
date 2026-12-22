@@ -137,7 +137,8 @@ expression true (`pos`) or false of the step from `s` to `t`. `toLtl`
 writes `[]P` as `[]P`, `P ~> Q` as `[](~P \/ <>Q)`, `WF_v(A)` as
 `[]<>(~ENABLED <<A>>_v \/ <<A>>_v)` and `SF_v(A)` as
 `<>[]~ENABLED <<A>>_v \/ []<><<A>>_v`. The prover's `WF`, `SF` and
-`LeadsTo` are those formulas (`wf_sat`, `sf_sat`, `leadsTo_sat`). -/
+`LeadsTo` are those formulas (`wf_sat`, `sf_sat`, `leadsTo_sat`), and
+`Spec/ToLtl.lean` proves `toLtl` writes them. -/
 
 /-- An atom: what an expression means of a step, as `property_holds_model` reads one. -/
 def stepI (M : Model U) (e : Exp U) (s t : _root_.String → U) (pos : Bool) : Prop :=

@@ -123,6 +123,14 @@ noncomputable def atomIn (M : Model U) (ι : _root_.String → U) (κ : Scope U)
     | none => semIn M ι κ defs ρ e
   | _ => semIn M ι κ defs ρ e
 
+theorem atomIn_of_none {ι : _root_.String → U} {κ : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
+    {ρ : Env} {e : Expr} (h : ∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) :
+    atomIn M ι κ defs ρ e = semIn M ι κ defs ρ e := by
+  unfold atomIn
+  split
+  · rename_i y; rw [h y rfl]
+  · rfl
+
 theorem envRep_vals {ι : _root_.String → U} {Δ : Env} {Δ' : Scope U}
     {w : World} {N : _root_.Nat} {O R : List _root_.String} (h0 : EnvRep M ι θ Δ w N O R [] Δ') :
     ∀ {ρ : Env}, ValsIn M ι R ρ → EnvRep M ι θ Δ w N O R ρ (M.constScope ι (vals ρ) ++ Δ')

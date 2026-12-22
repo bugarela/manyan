@@ -1,6 +1,7 @@
 import Lean
 import Manyanlib.Ref.Spec.Laws
-import Manyanlib.Ref.Spec.Arith
+import Manyanlib.Ref.Spec.TlaArith
+import Manyanlib.Ref.Spec.TlaSeq
 import Manyanlib.Ref.Spec.Lazy
 
 /-! # `tla`: a goal of TLAPS's model as a goal of Lean's own
@@ -16,9 +17,6 @@ variable {U : Type _} {M : Model U}
 
 theorem str_eq_iff (h : M.Axioms) {a b : _root_.String} : M.str a = M.str b ↔ a = b :=
   ⟨str_inj h, congrArg _⟩
-
-theorem ofInt_eq_iff (h : M.Axioms) {a b : _root_.Int} : M.ofInt a = M.ofInt b ↔ a = b :=
-  ⟨ofInt_inj h, congrArg _⟩
 
 theorem tuple_eq_iff (h : M.Axioms) {l l' : List U} : M.tuple l = M.tuple l' ↔ l = l' :=
   ⟨tuple_inj h, congrArg _⟩
@@ -250,6 +248,40 @@ theorem imp_eq_FALSE {A B : U} : M.imp A B = M.FALSE ↔ ¬ (M.holds A → M.hol
 theorem eq_eq_FALSE {a b : U} : M.eq a b = M.FALSE ↔ a ≠ b :=
   ⟨fun e h => by subst h; exact true_ne_false ((M.refl a).symm.trans e), eq_false⟩
 
+/-- `x \in A \X B`. -/
+theorem holds_mem_pair (h : M.Axioms) {x A B : U} :
+    M.holds (M.mem x (M.Product (M.tuple [A, B]))) ↔
+      ∃ a b, M.holds (M.mem a A) ∧ M.holds (M.mem b B) ∧ x = M.tuple [a, b] := by
+  constructor
+  · rw [holds_mem_Product h]
+    intro ⟨hf, hd, he⟩
+    refine ⟨_, _, he 0 (by simp), he 1 (by simp), ?_⟩
+    rw [tuple_eq h]; unfold seqOf
+    refine (holds_eq.1 hf).trans ((law_fcn_ext h).2 ⟨hd, fun k hk => ?_⟩)
+    have hk' := hk
+    rw [hd] at hk'
+    obtain ⟨z, rfl, h1, h2⟩ := (holds_mem_intvl h (i := 1) (j := 2)).1 hk'
+    obtain rfl | rfl : z = 1 ∨ z = 2 := by omega
+    · exact (seqOf_apply h (l := [_, _]) (i := 0) (by simp)).symm.trans (Fcn_apply h (by have := hk; rw [hd] at this; exact this))
+    · exact (seqOf_apply h (l := [_, _]) (i := 1) (by simp)).symm.trans (Fcn_apply h (by have := hk; rw [hd] at this; exact this))
+  · intro ⟨a, b, ha, hb, e⟩
+    rw [e, holds_mem_Product h, tuple_eq h]
+    refine ⟨h.fcnIsAFcn _ _, by unfold seqOf; rw [DOMAIN_Fcn h]; rfl, fun i hi => ?_⟩
+    have hi' : i < 2 := hi
+    rw [seqOf_apply h (l := [a, b]) hi']
+    match i, hi' with
+    | 0, _ => exact ha
+    | 1, _ => exact hb
+
+/-- `<<a, ...>>[1]`. -/
+theorem tuple_apply_one (h : M.Axioms) (a : U) (l : List U) : M.fapply (M.tuple (a :: l)) (M.ofInt 1) = a := by
+  rw [tuple_eq h]; exact seqOf_apply h (i := 0) (by simp)
+
+/-- `<<a, b, ...>>[2]`. -/
+theorem tuple_apply_two (h : M.Axioms) (a b : U) (l : List U) :
+    M.fapply (M.tuple (a :: b :: l)) (M.ofInt 2) = b := by
+  rw [tuple_eq h]; exact seqOf_apply h (i := 1) (by simp)
+
 end Manyanlib.Ref.Spec.Model
 
 open Lean Meta Elab Tactic in
@@ -291,6 +323,39 @@ elab "tla_witness" : tactic => withMainContext do
   evalTactic (← `(tactic| refine ⟨$ws, ?_⟩))
   evalTactic (← `(tactic| simp only [String.reduceEq, ite_true, ite_false]))
 
+open Lean Meta Elab Tactic in
+/-- `tla_diag h`: of each set `{x \in S : P(x)}` a goal or hypothesis names,
+whether each value the context has, the set itself one, is in it. No term
+of the goal need say so, as none does in a diagonal argument. -/
+elab "tla_diag " h:term : tactic => withMainContext do
+  let h ← elabTerm h none
+  let mut sets : Array Expr := #[]
+  let mut types := #[← instantiateMVars (← (← getMainGoal).getType)]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do types := types.push (← instantiateMVars d.type)
+  for t in types do
+    let rec go (e : Expr) (acc : Array Expr) : Array Expr :=
+      let acc := if e.isAppOfArity ``Manyanlib.Ref.Spec.Model.subsetOf 4 && !e.hasLooseBVars && !acc.contains e
+        then acc.push e else acc
+      match e with
+      | .app f a => go a (go f acc)
+      | .lam _ t b _ | .forallE _ t b _ => go b (go t acc)
+      | .mdata _ b => go b acc
+      | _ => acc
+    sets := go t sets
+  for D in sets do
+    let U ← inferType D
+    let mut ys := #[D]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isDefEq d.type U then ys := ys.push d.toExpr
+    for y in ys do
+      let fact ← mkAppOptM ``Manyanlib.Ref.Spec.Model.holds_mem_subsetOf
+        #[none, D.getArg! 1, h, y, D.getArg! 2, D.getArg! 3]
+      liftMetaTactic fun g => do
+        let (_, g) ← (← g.assert `diag (← inferType fact) fact).intro1P
+        pure [g]
+
 namespace Manyanlib.Ref.Spec
 open Manyanlib.Ref.Spec.Model
 
@@ -309,13 +374,29 @@ macro_rules
       distinct, List.contains_cons, List.contains_nil, List.any_cons, List.any_nil, List.map_cons, List.map_nil,
       List.lookup, String.reduceBEq, List.cons_beq_cons, List.nil_beq_eq, List.isEmpty_nil, List.isEmpty_cons, Bool.and_true, Bool.true_and,
       Bool.or_false, Bool.false_or, Bool.not_false, Bool.not_true, Bool.or_true, Bool.true_or, Option.getD_some,
-      List.forall_mem_cons, List.forall_mem_nil, forall_const, ite_true, ite_false] at *
+      List.forall_mem_cons, List.forall_mem_nil, forall_const, ite_true, ite_false,
+      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h, inter, setminus,
+      holds_mem_pair $h, tuple_apply_one $h, tuple_apply_two $h] at *
     intros
     try and_intros
     all_goals try tla_witness
-    all_goals grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
+    all_goals first
+      | grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
       holds_mem_union $h, holds_subset, holds_mem_recordSet $h, distinct, record_apply $h, record_eq_iff $h,
       record_ne_length $h, update_apply $h, Fcn_apply $h, ($h).fcnIsAFcn, DOMAIN_Fcn $h,
-      isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h]))
+      isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h,
+      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h,
+      empty_mem_Seq $h, Len_mem_Nat $h, Seq_apply_mem $h, Len_eq_zero $h, Head_mem $h, Tail_mem $h, Len_Tail $h,
+      concat_mem $h, Len_concat $h, Append_mem $h, Len_Append $h]
+      | (tla_diag $h
+         simp (config := { failIfUnchanged := false }) only [holds_not, holds_conj, holds_disj, holds_eq, Model.notin] at *
+         grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
+         holds_mem_union $h, holds_subset, holds_mem_recordSet $h, distinct, record_apply $h, record_eq_iff $h,
+         record_ne_length $h, update_apply $h, Fcn_apply $h, ($h).fcnIsAFcn, DOMAIN_Fcn $h,
+         isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h,
+         holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h,
+      empty_mem_Seq $h, Len_mem_Nat $h, Seq_apply_mem $h, Len_eq_zero $h, Head_mem $h, Tail_mem $h, Len_Tail $h,
+      concat_mem $h, Len_concat $h, Append_mem $h, Len_Append $h])
+      | tla_arith $h))
 
 end Manyanlib.Ref.Spec

@@ -63,7 +63,7 @@ termination_by (1001 - depth, sizeOf e)
 decreasing_by all_goals first | (apply Prod.Lex.left; omega) | (apply Prod.Lex.right; assumption) | (apply Prod.Lex.right; simp; omega)
 
 section
-variable {α σ : Type} {I : α → σ → σ → Bool → Prop} {b : Nat → σ} {P : α → Prop}
+variable {α σ : Type _} {I : α → σ → σ → Bool → Prop} {b : Nat → σ} {P : α → Prop}
 
 theorem Ltl.conj_sat (f g : Ltl α) : (Ltl.conj f g).Sat I b ↔ f.Sat I b ∧ g.Sat I b := by
   unfold Ltl.conj; split <;> simp_all [Ltl.Sat]
