@@ -32635,6 +32635,10 @@ ManyanNode manyan_ir_assume(ManyanIR *ir, const char *name, ManyanNode e) {
     return ir_make(ir, IR_UNIT, IRK_ASSUME, 0, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_assume: no expression") : 0), IR_EXPR, "manyan_ir_assume");
 }
 
+ManyanNode manyan_ir_axiom(ManyanIR *ir, const char *name, ManyanNode e) {
+    return ir_make(ir, IR_UNIT, IRK_ASSUME, 1, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_axiom: no expression") : 0), IR_EXPR, "manyan_ir_axiom");
+}
+
 ManyanNode manyan_ir_theorem(ManyanIR *ir, const char *name, ManyanNode e) {
     return ir_make(ir, IR_UNIT, IRK_THM, 0, name, 1, 0, NULL, 0, e ? e : (ir && !ir->error ? ir_fail(ir, "manyan_ir_theorem: no expression") : 0), IR_EXPR, "manyan_ir_theorem");
 }
@@ -33213,7 +33217,7 @@ static Module *ir_module(uint32_t h) {
             at = add_unit(m, u->kind == IRK_ASSUME ? 2 : 6, u->s ? d : NULL, assume ? NULL : e, NULL, 0);
             if (assume) at->assume = e;
             at->where = ir_at(u, e->kind, x->kids[i]);
-            at->kw = intern(u->kind == IRK_ASSUME ? "ASSUME" : "THEOREM");
+            at->kw = intern(u->kind == IRK_THM ? "THEOREM" : u->op ? "AXIOM" : "ASSUME");   /* op: an AXIOM, which TLC does not evaluate */
         } else at = add_unit(m, u->kind == IRK_REC ? 4 : u->kind == IRK_INST && !u->s ? 1 : 0, d, NULL, NULL, local);
         at->pos = 2 * (int)x->kids[i], at->end = at->pos + 1, at->line = u->l1, at->eline = u->l2;
     }
@@ -33510,11 +33514,10 @@ static void ir_export_module(ManyanIR *ir, Module *m) {
         if (u->kind == 5 || (u->kind == 4 && u->def->kind == D_THM)) continue;   /* a separator; an assumption's or theorem's name, which it adds */
         else if (u->kind == 2 || u->kind == 6) {
             if (u->proof || !(u->assume || u->expr)) { ir_out("a proof, USE or HIDE"); break; }
-            if (u->kind == 2 && u->kw == intern("AXIOM")) { ir_out("an AXIOM"); break; }
             Expr *x = u->assume ? u->assume : u->expr;
             ManyanNode e = ir_export(ir, x);
             ir_here(ir, u->where ? u->where : x);
-            h = (u->kind == 2 ? manyan_ir_assume : manyan_ir_theorem)(ir, u->def ? S(u->def->name) : NULL, e);
+            h = (u->kind == 6 ? manyan_ir_theorem : u->kw == intern("AXIOM") ? manyan_ir_axiom : manyan_ir_assume)(ir, u->def ? S(u->def->name) : NULL, e);
         } else h = ir_export_def(ir, u->def);
         manyan_ir_add(ir, h, u->local);
     }
