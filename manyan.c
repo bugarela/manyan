@@ -9834,11 +9834,19 @@ static int is_non_leibniz(Def *d) {
     return 0;
 }
 
+static int primes_param(Def *d, int i);
+
+/* Whether p is primed in e, as SANY finds: under ', UNCHANGED, a subscript
+   ([A]_p, WF_p(A)), or as the argument of an operator that primes its own. */
 static int param_primed(Expr *e, Def *p, int under) {
     if (!e) return 0;
     if ((e->kind == K_BOUND || e->kind == K_PARAMCALL) && e->def == p) return under;
-    int u = under || e->kind == K_PRIME;
-    for (int i = 0; i < e->n; i++) if (param_primed(e->args[i], p, u)) return 1;
+    int u = under || e->kind == K_PRIME || e->kind == K_UNCHANGED, sub = -1;
+    if (e->kind == X_SQACT || e->kind == X_ANGLEACT) sub = 1;
+    if (e->kind == X_WF || e->kind == X_SF) sub = 0;
+    Def *d = e->kind == K_CALL || e->kind == K_INSTCALL ? e->def : NULL;
+    for (int i = 0; i < e->n; i++)
+        if (param_primed(e->args[i], p, u || i == sub || (d && primes_param(d, i)))) return 1;
     for (int i = 0; i < e->nb; i++) if (param_primed(e->bounds[i].set, p, u)) return 1;
     if (e->kind == X_LET) for (int i = 0; i < e->ndefs; i++) if (param_primed(e->defs[i]->body, p, u)) return 1;
     if (e->kind == X_LAMBDA && param_primed(e->def->body, p, u)) return 1;
@@ -9846,6 +9854,19 @@ static int param_primed(Expr *e, Def *p, int under) {
         for (int i = 0; i < e->n - 1; i++)
             for (int k = 0; k < e->paths[i].n; k++) if (param_primed(e->paths[i].keys[k], p, u)) return 1;
     return 0;
+}
+
+/* Whether d primes its parameter i: not followed into a definition it is
+   already in, as a recursive one. */
+static int primes_param(Def *d, int i) {
+    static Def *in[64];
+    static int nin;
+    if (d->kind != D_OP || !d->body || i >= d->nparams || nin == 64) return 0;
+    for (int k = 0; k < nin; k++) if (in[k] == d) return 0;
+    in[nin++] = d;
+    int r = param_primed(d->body, d->params[i], 0);
+    nin--;
+    return r;
 }
 
 /* As SANY, each argument recursive operator d primes, going on. */
