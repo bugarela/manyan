@@ -1206,7 +1206,7 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
       let _ ← next
       if let .id k ← peek then   -- only a definition or instance is LOCAL (11.1.1)
         if ["CONSTANT", "CONSTANTS", "VARIABLE", "VARIABLES", "EXTENDS", "ASSUME", "ASSUMPTION", "AXIOM",
-            "THEOREM", "LEMMA", "PROPOSITION", "COROLLARY", "RECURSIVE", "LOCAL"].contains k then
+            "THEOREM", "LEMMA", "PROPOSITION", "COROLLARY", "RECURSIVE", "LOCAL", "USE", "HIDE"].contains k then
           throw s!"LOCAL {k}: only a definition or an instance is local"
       if ← isId "INSTANCE" then   -- seen in this module only
         m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true, after := m.defs.length }] }
