@@ -5,6 +5,14 @@ State 1: <Initial predicate>
 /\ x = TRUE
 /\ y = TRUE
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 9 to line 10, column 51 in seq_tail_tuple_empty
+1. Line 10, column 10 to line 10, column 16 in seq_tail_tuple_empty
+2. Line 10, column 23 to line 10, column 50 in seq_tail_tuple_empty
+3. Line 10, column 29 to line 10, column 49 in seq_tail_tuple_empty
+4. Line 10, column 29 to line 10, column 38 in seq_tail_tuple_empty
+
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 255

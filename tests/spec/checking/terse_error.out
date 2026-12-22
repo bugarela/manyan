@@ -12,6 +12,13 @@ h = <<10, 20>>
 State 2: <Next line 8, col 9 to line 8, col 71 of module terse_error>
 h = <<SUBSET {1, 2}, 20>>
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 8, column 9 to line 8, column 71 in terse_error
+1. Line 8, column 9 to line 8, column 44 in terse_error
+2. Line 8, column 50 to line 8, column 70 in terse_error
+3. Line 8, column 50 to line 8, column 58 in terse_error
+
 2 states generated, 2 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 2.
 exit 75

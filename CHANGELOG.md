@@ -1,3 +1,12 @@
+Unreleased:
+
+- At an error evaluating the spec, TLC's nested expressions, the
+  positions it was evaluating, are printed as TLC prints them (message
+  2103), where Manyan printed only the blank line that ends them: for an
+  error in the initial predicate, a step, an invariant or the like.
+  Liveness, action properties, constraints and some others still leave
+  them out; tests/spec_runner.py's NESTED_KNOWN lists those tests.
+
 2026-12-22 0.33.2:
 
 - A state-level definition read from compiled code, in a lazy function or

@@ -4,6 +4,12 @@ does not seem to contain the state variable x
 Error: Attempted to check if the value:
 0
 is an element of the string "Reals"
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 24 in spec_next_realtime
+1. Line 7, column 9 to line 7, column 13 in spec_next_realtime
+2. Line 7, column 18 to line 7, column 24 in spec_next_realtime
+3. Line 24, column 20 to line 24, column 31 in RealTime
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

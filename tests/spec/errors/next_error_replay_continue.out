@@ -42,6 +42,16 @@ x = 1
 State 3: <Next line 8, col 9 to line 10, col 32 of module next_error_replay_continue>
 x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 8, column 9 to line 10, column 32 in next_error_replay_continue
+1. Line 8, column 12 to line 8, column 32 in next_error_replay_continue
+2. Line 9, column 12 to line 10, column 32 in next_error_replay_continue
+3. Line 10, column 15 to line 10, column 32 in next_error_replay_continue
+4. Line 10, column 15 to line 10, column 19 in next_error_replay_continue
+5. Line 10, column 24 to line 10, column 32 in next_error_replay_continue
+6. Line 10, column 29 to line 10, column 32 in next_error_replay_continue
+
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 75

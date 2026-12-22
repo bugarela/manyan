@@ -1,5 +1,9 @@
 Error: The second argument of % should be a positive number, but instead it is:
 0
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 9, column 9 to line 9, column 13 in property_init_error_invariant
+1. Line 13, column 8 to line 13, column 25 in property_init_error_invariant
 
 1 states generated, 1 distinct states found, 1 states left on queue.
 The depth of the complete state graph search is 1.

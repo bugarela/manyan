@@ -707,12 +707,6 @@ static const char *tool_at(void) {
     return tool ? tool_at_buf : "";
 }
 
-/* Where TLC prints the nested expressions it was evaluating, which
-   Manyan leaves out: the blank line that ends them, alone of a message. */
-static void evaluating_left_out(void) {
-    if (!tool) printf("\n");
-}
-
 /* SANY is done, its errors printed: TLC starts. */
 static void sany_finished(void) {
     tool_message(2219, "SANY finished.\n");
@@ -894,6 +888,7 @@ static int coverage = -1;   /* minutes between TLC's coverage statistics (-cover
 static void cov_report(void);
 static Expr **frames, **frozen;
 static int capframes, nfrozen = -1;
+static void print_evaluating(void);
 static int frame_floor = -1;   /* the frames TLC holds as it fingerprints; frozen only by an error above them */
 
 static void frame_push(Expr *e) {
@@ -28682,7 +28677,7 @@ static int expand_one(int idx) {
             /* an error there TLC reports as it does any after the first: where it was */
             if (ntemporal_props) {
                 expanding = idx + 1;
-                if (live_fails_from(idx, 0)) evaluating_left_out();
+                if (live_fails_from(idx, 0)) print_evaluating();
                 expanding = idx;
             }
             print_counts(nstates - expanded - violation_fresh);
@@ -30395,11 +30390,28 @@ static void compare_stack(Buf *b, Value *v) {
 /* After an error, the function constructors that were being computed in
    full, innermost first, which TLC reports it cannot fingerprint (Output §5.2);
    else a blank line. */
+/* Where TLC prints the nested expressions it was evaluating: its call
+   stack replaying the error, outermost first; none, the blank line that
+   ends them, alone of a message. */
+static void print_evaluating(void) {
+    if (nfrozen <= 0) {
+        if (!tool) printf("\n");
+        return;
+    }
+    begin_message(2103, M_ERROR);
+    printf("The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n");
+    for (int i = 0, k = 0; i < nfrozen; i++)
+        if (!i || frozen[i] != frozen[i - 1])
+            printf("%d. Line %d, column %d to line %d, column %d in %s\n", k++, frozen[i]->l1, frozen[i]->c1, frozen[i]->l2, frozen[i]->c2, S(file_module(frozen[i]->mod)->name));
+    printf("\n\n");
+    end_message(2103);
+}
+
 /* TLC's fingerprint stack trace: its call stack replaying the error;
    without one, the values with a source, innermost first. */
 static void print_unfingerprinted(Expr **fps, int n) {
     if (!n) {   /* TLC's bound on a set, a Java exception, has no positions */
-        if (!error_java || strcmp(error_java, "util.WrongInvocationException")) evaluating_left_out();
+        if (!error_java || strcmp(error_java, "util.WrongInvocationException")) print_evaluating();
         return;
     }
     begin_message(2147, M_ERROR);
@@ -31192,7 +31204,7 @@ static int search(void) {
                 replay_counting = 0;
                 if (again && keep_going && !replay_invariant) print_next_failure(expanding, NULL, 0, failed = eval_failure_status()), again = 0;
             }
-            if (failed) evaluating_left_out();
+            if (failed) print_evaluating();
             /* As after an error of a step, TLC adds the state to its
                temporal checks, which may stop at a finite counterexample
                there: printed. */
@@ -31262,7 +31274,7 @@ static int search(void) {
        it began, unflushed and unclosed. */
     if (dump_file && !live_init_failed && (violation == MANYAN_VIOLATION_SAFETY || violation == MANYAN_VIOLATION_LIVENESS)) dump_unflushed();
     if (live_init_failed) {   /* TLC stops */
-        if (violation) evaluating_left_out();
+        if (violation) print_evaluating();
         print_counts(nstates);
         return live_init_failed;
     }
@@ -31679,7 +31691,7 @@ static void sim_print_stopped(States *b, int counted) {
     sim_print(b);
     if (counted) sim_summary();
     if (!nposts) return;
-    if (!counted) evaluating_left_out();
+    if (!counted) print_evaluating();
     sim_stopped = 1;
     post_behavior(b->a, b->act, b->n, 0, 0, 1);
     check_posts(1);
@@ -36311,7 +36323,7 @@ static int live_report(int fp) {
     /* TLC's tableau stops at a finite counterexample once the state is
        expanded, as an initial state that falsifies the property, first */
     if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
-    if (!fp && !live_graph_has(live_group, live_at)) evaluating_left_out();
+    if (!fp && !live_graph_has(live_group, live_at)) print_evaluating();
     live_print(fp);
     print_counts_after(live_at);
     dump_again(live_at);

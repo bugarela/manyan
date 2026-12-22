@@ -1,5 +1,9 @@
 Error: The init state relation is not a boolean expression.
 3
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 4, column 9 to line 4, column 18 in init_literal
+1. Line 4, column 9 to line 4, column 9 in init_literal
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

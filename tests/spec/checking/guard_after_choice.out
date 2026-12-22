@@ -10,6 +10,24 @@ Error: The behavior up to this point is:
 State 1: <Initial predicate>
 x = 0
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 11, column 9 to line 11, column 50 in guard_after_choice
+1. Line 11, column 9 to line 11, column 36 in guard_after_choice
+2. Line 11, column 9 to line 11, column 27 in guard_after_choice
+3. Line 9, column 14 to line 9, column 61 in guard_after_choice
+4. Line 9, column 30 to line 9, column 60 in guard_after_choice
+5. Line 9, column 30 to line 9, column 41 in guard_after_choice
+6. Line 9, column 46 to line 9, column 60 in guard_after_choice
+7. Line 9, column 14 to line 9, column 61 in guard_after_choice
+8. Line 9, column 30 to line 9, column 60 in guard_after_choice
+9. Line 9, column 30 to line 9, column 41 in guard_after_choice
+10. Line 9, column 46 to line 9, column 60 in guard_after_choice
+11. Line 9, column 14 to line 9, column 61 in guard_after_choice
+12. Line 9, column 30 to line 9, column 60 in guard_after_choice
+13. Line 9, column 30 to line 9, column 41 in guard_after_choice
+14. Line 9, column 38 to line 9, column 41 in guard_after_choice
+
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 75

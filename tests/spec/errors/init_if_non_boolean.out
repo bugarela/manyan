@@ -1,5 +1,8 @@
 Error: In computing initial states, a non-boolean expression (an integer) was used as the condition of an IF.
 line 4, col 9 to line 4, col 34 of module init_if_non_boolean
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 4, column 9 to line 4, column 34 in init_if_non_boolean
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

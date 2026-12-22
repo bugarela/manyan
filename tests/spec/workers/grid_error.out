@@ -151,6 +151,17 @@ State 30: <Next line 8, col 12 to line 8, col 38 of module grid_error>
 /\ y = 1
 /\ z = 9
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 12 to line 6, column 89 in grid_error
+1. Line 6, column 12 to line 6, column 74 in grid_error
+2. Line 6, column 12 to line 6, column 16 in grid_error
+3. Line 5, column 10 to line 5, column 29 in grid_error
+4. Line 5, column 10 to line 5, column 15 in grid_error
+5. Line 5, column 20 to line 5, column 29 in grid_error
+6. Line 6, column 21 to line 6, column 74 in grid_error
+7. Line 6, column 26 to line 6, column 74 in grid_error
+
 12318 states generated, 4486 distinct states found, 331 states left on queue.
 The depth of the complete state graph search is 31.
 exit 255

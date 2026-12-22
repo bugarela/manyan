@@ -14,6 +14,16 @@ State 1: <Initial predicate>
 /\ b = FALSE
 /\ x = 0
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 66 in enabled_fcn_outside_domain
+1. Line 6, column 9 to line 6, column 23 in enabled_fcn_outside_domain
+2. Line 6, column 9 to line 6, column 13 in enabled_fcn_outside_domain
+3. Line 6, column 18 to line 6, column 23 in enabled_fcn_outside_domain
+4. Line 6, column 28 to line 6, column 66 in enabled_fcn_outside_domain
+5. Line 6, column 33 to line 6, column 66 in enabled_fcn_outside_domain
+6. Line 6, column 42 to line 6, column 65 in enabled_fcn_outside_domain
+
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 75

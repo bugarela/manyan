@@ -84,8 +84,11 @@ states...`, `Progress(...)`, `Checking temporal properties for`,
 `Finished checking temporal properties`, `Implied-temporal checking`,
 `Finished in`, a simulation's `Progress: N states checked.`, `The number
 of states generated:` and `Simulation using seed`, the average
-outdegree, the fingerprint-collision report, and the block that begins `Error: The error occurred when TLC was
-evaluating the nested expressions`. Timestamps are removed from `Finished
+outdegree and the fingerprint-collision report. The block that begins
+`Error: The error occurred when TLC was evaluating the nested
+expressions` is kept, but for the tests `tests/spec_runner.py` lists in
+`NESTED_KNOWN`, whose positions Manyan does not yet print as TLC, and a
+fuzzer's models. Timestamps are removed from `Finished
 computing initial states`, and runs of blank lines are one blank line.
 When parsing or semantic analysis fails, the normalized output is the
 single line `Error: Parsing or semantic analysis failed.`: the

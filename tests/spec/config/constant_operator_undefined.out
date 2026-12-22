@@ -16,6 +16,11 @@ x = 1
 State 3: <Next line 7, col 9 to line 7, col 22 of module constant_operator_undefined>
 x = 5
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 22 in constant_operator_undefined
+1. Line 7, column 14 to line 7, column 22 in constant_operator_undefined
+
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 75

@@ -2,6 +2,10 @@ Error: Attempted to apply the operator overridden by the Java method
 public static synchronized tlc2.value.impl.BoolValue tlc2.overrides.Json.serialize(tlc2.value.impl.StringValue,tlc2.value.impl.Value) throws java.io.IOException,
 but it produced the following error:
  (No such file or directory)
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 36 in json_empty_path
+1. Line 6, column 13 to line 6, column 36 in json_empty_path
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

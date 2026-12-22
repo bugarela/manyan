@@ -4,6 +4,12 @@ Warning: The invariant Inv is a constant-level formula (i.e., it contains no var
 Error: A non-function (a model value) was applied as a function.
 line 15, col 12 to line 15, col 22 of module etest4
 "Should report error for applying model value to arg"  TRUE
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 13, column 9 to line 16, column 51 in etest4
+1. Line 13, column 12 to line 13, column 16 in etest4
+2. Line 15, column 12 to line 15, column 26 in etest4
+3. Line 15, column 12 to line 15, column 22 in etest4
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

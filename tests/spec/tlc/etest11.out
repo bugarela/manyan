@@ -3,6 +3,12 @@ Error: Attempted to check if the value:
 1
 is an element of STRING.
 "Should report error here"  TRUE
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 9, column 9 to line 11, column 36 in etest11
+1. Line 9, column 12 to line 9, column 16 in etest11
+2. Line 11, column 12 to line 11, column 36 in etest11
+3. Line 11, column 18 to line 11, column 29 in etest11
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

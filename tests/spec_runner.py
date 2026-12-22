@@ -65,6 +65,51 @@ LOW_MEMORY = re.compile(
     r"Try allocating more memory to the Java pool \(heap\) in future TLC runs\.\n"
     r"(\(Use the -nowarning option to disable this warning\.\)\n)?", re.M)
 NESTED = "The error occurred when TLC was evaluating the nested"
+# Tests whose nested expressions, where TLC was evaluating at an error,
+# Manyan does not yet give as TLC does: left out of their output, as of
+# every test's before. Fixing one takes it off.
+NESTED_KNOWN = {
+    "checking/infinite_function_state.tla",
+    "checking/temporal_constraint.tla",
+    "errors/action_property_error.tla",
+    "errors/action_property_eval_continue.tla",
+    "errors/action_property_not_boolean.tla",
+    "errors/as_error_except.tla",
+    "errors/constraint_error_continue.tla",
+    "errors/constraint_error.tla",
+    "errors/constraint_numeral.tla",
+    "errors/lazy_context_domain.tla",
+    "errors/lazy_domain_cascade.tla",
+    "errors/message_cascade.tla",
+    "errors/next_non_boolean.tla",
+    "errors/trace_rebuild_fails.tla",
+    "liveness/dump_error_closed.tla",
+    "liveness/dump_error_cut.tla",
+    "liveness/dump_error_stuttering.tla",
+    "liveness/error_action.tla",
+    "liveness/error_before_invariant_continue.tla",
+    "liveness/error_before_invariant.tla",
+    "liveness/error_before_next.tla",
+    "liveness/error_fairness_enabled.tla",
+    "liveness/error_fairness_order.tla",
+    "liveness/error_initial_tableau_continue.tla",
+    "liveness/error_later_group_unreached.tla",
+    "liveness/error_next_replay_continue.tla",
+    "liveness/error_next_replay_fingerprint_continue.tla",
+    "liveness/error_next_replay.tla",
+    "liveness/error_property_unbounded.tla",
+    "liveness/error_state_predicate.tla",
+    "liveness/error_successor_compare.tla",
+    "liveness/error_successor.tla",
+    "liveness/error_tableau_later_group.tla",
+    "liveness/fairness_subscript_error_disjunct.tla",
+    "liveness/fairness_subscript_error.tla",
+    "liveness/fairness_subscript_spec.tla",
+    "liveness/leads_to_eager_tableau.tla",
+    "liveness/live_error_after_violation.tla",
+    "parsing/fairness_subscript_call.tla",
+    "stdlib/tlc_ext_pick_successor_error.tla",
+}
 # With -tool each message is framed with its code; one of noise only is left out.
 FRAMED = re.compile(r"^@!@!@STARTMSG \d+:\d @!@!@\n((?:.*\n)*?)@!@!@ENDMSG \d+ @!@!@\n", re.M)
 PARSE_FAILED = re.compile(r"(Error: |@!@!@STARTMSG \d+:1 @!@!@\n)Parsing or semantic analysis failed\.")
@@ -211,24 +256,24 @@ def workers(memory, most=8):
     return max(1, min(most, total // 2 // memory))
 
 
-def dropped(text):
-    """Whether a message's text is left out: noise, or where TLC was evaluating."""
-    return text.startswith(NESTED) or all(NOISE.match(line) for line in text.splitlines())
+def dropped(text, nested=True):
+    """Whether a message's text is left out: noise, or, but with nested, where TLC was evaluating."""
+    return (not nested and text.startswith(NESTED)) or all(NOISE.match(line) for line in text.splitlines())
 
 
-def normalize(output, directory, traced=False):
+def normalize(output, directory, traced=False, nested=True):
     failed = PARSE_FAILED.search(output)
     if failed:
         return failed.group(0) + "\n"
     output = LOW_MEMORY.sub("", output)
-    output = FRAMED.sub(lambda m: "" if dropped(m.group(1)) else m.group(0), output)
+    output = FRAMED.sub(lambda m: "" if dropped(m.group(1), nested) else m.group(0), output)
     lines = []
-    nested = False
+    skipping = False
     for line in output.replace(str(directory) + "/", "").splitlines():
-        if line.startswith("Error: " + NESTED):
-            nested = True
-        if nested:
-            nested = line.strip() != ""
+        if not nested and line.startswith("Error: " + NESTED):
+            skipping = True
+        if skipping:
+            skipping = line.strip() != ""
             continue
         if traced and line.startswith("Trace exploration spec path: "):
             line = re.sub(r"_TTrace_\d+", "_TTrace_N", line)
@@ -334,7 +379,8 @@ def run(command, path, memory):
                                           (given if given.exists() else directory / (path.stem + ".cfg")).read_bytes())
         if killed:
             output, code = f"{killed}\n", "killed"
-        return normalize(output, directory, "-generateSpecTE" in named) + f"exit {code}\n" + dumped(directory, named)
+        nested = path.is_relative_to(SPEC) and path.relative_to(SPEC).as_posix() not in NESTED_KNOWN   # a fuzzer's: left out
+        return normalize(output, directory, "-generateSpecTE" in named, nested) + f"exit {code}\n" + dumped(directory, named)
 
 
 def metadir():
