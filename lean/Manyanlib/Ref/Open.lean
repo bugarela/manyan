@@ -52,9 +52,10 @@ forever.
 
 *Specifying Systems* §16.2.4 says the same in words ("σ can be obtained
 from τ (or vice-versa) by adding and/or removing stuttering steps and
-changing the values assigned to x"), but its formula `σ ∼x τ` removes
-only the steps that leave `x` unchanged too, so `τ` could not take a step
-that changes only `x`. This follows (49): the user's choice to confirm.
+changing the values assigned to x"), but its formula `σ ∼x τ` (p. 316)
+removes only the steps that leave `x` unchanged too, so `τ` could not take
+a step that changes only `x`. This follows (49), which the user chose; the
+book's formula is read as a slip (`lean/README.md`).
 -/
 
 /-- `σ` is `τ` with stuttering steps added: each state of `τ` in turn, each

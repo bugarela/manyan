@@ -442,6 +442,17 @@ extended (`NoExt`), and traces with a wrong initial state, step, loop or
 `-difftrace` state. `make mutants-sem` builds `manyan-sem` with a plausible bug
 in each of its parts and checks that some case catches each one.
 
+`\EE` is read as Lamport's *The Temporal Logic of Actions* defines it,
+formula (49): first add stuttering, then change the hidden variable
+(`Manyanlib/Ref/Open.lean`, not yet trusted or wired in). The formula
+`σ ∼x τ` of *Specifying Systems* p. 316 is read as a slip: it drops only
+the steps that repeat the whole state, `x` included, so the hidden
+variable could never step alone. It differs even for safety: of a
+behavior of `x = 0 /\ [][x' = (x+1)%3]_x`,
+`\EE h : h = 0 /\ [][(h = 0 /\ h' = 1 /\ UNCHANGED x) \/
+(h = 1 /\ h' = 0 /\ x' = (x+1)%3)]_<<h, x>>` is true by (49), with a step
+of `h` alone before each of `x`, and false by that formula.
+
 No test runs the definition the proofs are of (`Spec/Logic.lean`,
 `Spec/Den.lean`, `Spec/Instance.lean`, and `TSat` of `Temporal.lean`).
 `Spec/Laws.lean` proves of it 48 laws *Specifying Systems* states, and
