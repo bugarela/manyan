@@ -60,7 +60,7 @@ TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
 APALACHE_JAVA = $(JAVA) -cp $(abspath $(dir $(APALACHE))../lib/apalache.jar)
 
-.PHONY: all lib test test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets
+.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-ltl fuzz-while fuzz-minimize fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets test-vacuity
 
 all: manyan
 
@@ -96,7 +96,7 @@ else
 	$(CC) $(CFLAGS) $(PGO_USE) $(LDFLAGS) $(SRC) $(LDLIBS) -o $@
 endif
 
-test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla
+test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir test-vacuity
 
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
@@ -113,6 +113,31 @@ $(OBJDIR)/manyan-result: tests/result.c $(SRC) $(HDR)
 test-result: $(OBJDIR)/manyan-result
 	python3 tests/spec_runner.py $(OBJDIR)/manyan-result --strict
 	python3 tests/spec_runner.py "$(OBJDIR)/manyan-result -workers 4 -result result.json" --strict
+
+# The IR (manyan.h): a model built through its calls and checked, its
+# misuse, the structs' layout kept (tests/abi.c), and every test of
+# tests/spec made again through it, with the same output.
+$(OBJDIR)/manyan-ir: tests/ir.c $(SRC) $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) $(LDFLAGS) -DMANYAN_NO_MAIN tests/ir.c $(SRC) $(LDLIBS) -o $@
+
+$(OBJDIR)/manyan-abi: tests/abi.c $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) tests/abi.c -o $@
+
+test-ir: manyan $(OBJDIR)/manyan-ir $(OBJDIR)/manyan-abi
+	$(OBJDIR)/manyan-abi
+	$(OBJDIR)/manyan-ir
+	python3 tests/spec_runner.py ./manyan --ir --strict
+
+# The IR's builder fed RUNS random programs of calls, under the sanitizers
+# (tests/fuzz_ir.c is a libFuzzer target too, built with -DFUZZING).
+$(OBJDIR)/fuzz-ir: tests/fuzz_ir.c $(SRC) $(HDR)
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=$(SANITIZERS) -fno-sanitize-recover=all -DMANYAN_NO_MAIN tests/fuzz_ir.c $(SRC) $(LDLIBS) -o $@
+
+fuzz-ir: $(OBJDIR)/fuzz-ir
+	$(SANITIZE_ENV) $(OBJDIR)/fuzz-ir $(RUNS) $(SEED)
 
 # A second check in one process prints what a first does, every global reset.
 $(OBJDIR)/manyan-again: tests/again.c $(SRC) $(HDR)
@@ -208,6 +233,10 @@ bless-typecheck: manyan $(APALACHE)
 	python3 tests/typecheck_runner.py ./manyan --oracle "$(APALACHE_JAVA)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -lint against SANY: syntax, semantics, levels and warnings in tests/lint.
+# -vacuity: a part it says no step comes of, replaced by FALSE, changes nothing.
+test-vacuity: manyan
+	python3 tests/vacuity_mutate.py ./manyan tests/spec/checking/vacuity*.tla --strict
+
 test-lint: manyan
 	python3 tests/lint_runner.py ./manyan --strict
 
@@ -260,8 +289,8 @@ $(OBJDIR)/manyan-sanitize: $(SRC) $(HDR)
 sanitize: $(OBJDIR)/manyan-sanitize
 	$(SANITIZE_ENV) python3 tests/spec_runner.py $(OBJDIR)/manyan-sanitize --strict
 	$(SYM_ENV) python3 tests/symbolic_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 4000   # ASan's shadow: MC_ERC20 is past 1000 MB
-	$(SANITIZE_ENV) python3 tests/typecheck_runner.py $(OBJDIR)/manyan-sanitize --strict
-	$(SANITIZE_ENV) python3 tests/lint_runner.py $(OBJDIR)/manyan-sanitize --strict
+	$(SANITIZE_ENV) python3 tests/typecheck_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 2000   # ASan's shadow
+	$(SANITIZE_ENV) python3 tests/lint_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 2000   # ASan's shadow
 	$(SANITIZE_ENV) python3 tests/fmt_runner.py $(OBJDIR)/manyan-sanitize --strict
 
 # Mutated models must not crash the sanitized build; random expressions
@@ -407,6 +436,15 @@ fuzz-check: manyan $(TLA_JAR) $(COMMUNITY)
 fuzz-live: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/fuzz.py live ./manyan --tlc "$(TLC)" --runs $(RUNS) --seed $(SEED)
 
+fuzz-ltl: manyan $(SEM)
+	python3 tests/fuzz_ltl.py ./manyan $(SEM) --runs $(RUNS) --seed $(SEED)
+
+fuzz-while: manyan
+	python3 tests/fuzz_while.py ./manyan $(RUNS)
+
+fuzz-minimize: manyan $(SEM)
+	python3 tests/fuzz_minimize.py ./manyan $(SEM) $(RUNS)
+
 # BASE, an older engine: what it checks as TLC and this one does not is told apart.
 fuzz-lets: manyan $(TLA_JAR) $(COMMUNITY)
 	python3 tests/fuzz_lets.py ./manyan --tlc "$(TLC)" $(if $(BASE),--base $(BASE)) --runs $(RUNS) --seed $(SEED)
@@ -478,8 +516,8 @@ WASM_FLAGS = -O3 -std=c11 -sSUPPORT_LONGJMP=wasm -fwasm-exceptions \
 	-sBINARYEN_EXTRA_PASSES=--one-caller-inline-max-function-size=0,--flexible-inline-max-function-size=0
 WASM_LDFLAGS = -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node -sINVOKE_RUN=0 -sEXIT_RUNTIME \
 	-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=64MB -sINITIAL_MEMORY=128MB -sFORCE_FILESYSTEM \
-	-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU32,UTF8ToString,stringToNewUTF8 \
-	-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_manyan_explore_args,_manyan_initial,_manyan_next,_manyan_eval
+	-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8,HEAPU32,UTF8ToString,stringToNewUTF8 \
+	-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_manyan_explore_args,_manyan_initial,_manyan_next,_manyan_eval,_manyan_check_ir_args,_manyan_error,_manyan_error_at,_manyan_ir_new,_manyan_ir_free,_manyan_ir_error,_manyan_ir_module,_manyan_ir_extends,_manyan_ir_add,_manyan_ir_constant,_manyan_ir_variable,_manyan_ir_param,_manyan_ir_define,_manyan_ir_function_def,_manyan_ir_recursive,_manyan_ir_instance,_manyan_ir_assume,_manyan_ir_theorem,_manyan_ir_bool,_manyan_ir_int,_manyan_ir_numeral,_manyan_ir_string,_manyan_ir_name,_manyan_ir_call,_manyan_ir_through,_manyan_ir_op,_manyan_ir_lambda,_manyan_ir_bounds,_manyan_ir_bind,_manyan_ir_let,_manyan_ir_if,_manyan_ir_case,_manyan_ir_record,_manyan_ir_record_set,_manyan_ir_field,_manyan_ir_path,_manyan_ir_except,_manyan_ir_at,_manyan_ir_fairness,_manyan_ir_model_value,_manyan_ir_model,_manyan_ir_assign,_manyan_ir_replace,_manyan_ir_locate,_manyan_ir_locate_part,_manyan_ir_label,_manyan_ir_assume_prove,_manyan_ir_axiom,_manyan_ir_nested,_manyan_ir_end,_manyan_ir_assign_in,_manyan_ir_replace_in
 
 wasm: javascript/manyan.mjs
 javascript/manyan.mjs: $(SRC) $(HDR)

@@ -90,12 +90,14 @@ those given, read and written in memory).
 | `-max-error N` | symbolic checking: the invariant violations to find (1), as Apalache's `--max-error`: those the configuration's `VIEW` tells apart |
 | `-run-dir DIR` | symbolic checking: write each counterexample to `DIR` in ITF, as Apalache's `--run-dir` |
 | `-typecheck` | experimental: check the module's types as Apalache's `apalache-mc typecheck` does, without a configuration (see [Type checking](#type-checking-experimental)) |
-| `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error) |
+| `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error); with `-strict`, also warn where a specification may not be [machine closed](#machine-closure--strict--lint) |
 | `-fmt` | format the module to standard output in one canonical layout, preserving comments, proofs and meaning (exits 0 on success, 150 on parse error) |
 | `-allow-io` | let the spec run programs, read the environment, and read and write files, through CommunityModules' IOUtils, Json and CSV, as TLC does with them on its class path |
+| `-vacuity` | after a check that finds no error, warn of what may have passed for want of anything to check ([Vacuity](#vacuity--vacuity)) |
 | `-version`, `--version` | print the version and exit |
 | `-nowarning` | turn off TLC's warnings, such as that of an EXCEPT outside the domain |
 | `-strict` | where TLC's answer is not TLA⁺'s, give TLA⁺'s, as `manyan-sem` decides it ([TLA⁺ or TLC](#tla-or-tlc--strict)); without it, TLC's |
+| `-minimize` | print a shortest counterexample to a temporal property, not TLC's first: the fewest states of prefix and loop over all properties, with, for each `WF` and `SF` conjunct, whether its action is taken in the loop or why it need not be. The search runs after the state space is explored, so no earlier finite counterexample stops the run. Not with `-simulate`, `-symbolic` or `-dfid`; with `SYMMETRY`, `VIEW` or past its limits (more than 12 temporal subformulas in a negated property, or a product too large) it warns and TLC's counterexample follows |
 | `-messagesAsErrors CODES` | as TLC's: make the warnings of these message codes, comma-separated, errors, `-nowarning` or not. TLC stops as it starts, with `Error:` and the warning (exit 255); an EXCEPT outside the domain (2144) is an error where it is evaluated; the warnings after a stuttering counterexample (2257, 2259) are an exception (exit 1); SANY's, as 4800 of two extended modules' definitions alike, are printed as `Warning treated as error:`, and the parse fails (exit 150) |
 | `-suppressMessages CODES` | as TLC's: print no warning of these message codes, comma-separated, TLC's or SANY's (as 4800, which then is not counted either). TLC refuses a code of a SANY error, `-nowarning` beside it, and a code also given to `-messagesAsErrors`. A suppressed warning still counts as printed, so the next has no line on `-nowarning`. TLC also hides any other message of these codes; Manyan only its warnings |
 | `-continue` | go on after a violated invariant or action property, as TLC does: each new state's first violated invariant and each step's violated action property is reported, and the search ends with `No error has been found.`; a simulation ends the behavior and exits 255 at the end |
@@ -106,7 +108,7 @@ those given, read and written in memory).
 | `-stack N` | let expressions nest and definitions call at most N deep, and report TLC's `StackOverflowError` past that (exit 255 while parsing, 75 while evaluating); TLC's own depth depends on its Java stack. Without it calls go 5000 deep and parsing as deep as the C stack goes; either stops with the same error short of the stack's end, on a library caller's thread too, where the system tells it (macOS, glibc Linux, Windows) |
 | `-integers 64` | integers of 64 bits instead of TLC's 32, for models of code whose integers are wider, as Rust's `u64` or TypeScript's `number`: numerals, the configuration's numbers and every result from −2^63 to 2^63 − 1, past which is TLC's overflow error at that bound. `-integers 32` is TLC's, as without it. The CommunityModules operators TLC computes in Java, as `atoi`, `Bits`' and `Json`'s, keep Java's 32-bit `int` |
 | `-userFile FILE` | write the output of `Print` and `PrintT` to FILE instead of standard output |
-| `-tool` | frame each message as TLC's `-tool` does, for the TLA⁺ VSCode extension and the Toolbox: `@!@!@STARTMSG code:class @!@!@`, the message's lines, `@!@!@ENDMSG code @!@!@`, with TLC's message codes and classes (0 info, 1 error, 2 bug, 3 warning, 4 state); a message within another's text is framed too, and the run's stages, times and last progress are printed, as TLC's are. No `_TTrace` spec is written, as TLC writes none. Manyan leaves out what it does not compute: the nested expressions TLC was evaluating at an error (2103), the outdegree of the state graph (2268) and the probability of a collision based on the actual fingerprints |
+| `-tool` | frame each message as TLC's `-tool` does, for the TLA⁺ VSCode extension and the Toolbox: `@!@!@STARTMSG code:class @!@!@`, the message's lines, `@!@!@ENDMSG code @!@!@`, with TLC's message codes and classes (0 info, 1 error, 2 bug, 3 warning, 4 state); a message within another's text is framed too, and the run's stages, times and last progress are printed, as TLC's are. No `_TTrace` spec is written, as TLC writes none. Manyan leaves out what it does not compute: the outdegree of the state graph (2268) and the probability of a collision based on the actual fingerprints |
 | `-difftrace` | print each state of a trace after the first as the variables that changed, as TLC does; the last state model checking reports is printed whole |
 | `-inv EXPR` | also check `EXPR` as an invariant, after the configuration's, as TLC's `-inv`: an operator of the spec keeps its name, another expression is named `__DebuggerExpr__` and the time in milliseconds |
 | `-invlevel N` | report the first behavior of N states, as TLC's: the invariant `TLCGet("level") < N` |
@@ -231,6 +233,32 @@ temporal properties are checked under.
 
 `Print`, `PrintT` and `Assert` behave as in TLC, including the extra
 output TLC produces when it reconstructs a trace.
+
+## Vacuity: -vacuity
+
+`No error has been found` is also what a model says that never does what
+its properties are about. With `-vacuity`, Manyan looks over the finished
+state graph and warns of
+
+- a disjunct of the next-state relation, or an action, that no state has a
+  step of;
+- an implication in an invariant, an action property or a temporal property
+  whose antecedent is never TRUE where it is evaluated (in `G => (A => B)`,
+  `A` is looked at only where `G` holds);
+- a `P ~> Q` whose `P` holds in no state;
+- a `WF` or `SF` condition whose action is never enabled.
+
+Each warning names the place. They change no exit status, and without
+`-vacuity` the output is TLC's. A disjunct reported dead can be replaced by
+`FALSE`, and any other part reported by `TRUE`, without changing the states
+or the verdict. Subformulas other than these are not looked at.
+
+It judges what it evaluates: an implication or disjunct that evaluation
+never reaches (after a `FALSE` conjunct, or in a part TLC evaluates as a
+formula once every variable has its value) is not warned of. The states are
+those checked: within the constraints, and with `SYMMETRY` or a `VIEW` one
+of each class. It takes a second pass over the states, and is for model
+checking only, not `-simulate`, `-symbolic` or `-dfid`.
 
 ## Simulation
 
@@ -695,6 +723,12 @@ limit ends the model.
 `ManyanOptions` grows with the options, its fields in no promised order:
 name those you set, as above.
 
+A tool with a language of its own builds a model in memory through the
+IR, `manyan_ir_` calls in `manyan.h`, and checks it with
+`manyan_check_ir`, with no TLA⁺ text: see
+[Writing a frontend for Manyan](frontend.md). Rust's `Ir`, Python's
+`manyan.IR` and JavaScript's `IR` build it too.
+
 A program may check again, one model at a time: each check is as the
 first in a process, and an error, even a parse error, returns its status
 rather than exiting. The values live until the next check, which frees
@@ -841,11 +875,65 @@ repeatable. A case any of them finds becomes a test in `tests/spec`.
 A test where TLC's verdict is wrong has a line `\* semantics: WHY`; its
 expected output is Manyan's, and the oracle does not run it.
 
+## Hidden variables: \EE
+
+TLC cannot check a property `\EE h : F`, and neither does Manyan without
+`-strict`. With it, `F` of initial predicates, `[]P` and `[][A]_v` is
+checked (`h`, `k` and more `\EE` within alike): a behavior satisfies
+`\EE h : F` when some values of `h`, stepping also while the rest
+stutters, make `F` hold of it (Lamport, *The Temporal Logic of Actions*,
+(49)). So
+`F` may be an instance's `Spec`, as `\EE q : Inner(q)!Spec`. Manyan
+searches the state graph with the set of values `h` may have; the property
+is violated, `Temporal properties were violated` (exit 13), when a behavior
+leaves none, and the trace is that behavior.
+
+- `F` must say the values of `h` as `Init` and `Next` say a variable's:
+  `h = e` or `h \in S` initially, and `h' = e`, `h' \in S` or
+  `UNCHANGED h` in every step `[A]_v` allows, before `h'` is read.
+- `h` may have at most 1024 values after one behavior. A counter that steps
+  while the rest stutters has no end of them, and is an error.
+- The search's nodes are a state and a set of `h`'s values, exponentially
+  many in the values at worst; past 2^24 it is an error
+  ([cost](ee-design.md#cost)).
+- `F` with `WF`, `SF` or `<>` is not checked, nor is `\EE` with `SYMMETRY`,
+  a `VIEW`, `-simulate`, `-dfid` or `-symbolic`.
+- `\EE` is checked without the specification's fairness, which must be `WF`
+  and `SF` conditions of subactions of `Next`, so that it is machine closed:
+  on each state of the graph, every step of their actions is a `Next` step.
+  Else, or with a constraint, `\EE` is refused.
+- `manyan-sem` does not decide `\EE` yet.
+
+## Machine closure: -strict -lint
+
+A specification `Init /\ [][Next]_v /\ L` is machine closed when `L` adds
+no safety property to `Init /\ [][Next]_v`: every finite behavior of it can
+go on to a behavior that satisfies `L`. One that is not may rule out steps
+that `Next` allows, and no check says so. It is machine closed if `L` is a
+conjunction of `WF` and `SF` conditions on subactions of `Next`
+(*Specifying Systems* §8.9). `-strict -lint` warns, for each definition of
+the module that conjoins an initial predicate and `[][Next]_v`, of
+
+- a `WF_v(A)` or `SF_v(A)` whose `A` is not written as a subaction of
+  `Next`: with definitions expanded and put in disjunctive normal form,
+  `\E` passed through, some disjunct of `A` has all the conjuncts of no
+  disjunct of `Next`;
+- a liveness condition that is not a `WF` or `SF` condition, as `<>P`,
+  `[]<>P`, `P ~> Q` or a disjunction of fairness conditions.
+
+It judges what is written, not the states: an `A` that is a subaction only
+for what is reachable is warned of too, a bound identifier of `Next` stands
+for any expression, a definition is expanded only where its arguments are
+bound identifiers, and an action of more than 256 disjuncts is not judged.
+The warnings change no exit status.
+
 ## TLA⁺ or TLC: -strict
 
 Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 `-strict` gives TLA⁺'s instead, as `manyan-sem` (`lean/`) decides it:
 
+- `\EE`: TLC cannot check it; `-strict` does ([Hidden variables](#hidden-variables-ee)),
+  by hand-derived expectations, as `manyan-sem` does not decide it yet.
 - a function not yet computed, compared with itself: TLC computes it to
   compare it, so `LET S == {{F}} IN (IF S = S THEN <<TRUE>> ELSE
   <<FALSE>>)[1]` fails where `F`'s body does, and so does Manyan; with
@@ -866,6 +954,17 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   `Try(A(_)) == ENABLED A(v)` and `F(y) == x' = 0 /\ y' = 1`, `I!Try(F)`
   is `ENABLED (x' = 0 /\ x' = 1)`, FALSE (TLC: TRUE), and the book's own
   `I!C`, `C == B(A)` with `B(d) == ENABLED d`, is TRUE (TLC: FALSE).
+- a typed model value: TLC types a model value named with a letter, `_`
+  and more by its letter, `p_1` of type `p`, and stops at an error
+  comparing it with a model value of another type or with a value that
+  is not a model value, as `p_1 = 1` or `p_1 \in {l_1}`; so does Manyan.
+  With `-strict` it is unequal to any other value, as every model value.
+  Where TLC holds a set unsorted, its error may name another pair, or
+  say "check equality" where Manyan says "compare".
+- a module the user supplies with a standard module's name, as their
+  own `FiniteSets.tla`: TLC loads its Java operators by the name, so
+  `Cardinality` is TLC's whatever the module defines, and so it is in
+  Manyan. With `-strict` the module's own definitions are its meaning.
 - a `[][Next]_v` whose `v` leaves out a variable: with `-strict` Manyan
   stops (exit 151), as exploring `Next` alone may miss a violation
   ([What is checked](#what-is-checked)).
@@ -889,14 +988,32 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   Head(<<>>) = 1 ELSE x = 3)` holds where `x` reaches 3.
 - a property TLC rejects because its tableau cannot take an action
   ("Temporal formulas containing actions must be of forms <>[]A or
-  []<>A") or a `CASE` ("TLC cannot handle the temporal formula"): with
-  `-strict` it is checked when deciding its `IF`s and `CASE`s whose
-  guards are constants, expanding its `RECURSIVE` calls, seeing through
-  its labels and splitting `[](A /\ B)` into `[]A /\ []B` leaves parts it
-  can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is the action property
-  `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN [][x']_v ELSE
-  R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is the two
-  fairness properties
+  []<>A"): with `-strict` it is checked, `<><<A>>_v` and `[][A]_v` anywhere
+  in the formula, under `/\`, `\/`, `~`, `=>`, `[]`, `<>` and `~>`, as
+  `P => [][x' > x]_x` or `[](x = 0 => <><<x' = 2>>_x)`. A counterexample is
+  a lasso as any other's. Under `SYMMETRY` or a `VIEW`, and where the
+  formula's disjunctive normal form, with the fairness, has more than 4096
+  disjuncts, the check keeps TLC's error.
+- `F -+-> G`, the assumption/guarantee formula: TLC cannot handle it, as
+  Manyan; with `-strict` a property checks it where `F` and `G` are safety
+  formulas in canonical form, conjunctions of state predicates, `[]P` and
+  `[][A]_v` (through definitions). It holds where `F => G` does and `G`
+  holds of each prefix one state longer than `F` does (*Specifying
+  Systems* §10.7); a violation is a finite behavior, or with fairness a
+  lasso. The empty prefix satisfies `F` where some behavior does: where
+  `G` fails in an initial state, a state found that satisfies `F`'s state
+  predicates shows it, and with none the check stops, as whether `F` is
+  satisfiable is not known. TLC's error stays where `-+->` is negated (under
+  a `~`, or an assumption of `=>`) or under a temporal operator, as `[](F
+  -+-> G)`, with `-symbolic`, and under `SYMMETRY` or a `VIEW`.
+- a `CASE` in a temporal formula ("TLC cannot handle the temporal
+  formula"): with `-strict` it is checked when deciding its `IF`s and
+  `CASE`s whose guards are constants, expanding its `RECURSIVE` calls,
+  seeing through its labels and splitting `[](A /\ B)` into `[]A /\ []B`
+  leaves parts it can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is the
+  action property `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN
+  [][x']_v ELSE R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))`
+  is the two fairness properties
   ([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
   [#131](https://github.com/soasme/manyan/issues/131)). A `CASE` is
   decided only where one guard is true, or none and it has an `OTHER`: of
@@ -1048,9 +1165,10 @@ Not supported, by decision, each for the reason given:
   Java's serialization: `-dumpTrace json` and `-loadTrace json` keep the
   same behavior in an open format. `-dumpTrace`'s other formats are
   written by CommunityModules' operators that Manyan does not have.
-- IOUtils' `IOSerialize` and `IODeserialize`, which write and read TLC's
-  values in Java's form, as `-dumpTrace tlc` does: a check that calls
-  one stops there, saying so.
+- a model value in IOUtils' `IOSerialize` and `IODeserialize`: TLC
+  writes one as its index in the run's table of model values, which
+  another run does not share. A check that writes or reads one stops,
+  saying so; other values are written as TLC writes them.
 - TLC's checkpoints, which are its JVM's (Manyan's `-recover` reads its
   own), and distributed checking.
 - the checks of temporal properties during the search on a state space
@@ -1082,13 +1200,6 @@ Not supported, by decision, each for the reason given:
   sorted: seeking a value of another kind in it names another element
   than TLC's, or says "compare" where TLC says "check equality". The
   verdict is the same.
-- TLC's typed model values: a model value named with a letter, `_` and
-  more, as `p_1`, has that letter as its type, and TLC stops at an error
-  comparing it with a model value of another type or with a value that
-  is not one. Manyan compares it as any model value, unequal to all
-  others, as the book does: such an invariant holds where TLC stops.
-  Matching TLC would put the check in each comparison of atoms, and its
-  message depends on which pair TLC's search of a set compares first.
 - where an error stops a simulation, Manyan counts the states and
   behaviors generated up to it. TLC's worker runs on until the error
   stops it, so its counts are larger, and vary from run to run.
@@ -1124,7 +1235,7 @@ miss a counterexample of a property such as `P ~> Q`, or report another.
 A simulated behavior prints each record with its fields in the standard
 order; TLC prints a record in its constructor's order until it first
 compares or fingerprints it, which it does as it goes. Real numbers
-(`Reals`, decimals) and `\AA`/`\EE` give TLC's errors, as TLC cannot
+(`Reals`, decimals), `\AA` and `\EE` (but with [`-strict`](#hidden-variables-ee)) give TLC's errors, as TLC cannot
 check them either. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` draw as TLC in a simulation, and in the assumptions
 and constants when model checking. SANY also parses `\A <<>> \in S :
@@ -1143,11 +1254,6 @@ action constant.
 which Manyan, holding both alike, does not yet tell apart.
 
 Known gaps, not decisions, each to be closed:
-
-- TLC types a model value by its name, `p_1` of type `p`, and comparing two
-  of different types, or a typed one with another kind of value, is an
-  error. To Manyan it is `FALSE`, as of any two model values, so an
-  invariant that compares the wrong ones passes without a word.
 
 - An `e` of `{e : <<a, b>> \in S}` or `[<<a, b>> \in S |-> e]` that names
   `a` or `b` is TLC's error on an element that is no pair, even where it

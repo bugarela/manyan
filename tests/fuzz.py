@@ -498,7 +498,7 @@ def batch_output(command, exprs):
         )
         (directory / "F.cfg").write_text("")
         code, out = run(command, "F", directory, 60)
-        return spec_runner.normalize(out, directory) + f"exit {code}\n"
+        return spec_runner.normalize(out, directory, nested=False) + f"exit {code}\n"
 
 
 # TLC's :> and @@, which print a function, for TLAPS (which has no TLC).
@@ -752,7 +752,7 @@ def outcomes(command, exprs, size=200):
                                              f"{lines}====\n")
             (directory / "F.cfg").write_text("")
             _, out, code, killed = spec_runner.guarded(command + ["-config", "F.cfg", "F"], directory, 60, 1500)
-            out = spec_runner.normalize(out, directory)
+            out = spec_runner.normalize(out, directory, nested=False)
         printed, current = {}, None
         for line in out.splitlines():
             marker = re.fullmatch(r'"@(\d+)"', line)

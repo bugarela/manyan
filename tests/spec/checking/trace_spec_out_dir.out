@@ -16,6 +16,13 @@ x = 1
 State 3: <Next line 9, col 9 to line 9, col 44 of module trace_spec_out_dir>
 x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 9, column 9 to line 9, column 44 in trace_spec_out_dir
+1. Line 9, column 9 to line 9, column 18 in trace_spec_out_dir
+2. Line 9, column 24 to line 9, column 43 in trace_spec_out_dir
+3. Line 9, column 33 to line 9, column 43 in trace_spec_out_dir
+
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 Trace exploration spec path: specs/trace_spec_out_dir_TTrace_N.tla

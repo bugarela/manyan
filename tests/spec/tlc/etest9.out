@@ -3,6 +3,12 @@ Error: Attempted to check if the value:
 "a"
 is an element of Nat.
 "Should report error here"  TRUE
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 9, column 9 to line 11, column 33 in etest9
+1. Line 9, column 12 to line 9, column 18 in etest9
+2. Line 11, column 12 to line 11, column 33 in etest9
+3. Line 11, column 18 to line 11, column 26 in etest9
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

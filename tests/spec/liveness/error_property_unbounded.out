@@ -1,4 +1,10 @@
 Finished computing initial states: 1 distinct state generated.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 11 to line 10, column 19 in error_property_unbounded
+1. Line 10, column 19 to line 10, column 19 in error_property_unbounded
+2. Line 7, column 6 to line 7, column 38 in error_property_unbounded
+3. Line 7, column 11 to line 7, column 38 in error_property_unbounded
 
 Error: TLC threw an unexpected exception.
 This was probably caused by an error in the spec or model.

@@ -1,0 +1,4 @@
+Finished computing initial states: 1 distinct state generated.
+Error: -strict checks \EE with fairness only for WF and SF of subactions of Next, without a constraint:
+else a behavior it refutes may start no fair one.
+exit 151

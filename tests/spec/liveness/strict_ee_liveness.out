@@ -1,0 +1,3 @@
+Error: -strict checks \EE h : F for F of initial predicates, []P and [][A]_v only, not
+line 9, col 23 to line 9, col 42 of module strict_ee_liveness
+exit 151

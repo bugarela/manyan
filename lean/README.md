@@ -340,6 +340,11 @@ properties stand. A verdict that rests on a value TLA⁺ leaves open is
 `unknown`, not `undefined`: one open value need not leave the verdict
 open, as `x' = 1 \/ x' = <<>>[1]` reaches 1 whatever the other is.
 
+Temporal quantification is not decided: `\EE h : F`, which `manyan -strict`
+checks for a safety `F` ([manual](../docs/manual.md#hidden-variables-ee)), is
+`unknown` here, so those answers have no reference yet: their tests in
+`tests/spec` carry hand derivations.
+
 The states `manyan-sem model` checks outside the constraints are exactly the
 initial states they rule out, and the steps they rule out from each
 reachable state (`Model.outside_exact`); as TLC, it checks the

@@ -26,6 +26,15 @@ x = 2
 <<"next", 0>>
 <<"next", 1>>
 <<"next", 2>>
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 5, column 9 to line 7, column 32 in next_error_replay
+1. Line 5, column 12 to line 5, column 32 in next_error_replay
+2. Line 6, column 12 to line 7, column 32 in next_error_replay
+3. Line 7, column 15 to line 7, column 32 in next_error_replay
+4. Line 7, column 15 to line 7, column 19 in next_error_replay
+5. Line 7, column 24 to line 7, column 32 in next_error_replay
+6. Line 7, column 29 to line 7, column 32 in next_error_replay
 
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.

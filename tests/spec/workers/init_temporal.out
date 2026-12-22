@@ -1,4 +1,12 @@
 Error: The second argument of \div is 0.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 35 in init_temporal
+1. Line 7, column 9 to line 7, column 20 in init_temporal
+2. Line 7, column 25 to line 7, column 35 in init_temporal
+3. Line 9, column 8 to line 9, column 54 in init_temporal
+4. Line 9, column 33 to line 9, column 44 in init_temporal
+5. Line 9, column 33 to line 9, column 40 in init_temporal
 
 6008 states generated, 6008 distinct states found, 6008 states left on queue.
 The depth of the complete state graph search is 1.

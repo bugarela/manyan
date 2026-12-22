@@ -6,6 +6,13 @@ State 1: <Initial predicate>
 /\ x = TRUE
 /\ y = TRUE
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 9 to line 10, column 62 in instance_tlc_assert
+1. Line 10, column 10 to line 10, column 16 in instance_tlc_assert
+2. Line 10, column 23 to line 10, column 61 in instance_tlc_assert
+3. Line 10, column 28 to line 10, column 61 in instance_tlc_assert
+
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 14

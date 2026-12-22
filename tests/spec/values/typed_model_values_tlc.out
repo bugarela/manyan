@@ -1,0 +1,14 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Evaluating invariant Inv failed.
+Attempted to check equality of typed model value p_1 and non-model value
+1
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+holder = (l_1 :> None @@ l_2 :> None)
+
+State 2: <Take(p_1,l_1) line 9, col 15 to line 9, col 68 of module typed_model_values_tlc>
+holder = (l_1 :> p_1 @@ l_2 :> None)
+
+2 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 2.
+exit 75

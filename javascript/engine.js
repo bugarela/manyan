@@ -3,6 +3,7 @@
 
 import createManyan from "./manyan.mjs";
 import { decode } from "./value.js";
+import { CALLS } from "./ir.js";
 
 const RESULT = "/result.json";   // outside /work, the files a run gives back
 
@@ -75,6 +76,58 @@ export async function load(module, args, files) {
     return { answer: answer ? m.UTF8ToString(answer) : JSON.stringify({ error: "manyan stopped" }), output: text(output) };
   };
   return { status, output: text(output), ask };
+}
+
+// The calls of an IR (ir.js) made again in a fresh instance, and the model
+// built checked with the command line args: as check gives, with the first
+// error (first, as a Worker's error is its failure) and where.
+export async function checkIR(module, calls, args) {
+  const output = [];
+  const m = await instance(module, {}, "", output);
+  const heap = [];
+  const alloc = (n) => (heap.push(m._malloc(Math.max(n, 1))), heap.at(-1));
+  const str = (s) => (s == null ? 0 : (heap.push(m.stringToNewUTF8(s)), heap.at(-1)));
+  const ir = m._manyan_ir_new(1);
+  const made = [0];   // the node of each call, by its number in the IR
+  const node = (h) => (!h ? 0 : Number.isInteger(h) && h > 0 && h < made.length ? made[h] : 0x7fffffff);
+  for (const [name, given] of calls) {
+    const codes = CALLS[name], c = [];
+    const args = name === "path" ? [given[0].map((k) => (typeof k === "string" ? 0 : k)), given[0].map((k) => (typeof k === "string" ? k : null))] : [...given];
+    if (name === "string") {   /* its UTF-8 bytes and their count, NUL among them */
+      const bytes = new TextEncoder().encode(String(args[0] ?? "")), p = alloc(bytes.length);
+      m.HEAPU8.set(bytes, p);
+      made.push(m._manyan_ir_string(ir, p, bytes.length));
+      continue;
+    }
+    for (const code of codes) {
+      if (code === "z" && Array.isArray(args[0])) { c.push(args[0].length); continue; }
+      const x = args.shift();
+      if (code === "N" || code === "S") {
+        const xs = Array.isArray(x) ? x : [], p = alloc(4 * xs.length);
+        xs.forEach((k, i) => (m.HEAPU32[(p >> 2) + i] = code === "N" ? node(k) : str(k)));
+        c.push(Array.isArray(x) ? p : 0);
+      } else if (code === "s") c.push(str(x));
+      else if (code === "e") c.push(node(x));
+      else if (code === "I") c.push(BigInt(x ?? 0));
+      else c.push(Number(x ?? 0));
+    }
+    made.push(m["_manyan_ir_" + name](ir, ...c) >>> 0);
+  }
+  const argv = ["manyan", "-result", RESULT, ...args, "IR"].map(str), p = alloc(4 * (argv.length + 1));
+  argv.forEach((a, i) => (m.HEAPU32[(p >> 2) + i] = a));
+  m.HEAPU32[(p >> 2) + argv.length] = 0;
+  let status;
+  try {
+    status = m._manyan_check_ir_args(ir, argv.length, p);
+  } catch (e) {
+    if (e?.name !== "ExitStatus") throw e;
+    status = e.status;
+  }
+  const error = m._manyan_error(), at = alloc(20);
+  m._manyan_error_at(at);   /* ManyanLocation, returned through a pointer in wasm32's C */
+  const [module_, line, col, endLine, endCol] = Array.from(m.HEAPU32.subarray(at >> 2, (at >> 2) + 5));
+  return { status, output: text(output), result: result(m.FS), first: error ? m.UTF8ToString(error) : null,
+           at: module_ ? { module: m.UTF8ToString(module_), line, col, endLine, endCol } : null };
 }
 
 // What the check found; null where none began, as for -version or a usage

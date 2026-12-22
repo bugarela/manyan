@@ -1,6 +1,9 @@
 Error: Attempted to enumerate a set of the form [l1 : v1, ..., ln : vn],
 but can't enumerate the value of the `a' field:
 Nat
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 15 in constant_no_source
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

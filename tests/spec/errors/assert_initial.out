@@ -1,5 +1,10 @@
 Error: The first argument of Assert evaluated to FALSE; the second argument was:
 "one"
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 44 in assert_initial
+1. Line 6, column 9 to line 6, column 20 in assert_initial
+2. Line 6, column 25 to line 6, column 44 in assert_initial
 
 1 states generated, 1 distinct states found, 1 states left on queue.
 The depth of the complete state graph search is 1.

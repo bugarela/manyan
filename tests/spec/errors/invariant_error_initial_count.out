@@ -4,6 +4,12 @@ line 8, col 17 to line 8, col 38 of module invariant_error_initial_count
 While working on the initial state:
 x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 18 in invariant_error_initial_count
+1. Line 8, column 8 to line 8, column 38 in invariant_error_initial_count
+2. Line 8, column 17 to line 8, column 38 in invariant_error_initial_count
+
 2 states generated, 2 distinct states found, 2 states left on queue.
 The depth of the complete state graph search is 1.
 exit 75

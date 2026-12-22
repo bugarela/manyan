@@ -26,6 +26,8 @@ extern char **environ;
 #include <direct.h>
 #include <io.h>
 #define mkdir(path, mode) _mkdir(path)
+#define popen(command, mode) _popen(command, *(mode) == 'w' ? "wb" : "rb")
+#define pclose _pclose
 #define open(path, flags, mode) _open(path, (flags) | _O_BINARY, mode)
 #define O_DSYNC 0
 #define O_SYNC 0
@@ -392,17 +394,237 @@ static ManyanValue *io_env_exec_template(ManyanCall *call, ManyanValue **a) {
     return run_process(call, template_words(call, a[1], a[2], "IOEnvExecTemplate"), a[0]);
 }
 
-/* IOSerialize and IODeserialize write and read TLC's binary values, which
-   Manyan does not: it says so, where the definitions would answer TRUE
-   having written nothing, or fail on their CHOOSE. */
+/* IOSerialize and IODeserialize write and read a value as TLC's
+   ValueOutputStream does: a kind byte, then its parts, big-endian; gzip'd
+   if asked, by the gzip program, as -gzip's checkpoints. Manyan writes no
+   reference back to a part written before, and its sets and records as not
+   normalized, which TLC sorts as it reads them; it reads TLC's own too. A
+   model value is written as its index in the table of the run that wrote
+   it, which another run does not share: neither writes or reads one. */
+enum { TV_BOOL = 0, TV_INT = 1, TV_STRING = 3, TV_RECORD = 4, TV_SET = 5, TV_TUPLE = 7, TV_FCN = 9, TV_MODEL = 21, TV_INTERVAL = 23, TV_REF = 26 };
+
+typedef struct { unsigned char *s; size_t n, cap; } Bytes;
+
+static void put_u8(Bytes *b, unsigned x) {
+    if (b->n == b->cap) {
+        unsigned char *t = manyan_alloc(b->cap = b->cap ? 2 * b->cap : 256);
+        if (b->n) memcpy(t, b->s, b->n);
+        b->s = t;
+    }
+    b->s[b->n++] = (unsigned char)x;
+}
+static void put_u32(Bytes *b, uint32_t x) { for (int i = 24; i >= 0; i -= 8) put_u8(b, x >> i & 0xff); }
+static void put_nat(Bytes *b, size_t n) {   /* writeNat: a short, or the negated int past one */
+    if (n > 32767) put_u32(b, (uint32_t)-(int64_t)n);
+    else put_u8(b, (unsigned)n >> 8), put_u8(b, n & 0xff);
+}
+
+/* A string as TLC's UniqueString writes it: its token, no variable, its
+   length and each UTF-16 unit's low byte, as Java's String.getBytes. */
+static void put_string(Bytes *b, ManyanValue *v) {
+    size_t n, units = 0;
+    const unsigned char *t = (const unsigned char *)manyan_string_value(v, &n);
+    unsigned char *low = manyan_alloc(2 * n + 1);
+    for (size_t i = 0; i < n;) {
+        uint32_t c = t[i];
+        int k = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+        if (k && i + (size_t)k < n) {
+            c &= 0x3f >> k;
+            for (int j = 1; j <= k; j++) c = c << 6 | (t[i + j] & 0x3f);
+        } else k = 0;
+        i += (size_t)k + 1;
+        if (c >= 0x10000) low[units++] = (unsigned char)(0xd800 + ((c - 0x10000) >> 10)), c = 0xdc00 + (c & 0x3ff);
+        low[units++] = (unsigned char)c;
+    }
+    put_u8(b, TV_STRING), put_u32(b, 0), put_u32(b, UINT32_MAX), put_u32(b, (uint32_t)units);
+    for (size_t i = 0; i < units; i++) put_u8(b, low[i]);
+}
+
+static void put_value(ManyanCall *call, Bytes *b, ManyanValue *v) {
+    ManyanKind k = manyan_kind(v);
+    ManyanValue *elems = k == MANYAN_SET ? manyan_elements(v) : NULL;
+    size_t n = elems ? manyan_size(elems) : k == MANYAN_TUPLE || k == MANYAN_FUNCTION ? manyan_size(v) : 0;
+    int record = k == MANYAN_FUNCTION && !strcmp(manyan_class(v), "RecordValue");
+    switch (k) {
+    case MANYAN_BOOL: put_u8(b, TV_BOOL), put_u8(b, (unsigned)manyan_is_true(v)); return;
+    case MANYAN_INT:
+        if (manyan_int_value(v) != (int32_t)manyan_int_value(v)) break;
+        put_u8(b, TV_INT), put_u32(b, (uint32_t)manyan_int_value(v));
+        return;
+    case MANYAN_STRING: put_string(b, v); return;
+    case MANYAN_TUPLE:
+        put_u8(b, TV_TUPLE), put_nat(b, n);
+        for (size_t i = 0; i < n; i++) put_value(call, b, manyan_value(v, i));
+        return;
+    case MANYAN_FUNCTION:
+        if (record) put_u8(b, TV_RECORD), put_u32(b, (uint32_t)-(int64_t)n);
+        else put_u8(b, TV_FCN), put_nat(b, n), put_u8(b, 2);
+        for (size_t i = 0; i < n; i++) {
+            size_t j = record ? manyan_kept(v, i) : i;
+            put_value(call, b, manyan_key(v, j));
+            put_value(call, b, manyan_value(v, j));
+        }
+        return;
+    case MANYAN_SET:
+        if (!elems) break;
+        put_u8(b, TV_SET), put_u32(b, (uint32_t)-(int64_t)n);
+        for (size_t i = 0; i < n; i++) put_value(call, b, manyan_element(elems, i));
+        return;
+    default: break;
+    }
+    manyan_fail(call, "IOSerialize cannot write the value\n%s\nin TLC's binary form%s", manyan_print(v),
+                k == MANYAN_MODEL ? ": a model value is TLC's index in the run that writes it" : "");
+}
+
+/* The command running gzip on path, quoted for the shell. */
+static char *gzip_command(const char *path, int writing) {
+    char *c = manyan_alloc(4 * strlen(path) + 32);
+#ifdef _WIN32
+    sprintf(c, writing ? "gzip -c > \"%s\"" : "gzip -dc < \"%s\"", path);   /* no Windows path holds a quote */
+#else
+    char *q = c + sprintf(c, writing ? "gzip -c > '" : "gzip -dc < '");
+    for (const char *p = path; *p; p++) q += *p == '\'' ? sprintf(q, "'\\''") : sprintf(q, "%c", *p);
+    strcpy(q, "'");
+#endif
+    return c;
+}
+
 static ManyanValue *io_serialize(ManyanCall *call, ManyanValue **a) {
-    (void)a;
-    manyan_fail(call, "Manyan does not write TLC's binary values: IOSerialize is not implemented.");
+    if (manyan_kind(a[1]) != MANYAN_STRING || manyan_kind(a[2]) != MANYAN_BOOL)
+        manyan_fail(call, "IOSerialize takes a value, a file's name and whether to compress it, but instead it was given:\n%s\nand\n%s",
+                    manyan_print(a[1]), manyan_print(a[2]));
+    const char *path = manyan_string_value(a[1], NULL);
+    manyan_io(call, path);
+    Bytes b = {0};
+    put_value(call, &b, a[0]);
+    int zip = manyan_is_true(a[2]);
+    FILE *f = zip ? popen(gzip_command(path, 1), "w") : fopen(path, "wb");
+    int ok = f && fwrite(b.s, 1, b.n, f) == b.n, err = errno;
+    if (f && (zip ? pclose(f) != 0 : fclose(f) != 0)) ok = 0;
+    if (!ok) manyan_throw(call, "java.io.FileNotFoundException: %s (%s)", path, strerror(err));
+    return manyan_bool(1);
+}
+
+typedef struct { ManyanCall *call; const unsigned char *p, *end; ManyanValue **h; size_t nh, caph; } Reader;
+
+static unsigned get_u8(Reader *r) {
+    if (r->p == r->end) manyan_throw(r->call, "java.io.EOFException");
+    return *r->p++;
+}
+static int32_t get_i32(Reader *r) {
+    uint32_t x = 0;
+    for (int i = 0; i < 4; i++) x = x << 8 | get_u8(r);
+    return (int32_t)x;
+}
+static unsigned get_u16(Reader *r) {
+    unsigned hi = get_u8(r);
+    return hi << 8 | get_u8(r);
+}
+static size_t get_nat(Reader *r) {   /* readNat */
+    int32_t s = (int16_t)get_u16(r);
+    if (s >= 0) return (size_t)s;
+    return (size_t)-(int64_t)(int32_t)((uint32_t)s << 16 | get_u16(r));
+}
+static size_t get_count(Reader *r, int64_t n) {   /* each part takes a byte at least */
+    if (n < 0) n = -n;
+    if (n > r->end - r->p) manyan_throw(r->call, "java.io.EOFException");
+    return (size_t)n;
+}
+/* A handle as TLC's reader numbers them, a string, record, set, tuple or
+   function each as it starts, for a reference back to it. */
+static size_t handle(Reader *r) {
+    if (r->nh == r->caph) {
+        ManyanValue **h = manyan_alloc(sizeof *h * (r->caph = r->caph ? 2 * r->caph : 64));
+        if (r->nh) memcpy(h, r->h, sizeof *h * r->nh);
+        r->h = h;
+    }
+    r->h[r->nh] = NULL;
+    return r->nh++;
+}
+static ManyanValue *referred(Reader *r) {
+    size_t i = get_nat(r);
+    if (i >= r->nh || !r->h[i]) manyan_fail(r->call, "IODeserialize read a reference to no value: %zu", i);
+    return r->h[i];
+}
+static ManyanValue *get_string(Reader *r) {
+    size_t at = handle(r);
+    (void)get_i32(r), (void)get_i32(r);   /* TLC's token and variable */
+    size_t n = get_count(r, get_i32(r));
+    char *s = manyan_alloc(2 * n + 1), *q = s;
+    for (size_t i = 0; i < n; i++) {   /* each byte a character, as Latin-1 */
+        unsigned c = get_u8(r);
+        if (c < 0x80) *q++ = (char)c;
+        else *q++ = (char)(0xc0 | c >> 6), *q++ = (char)(0x80 | (c & 0x3f));
+    }
+    return r->h[at] = manyan_string(s, (size_t)(q - s));
+}
+
+static ManyanValue *get_value(Reader *r) {
+    unsigned k = get_u8(r);
+    size_t at = k == TV_RECORD || k == TV_SET || k == TV_TUPLE || k == TV_FCN ? handle(r) : 0, n = 0;
+    ManyanValue *v, **keys = NULL, **vals = NULL;
+    switch (k) {
+    case TV_BOOL: return manyan_bool(get_u8(r) != 0);
+    case TV_INT: return manyan_int(get_i32(r));
+    case TV_STRING: return get_string(r);
+    case TV_REF: return referred(r);
+    case TV_INTERVAL: {
+        int64_t lo = get_i32(r), hi = get_i32(r);
+        if (hi - lo >= 1 << 24) manyan_fail(r->call, "IODeserialize cannot read the interval %lld..%lld: too many elements", (long long)lo, (long long)hi);
+        n = hi < lo ? 0 : (size_t)(hi - lo + 1);
+        vals = manyan_alloc(sizeof *vals * (n + 1));
+        for (size_t i = 0; i < n; i++) vals[i] = manyan_int(lo + (int64_t)i);
+        return manyan_set(n, vals);
+    }
+    case TV_RECORD:
+        n = get_count(r, get_i32(r));
+        keys = manyan_alloc(sizeof *keys * (n + 1)), vals = manyan_alloc(sizeof *vals * (n + 1));
+        for (size_t i = 0; i < n; i++) {
+            keys[i] = get_u8(r) == TV_REF ? referred(r) : get_string(r);
+            if (manyan_kind(keys[i]) != MANYAN_STRING) manyan_fail(r->call, "IODeserialize read a field name that is not a string");
+            vals[i] = get_value(r);
+        }
+        v = manyan_record(n, keys, vals);
+        break;
+    case TV_SET: case TV_TUPLE:
+        n = get_count(r, k == TV_SET ? get_i32(r) : (int64_t)get_nat(r));
+        vals = manyan_alloc(sizeof *vals * (n + 1));
+        for (size_t i = 0; i < n; i++) vals[i] = get_value(r);
+        v = k == TV_SET ? manyan_set(n, vals) : manyan_tuple(n, vals);
+        break;
+    case TV_FCN: {
+        n = get_count(r, (int64_t)get_nat(r));
+        int interval = get_u8(r) == 0;
+        int64_t lo = interval ? get_i32(r) : 0;
+        if (interval) (void)get_i32(r);
+        keys = manyan_alloc(sizeof *keys * (n + 1)), vals = manyan_alloc(sizeof *vals * (n + 1));
+        for (size_t i = 0; i < n; i++) {
+            keys[i] = interval ? manyan_int(lo + (int64_t)i) : get_value(r);
+            vals[i] = get_value(r);
+        }
+        v = manyan_function(n, keys, vals);
+        break;
+    }
+    case TV_MODEL: manyan_fail(r->call, "IODeserialize cannot read a model value: TLC's index in the run that wrote it");
+    default: manyan_fail(r->call, "IODeserialize read a value of kind %u, which TLC does not write", k);
+    }
+    return r->h[at] = v;
 }
 
 static ManyanValue *io_deserialize(ManyanCall *call, ManyanValue **a) {
-    (void)a;
-    manyan_fail(call, "Manyan does not read TLC's binary values: IODeserialize is not implemented.");
+    if (manyan_kind(a[0]) != MANYAN_STRING || manyan_kind(a[1]) != MANYAN_BOOL)
+        manyan_fail(call, "IODeserialize takes a file's name and whether it is compressed, but instead it was given:\n%s\nand\n%s",
+                    manyan_print(a[0]), manyan_print(a[1]));
+    const char *path = manyan_string_value(a[0], NULL);
+    manyan_io(call, path);
+    int zip = manyan_is_true(a[1]);
+    FILE *f = zip ? popen(gzip_command(path, 0), "r") : fopen(path, "rb");
+    if (!f) manyan_throw(call, "java.io.FileNotFoundException: %s (%s)", path, strerror(errno));
+    Bytes b = {0};
+    for (int c; (c = getc(f)) != EOF;) put_u8(&b, (unsigned)c);
+    if (zip ? pclose(f) != 0 : fclose(f) != 0) manyan_throw(call, "java.io.IOException: %s cannot be read", path);
+    Reader r = {call, b.s, b.s + b.n, NULL, 0, 0};
+    return get_value(&r);
 }
 
 /* Serialize(payload, file, [format |-> "TXT", charset |-> ..., openOptions |-> ...])

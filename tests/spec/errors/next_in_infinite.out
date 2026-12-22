@@ -9,6 +9,10 @@ Error: The behavior up to this point is:
 State 1: <Initial predicate>
 x = 0
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 18 in next_in_infinite
+
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 75

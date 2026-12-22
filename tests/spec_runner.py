@@ -1,6 +1,6 @@
 """Run the specification tests (tests/spec) on a model checker.
 
-usage: spec_runner.py "ENGINE [ARGS]" [--oracle TLC] [--bless] [--only SUBSTRING] [--strict] [--no-exec]
+usage: spec_runner.py "ENGINE [ARGS]" [--oracle TLC] [--bless] [--only SUBSTRING] [--strict] [--no-exec] [--ir]
 
 A test is NAME.tla: a module, then, after the line that ends it, the model
 configuration (SANY ignores text after a module). NAME.out is the
@@ -24,7 +24,12 @@ command running TLC) must produce NAME.out too, but for a test with a line
 where) and it must differ. The oracle does not run a test with an option
 in ORACLE_SKIPS.
 With --strict the exit status is nonzero when the engine fails any test.
-With --no-exec, a test that runs a process (IOExec) is left out, for an
+With --ir, each module of a test read from a file, and its configuration,
+is built again through the IR's public calls (-ir-roundtrip) and checked
+in its place: the output must be the same. A test using what the IR has
+not ("Outside the IR: WHY") is counted apart by WHY; IR_KNOWN lists those
+whose output differs only where text has more than the IR can say.
+With --no-exec, a test that runs a process (IOExec, or gzip for IOSerialize) is left out, for an
 engine that cannot, as WebAssembly.
 Each run is killed past --memory MB resident (1000, or 3000 with an
 oracle), pages its processes share counted once, and only as many run at once as keep to half the machine's memory.
@@ -65,6 +70,32 @@ LOW_MEMORY = re.compile(
     r"Try allocating more memory to the Java pool \(heap\) in future TLC runs\.\n"
     r"(\(Use the -nowarning option to disable this warning\.\)\n)?", re.M)
 NESTED = "The error occurred when TLC was evaluating the nested"
+# Tests whose nested expressions, where TLC was evaluating at an error,
+# Manyan does not yet give as TLC does: left out of their output, as of
+# every test's before. Fixing one takes it off.
+NESTED_KNOWN = {
+    "checking/infinite_function_state.tla",
+    "checking/temporal_constraint.tla",
+    "errors/as_error_except.tla",
+    "errors/constraint_numeral.tla",
+    "errors/lazy_context_domain.tla",
+    "errors/lazy_domain_cascade.tla",
+    "errors/message_cascade.tla",
+    "errors/next_non_boolean.tla",
+    "errors/trace_rebuild_fails.tla",
+    "liveness/dump_error_stuttering.tla",
+    "liveness/error_fairness_enabled.tla",
+    "liveness/error_fairness_order.tla",
+    "liveness/error_initial_tableau_continue.tla",
+    "liveness/error_next_replay_continue.tla",
+    "liveness/error_next_replay_fingerprint_continue.tla",
+    "liveness/error_next_replay.tla",
+    "liveness/error_successor_compare.tla",
+    "liveness/error_successor.tla",
+    "liveness/fairness_subscript_error_disjunct.tla",
+    "liveness/live_error_after_violation.tla",
+    "parsing/fairness_subscript_call.tla",
+}
 # With -tool each message is framed with its code; one of noise only is left out.
 FRAMED = re.compile(r"^@!@!@STARTMSG \d+:\d @!@!@\n((?:.*\n)*?)@!@!@ENDMSG \d+ @!@!@\n", re.M)
 PARSE_FAILED = re.compile(r"(Error: |@!@!@STARTMSG \d+:1 @!@!@\n)Parsing or semantic analysis failed\.")
@@ -211,24 +242,24 @@ def workers(memory, most=8):
     return max(1, min(most, total // 2 // memory))
 
 
-def dropped(text):
-    """Whether a message's text is left out: noise, or where TLC was evaluating."""
-    return text.startswith(NESTED) or all(NOISE.match(line) for line in text.splitlines())
+def dropped(text, nested=True):
+    """Whether a message's text is left out: noise, or, but with nested, where TLC was evaluating."""
+    return (not nested and text.startswith(NESTED)) or all(NOISE.match(line) for line in text.splitlines())
 
 
-def normalize(output, directory, traced=False):
+def normalize(output, directory, traced=False, nested=True):
     failed = PARSE_FAILED.search(output)
     if failed:
         return failed.group(0) + "\n"
     output = LOW_MEMORY.sub("", output)
-    output = FRAMED.sub(lambda m: "" if dropped(m.group(1)) else m.group(0), output)
+    output = FRAMED.sub(lambda m: "" if dropped(m.group(1), nested) else m.group(0), output)
     lines = []
-    nested = False
+    skipping = False
     for line in output.replace(str(directory) + "/", "").splitlines():
-        if line.startswith("Error: " + NESTED):
-            nested = True
-        if nested:
-            nested = line.strip() != ""
+        if not nested and line.startswith("Error: " + NESTED):
+            skipping = True
+        if skipping:
+            skipping = line.strip() != ""
             continue
         if traced and line.startswith("Trace exploration spec path: "):
             line = re.sub(r"_TTrace_\d+", "_TTrace_N", line)
@@ -293,7 +324,7 @@ def options(path, oracle=False):
     text = path.read_text()
     found = (oracle and re.search(r"^\\\* oracle options: (.*)$", text, flags=re.M)) or \
         re.search(r"^\\\* options: (.*)$", text, flags=re.M)
-    return [o for o in shlex.split(found.group(1)) if not (oracle and o == "-strict")] if found else []
+    return [o for o in shlex.split(found.group(1)) if not (oracle and o in ("-strict", "-minimize"))] if found else []
 
 
 def semantic(path):
@@ -321,6 +352,17 @@ def place(command, options):
     return command[:at] + java + command[at:] + [o for o in options if o not in java]
 
 
+# Tests whose output through the IR differs, and why: none in a verdict, count or trace.
+IR_KNOWN = {
+    **{"minimize/%s.tla" % name: "-minimize names a fairness conjunct by its text, which the IR has none of"
+       for name in ("disabled", "fairness", "two_properties")},
+    "checking/coverage.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
+    "checking/coverage_values.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
+    "parsing/set_enumeration_tuple_names_tlc.tla": "SANY reads {<<a, e>> \\in S} as a bound with no expression, which only text can be read as",
+}
+IR_OUTSIDE = re.compile(r"^Outside the IR: (.*)$", re.M)
+
+
 def run(command, path, memory):
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp).resolve()
@@ -334,7 +376,8 @@ def run(command, path, memory):
                                           (given if given.exists() else directory / (path.stem + ".cfg")).read_bytes())
         if killed:
             output, code = f"{killed}\n", "killed"
-        return normalize(output, directory, "-generateSpecTE" in named) + f"exit {code}\n" + dumped(directory, named)
+        nested = path.is_relative_to(SPEC) and path.relative_to(SPEC).as_posix() not in NESTED_KNOWN   # a fuzzer's: left out
+        return normalize(output, directory, "-generateSpecTE" in named, nested) + f"exit {code}\n" + dumped(directory, named)
 
 
 def metadir():
@@ -358,13 +401,17 @@ def main():
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--memory", type=int)
     parser.add_argument("--no-exec", action="store_true")
+    parser.add_argument("--ir", action="store_true")
     args = parser.parse_args()
     memory = args.memory or (3000 if args.oracle else 1000)
     engine = shlex.split(args.engine)
     if "/" in engine[0]:
         engine[0] = str(Path(engine[0]).resolve())
+    if args.ir:
+        engine.append("-ir-roundtrip")
+    outside = {}
     tests = sorted(p for p in SPEC.rglob("*.tla") if ".files" not in str(p) and args.only in str(p)
-                   and not (args.no_exec and re.search(r"\bIO(Env)?Exec", p.read_text())))
+                   and not (args.no_exec and re.search(r"\bIO(Env)?Exec|\bIO(De)?[sS]erialize\(.*TRUE\)", p.read_text())))
 
     def check(path):
         expected_path = path.with_suffix(".out")
@@ -375,7 +422,11 @@ def main():
         if not expected_path.exists():
             return path, False, ["no " + expected_path.name], ""
         expected = expected_path.read_text()
-        if actual != expected:
+        why = IR_OUTSIDE.search(actual) if args.ir else None
+        if why:   # it stops there, checking nothing
+            outside.setdefault(why.group(1), []).append(path)
+            return path, True, [], ""
+        if actual != expected and not (args.ir and path.relative_to(SPEC).as_posix() in IR_KNOWN):
             notes.append("output differs")
         if args.oracle and not ORACLE_SKIPS & set(options(path)):
             notes += cross_check(run(oracle_command(args.oracle), path, memory), expected, path)
@@ -397,6 +448,8 @@ def main():
     for chapter, (passed, total) in sorted(chapters.items()):
         print(f"{chapter:24} {passed:4}/{total}")
     print(f"{'total':24} {len(tests) - failed:4}/{len(tests)}")
+    for why, paths in sorted(outside.items(), key=lambda w: -len(w[1])):
+        print(f"outside the IR {len(paths):4}  {why}")
     return 1 if failed and args.strict else 0
 
 

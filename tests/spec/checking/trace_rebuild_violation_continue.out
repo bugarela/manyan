@@ -41,6 +41,11 @@ See the User Output or TLC Console for clues to what happened.
 The exception was a tlc2.tool.EvalException
 : The first argument of Assert evaluated to FALSE; the second argument was:
 <<"rebuilt", 1>>
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 8, column 9 to line 8, column 70 in trace_rebuild_violation_continue
+1. Line 8, column 9 to line 8, column 18 in trace_rebuild_violation_continue
+2. Line 8, column 23 to line 8, column 70 in trace_rebuild_violation_continue
 
 5 states generated, 4 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.

@@ -1,4 +1,8 @@
 Finished computing initial states: 1 distinct state generated.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 17 to line 10, column 30 in leads_to_eager_tableau
+1. Line 10, column 17 to line 10, column 26 in leads_to_eager_tableau
 
 Error: Attempted to apply Head to the empty sequence.
 Error: The behavior up to this point is:
