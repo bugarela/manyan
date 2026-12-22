@@ -48,22 +48,22 @@ theorem scopeOf_timeless (T : List _root_.String) :
       · rw [M.den_agree d hd, hop]
       · exact h z hz
 
-/-- A set `s` the module defines, of ref's value `vs` of it in the module
-without its temporal definitions `T`, where ref finds that of the
-fragment: `s` means the set of `vs`. -/
+/-- A set expression `s` of the module (a set's name, or one written in
+place), mentioning no temporal definition `T`, of ref's value `vs` of it in
+the module without them, where ref finds that of the fragment: `s` means
+the set of `vs`. -/
 theorem den_set_of_ev (h : M.Axioms) (hι : M.Fresh ι) {θ : Kinds} {Γ : List (_root_.String × Val)}
     {D : List (_root_.String × List _root_.String × Expr)} {vars S Rs T : List _root_.String}
-    {n : _root_.Nat} {s : _root_.String} {vs : List Val}
+    {n : _root_.Nat} {s : Expr} {vs : List Val}
     (h_ok : modOk? θ Γ (timeless T D) vars S Rs = true)
-    (h_name : s ∉ reserved ∧ s ∉ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ∧ s ∉ Rs)
+    (cs : SetE θ (opsOf (timeless T D) S) Rs s)
     (h_later : laterUses? (timeless T D) = true)
     (h_closed : (timeless T D).all (fun q => T.all fun y => !mentions? y q.2.2) = true)
-    (h_s : s ∉ T)
-    (h_ev : (tie Oracle.exec (modWorld Γ (timeless T D) vars) n).ev (.mk [] none true) [] (.name s) = .ok (.set vs))
+    (h_s : (T.all fun y => !mentions? y s) = true)
+    (h_ev : (tie Oracle.exec (modWorld Γ (timeless T D) vars) n).ev (.mk [] none true) [] s = .ok (.set vs))
     (m : Moment U) :
-    M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) (.name s) m = M.ofVal ι (.set vs) := by
+    M.den (M.scopeOf (M.constScope ι Γ ++ M.preludeScope) D) s m = M.ofVal ι (.set vs) := by
   have mo := modOk?_sound h_ok
-  have cs : SetE θ (opsOf (timeless T D) S) Rs (.name s) := .name h_name.1 h_name.2.1 h_name.2.2
   have hr := EnvRep.nil (w := modWorld Γ (timeless T D) vars) (mo.defsRep (N := n) (mo.wf (M := M) h hι))
   -- a primed state of nothing stands for every moment
   have hs : StRep M ι (.mk [] none true) m := by
@@ -72,7 +72,7 @@ theorem den_set_of_ev (h : M.Axioms) (hι : M.Fresh ι) {θ : Kinds} {Γ : List 
     · cases hp
   have r := ev_set_sound h hι (Δ := (modWorld Γ (timeless T D) vars).defs) (w := modWorld Γ (timeless T D) vars) rfl
     mo.hv hs hr (Nat.le_refl _) cs h_ev
-  have e : M.den (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) (timeless T D)) (.name s) m =
+  have e : M.den (M.scopeRec (M.constScope ι Γ ++ M.preludeScope) (timeless T D)) s m =
       M.ofVal ι (.set vs) := by
     rcases r with r | ⟨⟨L, hL⟩, -⟩
     · exact r.2.2
@@ -81,8 +81,10 @@ theorem den_set_of_ev (h : M.Axioms) (hι : M.Fresh ι) {θ : Kinds} {Γ : List 
   have hm : ∀ q ∈ timeless T D, ∀ y, Mentions y q.2.2 → y ∉ T := fun q hq y hy hT => by
     have := List.all_eq_true.1 (List.all_eq_true.1 h_closed q hq) y hT
     simp [mentions?_complete hy] at this
-  have l := scopeOf_timeless (M := M) T D (ρa := M.constScope ι Γ ++ M.preludeScope)
-    (ρb := M.constScope ι Γ ++ M.preludeScope) (fun _ _ => rfl) hm s h_s
-  exact congrFun (M.den_agree (.name s) fun x hx => by cases hx; exact l) m
+  refine congrFun (M.den_agree s fun x hx => ?_) m
+  refine scopeOf_timeless (M := M) T D (ρa := M.constScope ι Γ ++ M.preludeScope)
+    (ρb := M.constScope ι Γ ++ M.preludeScope) (fun _ _ => rfl) hm x fun hT => ?_
+  have := List.all_eq_true.1 h_s x hT
+  simp [mentions?_complete hx] at this
 
 end Manyanlib.Ref.Spec.Model
