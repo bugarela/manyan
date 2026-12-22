@@ -1933,7 +1933,7 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     (S M c).lookup {x.quote} = none := S_none M c _ (by decide +kernel)\n"
   out := out ++ claims
   let lemmas := ["↓ Model.den_record", "↓ Model.den_recordSet", "Valid", "Model.den", "Model.denList", "Model.denArgs", "List.lookup", "List.map",
-    "String.reduceBEq", "ite_true", "ite_false", "prim_other", "actOps", "free_var", "prim_prime", "prim_unchanged", "prim_box", "prim_angle", "prim_enabled", "prime_step",
+    "String.reduceBEq", "ite_true", "ite_false", "prim_other", "actOps", "free_var", "free_Nat", "free_Int", "free_BOOLEAN", "free_STRING", "prim_prime", "prim_unchanged", "prim_box", "prim_angle", "prim_enabled", "prime_step",
     "Model.bindParams", "List.zip", "List.zipWith_cons_cons", "List.zipWith_nil_left", "List.zipWith_nil_right",
     "List.length_cons", "List.length_nil", "List.replicate_zero", "List.cons_append", "List.nil_append", "List.append_nil",
     "List.map_cons", "List.map_nil", "Nat.reduceAdd", "Nat.reduceSub", "Model.Arg.toExp",
