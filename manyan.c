@@ -915,6 +915,16 @@ static void fp_leave(Expr *where) { fp_depth -= where != NULL; }
    FingerprintException, which adds the values with a source it went
    through. */
 static int tracking;   /* 1 while replaying an error; 2 while counting coverage, which does not */
+
+/* -vacuity: each disjunct, implication antecedent, ~> and fairness the
+   pass after the check looks at, and whether it ever did anything. */
+typedef struct { Expr *e; char kind, did; } Vacuum;
+static int vacuity;   /* -vacuity, of the command line: manyan.h's structs take no new field */
+static int vac_gen, vac_implies;   /* -vacuity; the pass generating steps, or evaluating the checks */
+static Vacuum *vacuums;
+static int nvacuums, capvacuums;
+enum { VAC_DISJUNCT, VAC_IMPLIES, VAC_LEADSTO, VAC_FAIR };
+static void vac_note(Expr *e, int kind, int did);
 static Cov *cov_at;    /* with coverage, the node the expression evaluated now counts at */
 static int cov_stop;   /* with coverage, a step's continuation, met evaluating, asked to stop */
 static int coverage = -1;   /* minutes between TLC's coverage statistics (-coverage), -1 for none */
@@ -13784,6 +13794,7 @@ static __attribute__((noinline)) Value *ev_implies(Expr *e, Ctx c) {
     }
     Value *a = eval(e->args[0], c);
     if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
+    if (vac_implies) vac_note(e, VAC_IMPLIES, a->u.i != 0);
     if (!a->u.i) return TRUEV;
     Value *b = eval(e->args[1], c);
     if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", kind_string(b));
@@ -17667,6 +17678,14 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         return gen(e->args[from], c, k);
     }
     case K_OR:
+        if (vac_gen) {
+            for (int i = 0; i < e->n; i++) {
+                unsigned long before = gen_emits;
+                if (gen(e->args[i], c, k)) return 1;
+                vac_note(e->args[i], VAC_DISJUNCT, gen_emits != before);
+            }
+            return 0;
+        }
         if (choosing()) {   /* from a random disjunct, by a random prime step */
             int n = e->n, i = rng_index(n), p = rng_prime();
             for (int t = 0; t < n; t++, i = (i + p) % n) {
@@ -28754,6 +28773,7 @@ static int64_t search_counter(const char *key) {
 
 static void collect_fairnesses(void);
 static int live_violated(void);
+static void vac_report(void);
 static int ee_violated(void);
 static int ee_error(void);
 static int live_cut_violated(void);
@@ -31635,6 +31655,7 @@ static int search(void) {
         print_counts(exit_requested ? nstates - expanded : 0);
         return post;
     }
+    if (vacuity && !exit_requested) vac_report();
     report_success(generated, nstates + npicked_explored);
     print_counts(exit_requested ? nstates - expanded : 0);
     return MANYAN_OK;
@@ -36817,6 +36838,155 @@ static int ee_violated(void) {
         xfree(ee.slot);
     }
     return violated ? MANYAN_VIOLATION_LIVENESS : 0;
+}
+
+/* ---------------------------------------------------------------- -vacuity */
+
+static void vac_note(Expr *e, int kind, int did) {
+    for (int i = 0; i < nvacuums; i++)
+        if (vacuums[i].e == e && vacuums[i].kind == kind) {
+            vacuums[i].did |= (char)did;
+            return;
+        }
+    if (nvacuums == capvacuums) vacuums = xrealloc(vacuums, sizeof(Vacuum) * (size_t)(capvacuums = 2 * capvacuums + 16));
+    vacuums[nvacuums++] = (Vacuum){e, (char)kind, (char)did};
+}
+
+/* The antecedents of e, a property: P of P ~> Q and of [](P => F), P of a
+   state, noted as holding in some state or in none. */
+static void vac_property(Expr *e, Ctx c);
+
+static int vac_property_bound(Ctx c, void *body) {
+    vac_property(body, c);
+    return 0;
+}
+
+static void vac_property(Expr *e, Ctx c) {
+    Expr *own = e->n ? NULL : replaced_call(e);
+    if (own) { vac_property(own, root_ctx); return; }
+    e = unfold(e);
+    if ((e->kind == K_LEADSTO || e->kind == K_IMPLIES) && expr_level(e->args[0]) <= 1) {
+        int did = 0;
+        for (int s = 0; s < nstates && !did; s++) did = holds_from(e->args[0], c, s, NULL);
+        if (expr_level(e->args[0]) == 1) vac_note(e, e->kind == K_LEADSTO ? VAC_LEADSTO : VAC_IMPLIES, did);
+        vac_property(e->args[1], c);
+    } else if (e->kind == K_AND || e->kind == K_OR || e->kind == K_ALWAYS || e->kind == K_EVENTUALLY || e->kind == K_LEADSTO ||
+               e->kind == K_IMPLIES) {
+        for (int i = 0; i < e->n; i++) vac_property(e->args[i], c);
+    } else if (e->kind == X_FORALL || e->kind == X_EXISTS) {
+        for_bindings(e->bounds, e->nb, c, NULL, vac_property_bound, e->args[0]);
+    } else if (e->kind == K_CALL && e->def->kind == D_OP && !e->def->native && !e->def->recursive) {
+        Env *env = e->def->local == 2 ? env_find(c.env, e->def)->ctx_env : NULL;
+        for (int i = 0; i < e->n; i++) env = mk_thunk(e->def->params[i], e->args[i], c, env);
+        vac_property(e->def->body, (Ctx){env, c.inst});
+    } else if (e->kind == X_LET) vac_property(e->args[0], temporal_let(e, c));
+    else if (e->kind == K_INSTCALL && e->def->kind == D_OP && !e->def->native) vac_property(e->def->body, instance_ctx(e, c));
+}
+
+static int vac_emit(void) { return 0; }
+
+/* Whether a is b or within it, or within what b calls. */
+static int vac_within(Expr *a, Expr *b, int depth) {
+    if (!b || depth > 64) return 0;
+    if (a == b) return 1;
+    for (int i = 0; i < b->n; i++) if (vac_within(a, b->args[i], depth + 1)) return 1;
+    return (b->kind == K_CALL || b->kind == K_INSTCALL) && b->def->kind == D_OP && !b->def->native && vac_within(a, b->def->body, depth + 1);
+}
+
+static int fair_enabled(Fair *f, int s);
+static void vac_look(void) {
+    char *fired = NEWN(char, nactions + 1);
+    for (int s = 0; s < nstates; s++) {
+        Value **from = state_values(s);
+        cur_level = state_depth(s);
+        arena = &scratch_arena;
+        Region *region = region_open();
+        Value **st = NEWN(Value *, nvars);
+        for (int a = 0; a < nactions; a++) {
+            cur_state = from;
+            next_state = gen_target = st;
+            memset(st, 0, sizeof(Value *) * (size_t)nvars);
+            gen_init = 0;
+            gen_emit = vac_emit;
+            fast_stamp++;
+            unsigned long before = gen_emits;
+            vac_gen = 1;
+            gen(actions[a].e, actions[a].c, NULL);
+            vac_gen = 0;
+            if (gen_emits != before) fired[a] = 1;
+        }
+        next_state = gen_target = NULL;
+        vac_implies = 1;
+        cur_state = from;
+        next_state = NULL;
+        fast_stamp++;
+        for (int i = 0; i < ninvariants; i++) eval_bool(invariants[i].expr, invariants[i].ctx);
+        if (naction_props) {
+            generate_again(from, 0, nactions);
+            List next = real_found;
+            for (int k = 0; k < next.n; k++) {
+                cur_state = from;
+                next_state = (Value **)next.v[k];
+                fast_stamp++;
+                for (int i = 0; i < naction_props; i++) eval_bool(action_props[i].expr, action_props[i].ctx);
+            }
+            next_state = NULL;
+        }
+        vac_implies = 0;
+        region_close(region);
+        arena = &perm_arena;
+    }
+    for (int a = 0; a < nactions; a++) vac_note(actions[a].e, VAC_DISJUNCT, fired[a]);
+    for (int p = 0; p < ntemporal_props; p++) vac_property(temporal_props[p].expr, temporal_props[p].ctx);
+    collect_fairnesses();
+    for (int f = 0; f < nfairs; f++) {
+        int did = 0;
+        for (int s = 0; s < nstates && !did; s++) did = fair_enabled(&fairs[f], s);
+        vac_note(fairs[f].step, VAC_FAIR, did);
+    }
+}
+
+static void vac_report(void) {
+    static const char *const what[] = {
+        "No step comes of this part of the next-state relation", "Where it is evaluated, the antecedent of this implication never holds",
+        "What leads to something here never holds", "The action of this fairness condition is never enabled"};
+    stop_workers();
+    nvacuums = 0;
+    EvalState es = eval_save();
+    ErrorState er = error_save();
+    sigjmp_buf here, *outer = handler;
+    handler = &here;
+    int reprint = reprinting;
+    reprinting = 1;   /* what the states print, printed as they were checked */
+    int was = tracking;
+    tracking = 1;   /* interpreted, not compiled, so that each implication is seen */
+    int failed = sigsetjmp(here, 0);
+    if (!failed) vac_look();
+    tracking = was;
+    reprinting = reprint;
+    vac_gen = vac_implies = 0;
+    eval_restore(es);
+    error_restore(&er);
+    handler = outer;
+    arena = &perm_arena;
+    if (failed) {
+        warning(1000, "-vacuity could not look: evaluating the model again failed.");
+        return;
+    }
+    for (int i = 0; i < nvacuums; i++) {
+        Vacuum *v = &vacuums[i];
+        if (v->did || !v->e->mod || v->e->mod->standard) continue;
+        int inner = 0;   /* within another that is reported */
+        for (int j = 0; j < nvacuums && !inner; j++)
+            inner = j != i && !vacuums[j].did && vacuums[j].kind == VAC_DISJUNCT && v->kind == VAC_DISJUNCT &&
+                    vacuums[j].e != v->e && vac_within(v->e, vacuums[j].e, 0);
+        if (inner) continue;
+        Buf b = {0};
+        buf_printf(&b, "Vacuity: %s in any of the %d states checked%s:\n%s", what[(int)v->kind], nstates,
+                   nsymmetry || view_expr ? ", which SYMMETRY or a VIEW reduces" : "", loc_str(v->e));
+        warning(1000, b.s);
+        xfree(b.s);
+    }
 }
 
 static int tnode_admits(int n, int s) {
@@ -48589,7 +48759,7 @@ static void reset_check(void) {
     Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
-    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props); Z(ee); Z(quiet_unchanged);
+    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props); Z(ee); Z(quiet_unchanged); Z(vac_gen); Z(vac_implies); Z(vacuums); Z(nvacuums); Z(capvacuums);
     Z(nconstraints); Z(naction_constraints); Z(naction_props); Z(ntemporal_props); Z(view_expr);
     Z(periodic_expr); Z(symmetry); Z(nsymmetry); Z(fairness); Z(nfairness);
     Z(sym_models); Z(nsym_models); Z(sym_elem); Z(sym_word); Z(sym_bufs); Z(nsym_bufs); Z(fp_fps); Z(fp_vh); Z(perm_hashes_kept);
@@ -48993,6 +49163,8 @@ static int check_model(const ManyanOptions *o) {
         io_files[nio_files++] = o->validate_trace;
     }
     setup_model();
+    if (vacuity && (o->simulate || o->symbolic || dfid_max >= 0))
+        config_error("-vacuity looks after model checking, not with -simulate, -symbolic or -dfid.");
     if (nhidden_props && (o->simulate || o->symbolic || dfid_max >= 0))
         config_error("-strict checks \\EE by model checking, not with -simulate, -symbolic or -dfid.");
     if (validating) check_deadlock = 0;   /* the trace may end anywhere */
@@ -49528,6 +49700,7 @@ int manyan_check(const ManyanOptions *o) {
         status = check_model(o);
     }
     quit = NULL;
+    vacuity = 0;   /* asked of this check only */
     limits_stop();
     if (te_write) te_generate();
     leave_run(status == MANYAN_ERROR || status == MANYAN_TIMEOUT || status == MANYAN_MEMORY);
@@ -49933,6 +50106,7 @@ static int mcp_serve(const char *self) {
 /* The options of the command line argv into o: -1, or the exit status of
    one that checks nothing, as a usage error. */
 static int command_options(int argc, char **argv, ManyanOptions *o) {
+    vacuity = 0;
     *o = (ManyanOptions){.result = &main_result};
     o->check_deadlock = 1;
     const char **properties = xcalloc((size_t)argc, sizeof(char *));
@@ -50004,6 +50178,7 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
         else if (strcmp(argv[i], "-nowarning") == 0) o->nowarning = 1;
         else if (strcmp(argv[i], "-strict") == 0) o->strict = 1;
         else if (strcmp(argv[i], "-minimize") == 0) o->minimize = 1;
+        else if (strcmp(argv[i], "-vacuity") == 0) vacuity = 1;
         else if (strcmp(argv[i], "-ir-roundtrip") == 0) ir_roundtrip = 1;   /* a test: tests/spec_runner.py --ir */
         else if (strcmp(argv[i], "-tool") == 0) o->tool = 1;
         else if (strcmp(argv[i], "-difftrace") == 0) o->difftrace = 1;

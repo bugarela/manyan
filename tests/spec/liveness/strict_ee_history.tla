@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; h holds x's last value, which is not 0 for ever
 \* Aux makes h equal x, so h = 0 fails at the first step, x = 1.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_history ----
 EXTENDS Naturals
 VARIABLE x

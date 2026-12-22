@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; its fairness is of no subaction of Next
 \* A refusal: at x = 1 the fairness action steps to 0, which Next does not.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_unclosed ----
 EXTENDS Naturals
 VARIABLE x

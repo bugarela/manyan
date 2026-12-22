@@ -93,6 +93,7 @@ those given, read and written in memory).
 | `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error); with `-strict`, also warn where a specification may not be [machine closed](#machine-closure--strict--lint) |
 | `-fmt` | format the module to standard output in one canonical layout, preserving comments, proofs and meaning (exits 0 on success, 150 on parse error) |
 | `-allow-io` | let the spec run programs, read the environment, and read and write files, through CommunityModules' IOUtils, Json and CSV, as TLC does with them on its class path |
+| `-vacuity` | after a check that finds no error, warn of what may have passed for want of anything to check ([Vacuity](#vacuity--vacuity)) |
 | `-version`, `--version` | print the version and exit |
 | `-nowarning` | turn off TLC's warnings, such as that of an EXCEPT outside the domain |
 | `-strict` | where TLC's answer is not TLA⁺'s, give TLA⁺'s, as `manyan-sem` decides it ([TLA⁺ or TLC](#tla-or-tlc--strict)); without it, TLC's |
@@ -232,6 +233,32 @@ temporal properties are checked under.
 
 `Print`, `PrintT` and `Assert` behave as in TLC, including the extra
 output TLC produces when it reconstructs a trace.
+
+## Vacuity: -vacuity
+
+`No error has been found` is also what a model says that never does what
+its properties are about. With `-vacuity`, Manyan looks over the finished
+state graph and warns of
+
+- a disjunct of the next-state relation, or an action, that no state has a
+  step of;
+- an implication in an invariant, an action property or a temporal property
+  whose antecedent is never TRUE where it is evaluated (in `G => (A => B)`,
+  `A` is looked at only where `G` holds);
+- a `P ~> Q` whose `P` holds in no state;
+- a `WF` or `SF` condition whose action is never enabled.
+
+Each warning names the place. They change no exit status, and without
+`-vacuity` the output is TLC's. A disjunct reported dead can be replaced by
+`FALSE`, and any other part reported by `TRUE`, without changing the states
+or the verdict. Subformulas other than these are not looked at.
+
+It judges what it evaluates: an implication or disjunct that evaluation
+never reaches (after a `FALSE` conjunct, or in a part TLC evaluates as a
+formula once every variable has its value) is not warned of. The states are
+those checked: within the constraints, and with `SYMMETRY` or a `VIEW` one
+of each class. It takes a second pass over the states, and is for model
+checking only, not `-simulate`, `-symbolic` or `-dfid`.
 
 ## Simulation
 

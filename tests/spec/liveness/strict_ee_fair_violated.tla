@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; with a machine-closed fairness, x reaches 2 and h is 1
 \* As strict_ee_violated, on Spec's only fair behavior.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_fair_violated ----
 EXTENDS Naturals
 VARIABLE x

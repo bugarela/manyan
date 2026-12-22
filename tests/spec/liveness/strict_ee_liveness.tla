@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; of a F with fairness Manyan decides nothing
 \* A refusal: WF in F is not checked.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_liveness ----
 EXTENDS Naturals
 VARIABLE x
