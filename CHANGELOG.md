@@ -38,6 +38,13 @@ Unreleased:
   comment, where it was missed or taken from another (Specular D-36).
 - With -strict, `0^n` for n of 2^63 or more was 1: it is 0 (Specular
   D-2).
+- With -strict or -integers 64, an interval ending at 2^63 - 1 is
+  enumerated to its end, where its last step wrapped round to negative
+  numbers, and one of more than 2^63 integers is too large, as TLC's
+  bound says, where it was counted small (Specular D-3, D-4).
+- With -strict, a configuration's numeral past 64 bits is an integer, as
+  a module's is; it stopped at Java's NumberFormatException (Specular
+  D-5).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

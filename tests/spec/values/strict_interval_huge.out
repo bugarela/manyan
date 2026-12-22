@@ -1,0 +1,6 @@
+Error: Evaluating assumption line 7, col 8 to line 7, col 55 of module strict_interval_huge failed.
+Attempted to apply the operator overridden by the Java method
+public static tlc2.value.impl.IntValue tlc2.module.FiniteSets.Cardinality(tlc2.value.impl.Value),
+but it produced the following error:
+Size of interval value exceeds the maximum representable size (32bits): -9223372036854775808..10.
+exit 10

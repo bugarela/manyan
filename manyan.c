@@ -1404,7 +1404,7 @@ static Value *mk_interval(int64_t lo, int64_t hi) {
     v->kind = V_INTERVAL;
     v->u.range.lo = lo;
     v->u.range.hi = hi;
-    v->n = hi < lo ? 0 : hi - lo + 1 > INT32_MAX ? -1 : (int)(hi - lo + 1);
+    v->n = hi < lo ? 0 : (uint64_t)hi - (uint64_t)lo >= INT32_MAX ? -1 : (int)(hi - lo + 1);   /* past 2^63 elements too */
     return v;
 }
 
@@ -2664,7 +2664,7 @@ static Value *enumerate_lazy(Value *s) {
         Value *in = s->u.l.a;
         if (in->kind == V_LAZY && (in->lazy == L_SUBSET || in->lazy == L_FCNSET)) each_filtered(s, bounded_keep, &out);
         else if (in->kind == V_INTERVAL) {   /* its integers in turn, as TLC: none held but those kept */
-            for (int64_t i = in->u.range.lo; i <= in->u.range.hi; i++) {
+            for (int64_t i = in->u.range.lo, more = i <= in->u.range.hi; more; more = i < in->u.range.hi, i += more) {   /* to INT64_MAX, not past */
                 Value *v = mk_int(i);
                 if (filter_member_test(s, v, 0) == TRUEV) list_add(&out, v), bounded(out.n);
             }
@@ -12922,7 +12922,7 @@ static int for_bindings(Bound *bs, int nb, Ctx c, Expr *map, BindFn fn, void *da
         Value *s = bound_value(&bs[0], c);
         if (s->kind == V_INTERVAL) {
             interval_size(s);
-            for (int64_t x = s->u.range.lo; x <= s->u.range.hi; x++) {
+            for (int64_t x = s->u.range.lo, more = x <= s->u.range.hi; more; more = x < s->u.range.hi, x += more) {
                 limit_poll();
                 if (fn((Ctx){mk_binding(bs[0].defs[0], mk_int(x), c.env), c.inst}, data)) return 1;
             }
@@ -16236,7 +16236,7 @@ static uint64_t fp_string(uint64_t fp, const char *s) {
 
 static uint64_t fp_interval(uint64_t fp, int64_t lo, int64_t hi) {
     fp = fp_int(fp_byte(fp, FP_SET), hi >= lo ? hi - lo + 1 : 0);
-    for (int64_t i = lo; i <= hi; i++) fp = fp_integer(fp, i);
+    for (int64_t i = lo, more = lo <= hi; more; more = i < hi, i += more) fp = fp_integer(fp, i);
     return fp;
 }
 
@@ -18354,7 +18354,7 @@ static uint64_t value_hash(Value *v) {
     }
     case V_INTERVAL: {
         uint64_t n = (uint64_t)interval_size(v);
-        for (int64_t i = v->u.range.lo; i <= v->u.range.hi; i++) sum += fmix(atom_word(V_INT, i));
+        for (int64_t i = v->u.range.lo, more = i <= v->u.range.hi; more; more = i < v->u.range.hi, i += more) sum += fmix(atom_word(V_INT, i));
         return fmix(sum ^ (0x05 | n << 8));
     }
     case V_SET: case V_LAZY: {
@@ -21263,7 +21263,7 @@ static Value *fast_quant(Fast *f, Value **s, int all) {
         if (nb == 1 && t->kind == V_INTERVAL) {   /* one by one, as the interpreter */
             interval_size(t);
             Fast *body = f->a[1];
-            for (int64_t x = t->u.range.lo; x <= t->u.range.hi; x++) {
+            for (int64_t x = t->u.range.lo, more = x <= t->u.range.hi; more; more = x < t->u.range.hi, x += more) {
                 limit_poll();
                 s[f->slot[0]] = mk_int(x);
                 Value *v = RUN(body);
@@ -22692,7 +22692,7 @@ static int gn_exists(GNode *g, Value **s, GCont *k) {
                 for (int i = 0; i < g->nhoist; i++) if (!fg_bool(gform(body->a[i]), s)) return 0;
                 body = g->rest;
             }
-            for (int64_t x = t->u.range.lo; x <= t->u.range.hi; x++) {
+            for (int64_t x = t->u.range.lo, more = x <= t->u.range.hi; more; more = x < t->u.range.hi, x += more) {
                 limit_poll();
                 s[g->slot[0]] = mk_int(x);
                 if (body->gen(body, s, k)) return 1;
@@ -32130,8 +32130,15 @@ static int cfg_name(CfgLexer *L, int kind) {
    when no value is made (§7.5). */
 static int cfg_depth;
 
-/* The number just read, which TLC reads as a Java int. */
+/* The number just read, which TLC reads as a Java int; -strict, as a
+   numeral of a module. */
 static Value *cfg_int(int64_t v) {
+    if (cfg_num == NUM_HUGE && strict && wide_ints && v == NUM_HUGE) {
+        char *text = xstrndup(cfg_text, (size_t)cfg_len);
+        Value *big = huge_literal(text);
+        xfree(text);
+        if (big) return big;
+    }
     if (cfg_num == NUM_HUGE || !int_fits(v)) {
         char text[96];
         snprintf(text, sizeof text, "For input string: \"%.*s\"\n", cfg_len > 64 ? 64 : cfg_len, cfg_text);
@@ -39136,7 +39143,7 @@ static SVal *sv_enum(SVal *s) {
         if (!bv_value(lo, &l) || h < 0) break;
         if (h >= l && (uint64_t)h - (uint64_t)l >= 4096) break;
         r = sv_set(h >= l ? (int)(h - l + 1) : 0);
-        for (int64_t i = l; i <= h; i++) {
+        for (int64_t i = l, more = l <= h; more; more = i < h, i += more) {
             int *w = bv_const(i);
             set_add(r, sv_int_const(i), g_and(bv_le(lo, w), bv_le(w, hi)));
         }

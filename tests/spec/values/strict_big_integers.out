@@ -41,6 +41,10 @@ FALSE
 36893488147419103232
 18446744073709551616
 <<0, 0, 0>>
+FALSE
+{9223372036854775805, 9223372036854775806, 9223372036854775807}
+( 9223372036854775806 :> 9223372036854775806 @@
+  9223372036854775807 :> 9223372036854775807 )
 Finished computing initial states: 0 distinct states generated.
 Model checking completed. No error has been found.
 0 states generated, 0 distinct states found, 0 states left on queue.
