@@ -1384,13 +1384,15 @@ where `inlines?` holds: what is extended is plain, no definition of it names
 one of a module it does not extend, and nothing is `LOCAL`;
 `tests/prove/Inline`). `sem` stays of the module as written.
 
-Not yet: a module with instances where the duplicates come of an unnamed
-`LOCAL INSTANCE` too, as `SequenceTheorems`' of `NaturalsInduction` (its
-`D_nodup` is false, so the file does not build): of TLAPS-Bench, `tcp_proof`,
+Not yet, so of TLAPS-Bench's twelve such modules only `Consensus/Voting` is
+read this way: one that extends a module with instances (`PaxosCommit_proof`,
+`etcd_raft`); one where the duplicates come of an unnamed `LOCAL INSTANCE`
+too, as `SequenceTheorems`' of `NaturalsInduction` (`tcp_proof`,
 `SumSequence`, `OpenAddressing_proof`, `Quicksort`,
-`SchedulingAllocator_proof`, `bcastByz`, `BlockingQueueFair_proofs` and
-`etcd_raft`. Nor an instance of a module with `ENABLED` whose variables it
-substitutes (`EWD998_proof`, `BlockingQueueFair`).
+`SchedulingAllocator_proof`, `bcastByz`, `BlockingQueueFair_proofs`); and an
+instance of a module with `ENABLED` whose variables it substitutes
+(`EWD998_proof`, `BlockingQueueFair`). Their files do not build (`D_nodup` or
+`flat_ok` is false).
 
 A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
 in the order of `vs`, as it does where `vs` is canonical: not yet proved of
