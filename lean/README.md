@@ -1189,7 +1189,17 @@ verdicts in a model read a temporal formula (`property_holds_model`):
 the formula is as `toLtl` writes it (`ltlBox`, `ltlLeadsTo`, `ltlWF`,
 `ltlSF`), each atom what `modSem` gives its expression of the step
 (`stepI`). The prover's own `WF`, `SF` and `LeadsTo` are those formulas
-(`wf_sat`, `sf_sat`, `leadsTo_sat`). And, for
+(`wf_sat`, `sf_sat`, `leadsTo_sat`). That `toLtl` writes them is
+proved (`Spec/ToLtl.lean`): of `[]x`, `p ~> q`, `WF_v(a)` and
+`SF_v(a)`, `p`, `q` and `x` not temporal, what it writes holds of the
+behaviors the prover's formula holds of, and of its negation where it
+does not (`Writes`; `writes_box`, `writes_leadsTo`, `writes_wf`,
+`writes_sf`, composed by `writes_and`, `writes_imp` and `writes_name`,
+so that a theorem proved of every behavior is one `toLtl`'s formula
+holds of, `sat_of_writes`). That is of any checker context whose
+folding of each atom of constant level agrees with the reading
+(`Reads`; an atom not folded need only be read as its expression is,
+as `den` and, unmarked, `atomIn` read it: `writes_wf_den`). And, for
 an INV1 theorem, of the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
 checker's verdicts are proved of, where the model has `Init` as an atom
@@ -1285,9 +1295,10 @@ goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, SF1's premise as
 `[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
-(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and a proof
-that `toLtl` writes the formulas `ltlLeadsTo`, `ltlWF` and `ltlSF` are
-(each copied from it: its atoms are `leaf`s, read by `atomIn`).
+(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and, of a claim
+under `\A x \in s`, that `toLtl`'s conjunction over the values the
+checker finds in `s` is the theorem's `\A` (of each value's formula it
+is: `Writes` is of any `ρ`).
 
 ## Checked, not proved
 

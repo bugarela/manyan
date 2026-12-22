@@ -4,6 +4,7 @@ import Manyanlib.Ref.Check
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ToLtl
 import Manyanlib.Ref.Spec.ProveFlat
 import Manyanlib.Ref.Sound
 import Manyanlib.Ref.Choice
@@ -300,6 +301,10 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.sf_wf Spec.Model.progress_rule Spec.Model.fair_wf Spec.Model.fair_sf
 #assert_axioms Spec.Model.progress_den Spec.Model.den_prim1 Spec.Model.den_prim2
 #assert_axioms Spec.Model.wf_sat Spec.Model.sf_sat Spec.Model.leadsTo_sat Spec.Model.box_sat Spec.Model.atom_sat
+-- (`Manyanlib/Ref/Spec/ToLtl.lean`: `toLtl` writes the formulas the prover states)
+#assert_axioms Spec.Model.writes_atom Spec.Model.writes_box Spec.Model.writes_leadsTo Spec.Model.writes_wf
+  Spec.Model.writes_sf Spec.Model.writes_and Spec.Model.writes_imp Spec.Model.writes_name Spec.Model.sat_of_writes
+  Spec.Model.writes_wf_den Spec.Model.writes_sf_den
 #assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
 #assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
 #assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check
