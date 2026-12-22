@@ -609,6 +609,14 @@ structure Ev where
   p : Expr
   q : Expr
 
+/-- Whether `e` reaches no variable, so means the same at every moment: only
+such a `\A x \in e` over a temporal formula is read, as `∀ u` of every `m`
+(`forallText`), where TLA⁺ takes `e` in the first state. -/
+def rigid (m : Module) (e : Expr) : Bool :=
+  let step := fun (ns : List String) => (ns ++ ns.flatMap fun x =>
+    ((m.defs.find? (·.1 == x)).map fun q => Spec.Model.allNames q.2.2).getD []).eraseDups
+  (Spec.Model.fixpoint step (m.defs.length + 1) (Spec.Model.allNames e).eraseDups).all (!m.vars.contains ·)
+
 /-- The `S => <>q` of the claim, if it is one. -/
 def evShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Option Ev :=
   match unfoldTop m ok e with
@@ -623,7 +631,8 @@ def evShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Op
       let fair ← (cs.filter fun c => (always c).isNone && (boxOf c).isNone).mapM fairOf
       let es := [p, q] ++ (box.map fun (n, v) => [n, v]).getD [] ++
         fair.flatMap fun f => [f.v, f.a] ++ (f.bound.map fun (_, s) => [s]).getD []
-      if es.any hasTemporal then none else some { box, fair, p, q }
+      if es.any hasTemporal || !fair.all (fun f => f.bound.all fun (_, s) => rigid m s) then none
+      else some { box, fair, p, q }
     | _ => none
   | _ => none
 
@@ -671,7 +680,7 @@ def liveShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : 
       let fair ← (cs.filter fun c => hasTemporal c && (boxOf c).isNone).mapM fairOf
       let init ← match cs.filter (!hasTemporal ·) with | [] => some none | [i] => some (some i) | _ => none
       let sets := (bound :: fair.map (·.bound)).filterMap (·.map (·.2))
-      if ([n, v, p, q] ++ sets ++ fair.flatMap (fun f => [f.v, f.a])).any hasTemporal then none
+      if ([n, v, p, q] ++ sets ++ fair.flatMap (fun f => [f.v, f.a])).any hasTemporal || !sets.all (rigid m) then none
       else some { init, n, v, fair, p, q, bound }
     | _ => none
   | _ => none

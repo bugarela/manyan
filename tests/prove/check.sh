@@ -30,7 +30,8 @@ for t in tests/prove/*.tla; do
     while read -r n; do sed -n "${n}p" "$l" | awk '{print $2}'; done | tr '\n' ' ' | sed 's/ $//')
   # each theorem read (a claim of its own or of its steps) is assembled: of its steps, and as written
   for b in $(sed -n 's/^def claim_\([A-Za-z0-9]*\).*/\1/p' "$l" | sort -u); do
-    grep -q "^theorem ${b}_steps " "$l" && grep -q "^theorem ${b}_holds " "$l" ||
+    grep -q "^\\\\\* unread:.* $b\b" "$t" ||
+    { grep -q "^theorem ${b}_steps " "$l" && grep -q "^theorem ${b}_holds " "$l"; } ||
       { echo "$m: $b has no ${b}_steps or ${b}_holds"; fail=1; }
   done
   want=$(sed -n 's/^\\\* open: *//p' "$t")
