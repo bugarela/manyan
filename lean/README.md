@@ -1228,7 +1228,14 @@ of at most 100000 numbers, at a depth of 3 or more; a longer one is
 `unknown`, so the premise holds at none), and the
 model's `s` is the set of their images. A name `s == a..b`, `a` and `b`
 numbers or constants, is read too: of any integers, `vs` the numbers from
-`a` to `b`. A refinement
+`a` to `b`. So is any other set the module defines by name (a `\cup`, a
+`\X`, a `SUBSET`, a comprehension): `vs` any values, under `h_v_s` and,
+of the module without its temporal definitions, which ref's checks do not
+read, `h_ok` (`modOk?` finds it of the fragment) and `h_ev_s` (ref's `ev`
+of `s` there, at the primed state of nothing, gives `.set vs`); and under
+`hι`, that the model tells model values apart (`M.Fresh`), as every
+verdict theorem of ref assumes (`den_set_of_ev`, `Spec/ToLtlSet.lean`).
+Only these theorems assume `h_ok`, `h_ev_s` and `hι`. A refinement
 `S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
 `<Thm>_spec`: the formula has the flattened module's definitions, whose
 atoms are proved to read as the substituted expressions the steps prove. And, for
@@ -1355,7 +1362,8 @@ Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
-for `s` neither a constant's name nor a name defined as a range, or of a module with operator constants.
+for `s` not a name (a set written in place), nor of a set ref's soundness
+does not read, or of a module with operator constants.
 A `<Thm>_spec` over a set assumes (`h_v_s`) that ref gives the set back in
 the order of `vs`, as it does where `vs` is canonical: not yet proved of
 every value `mkWorld` makes, so each user of the theorem checks it.

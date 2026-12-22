@@ -3,6 +3,7 @@ import Manyanlib.Ref.Context
 import Manyanlib.Ref.Print
 import Manyanlib.Ref.Spec.FlatCheck
 import Manyanlib.Ref.Spec.ToLtl
+import Manyanlib.Ref.Spec.ToLtlSet
 import Manyanlib.Ref.Spec.ProveFlat
 
 /-!
@@ -1557,6 +1558,25 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
   let closed := if allc.isEmpty then "decide +kernel" else "with_unfolding_all rfl"
   let T := D.filterMap fun (x, _, _) => if temporal γ [] 64 (.name x) then some x else none
   let bridged := arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
+  -- what ref checks of the module without its temporal definitions, for a set it defines
+  let D' := Spec.Model.timeless T D
+  let θ := Spec.Model.kindsOf D'
+  let θ : Spec.Model.Kinds := { θ with
+    params := fun x => if D'.any (·.1 == x) then θ.params x else []
+    sets := fun x => D'.any (·.1 == x) && θ.sets x, recs := fun x => D'.any (·.1 == x) && θ.recs x }
+  let (fS, fRs) := Spec.Model.setsOf θ D'
+  let γ0 := allc.map (·, Val.bool true)
+  let fragOk := bridged && Spec.Model.modOk? θ γ0 D' vars fS fRs && Spec.Model.laterUses? D' &&
+    D'.all (fun q => T.all fun y => !mentions? y q.2.2)
+  -- a set the module defines that ref's soundness reads
+  let defined (x : String) : Bool := fragOk && !allc.contains x && D'.any (fun q => q.1 == x && q.2.1.isEmpty) &&
+    !(Spec.Model.reserved ++ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ++ fRs).contains x
+  let names (p : String → Bool) := strsLit ((D'.map (·.1)).filter p)
+  let θLit := s!"\{ params := fun x => (([{", ".intercalate ((D'.filter fun q => !(θ.params q.1).isEmpty).map fun q =>
+      s!"({q.1.quote}, {(θ.params q.1).toString})")}] : List (_root_.String × List Bool)).lookup x).getD []\n    " ++
+    s!"sets := fun x => ({names θ.sets} : List _root_.String).contains x\n    " ++
+    s!"recs := fun x => ({names θ.recs} : List _root_.String).contains x }"
+  let mut fragment := false
   let mut world := false
   let mut claims := ""
   let mut thms := ""
@@ -1715,7 +1735,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
           | some (_, [], .op ".." [a, b]) => if end_ a && end_ b then some (a, b) else none
           | _ => none
         let sets := (bounds.filterMap fun (_, s) => match s with
-          | .name x => if allc.contains x || (range x).isSome then some x else none
+          | .name x => if allc.contains x || (range x).isSome || defined x then some x else none
           | _ => none).eraseDups
         -- the constants a range ends at: integers
         let ints := (sets.filterMap range |>.flatMap fun (a, b) => [a, b].filterMap fun
@@ -1748,9 +1768,18 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
             String.join (ints.map fun c => s!"(k_{leanName c} : _root_.Int) ")
           let evals := String.join (sets.map fun x =>
             s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] (.name {x.quote}) = .ok (.set {elems x}))")
+          let others := sets.filter fun x => defined x && (range x).isNone
+          let frag := if others.isEmpty then "" else
+            "\n    (hι : M.Fresh ι)" ++
+            s!"\n    (h_ok : modOk? fragKinds {Γ} (timeless temporals D) {strsLit vars} {strsLit fS} {strsLit fRs} = true)" ++
+            String.join (others.map fun x =>
+              s!"\n    (h_ev_{leanName x} : (tie Oracle.exec (modWorld {Γ} (timeless temporals D) {strsLit vars}) n).ev (.mk [] none true) [] (.name {x.quote}) = .ok (.set {elems x}))")
           let members := String.join (sets.map fun x =>
             let head := s!"  have hA_{leanName x} : ∀ m, M.den (S M c) (.name {x.quote}) m = M.ofVal ι (.set {elems x}) :=\n"
-            match range x with
+            if defined x && (range x).isNone then head ++
+              s!"    fun m => by\n      unfold S; rw [← hκ]\n" ++
+              s!"      exact den_set_of_ev (T := temporals) h hι h_ok (by decide) (by decide +kernel) (by decide +kernel) (by decide) h_ev_{leanName x} m\n"
+            else match range x with
             | none => head ++ s!"    fun m => by simp only [Model.den, const_{leanName x}]; rfl\n"
             | some (a, b) =>
               let ends := [a, b].filterMap fun
@@ -1791,6 +1820,14 @@ theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M 
   rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
   rfl
 "
+          if !others.isEmpty && !fragment then
+            fragment := true
+            thms := thms ++ s!"
+/-- The operators' parameters and sets, as ref's `kindsOf` guesses them of
+the module without its temporal definitions: `modOk?` checks them. -/
+def fragKinds : Kinds :=
+  {θLit}
+"
           thms := thms ++ s!"
 /-- {base}, of the formula `toLtl` writes of it in a context of the module's
 definitions, its constants of any values `v`: each behavior satisfies it,
@@ -1799,7 +1836,7 @@ values' (`constScope`, as `specSys`'s). -/
 theorem {named} \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
     {if vals.isEmpty then "" else s!"({" ".intercalate vals} : Val) "}{setVals}(n : _root_.Nat) (states : Option (List State)){
     if assumes.isEmpty then "" else s!"\n    (hA : Assumed M ⟨cOf M ι {Γ}, fun _ _ => M.default⟩)"}
-    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)){evals} :
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)){evals}{frag} :
     ∃ f, toLtl (toLtlWorld {Γ} n states enabled) [] true ({exprLit t.stmt}) 0 = .ok f ∧
       ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι {Γ}) D a.2 a.1)) b := by
   let c : Consts U := ⟨cOf M ι {Γ}, fun _ _ => M.default⟩
@@ -1895,6 +1932,8 @@ macro_rules
   if world then
     out := out.replace "import Manyanlib.Ref.Spec.Liveness\n"
       "import Manyanlib.Ref.Spec.Liveness\nimport Manyanlib.Ref.Spec.ToLtl\n"
+  if fragment then
+    out := out.replace "import Manyanlib.Ref.Spec.ToLtl\n" "import Manyanlib.Ref.Spec.ToLtl\nimport Manyanlib.Ref.Spec.ToLtlSet\n"
   return out ++ s!"\nend {ns}\n"
 
 end Manyanlib.Ref
