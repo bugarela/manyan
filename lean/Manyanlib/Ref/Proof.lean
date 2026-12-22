@@ -1565,12 +1565,22 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
     params := fun x => if D'.any (·.1 == x) then θ.params x else []
     sets := fun x => D'.any (·.1 == x) && θ.sets x, recs := fun x => D'.any (·.1 == x) && θ.recs x }
   let (fS, fRs) := Spec.Model.setsOf θ D'
-  let γ0 := allc.map (·, Val.bool true)
-  let fragOk := bridged && Spec.Model.modOk? θ γ0 D' vars fS fRs && Spec.Model.laterUses? D' &&
-    D'.all (fun q => T.all fun y => !mentions? y q.2.2)
-  -- a set the module defines that ref's soundness reads
+  let fragOk := bridged && Spec.Model.laterUses? D' && D'.all (fun q => T.all fun y => !mentions? y q.2.2)
+  -- values to try the constants at: each a set or a number
+  let two : List Val := [.set [.int 1, .int 2], .int 2]
+  let samples : List (List (String × Val)) := if allc.length > 6 then two.map fun v => allc.map (·, v)
+    else allc.foldl (fun γs x => γs.flatMap fun γ => two.map fun v => γ ++ [(x, v)]) [[]]
+  -- a set the module defines that ref's soundness reads, and whose premises
+  -- hold of a sample: no `<Thm>_spec` rests on premises none meet (a set ref
+  -- keeps unevaluated, as `Nat`, or one of the state)
   let defined (x : String) : Bool := fragOk && !allc.contains x && D'.any (fun q => q.1 == x && q.2.1.isEmpty) &&
-    !(Spec.Model.reserved ++ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ++ fRs).contains x
+    !(Spec.Model.reserved ++ ["Nat", "Int", "STRING", "$any", "TRUE", "FALSE"] ++ fRs).contains x &&
+    samples.any fun γ =>
+      let isSet (w : World) (σ : St) := match (tie Oracle.exec w 100).ev σ [] (.name x) with
+        | .ok (.set _) => true
+        | _ => false
+      Spec.Model.modOk? θ γ D' vars fS fRs && isSet (Spec.Model.modWorld γ D vars) .empty &&
+        isSet (Spec.Model.modWorld γ D' vars) (.mk [] none true)
   let names (p : String → Bool) := strsLit ((D'.map (·.1)).filter p)
   let θLit := s!"\{ params := fun x => (([{", ".intercalate ((D'.filter fun q => !(θ.params q.1).isEmpty).map fun q =>
       s!"({q.1.quote}, {(θ.params q.1).toString})")}] : List (_root_.String × List Bool)).lookup x).getD []\n    " ++

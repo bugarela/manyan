@@ -1235,7 +1235,13 @@ read, `h_ok` (`modOk?` finds it of the fragment) and `h_ev_s` (ref's `ev`
 of `s` there, at the primed state of nothing, gives `.set vs`); and under
 `hι`, that the model tells model values apart (`M.Fresh`), as every
 verdict theorem of ref assumes (`den_set_of_ev`, `Spec/ToLtlSet.lean`).
-Only these theorems assume `h_ok`, `h_ev_s` and `hι`. A refinement
+Only these theorems assume `h_ok`, `h_ev_s` and `hι`; `h_ok` also checks
+that each constant's value is canonical and apart. Their premises hold at
+a greater depth than a constant's (3 to 6 for those of `FairSet`). Such a
+theorem is written only where the generator finds values that meet the
+premises (each constant tried as `{1, 2}` and as `2`): none of a set ref
+never gives as a finite set (`Nat`, one of the state: `NoWitness`), and
+none where only other values would. A refinement
 `S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
 `<Thm>_spec`: the formula has the flattened module's definitions, whose
 atoms are proved to read as the substituted expressions the steps prove. And, for
@@ -1364,9 +1370,10 @@ theorem of the specification of a module with them, `NEW STATE`,
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
 for `s` not a name (a set written in place), nor of a set ref's soundness
 does not read, or of a module with operator constants.
-A `<Thm>_spec` over a set assumes (`h_v_s`) that ref gives the set back in
-the order of `vs`, as it does where `vs` is canonical: not yet proved of
-every value `mkWorld` makes, so each user of the theorem checks it.
+A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
+in the order of `vs`, as it does where `vs` is canonical: not yet proved of
+every value `mkWorld` makes (nor that each is apart, which `h_ok` asks), so
+each user of the theorem checks it.
 
 ## Checked, not proved
 
