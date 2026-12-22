@@ -12284,9 +12284,8 @@ static Value *lambda_apply(Value *f, Value *a) {
                read the current state for states of its values, as many
                shifts from where they are found (primed, all reads are of it),
                and one that made a lazy value for the states it was made in. */
-            Value **st = memo_states + (m - lambda_memo) * nvars;
             if (m->f == f && m->frees == value_frees && m->depth <= nregions && m->keep_lazy == keep_lazy
-                && (m->made ? made_in_these(m->made) : !m->stateful || (m->shift == shifted && cur_state && !memcmp(st, cur_state, sizeof(Value *) * (size_t)nvars)))) {
+                && (m->made ? made_in_these(m->made) : !m->stateful || (m->shift == shifted && cur_state && !memcmp(memo_states + (m - lambda_memo) * nvars, cur_state, sizeof(Value *) * (size_t)nvars)))) {
                 unsigned closes = 0;
                 for (int i = 0; i < m->depth; i++) closes += region_closes[i];
                 if (m->closes == closes && veq(m->a, a)) {
