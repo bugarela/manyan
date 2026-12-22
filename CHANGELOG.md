@@ -1,3 +1,12 @@
+Unreleased:
+
+- A conjunct of a specification or property that TLC has the value of
+  before splitting it (a constant definition such as `Never == 1 < 1`, a
+  declared constant, a definition through an instance without parameters)
+  is that value: the spec is trivially false, or cannot be used, exit 151,
+  where Manyan reported a violation or passed
+  (tlaplus/model-checker-hardening manyan-038).
+
 2026-12-23 0.34.0:
 
 - manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean

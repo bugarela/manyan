@@ -32533,19 +32533,33 @@ static Expr *scoped_like(Expr *e, Expr *x) {
     return x;
 }
 
+/* Whether e, a conjunct of a specification or property (as), is one TLC
+   has the value of before it takes it apart: a constant definition or
+   constant, through an instance without parameters too, not a LET's or one
+   the configuration substitutes for. TRUE is then dropped; any other
+   value is TLC's error. */
+static int constant_conjunct(Expr *e, Expr *call, const char *as) {
+    int definition = (e->kind == K_CALL && e->def->local != 2) ||
+                     (e->kind == K_INSTCALL && e->def->kind == D_OP && !e->def->native);
+    if (e->n || !(definition || (e->kind == K_DECL && e->def->kind == D_CONST && !call)) || e->def->replacement) return 0;
+    for (int i = 0; e->kind == K_INSTCALL && i < e->ndefs; i++) if (e->defs[i]->nparams) return 0;
+    Value *v = constant_value(e);
+    if (!v) return 0;
+    Def *in;
+    const char *name = S(e->kind == K_INSTCALL ? instance_name(e, &in) : e->def->name);
+    if (v->kind != V_BOOL) config_error("The operator %s, which equals %s,\ncannot be used as a %s", name, pretty(v), as);
+    if (!v->u.i) config_error("The spec is trivially false because %s is false.", name);
+    return 1;
+}
+
 static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
-    Value *v;
     Expr *own = e->n ? NULL : replaced_call(e);
     if (own) { conjuncts(own, NULL, out, n, spec); return; }
     if (spec && e->kind == X_BOOL) {
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
         return;
     }
-    if (spec && !call && e->kind == K_CALL && e->n == 0 && (v = constant_value(e))) {
-        if (v->kind != V_BOOL) config_error("The operator %s, which equals %s,\ncannot be used as a spec", S(e->def->name), pretty(v));
-        if (!v->u.i) config_error("The spec is trivially false because %s is false.", S(e->def->name));
-        return;
-    }
+    if (spec && constant_conjunct(e, call, "spec")) return;
     Def *d = named_def(e);
     if (!d || expr_level(d->body) > 1) e = unfold(e);   /* as TLC, an initial predicate kept whole */
     if (e->kind == K_AND && eval_depth < 5000) {   /* as unfold */
@@ -32862,6 +32876,7 @@ static void property_parts(Expr *e, Expr *call, Ctx c, int name, Part **out, int
         e = u;
         decided++;
     }
+    if (!deep && !e->label && constant_conjunct(e, call, "property")) return;
     switch (deep || e->label ? -1 : e->kind) {   /* TLC's split sees through no label */
     case X_BOOL:   /* as TLC, a part it finds TRUE is dropped, FALSE an error */
         if (!e->num) config_error("The spec is trivially false because FALSE is false.");
