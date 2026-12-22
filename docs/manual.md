@@ -917,9 +917,9 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   lasso. The empty prefix satisfies `F` where some behavior does: where
   `G` fails in an initial state, a state found that satisfies `F`'s state
   predicates shows it, and with none the check stops, as whether `F` is
-  satisfiable is not known. Not where `-+->` is negated, under a `~` or as
-  an assumption of `=>`, not with `-symbolic`, and under `SYMMETRY` or a
-  `VIEW` only where neither `F` nor `G` has a `[][A]_v`.
+  satisfiable is not known. TLC's error stays where `-+->` is negated (under
+  a `~`, or an assumption of `=>`) or under a temporal operator, as `[](F
+  -+-> G)`, with `-symbolic`, and under `SYMMETRY` or a `VIEW`.
 - a `CASE` in a temporal formula ("TLC cannot handle the temporal
   formula"): with `-strict` it is checked when deciding its `IF`s and
   `CASE`s whose guards are constants, expanding its `RECURSIVE` calls,

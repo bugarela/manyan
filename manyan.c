@@ -28619,6 +28619,8 @@ static void note_expanded(int idx) {
 
 /* Whether TLC's temporal checks stop at a finite counterexample once the
    first n states are expanded; if so it is printed. */
+static int open_prefix(void);
+
 static int live_cut_in(int n) {
     int saved_expanded = expanded;
     expanded = n;
@@ -28632,7 +28634,7 @@ static int live_cut_in(int n) {
     sigjmp_buf live;
     handler = &live;
     volatile int found = 0;
-    if (!sigsetjmp(live, 0)) found = live_cut_violated() != 0;
+    if (!sigsetjmp(live, 0)) found = !open_prefix() && live_cut_violated() != 0;
     arena_free(&scratch_arena);
     scratch_arena = step;
     eval_restore(es);
@@ -35215,6 +35217,7 @@ static int neventualities;
    satisfying F's shows (empty_prefixes). */
 static TF **while_f0, **while_g0;
 static int nwhiles;
+static int temporal_depth;   /* the temporal operators to_tf is under */
 static TF **atoms;
 static int natoms;
 static TF **tf_ht;
@@ -35510,7 +35513,10 @@ static void tf_constants(Expr *e, Ctx c) {
 
 static TF *to_tf(Expr *e, Ctx c, int neg) {
     if (e->kind == X_LET) return to_tf(e->args[0], temporal_let(e, c), neg);
-    if (e->kind == K_WHILE && strict && neg && !symbolic_mode) {   /* as the property; TLC cannot handle it */
+    /* -+->, which TLC cannot handle: as the property or a Boolean part of it,
+       where empty_prefixes' first state is the formula's; the walk under
+       SYMMETRY or a VIEW is not for it. */
+    if (e->kind == K_WHILE && strict && neg && !temporal_depth && !symbolic_mode && !nsymmetry && !view_expr) {
         TF *t = not_while(e, c);
         if (t) return t;
     }
@@ -35586,8 +35592,12 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
         TF *neither = tf_new(TF_AND, to_tf(e->args[0], c, 1), to_tf(e->args[1], c, !neg));
         return tf_new(TF_OR, both, neither);
     }
-    case K_ALWAYS: return tf_new(neg ? TF_EVENTUALLY : TF_ALWAYS, to_tf(e->args[0], c, neg), NULL);
-    case K_EVENTUALLY: return tf_new(neg ? TF_ALWAYS : TF_EVENTUALLY, to_tf(e->args[0], c, neg), NULL);
+    case K_ALWAYS: case K_EVENTUALLY: {
+        temporal_depth++;
+        TF *t = to_tf(e->args[0], c, neg);
+        temporal_depth--;
+        return tf_new((e->kind == K_ALWAYS) != neg ? TF_ALWAYS : TF_EVENTUALLY, t, NULL);
+    }
     case K_LEADSTO: {
         /* P ~> Q is [](~P \/ <>Q). */
         Expr *ev = synth(K_EVENTUALLY, e, 1, e->args[1], NULL);
@@ -35649,6 +35659,7 @@ static TF *to_tf(Expr *e, Ctx c, int neg) {
 static TF *to_tf_again(Expr *e, Ctx c, int neg) {
     int quiet = reprinting;
     reprinting = 1;
+    temporal_depth = 0;   /* an error may have left it */
     TF *t = to_tf(e, c, neg);
     reprinting = quiet;
     return t;
@@ -37091,6 +37102,7 @@ static void print_violated(Value ***ls, int n, int cyc) {
             EvalState saved = eval_save();
             sigjmp_buf here;
             handler = &here;
+            temporal_depth = 0;
             if (!sigsetjmp(here, 0)) {
                 violated = holds_on_lasso(to_tf(temporal_props[p].expr, temporal_props[p].ctx, neg), ls, n, cyc, 0) == neg;
                 neg = strict;
@@ -38111,7 +38123,14 @@ static int live_groups(LiveGroup **out) {
     if (d.n <= 0) return 0;
     Pem *pems = NEWN(Pem, d.n + 1);
     int npems = 0;
-    for (int i = 0; i < d.n; i++) if (pem_of(d.v[i], &pems[npems])) npems++;
+    for (int i = 0; i < d.n; i++)
+        if (pem_of(d.v[i], &pems[npems])) {
+            /* -strict's actions in a tableau: TLC has no graph of them, and
+               these are built by the states' literals alone */
+            int acts = 0;
+            for (int j = 0; j < pems[npems].tf.n; j++) acts |= tf_has(pems[npems].tf.v[j], 0);
+            npems += !acts;
+        }
     LiveGroup *groups = NEWN(LiveGroup, npems + 1);
     int ngroups = 0;
     for (int i = 0; i < npems; i++) {
@@ -39269,8 +39288,8 @@ static int pem_violated(void) {
    state satisfying F's state predicates shows one, stuttering. Where G
    fails at an initial state and no state found is one, whether F is
    satisfiable is not known, and the property is not checked. */
-static void empty_prefixes(void) {
-    if (!strict) return;
+static int open_prefix(void) {
+    if (!strict) return 0;
     tf_reset();
     for (int p = 0; p < ntemporal_props; p++) to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1);
     for (int w = 0; w < nwhiles; w++) {
@@ -39278,16 +39297,17 @@ static void empty_prefixes(void) {
         for (int s = 0; s < nstates && !fails; s++)
             fails = states[s].parent == -1 && !eval_live(while_g0[w], state_values(s), NULL);
         for (int s = 0; s < nstates && fails && !witness; s++) witness = eval_live(while_f0[w], state_values(s), NULL);
-        if (fails && !witness) {
-            message(2213, M_ERROR, "TLC cannot handle the temporal formula F -+-> G: G fails in an initial state, and no state found\n"
-                    "satisfies F's state predicates, so whether F is satisfiable is not known.\n");
-            stop(MANYAN_ERROR);
-        }
+        if (fails && !witness) return 1;
     }
+    return 0;
 }
 
 static int live_violated(void) {
-    empty_prefixes();
+    if (open_prefix()) {
+        message(2213, M_ERROR, "TLC cannot handle the temporal formula F -+-> G: G fails in an initial state, and no state found\n"
+                "satisfies F's state predicates, so whether F is satisfiable is not known.\n");
+        stop(MANYAN_ERROR);
+    }
     if (!sim_n) tlc_fps_fill();   /* once, before the workers fork to check */
     int cut = live_cut_violated();
     if (cut) return cut;
@@ -39319,6 +39339,7 @@ static TF *negation(Check *p) {
     sigjmp_buf here;
     handler = &here;
     TF *volatile negated = NULL;
+    temporal_depth = 0;
     if (!sigsetjmp(here, 0)) negated = to_tf(p->expr, p->ctx, 1);
     eval_restore(s);
     return negated;
@@ -39347,7 +39368,7 @@ static double tf_dnf_size(TF *f) {
    -strict allows, is past what the product's search takes. */
 static void refuse_general(void) {
     for (int p = 0; p < ntemporal_props; p++)
-        if (!temporal_props[p].fair && tf_wrong_form(to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1))) {
+        if (!temporal_props[p].fair && (tf_wrong_form(to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1)) || nwhiles)) {
             message(2213, M_ERROR, "TLC cannot handle the temporal formula because it exceeds the maximum supported size in disjunctive normal form.\n");
             stop(MANYAN_ERROR);
         }
@@ -47663,7 +47684,7 @@ static void reset_check(void) {
     Z(sim_printing); Z(sim_pems); Z(sim_models); Z(sim_nmodels); Z(sim_order); Z(sim_acts); Z(sim_made); Z(sim_n); Z(sim_init_states); Z(sim_fresh);
     Z(sim_init_arena); Z(cfg); Z(ncfg); Z(cfg_text); Z(cfg_len); Z(cfg_str); Z(cfg_scanning); Z(cfg_num);
     Z(spec_def); Z(spec_call); Z(integers_read); Z(sym_assumes); Z(nsym_assumes); Z(eventualities); Z(neventualities); Z(atoms); Z(natoms);
-    Z(tf_ht); Z(tf_ht_size); Z(tf_count); Z(tf_no_intern);
+    Z(tf_ht); Z(tf_ht_size); Z(tf_count); Z(tf_no_intern); Z(while_f0); Z(while_g0); Z(nwhiles); Z(temporal_depth);
     Z(tnodes); Z(ntnodes); Z(captnodes); Z(tnode_ht); Z(tnode_ht_size); Z(tnode_quotient); Z(known); Z(nknown); Z(fair_parts); Z(nfair_parts); Z(eval_groups); Z(neval_groups); Z(print_groups); Z(nprint_groups); Z(atoms_quiet); Z(tlc_met); Z(tlc_room); Z(tlc_cut); Z(consistent); Z(consistent_cap); Z(tlc_succ); Z(tlc_succ_cap); Z(tlc_vals); Z(lasso_nodes); Z(lasso_entry); Z(lasso_back); Z(replay_key); Z(evals_missed); Z(known_states); Z(known_steps); Z(step_atoms); Z(atom_vals);
     Z(decoded); Z(capdecoded); Z(ndecoded); Z(decoded_arena); Z(live_step); Z(fairs);
     Z(nfairs); Z(real_succ); Z(nreal_succ); Z(real_found); Z(product_acts); Z(pnodes); Z(npnodes);

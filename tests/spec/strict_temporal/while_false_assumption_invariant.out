@@ -1,0 +1,15 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant I is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Action line 8, col 21 to line 8, col 36 of module while_false_assumption_invariant>
+x = 1
+
+State 3: <Action line 8, col 21 to line 8, col 36 of module while_false_assumption_invariant>
+x = 2
+
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 12
