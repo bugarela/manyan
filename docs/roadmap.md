@@ -384,12 +384,56 @@ short, a step stays open until it is split or proved by hand in Lean.
 ## 6. Production traces
 
 Trace validation checks that a real system's log is a behavior of its spec.
-It exists: `manyan -validateTrace FILE` checks a recorded ndJSON or ITF trace
-offline and exits 12 when no behavior of the spec matches,
-`manyan-sem validate` cross-checks it, and model-based testing drives an
-implementation from a spec with `mbt.replay` and `mbt.walk`
-([manual](manual.md#trace-validation)). What is missing:
+The reference case is [etcd/raft](https://github.com/etcd-io/raft/blob/main/tla/README.md), and the goal is to
+do for any system what it does for Raft.
 
+What etcd/raft does:
+
+- Its code emits 19 kinds of trace event, such as `BecomeLeader` and
+  `SendAppendEntriesRequest`, where the state changes. A `TraceLogger`
+  interface takes them, and only a build with the `with_tla` tag has them: other
+  builds get a no-op ([state_trace.go](https://github.com/etcd-io/raft/blob/main/state_trace.go)). Each event is
+  an ndJSON line with the node, its term, vote, commit index, role, log
+  length and configuration, and the message or configuration change.
+- A trace spec, [Traceetcdraft.tla](https://github.com/etcd-io/raft/blob/main/tla/Traceetcdraft.tla), extends the
+  model and reads the log with `ndJsonDeserialize`. Each event lets one action
+  take a step. The log gives some of the variables, and the model chooses
+  the rest. A property says that some behavior matched the whole log.
+- The nodes run on one machine and write one file, so that the order is
+  causal. [validate.sh](https://github.com/etcd-io/raft/blob/main/tla/validate.sh) sorts the lines by time and
+  checks several files in parallel, or the first `MAX_TRACE` events of each.
+- None of its GitHub workflows runs this; `validate.sh` is run by hand. Its
+  known issues are a partly persisted log, which needs a nondeterministic
+  step, and long traces: a few minutes for 3,000 events, and more than
+  linear growth after that.
+
+What Manyan does: `manyan -validateTrace FILE` checks a recorded ndJSON or ITF
+trace offline, each state naming some of the variables or none, and exits 12
+when no behavior of the spec matches. `manyan-sem validate` cross-checks it, and
+model-based testing drives an implementation from a spec with `mbt.replay` and
+`mbt.walk` ([manual](manual.md#trace-validation)). Event traces take a trace
+spec written in TLA⁺, as TLC's do. etcd/raft's own `Traceetcdraft.tla` and
+`example.ndjson` run unchanged on 0.33.2, with `-allow-io` and `-DTLA-Library`
+naming the CommunityModules jar: the first 2,000 events pass in 20 s with
+0.8 GB of memory. At 3,000 events the run ended abnormally after 30 s, at a
+peak footprint of 13 GB (one run on an Apple Silicon laptop; TLC not measured).
+
+What is missing:
+
+- **Read etcd's event format, or a mapping from it.** A trace of events needs
+  a trace spec like etcd's, written by hand. Take a table of event names to the
+  actions and variables they show, so that the common case needs no TLA⁺.
+  Start by running etcd/raft's spec and log as a test, with their Apache-2.0
+  licence.
+- **Long traces.** Validating thousands of events should take seconds and
+  memory in proportion to the trace. The 3,000-event run above is the first
+  case to fix.
+- **Traces from many nodes.** etcd needs every node on one machine, in one
+  file. Read one file per node and merge them in order, by a timestamp or a
+  logical clock the events carry, and say when two events cannot be ordered.
+- **In CI.** Check many trace files in one command, in parallel, with one pass
+  or fail line each, as `validate.sh` does, and a recipe for a CI job that
+  fails the build on exit 12.
 - **Explain a failed trace.** Today the report says only "No behavior of the
   specification has the trace's first N states." and prints one behavior
   that has the first N-1. For each matched step it should name the action
@@ -403,7 +447,11 @@ implementation from a spec with `mbt.replay` and `mbt.walk`
 - **An online mode.** Check events from a running system as they arrive, and
   flag a violation at once, instead of after the log is written.
 - **Adapters.** Small libraries that emit the trace format from real code, so
-  that users do not write it by hand.
+  that users do not write it by hand. They emit only in a build that asks for
+  them, as etcd's tag does, so a production build pays nothing.
+- **A partly persisted write.** A log record that stands for a write that may
+  have reached the disk in part, as a crash leaves it. etcd lists it as a
+  known issue.
 
 ## 7. Ecosystem
 
