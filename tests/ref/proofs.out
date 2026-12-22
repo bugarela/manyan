@@ -619,3 +619,6 @@ property NoValG not proved: the temporal operator -+->
 OpenUnfair
 deadlock proved as written
 property P not proved: the temporal operator -+->
+OpenCycle
+deadlock proved as written
+property P not proved: x = 0 -+-> x = 1 is not of the fragment
