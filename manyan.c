@@ -39352,20 +39352,26 @@ static int min_holds(Min *g, TF *f, int s, int e, int to, int w) {
     return later && (!f->guard || min_holds(g, f->guard, s, e, to, w));
 }
 
+/* The fairness bits of a step, after the temporal subformulas': WF a step
+   of its action or a state where it is disabled; SF a step (bit 0), or
+   else a state where it is enabled (bit 1). */
+static int min_fair(Min *g, int s, int to) {
+    int c = 0, b = g->nt;
+    for (int f = 0; f < nfairs; f++) {
+        int taken = to != s && fair_step(&fairs[f], s, to, 0), on = fair_enabled(&fairs[f], s);
+        if (fairs[f].strong) c |= (taken << b) | (on << (b + 1)), b += 2;
+        else c |= (taken || !on) << b, b++;
+    }
+    return c;
+}
+
 /* The cycle's conditions the step meets: each <>A holds only where A
-   does, each []A is false only where A is, and the fairness: WF a step of
-   its action or a state where it is disabled; SF a step (bit 0), or else
-   no state where it is enabled (bit 1). */
+   does, and each []A is false only where A is. */
 static int min_conds(Min *g, int v, int s, int e, int to, int w) {
     int c = 0, b = 0;
     for (int i = 0; i < g->nt; i++, b++) {
         int now = v >> i & 1, a = min_holds(g, g->t[i]->a, s, e, to, w);
         if (g->t[i]->op == TF_ALWAYS ? now || !a : !now || a) c |= 1 << b;
-    }
-    for (int f = 0; f < nfairs; f++) {
-        int taken = to != s && fair_step(&fairs[f], s, to, 0), on = fair_enabled(&fairs[f], s);
-        if (fairs[f].strong) c |= (taken << b) | (on << (b + 1)), b += 2;
-        else c |= (taken || !on) << b, b++;
     }
     return c;
 }
@@ -39407,11 +39413,12 @@ static int min_product(Min *g, TF *negated) {
         for (int e = 0; e < r->nedges + !self; e++) {
             int t = e < r->nedges ? r->edges[2 * e] : s;
             limit_poll();
+            int fair = min_fair(g, s, t);
             for (int w = 0; w < g->m; w++, ne++) {
                 int v = 0;
                 for (int i = 0; i < g->nt; i++) v |= min_holds(g, g->t[i], s, e, t, w) << i;
                 from[ne] = s * g->m + v, to[ne] = t * g->m + w;
-                cond[ne] = min_conds(g, v, s, e, t, w);
+                cond[ne] = fair | min_conds(g, v, s, e, t, w);
                 root[ne] = (char)(states[s].parent == -1 && min_holds(g, negated, s, e, t, w));
                 act[ne] = e < r->nedges ? r->edges[2 * e + 1] : STUTTER;
                 g->first[from[ne] + 1]++;
@@ -39605,9 +39612,10 @@ static void fair_name(Buf *b, Fair *f) {
 /* Each fairness conjunct on the loop, the states from p + 1 on: whether
    its action is enabled there, and taken. */
 static void min_explain(int *ls, int n, int p) {
-    if (p + 1 == n) message(1000, M_INFO, "Fairness on the loop, state %d, of this shortest counterexample:\n", n);
-    else message(1000, M_INFO, "Fairness on the loop, states %d to %d, of this shortest counterexample:\n", p + 1, n);
-    if (!nfairs) printf("  none assumed: nothing requires a step to be taken.\n");
+    Buf b = {0};
+    if (p + 1 == n) buf_printf(&b, "Fairness on the loop, state %d, of this shortest counterexample:\n", n);
+    else buf_printf(&b, "Fairness on the loop, states %d to %d, of this shortest counterexample:\n", p + 1, n);
+    if (!nfairs && !nfair_rest) buf_puts(&b, "  none assumed: nothing requires a step to be taken.\n");
     for (int f = 0; f < nfairs; f++) {
         int taken = -1, off = -1;
         for (int i = p; i < n; i++) {
@@ -39615,15 +39623,18 @@ static void min_explain(int *ls, int n, int p) {
             if (taken < 0 && t != s && fair_step(&fairs[f], s, t, 0)) taken = i;
             if (off < 0 && !fair_enabled(&fairs[f], s)) off = i;
         }
-        Buf b = {0};
-        fair_name(&b, &fairs[f]);
-        if (!b.n) buf_printf(&b, "%s conjunct %d", fairs[f].strong ? "SF" : "WF", f + 1);   /* the IR has no text */
-        printf("  %s: ", b.s);
-        xfree(b.s);
-        if (taken >= 0) printf("its action is taken by the step from state %d to state %d.\n", taken + 1, taken + 1 < n ? taken + 2 : p + 1);
-        else if (fairs[f].strong) printf("its action is enabled in no state of the loop, so SF does not require it.\n");
-        else printf("its action is not enabled in state %d, so WF does not require it.\n", off + 1);
+        Buf name = {0};
+        fair_name(&name, &fairs[f]);
+        if (!name.n) buf_printf(&name, "%s conjunct %d", fairs[f].strong ? "SF" : "WF", f + 1);   /* the IR has no text */
+        buf_printf(&b, "  %s: ", name.s);
+        xfree(name.s);
+        if (taken >= 0) buf_printf(&b, "its action is taken by the step from state %d to state %d.\n", taken + 1, taken + 1 < n ? taken + 2 : p + 1);
+        else if (fairs[f].strong) buf_puts(&b, "its action is enabled in no state of the loop, so SF does not require it.\n");
+        else buf_printf(&b, "its action is not enabled in state %d, so WF does not require it.\n", off + 1);
     }
+    if (nfair_rest) buf_puts(&b, "  the specification's other temporal conjuncts hold of it.\n");
+    message(1000, M_INFO, "%s", b.s);
+    xfree(b.s);
 }
 
 /* -minimize: a shortest counterexample over the properties, printed and
@@ -39690,7 +39701,7 @@ static int live_violated(void) {
     if (!sim_n) tlc_fps_fill();   /* once, before the workers fork to check */
     int shortest = minimize ? min_violated() : -1;
     if (shortest > 0) return MANYAN_VIOLATION_LIVENESS;
-    int cut = minimize ? 0 : live_cut_violated();   /* TLC's is the first it finds */
+    int cut = live_cut_violated();   /* TLC's first, where -minimize gives way to it */
     if (cut) return cut;
     int pem = pem_violated();
     if (pem > 0 && !shortest) message(1000, M_WARNING, "-minimize found no counterexample where there is one: a bug in Manyan.\n");
