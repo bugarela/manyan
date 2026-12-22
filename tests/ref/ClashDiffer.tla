@@ -1,5 +1,5 @@
 ---- MODULE ClashDiffer ----
-\* SANY only warns: each module's R is its own, which ref does not keep apart.
+\* SANY only warns: ClashTwo's Two is its own R, 2, where ClashDiffer's R is 1.
 EXTENDS ClashOne, ClashTwo
 VARIABLE x
 Init == x = R

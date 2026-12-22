@@ -692,16 +692,19 @@ def interleave {α} (adds : List (Nat × List α)) (xs : List α) : List α :=
 
 /-- What `name` has from two modules it extends, `a` those before `b`.
 SANY rejects a definition of one that is a constant or variable of the
-other. Of two definitions written differently it only warns, each module
-keeping its own, which flattening cannot: `unknown`. -/
+other. Of two definitions written differently it only warns: `name` has the
+first, as the flattening does, and each module its own, which the flattening
+does not: `unknown` where the later module uses its own. -/
 def checkClashes (name : String) (a b : Module) : M Unit := do
   let decls (k : Module) := k.consts ++ k.vars
   let both := fun (k k' : Module) => (k.defs.map (·.1)).find? (decls k').contains
   if let some x := (both a b).orElse fun _ => both b a then
     undef s!"{x}, which {name} has as a definition and as a constant or variable"
-  for (d, ps, e) in b.defs do
-    if let some (_, ps', e') := a.defs.find? (·.1 == d) then
-      if !(ps == ps' && e.same e') then unknown s!"{d}, which modules {name} extends define differently"
+  for (d, _, _) in b.defs do
+    if let (some (_, ps, e), some (_, ps', e')) := (a.defs.find? (·.1 == d), b.defs.find? (·.1 == d)) then
+      if !(ps == ps' && e.same e') &&
+          (b.defs.any (fun (_, qs, u) => !qs.contains d && u.uses.contains d) || b.assumes.any (·.uses.contains d)) then
+        unknown s!"{d}, which modules {name} extends define differently, the later using its own"
 
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`
