@@ -695,6 +695,12 @@ limit ends the model.
 `ManyanOptions` grows with the options, its fields in no promised order:
 name those you set, as above.
 
+A tool with a language of its own builds a model in memory through the
+IR, `manyan_ir_` calls in `manyan.h`, and checks it with
+`manyan_check_ir`, with no TLA⁺ text: see
+[Writing a frontend for Manyan](frontend.md). Rust's `Ir`, Python's
+`manyan.IR` and JavaScript's `IR` build it too.
+
 A program may check again, one model at a time: each check is as the
 first in a process, and an error, even a parse error, returns its status
 rather than exiting. The values live until the next check, which frees

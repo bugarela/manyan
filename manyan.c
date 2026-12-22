@@ -9427,7 +9427,8 @@ static void file_loc_text(Buf *b, Expr *e) {
 static Expr text_span(Module *m, int pos, int end) {
     Expr e = {0};
     e.mod = m;
-    for (Tok *t = m->toks; t < m->toks + m->ntoks; t++) {
+    for (int i = 0; i < m->ntoks; i++) {   /* none of a module the IR made */
+        Tok *t = &m->toks[i];
         if (t->pos == pos) e.l1 = t->line, e.c1 = t->col;
         if (t->end == end && !e.l2) e.l2 = t->eline, e.c2 = t->ecol;   /* not the empty end of the file after */
     }

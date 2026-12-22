@@ -94,6 +94,9 @@ MD_PAGES = [
     ("reference/manyanlib", "Manyanlib: the Lean Library", "Reference", "reference",
      "TLA⁺'s semantics as a Lean 4 library: evaluate expressions, check models as TLC does, and the theorems behind the answers.",
      "manyanlib.md", None),
+    ("reference/frontend", "Writing a Frontend for Manyan", "Reference", "reference",
+     "Build a model in memory through manyan.h's IR, from C, Rust, Python or JavaScript, and check it with no TLA⁺ text.",
+     "frontend.md", None),
     ("reference/manyan-sem", "manyan-sem: Checking a Checker", "Reference", "reference",
      "manyan-sem, the reference semantics as a program, checks any model checker's counterexamples against TLA⁺.",
      "reference.md", None),
@@ -487,6 +490,7 @@ $ manyan -lint DieHard       # SANY's checks, without a model''')}
         md["reference/types"],
         md["reference/std"],
         md["reference/manyanlib"],
+        md["reference/frontend"],
         md["reference/manyan-sem"],
         # =====================================================================
         # SECTION 4: BENCHMARKS
