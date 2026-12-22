@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-22 0.33.2:
 
 - A state-level definition read from compiled code, in a lazy function or
   a filter, kept its value from another state: while Init assigned the
