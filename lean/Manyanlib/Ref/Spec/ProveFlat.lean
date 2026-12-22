@@ -393,3 +393,121 @@ theorem closeE_witness_any (h : M.Axioms) {hs : List Hyp} {ρ : Scope U} {x : _r
   closeE_lift2 hρ (by simp) hx m (fun ρ' hρ' _ h2 => den_witness h (hρ' _ (by simp)) (fun hs => absurd rfl hs) h2) h2 h2
 
 end Manyanlib.Ref.Spec.Model
+
+/-! ## SF1 of `[]p => <>ENABLED <<A>>_v` -/
+
+namespace Manyanlib.Ref.Spec.Model
+open Manyanlib.Ref
+variable {U : Type _} {M : Model U}
+
+/-- A behavior from its `i`th state is weakly fair as it is. -/
+theorem WF_suffix {A v : Exp U} {b : _root_.Nat → _root_.String → U} (i : _root_.Nat) (h : M.WF A v b) :
+    M.WF A v fun k => b (i + k) := fun ⟨n, hn⟩ k => by
+  have he : ∀ j, i + n ≤ j → M.holds (M.prim "ENABLED" [M.prim "<<A>>_" [A, v]] (stepAt b j)) := fun j hj => by
+    have := hn (j - i) (by omega)
+    rwa [show stepAt (fun k => b (i + k)) (j - i) = stepAt b j from by
+      simp only [stepAt]; rw [show i + (j - i) = j by omega, show i + (j - i + 1) = j + 1 by omega]] at this
+  obtain ⟨j, hj, ha⟩ := h ⟨i + n, he⟩ (i + k)
+  refine ⟨j - i, by omega, ?_⟩
+  rwa [show stepAt (fun k => b (i + k)) (j - i) = stepAt b j from by
+    simp only [stepAt]; rw [show i + (j - i) = j by omega, show i + (j - i + 1) = j + 1 by omega]]
+
+/-- A behavior from its `i`th state is strongly fair as it is. -/
+theorem SF_suffix {A v : Exp U} {b : _root_.Nat → _root_.String → U} (i : _root_.Nat) (h : M.SF A v b) :
+    M.SF A v fun k => b (i + k) := fun hE k => by
+  have e : ∀ j, i ≤ j → stepAt (fun k => b (i + k)) (j - i) = stepAt b j := fun j hj => by
+    simp only [stepAt]; rw [show i + (j - i) = j by omega, show i + (j - i + 1) = j + 1 by omega]
+  have hE' : ∀ n, ∃ j, n ≤ j ∧ M.holds (M.prim "ENABLED" [M.prim "<<A>>_" [A, v]] (stepAt b j)) := fun n => by
+    obtain ⟨j, hj, he⟩ := hE n
+    exact ⟨i + j, by omega, he⟩
+  obtain ⟨j, hj, ha⟩ := h hE' (i + k)
+  exact ⟨j - i, by omega, by rwa [e j (by omega)]⟩
+
+/-- **SF1**, its premise that `ENABLED <<A>>_v` comes where `P` holds from
+some state on. -/
+theorem fair_sf_from {P A v : Exp U} {b : _root_.Nat → _root_.String → U}
+    (h3 : ∀ i, (∀ j, i ≤ j → M.holds (P (stepAt b j))) →
+      ∃ j, i ≤ j ∧ M.holds (M.prim "ENABLED" [M.prim "<<A>>_" [A, v]] (stepAt b j)))
+    (hsf : M.SF A v b) :
+    ∀ i, (∀ j, i ≤ j → M.holds (P (stepAt b j))) → ∃ j, i ≤ j ∧ M.holds (M.prim "<<A>>_" [A, v] (stepAt b j)) :=
+  fun i hall => hsf (fun k => (h3 (max i k) fun j hj => hall j (Nat.le_trans (Nat.le_max_left _ _) hj)).imp
+    fun _ ⟨hj, he⟩ => ⟨Nat.le_trans (Nat.le_max_right _ _) hj, he⟩) i
+
+theorem ev_sat {Q : Exp U} {b : _root_.Nat → _root_.String → U} :
+    (Ltl.eventually (.atom Q true)).Sat (stepI M) b ↔ ∃ j, M.holds (Q (stepAt b j)) := by
+  simp [Ltl.Sat, stepI, stepAt]
+
+end Manyanlib.Ref.Spec.Model
+
+/-! ## Fairness of one element
+
+`\A y \in s : WF_v(a)` at `t \in s`: `a` with `t` written for `y` means what
+`a` does where `y` has `t`'s value. -/
+
+namespace Manyanlib.Ref.Spec.Model
+open Manyanlib.Ref
+variable {U : Type _} {M : Model U}
+
+/-- `a` with `t` written for `y`, `t` neither bound nor free in `a`. -/
+theorem den_elem {ρ ρ0 : Scope U} {y t : _root_.String} {e : Exp U} {a a' : Expr} (ha' : a' = a.renameTo y t)
+    (hl : ρ.lookup t = some (.exp e)) (hag : ∀ z, Mentions z a → z ≠ y → ρ.lookup z = ρ0.lookup z)
+    (hfix : y ∉ ["@", "$self", "$any", "SelectSeq"] ∧ t ∉ ["@", "$self", "$any", "SelectSeq"])
+    (hb : y ∉ a.binders ∧ t ∉ a.binders) (ht : t = y ∨ t ∉ allNames a) :
+    M.den ρ a' = M.den ((y, .exp e) :: ρ0) a := by
+  let r : _root_.String → Option _root_.String := fun x => if x = y then some t else none
+  have hr : ∀ x x', r x = some x' → x = y ∧ x' = t := fun x x' h => by
+    simp only [r] at h; split at h
+    · exact ⟨‹_›, by cases h; rfl⟩
+    · cases h
+  have un : ∀ S : List _root_.String, y ∉ S → t ∉ S → Untouched r S := fun S h1 h2 =>
+    ⟨fun z hz => by simp only [r]; rw [if_neg fun e : z = y => h1 (e ▸ hz)], fun x x' h => (hr x x' h).2 ▸ h2⟩
+  have e1 : a' = a.rename (renamer r) [] := by
+    rw [ha', Expr.renameTo]
+    congr 1; funext z
+    by_cases h : z = y
+    · simp only [renamer, r, h, beq_self_eq_true, ↓reduceIte, Option.map_some]
+      exact congrArg some (funext fun o => by cases o <;> rfl)
+    · simp [renamer, r, h]
+  have e2 : M.den ρ (a.rename (renamer r) []) = M.den ((y, .exp e) :: ρ) a := by
+    refine den_rename (un _ hfix.1 hfix.2) a ⟨fun x hx hi => ?_, fun x x' h => ?_⟩ (by simp) (un _ hb.1 hb.2)
+      fun x hx hn z hz => ?_
+    · have hxy : x ≠ y := fun e => by simp [r, e] at hx
+      simp only [List.lookup, beq_false_of_ne hxy]
+    · obtain ⟨rfl, rfl⟩ := hr x x' h
+      simp [hl]
+    · obtain ⟨rfl, rfl⟩ := hr z x hz
+      rcases ht with e | e
+      · simp [r, e] at hn
+      · exact e (mentions_allNames hx)
+  rw [e1, e2]
+  refine den_agree a fun z hz => ?_
+  by_cases h : z = y
+  · subst h; simp [List.lookup]
+  · simp only [List.lookup, beq_false_of_ne h]
+    exact hag z hz h
+
+/-- A name bound that `e` does not mention changes nothing. -/
+theorem lookup_other {ρ : Scope U} {t z : _root_.String} {w : Meaning U} {e : Expr} (hz : Mentions z e)
+    (ht : t ∉ allNames e) : (((t, w) :: ρ) : Scope U).lookup z = ρ.lookup z := by
+  have : z ≠ t := fun h => ht (h ▸ mentions_allNames hz)
+  simp only [List.lookup, beq_false_of_ne this]
+
+theorem den_skip {ρ : Scope U} {y : _root_.String} {w : Meaning U} {e : Expr} (hy : y ∉ allNames e) :
+    M.den ρ e = M.den ((y, w) :: ρ) e := (den_cons_fresh hy).symm
+
+theorem den_other {ρ : Scope U} {t y : _root_.String} {w w' : Meaning U} {e : Expr} (ht : t ∉ allNames e)
+    (hy : y ∉ allNames e) : M.den ((t, w) :: ρ) e = M.den ((y, w') :: ρ) e := by
+  rw [den_cons_fresh ht, den_cons_fresh hy]
+
+/-- A constant `t` of a set of state level, everywhere: a cited `t \in s`. -/
+theorem mem_const {ρ : Scope U} {t : _root_.String} {s : Expr} {u : U}
+    (ht : ρ.lookup t = some (.exp fun _ => u)) (hs : StatePred (M.den ρ s)) (hi : ρ.lookup "\\in" = none)
+    (h : ∀ c n, M.holds (M.den ρ (.op "\\in" [.name t, s]) { cur := c, nxt := n })) (m : Moment U) :
+    M.holds (M.mem u (M.den ρ s m)) := by
+  have h' := h m.cur m.nxt
+  rw [den_prim2 hi] at h'
+  have e : M.den ρ (.name t) = fun _ => u := by funext m'; rw [den, ht]
+  rw [e] at h'
+  rwa [hs m ⟨m.cur, m.nxt, false⟩ rfl]
+
+end Manyanlib.Ref.Spec.Model

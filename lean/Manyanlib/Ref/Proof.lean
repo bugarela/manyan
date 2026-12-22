@@ -500,6 +500,10 @@ structure Live where
   /-- The `x \in s` the claim is of each of, if any: `\A x \in s : P ~> Q`. -/
   bound : Option (String × Expr)
 
+/-- `label` as a Lean name. -/
+def leanName (label : String) : String :=
+  String.ofList (label.toList.filter fun c => c.isAlphanum)
+
 /-- The scope of `x`'s value `u`. -/
 def boundScope (x : String) : String := s!"(({x.quote}, .exp fun _ => u) :: S M c)"
 
@@ -521,6 +525,72 @@ def forallText (b : Option (String × Expr)) : String :=
   | some (_, s) => s!"∀ u, {memText s} → "
   | none => ""
 
+/-- The fairness condition a conjunct is, if one. -/
+def fairOf : Expr → Option Fair
+  | .op "WF_" [v, a] => some ⟨false, v, a, none⟩
+  | .op "SF_" [v, a] => some ⟨true, v, a, none⟩
+  | .bind .all x s (.op "WF_" [v, a]) => some ⟨false, v, a, some (x, s)⟩
+  | .bind .all x s (.op "SF_" [v, a]) => some ⟨true, v, a, some (x, s)⟩
+  | _ => none
+
+/-- The `n` and `v` of a conjunct `[][n]_v`. -/
+def boxOf : Expr → Option (Expr × Expr)
+  | .op "[]" [.op "[A]_" [n, v]] => some (n, v)
+  | _ => none
+
+/-- A claim `S => <>q`, `S` a `[]p`, `p` and `q` state predicates, and, if
+any, `[][N]_v` and fairness conditions; no `Init`: what SF1's third
+premise may be. -/
+structure Ev where
+  box : Option (Expr × Expr)
+  fair : List Fair
+  p : Expr
+  q : Expr
+
+/-- The `S => <>q` of the claim, if it is one. -/
+def evShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Option Ev :=
+  match unfoldTop m ok e with
+  | .op "=>" [s, g] => match unfoldTop m ok g with
+    | .op "<>" [q] => do
+      let cs := conjuncts m ok s
+      let always : Expr → Option Expr
+        | .op "[]" [p] => if (boxOf (.op "[]" [p])).isSome then none else some p
+        | _ => none
+      let p ← match cs.filterMap always with | [p] => some p | _ => none
+      let box ← match cs.filterMap boxOf with | [] => some none | [b] => some (some b) | _ => none
+      let fair ← (cs.filter fun c => (always c).isNone && (boxOf c).isNone).mapM fairOf
+      let es := [p, q] ++ (box.map fun (n, v) => [n, v]).getD [] ++
+        fair.flatMap fun f => [f.v, f.a] ++ (f.bound.map fun (_, s) => [s]).getD []
+      if es.any hasTemporal then none else some { box, fair, p, q }
+    | _ => none
+  | _ => none
+
+/-- What it assumes, of `SEM`'s meanings, but `[]p`: each hypothesis, and
+the name its proof gives it. -/
+def Ev.hyps (l : Ev) : List (String × String) :=
+  (l.box.map fun (n, v) => (s!"(∀ k, M.holds (SEM(.op \"[A]_\" [{exprLit n}, {exprLit v}]) (stepAt b k)))", "Hb")).toList ++
+  l.fair.zipIdx.map fun (f, k) =>
+    (paren f.bound s!"{forallText f.bound}M.{if f.strong then "SF" else "WF"} ({semOf f.bound f.a}) ({semOf f.bound f.v}) b", s!"F{k}")
+
+def Ev.stmt (l : Ev) : String :=
+  s!"∀ b, {String.join (l.hyps.map (·.1 ++ " →\n      "))}(∀ k, M.holds (SEM({exprLit l.p}) (stepAt b k))) →\n      " ++
+  s!"∃ j, M.holds (SEM({exprLit l.q}) (stepAt b j))"
+
+def Ev.satStmt (l : Ev) : String :=
+  let sat (f : String) := s!"({f}).Sat (stepI M) b"
+  let hs := (l.box.map fun (n, v) => sat s!"ltlBox (SEM(.op \"[A]_\" [{exprLit n}, {exprLit v}]))").toList ++
+    l.fair.map fun f => paren f.bound (forallText f.bound ++
+      sat s!"{if f.strong then "ltlSF" else "ltlWF"} M ({semOf f.bound f.a}) ({semOf f.bound f.v})")
+  s!"∀ b, {String.join (hs.map (· ++ " →\n      "))}{sat s!"ltlBox (SEM({exprLit l.p}))"} →\n      " ++
+    sat s!"Ltl.eventually (.atom (SEM({exprLit l.q})) true)"
+
+def Ev.exprs (l : Ev) : List String :=
+  (l.box.map fun (n, v) => s!"(.op \"[A]_\" [{exprLit n}, {exprLit v}])").toList ++
+  l.fair.flatMap (fun f => match f.bound with
+    | some (_, s) => [s!"({exprLit s})"]
+    | none => [s!"({exprLit f.a})", s!"({exprLit f.v})"]) ++
+  [s!"({exprLit l.p})", s!"({exprLit l.q})"]
+
 /-- The `S => (P ~> Q)` of the claim, if it is one. -/
 def liveShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Option Live :=
   -- `\A x \in s : (S => g)`, of a context, is `S => \A x \in s : g`
@@ -535,14 +605,8 @@ def liveShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : 
     match unfoldTop m ok g with
     | .op "~>" [p, q] => do
       let cs := conjuncts m ok s
-      let box (c : Expr) := match c with | .op "[]" [.op "[A]_" [n, v]] => some (n, v) | _ => none
-      let (n, v) ← match cs.filterMap box with | [b] => some b | _ => none
-      let fair ← (cs.filter fun c => hasTemporal c && (box c).isNone).mapM fun
-        | .op "WF_" [v, a] => some ⟨false, v, a, none⟩
-        | .op "SF_" [v, a] => some ⟨true, v, a, none⟩
-        | .bind .all x s (.op "WF_" [v, a]) => some ⟨false, v, a, some (x, s)⟩
-        | .bind .all x s (.op "SF_" [v, a]) => some ⟨true, v, a, some (x, s)⟩
-        | _ => none
+      let (n, v) ← match cs.filterMap boxOf with | [b] => some b | _ => none
+      let fair ← (cs.filter fun c => hasTemporal c && (boxOf c).isNone).mapM fairOf
       let init ← match cs.filter (!hasTemporal ·) with | [] => some none | [i] => some (some i) | _ => none
       let sets := (bound :: fair.map (·.bound)).filterMap (·.map (·.2))
       if ([n, v, p, q] ++ sets ++ fair.flatMap (fun f => [f.v, f.a])).any hasTemporal then none
@@ -582,10 +646,44 @@ def Live.exprs (l : Live) : List String :=
   | some (_, s) => [s!"({exprLit s})"]
   | none => [s!"({exprLit l.p})", s!"({exprLit l.q})"]
 
+/-- Its proof: of a cited `p => q`, or a cited `S' => (p ~> q)` that assumes
+no more. -/
+def evProof (l : Ev) (facts : List (String × Expr)) (lives : List (String × Live)) : Option String :=
+  let intro := s!"intro b {" ".intercalate (l.hyps.map (·.2))} HP\n  "
+  match facts.find? fun (_, c) => sameE c (.op "=>" [l.p, l.q]) with
+  | some (f, _) => some s!"{intro}exact (imp_lt M c h_{f} b 0 (HP 0)).elim fun j h => ⟨j, h.2⟩"
+  | none => lives.findSome? fun (f, l') => do
+    if !(sameE l'.p l.p && l'.bound.isNone) then none else
+    let args ← l'.hyps.mapM fun h => (l.hyps.find? fun u => u.1 == h.1).map (·.2)
+    let lt := s!"{intro}obtain ⟨j, _, hr⟩ := h_{f} b {" ".intercalate args} 0 (HP 0)\n  "
+    let find (c : Expr) := (facts.find? fun (_, c') => sameE c' c).map (·.1)
+    if sameE l'.q l.q then some s!"{lt}exact ⟨j, hr⟩" else
+    match find (.op "=>" [l'.q, l.q]), find (.op "=>" [.op "/\\" [l.p, l'.q], l.q]) with
+    | some g, _ => some s!"{lt}exact (imp_lt M c h_{g} b j hr).elim fun k h => ⟨k, h.2⟩"
+    | _, some g => some (s!"{lt}exact (imp_lt M c h_{g} b j (by\n    rw [den_prim2 (S_none M c \"/\\\\\" (by decide +kernel))]\n" ++
+        "    exact holds_conj.2 ⟨HP j, hr⟩)).elim fun k h => ⟨k, h.2⟩")
+    | _, _ => none
+
+/-- A cited `S' => <>q` of `p` and `q` as SF1's third premise: `q` comes where
+`p` holds from some state on, by the claim of the behavior from there. -/
+def sfEv (l : Live) (p q : Expr) (evs : List (String × Ev)) : Option String :=
+  evs.findSome? fun (f, l') => do
+    if !(sameE l'.p p && sameE l'.q q) then none else
+    let args ← l'.hyps.mapM fun h => do
+      let (_, n) ← l.hyps.find? fun u => u.1 == h.1
+      if n == "Hb" then pure "(fun k => Hb (i + k))" else
+      let k ← (n.drop 1).toString.toNat?
+      let fr ← l.fair[k]?
+      let suf := if fr.strong then "Model.SF_suffix i" else "Model.WF_suffix i"
+      pure (if fr.bound.isSome then s!"(fun u hu => {suf} ({n} u hu))" else s!"({suf} {n})")
+    some (s!"(fun i hall => (h_{f} (fun k => b (i + k)) {" ".intercalate args} (fun k => hall (i + k) (Nat.le_add_right _ _))).elim " ++
+      "fun j h => ⟨i + j, Nat.le_add_right _ _, h⟩)")
+
 /-- The proof of a liveness step from the cited steps: implication, WF1,
 SF1, transitivity or disjunction; else none. A cited leads-to step may
 assume less than the goal does: an `Init` or fairness fewer. -/
-def liveProof (l : Live) (facts : List (String × Expr)) (lives : List (String × Live)) : Option String := do
+def liveProof (l : Live) (facts : List (String × Expr)) (lives : List (String × Live))
+    (evs : List (String × Ev)) (consts : List String) : Option String := do
   let same := sameE
   let find (c : Expr) := (facts.find? fun (_, c') => same c' c).map (·.1)
   let hs := " ".intercalate (l.hyps.map (·.2))
@@ -602,32 +700,70 @@ def liveProof (l : Live) (facts : List (String × Expr)) (lives : List (String �
     (l'.hyps.mapM pick).map (" ".intercalate ·)
   let mine : List (String × Live) := lives.filterMap fun (f, l') => (args l').map fun a => (s!"{f} b {a} {uhu}", l')
   let lt (p q : Expr) := (mine.find? fun (_, l') => same l'.p p && same l'.q q).map (·.1)
+  -- of `\A y \in s : WF_v(A)`, that of one element `t` of `s`: the claim's own `t \in s`,
+  -- by another name, or a constant `t` a cited step gives is in `s`
+  let insts : List (Fair × String × String) := (l.fair.zipIdx.flatMap fun (f, k) => match f.bound with
+    | none => []
+    | some (y, s) =>
+      let fresh (t : String) := !(Spec.Model.allNames f.v).contains y && !(Spec.Model.allNames f.v).contains t &&
+        (t == y || !(Spec.Model.allNames f.a).contains t) && !f.a.binders.contains t && !f.a.binders.contains y
+      let a' (t : String) := f.a.renameTo y t
+      let fair := if f.strong then "SF" else "WF"
+      let den (t : String) (rho : String) := s!"M.den {rho} ({exprLit (a' t)})"
+      let ren := "(by simp [Expr.renameTo, Expr.rename])"
+      let side := "(by decide +kernel) (by decide +kernel) (by decide +kernel)"
+      match l.bound with
+      | some (t, s') =>
+        if t == y || !same s s' || !fresh t then [] else
+        let rho := s!"({boundScope t})"
+        [({ f with a := a' t, bound := some (t, s') }, s!"G{k}",
+          s!"have G{k} : ∀ u, {(memText s).replace "SEM" "M.den (S M c) "} → M.{fair} ({den t rho}) (M.den {rho} ({exprLit f.v})) b := fun u hu => by\n" ++
+          s!"    rw [den_elem (ρ := {rho}) (ρ0 := S M c) (y := {y.quote}) (t := {t.quote}) (a := {exprLit f.a}) (a' := {exprLit (a' t)}) {ren} (e := fun _ => u) (by simp [List.lookup]) " ++
+          s!"(fun z hz _ => lookup_other hz {"(by decide +kernel)"}) {side},\n      " ++
+          s!"den_other (t := {t.quote}) (y := {y.quote}) (e := {exprLit f.v}) (by decide +kernel) (by decide +kernel)]\n    exact F{k} u hu\n  ")]
+      | none => facts.filterMap fun (g, cl) => match cl with
+        | .op "\\in" [.name t, s'] =>
+          if !same s s' || !consts.contains t || !fresh t then none else
+          some ({ f with a := a' t, bound := none }, s!"G{k}_{g}",
+            s!"have G{k}_{g} : M.{fair} ({den t "(S M c)"}) (M.den (S M c) ({exprLit f.v})) b := by\n" ++
+            s!"    rw [den_elem (ρ := S M c) (ρ0 := S M c) (y := {y.quote}) (t := {t.quote}) (a := {exprLit f.a}) (a' := {exprLit (a' t)}) {ren} (const_{leanName t} M c) (fun _ _ _ => rfl) {side},\n" ++
+            s!"      den_skip (y := {y.quote}) (w := .exp fun _ => c.val {t.quote}) (e := {exprLit f.v}) (by decide +kernel)]\n" ++
+            s!"    exact F{k} (c.val {t.quote}) (mem_const (const_{leanName t} M c) " ++
+            s!"(by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel)) " ++
+            s!"(S_none M c \"\\\\in\" (by decide +kernel)) h_{g})\n  ")
+        | _ => none)
+  let fairs : List (Fair × String) := l.fair.zipIdx.map (fun (f, k) => (f, s!"F{k}")) ++ insts.map fun (f, n, _) => (f, n)
+  -- the instances a proof uses, before it
+  let haves (n : String) := ((insts.find? fun (_, m, _) => m == n).map fun (_, _, h) => h).getD ""
   -- of each `x \in s`: WF1 or SF1 of a fairness condition of each, premises of each
   if let some (x, s) := l.bound then
     let all (e : Expr) := find (.bind .all x s e)
-    let progress := l.fair.zipIdx.findSome? fun (f, k) => if !same f.v l.v || !sameB f.bound l.bound then none else do
+    let progress := fairs.findSome? fun (f, n) => if !same f.v l.v || !sameB f.bound l.bound then none else do
       let f1 ← all (.op "=>" [.op "/\\" [l.p, .op "[A]_" [l.n, l.v]], .op "\\/" [.op "'" [l.p], .op "'" [l.q]]])
       let f2 ← all (.op "=>" [.op "/\\" [l.p, .op "<<A>>_" [.op "/\\" [l.n, f.a], l.v]], .op "'" [l.q]])
       let f3 ← all (.op "=>" [l.p, .op "ENABLED" [.op "<<A>>_" [f.a, l.v]]])
-      some (s!"intro b {hs}\n  exact {if f.strong then "sf1a" else "wf1a"} M c (by decide +kernel) (by decide +kernel) " ++
-        s!"(by decide +kernel) (by decide +kernel) h_{f1} h_{f2} h_{f3} b Hb F{k}")
+      some (s!"intro b {hs}\n  {haves n}exact {if f.strong then "sf1a" else "wf1a"} M c (by decide +kernel) (by decide +kernel) " ++
+        s!"(by decide +kernel) (by decide +kernel) h_{f1} h_{f2} h_{f3} b Hb {n}")
     if let some pf := progress then return pf
   -- P => Q
   if let some f := (if l.bound.isSome then none else find (.op "=>" [l.p, l.q])) then
     return s!"{intro}exact imp_lt M c h_{f} b k hk"
   -- WF1 or SF1, of a fairness condition on `<<A>>_v`
-  let progress := l.fair.zipIdx.findSome? fun (f, k) =>
+  let progress := fairs.findSome? fun (f, n) =>
     let (st, v', a) := (f.strong, f.v, f.a)
     if !same v' l.v || f.bound.isSome || l.bound.isSome then none else do
     let f1 ← find (.op "=>" [.op "/\\" [l.p, .op "[A]_" [l.n, l.v]], .op "\\/" [.op "'" [l.p], .op "'" [l.q]]])
     let f2 ← find (.op "=>" [.op "/\\" [l.p, .op "<<A>>_" [.op "/\\" [l.n, a], l.v]], .op "'" [l.q]])
     let en := Expr.op "ENABLED" [.op "<<A>>_" [a, l.v]]
-    let pre := s!"{intro}exact {if st then "sf1" else "wf1"} M c (by decide +kernel) (by decide +kernel) h_{f1} h_{f2}"
+    let pre := s!"{intro}{haves n}exact {if st then "sf1" else "wf1"} M c (by decide +kernel) (by decide +kernel) h_{f1} h_{f2}"
     match find (.op "=>" [l.p, en]) with
-    | some f3 => some s!"{pre} h_{f3} b Hb F{k} k hk"
-    | none => if !st then none else do
-      let f3 ← lt l.p en
-      some s!"{intro}exact sf1lt M c (by decide +kernel) (by decide +kernel) h_{f1} h_{f2} b Hb F{k} (h_{f3}) k hk"
+    | some f3 => some s!"{pre} h_{f3} b Hb {n} k hk"
+    | none => if !st then none else match lt l.p en with
+      | some f3 => some s!"{intro}{haves n}exact sf1lt M c (by decide +kernel) (by decide +kernel) h_{f1} h_{f2} b Hb {n} (h_{f3}) k hk"
+      | none => do
+        let h3 ← sfEv l l.p en evs
+        some (s!"{intro}{haves n}exact progress M c (by decide +kernel) (by decide +kernel) h_{f1} h_{f2} b Hb " ++
+          s!"(Model.fair_sf_from {h3} {n}) k hk")
   if let some pf := progress then return pf
   -- P ~> R, R ~> Q
   let trans := mine.findSome? fun (f1, l1) => if !same l1.p l.p then none else
@@ -694,9 +830,6 @@ structure Goal where
   facts : List String
   defs : List String
   claim : Expr
-
-def leanName (label : String) : String :=
-  String.ofList (label.toList.filter fun c => c.isAlphanum)
 
 /-- The Lean names of the goals of the facts `fs`. -/
 def factNames (known : List (String × String)) (fs : List Fact) : List String :=
@@ -1334,8 +1467,9 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
       (∀ k, M.holds (SEM{box n v} (stepAt b k))) →
       ∀ k, M.holds (SEM({exprLit p}) (stepAt b k))", [s!"({exprLit i})", box n v, s!"({exprLit p})"],
           s!"∀ b, {atom s!"({exprLit i})"} →\n      {bx (box n v)} →\n      {bx s!"({exprLit p})"}")
-        | none => match liveShape fm g.claim with
-          | some l => some (l.stmt, l.exprs, l.satStmt)
+        | none => match (liveShape fm g.claim).map (fun l => (l.stmt, l.exprs, l.satStmt)) <|>
+              (evShape fm g.claim).map (fun l => (l.stmt, l.exprs, l.satStmt)) with
+          | some l => some l
           | none => match refShape fm g.claim with
             | some (i, n, v, ai, an, w) => some (s!"∀ b, M.holds (SEM({exprLit i}) (stepAt b 0)) →
       (∀ k, M.holds (SEM{box n v} (stepAt b k))) →
@@ -1360,7 +1494,15 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
           | some l =>
             let facts := g.facts.filterMap fun f => (claimOf.lookup f).map (f, ·)
             let lives := facts.filterMap fun (f, c) => (liveShape fm c).map ((f, ·) : Live → String × Live)
-            match liveProof l facts lives with
+            let evs := facts.filterMap fun (f, c) => (evShape fm c).map ((f, ·) : Ev → String × Ev)
+            match liveProof l facts lives evs allc with
+            | some pf => s!" := by\n  {pf}\n"
+            | none => " := by\n  sorry\n"
+          | none => match (evShape fm g.claim (unfolds g)).bind fun _ => evShape fm g.claim with
+          | some l =>
+            let facts := g.facts.filterMap fun f => (claimOf.lookup f).map (f, ·)
+            let lives := facts.filterMap fun (f, c) => (liveShape fm c).map ((f, ·) : Live → String × Live)
+            match evProof l facts lives with
             | some pf => s!" := by\n  {pf}\n"
             | none => " := by\n  sorry\n"
           | none => match refShape fm g.claim (unfolds g) with
@@ -1427,7 +1569,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
       if let some pf := term (stmts.length + 1) top then
         let rws := ", ".intercalate (es.eraseDups.map (s!"sem_eq M c {·} (by decide +kernel)"))
         thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
-        thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
+        thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat{if (evShape fm t.stmt).isSome then ", ev_sat" else ""}] using {base}_steps M c h hA\n"
         -- a liveness, INV1 or refinement theorem, of the formula `toLtl` writes
         let inv := invShape fm t.stmt
         -- INV1 as a `Live` of no fairness, its `[]P`'s `P` for `Q`
