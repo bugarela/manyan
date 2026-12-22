@@ -83,14 +83,14 @@ theorem parts_sat (c : Ctx) : ∀ ρ e depth p, parts c ρ e depth = some p →
   | case4 ρ depth hd a ha ht =>
     intro p h τ
     rw [parts.eq_def, ite_eq_right ht, dite_eq_right hd] at h
-    simp only [if_pos ha, Option.some.injEq] at h; subst h
+    simp only [ite_eq_left ha, Option.some.injEq] at h; subst h
     rw [TSat.eq_def, ite_eq_right ht, dite_eq_right hd]
     have : ∀ b : Nat → State, TSat c ρ a depth b ↔ Atom c ρ a b := fun b => by rw [TSat.eq_def, ite_eq_left ha]
     simp only [this, Says, Atom, on_iff, List.not_mem_nil, false_imp_iff, implies_true, true_and,
       List.mem_singleton, forall_eq]
     exact Iff.rfl
   | case5 ρ depth hd a ha ht =>
-    intro p h; rw [parts.eq_def, ite_eq_right ht, dite_eq_right hd] at h; simp only [if_neg ha] at h; cases h
+    intro p h; rw [parts.eq_def, ite_eq_right ht, dite_eq_right hd] at h; simp only [ite_eq_right ha] at h; cases h
   | case6 ρ depth hd x d ρ' hx ht ih =>
     intro p h τ
     rw [parts.eq_def, ite_eq_right ht, dite_eq_right hd] at h; simp only [hx] at h
