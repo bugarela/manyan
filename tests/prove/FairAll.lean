@@ -2,6 +2,7 @@ import Manyanlib.Ref.Spec.ProveFlat
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ToLtl
 
 /-! Goals of the theorems of module FairAll, one for each step of their
 proofs: of every model of TLAPS's axioms, each constant of any value (`c`)
@@ -608,5 +609,113 @@ theorem Live_holds {U : Type} (M : Model U) (c : Consts U)
       ∀ u, (∀ m, M.holds (M.mem u (sem M c (.name "Procs") m))) → (ltlLeadsTo (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\notin" [.name "p", .name "done"])) (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\in" [.name "p", .name "done"]))).Sat (stepI M) b := by
   rw [sem_eq M c (.name "Init") (by decide +kernel), sem_eq M c (.op "[A]_" [.name "Next", .name "vars"]) (by decide +kernel), sem_eq M c (.name "Procs") (by decide +kernel)]
   simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Live_steps M c h hA
+
+/-- The checker's context of the module's definitions, its constants
+given `Γ`'s values, evaluating `n` deep, `states` and `enabled` what it has
+found. -/
+def toLtlWorld (Γ : List (_root_.String × Val)) (n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) : Ctx :=
+  tie Oracle.exec { modWorld Γ D ["done"] with states, enabled } n
+
+theorem toLtlWorld_w (Γ n states enabled) :
+    (toLtlWorld Γ n states enabled).w = { modWorld Γ D ["done"] with states, enabled } := by
+  cases n <;> rfl
+
+/-- Its temporal definitions. -/
+def temporals : List _root_.String := ["Spec", "Live"]
+
+theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states enabled) temporals :=
+  calmWorld_of (D := D) (vars := ["done"]) (by rw [toLtlWorld_w]) (by decide +kernel)
+
+/-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
+theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c) D e = M.den (S M c) e := by
+  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rfl
+
+/-- Live, of the formula `toLtl` writes of it in a context of the module's
+definitions, its constants of any values `v`: each behavior satisfies it,
+its atoms read as the checker's `atomIn` has them, the constants the same
+values' (`constScope`, as `specSys`'s). -/
+theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
+    (vs_Procs : List Val) (n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool))
+    (h_v_Procs : (toLtlWorld [("Procs", .set vs_Procs)] n states enabled).ev .empty [] (.name "Procs") = .ok (.set vs_Procs)) :
+    ∃ f, toLtl (toLtlWorld [("Procs", .set vs_Procs)] n states enabled) [] true (.op
+  "=>"
+  [.name "Spec",
+   .bind
+     (.all)
+     "p"
+     (.name "Procs")
+     (.op
+       "~>"
+       [.op
+          "\\notin"
+          [.name "p", .name "done"],
+        .op
+          "\\in"
+          [.name "p", .name "done"]])]) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι [("Procs", .set vs_Procs)]) D a.2 a.1)) b := by
+  let c : Consts U := ⟨cOf M ι [("Procs", .set vs_Procs)], fun _ _ => M.default⟩
+  have hκ : M.constScope ι [("Procs", .set vs_Procs)] = κ M c := by rw [constScope_eq (by simp)]; rfl
+  rw [hκ]
+  have calm_world := calm_world [("Procs", .set vs_Procs)] n states enabled
+  have hd : (toLtlWorld [("Procs", .set vs_Procs)] n states enabled).w.defs = (modWorld [("Procs", .set vs_Procs)] D ["done"]).defs := by rw [toLtlWorld_w]
+  have lk : ∀ x v, (modWorld [("Procs", .set vs_Procs)] D ["done"]).defs.lookup x = some v → (toLtlWorld [("Procs", .set vs_Procs)] n states enabled).lookup [] x = some v :=
+    fun x v h => by simp [Ctx.lookup, hd, h]
+  have lk_none : ∀ x, (modWorld [("Procs", .set vs_Procs)] D ["done"]).defs.lookup x = none → (toLtlWorld [("Procs", .set vs_Procs)] n states enabled).lookup [] x = none :=
+    fun x h => by simp [Ctx.lookup, hd, h]
+  have nf : ∀ ρ e, (toLtlWorld [("Procs", .set vs_Procs)] 0 none none).constLevel 100 ρ e = false → constBool (toLtlWorld [("Procs", .set vs_Procs)] n states enabled) ρ e = none :=
+    fun ρ e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have hA : Assumed M c := trivial
+  have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
+    fun e he => (atomIn_reads e he).trans (sem_D M c e)
+  have hS : M.scopeRec (κ M c ++ M.preludeScope) D = S M c := by
+    rw [scopeRec_flat (laterUses?_sound (by decide +kernel))]; rfl
+  have hr_in : ∀ ρ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) →
+      M.atomIn ι (κ M c) D ρ e = M.den (M.constScope ι (vals ρ) ++ S M c) e :=
+    fun ρ e he => by rw [atomIn_of_none he, semIn, hS]
+  have lk_in : ∀ x w y, (y == x) = false → (modWorld [("Procs", .set vs_Procs)] D ["done"]).defs.lookup y = none →
+      (toLtlWorld [("Procs", .set vs_Procs)] n states enabled).lookup [(x, .val w)] y = none :=
+    fun x w y hy h => by simp [Ctx.lookup, List.lookup, hy, hd, h]
+  have hA_Procs : ∀ m, M.den (S M c) (.name "Procs") m = M.ofVal ι (.set vs_Procs) :=
+    fun m => by simp only [Model.den, const_Procs]; rfl
+  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
+    (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .bind
+     (.all)
+     "p"
+     (.name "Procs")
+     (.op
+       "WF_"
+       [.name "vars",
+        .op "Step" [.name "p"]])]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))))) (by decide)) (writes_name (temporal_hot calm_world (.name (d := .op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .bind
+     (.all)
+     "p"
+     (.name "Procs")
+     (.op
+       "WF_"
+       [.name "vars",
+        .op "Step" [.name "p"]])]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h))))) (writes_all (x := "p") (s := .name "Procs") h_v_Procs (temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => writes_wf_den (Δ := ("p", .exp fun _ => M.ofVal ι w) :: S M c) (S_none M c "ENABLED" (by decide +kernel)) (S_none M c "<<A>>_" (by decide +kernel)) (hr_in [("p", .val w)]) rfl rfl (lk_in "p" w "ENABLED" rfl rfl) (lk_in "p" w "<<A>>_" rfl rfl))))) (writes_all (x := "p") (s := .name "Procs") h_v_Procs (temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => writes_leadsTo (temporal_calm_values calm_world (Temporal.values_cons Temporal.values_nil _ _) (by decide +kernel) 64) (temporal_calm_values calm_world (Temporal.values_cons Temporal.values_nil _ _) (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr_in _ _ (fun _ h => by simp at h))) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr_in _ _ (fun _ h => by simp at h))))))
+    (by decide) (fun b ⟨⟨H0, Hb⟩, F0⟩ => fun w hw => leadsTo_sat.2 ((forall_set h ι hA_Procs _).2 (Live_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb) ((forall_set h ι hA_Procs _).1 (fun w hw => wf_sat.1 (F0 w hw)))) w hw))
 
 end FairAll

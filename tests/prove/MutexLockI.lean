@@ -1039,8 +1039,8 @@ theorem Refines_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     fun x v h => by simp [Ctx.lookup, hd, h]
   have lk_none : ∀ x, (modWorld [("N", v0)] D ["pc", "owner"]).defs.lookup x = none → (toLtlWorld [("N", v0)] n states enabled).lookup [] x = none :=
     fun x h => by simp [Ctx.lookup, hd, h]
-  have nf : ∀ e, (toLtlWorld [("N", v0)] 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld [("N", v0)] n states enabled) [] e = none :=
-    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have nf : ∀ ρ e, (toLtlWorld [("N", v0)] 0 none none).constLevel 100 ρ e = false → constBool (toLtlWorld [("N", v0)] n states enabled) ρ e = none :=
+    fun ρ e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
   have hA : Assumed M c := trivial
   have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
@@ -1059,14 +1059,14 @@ theorem Refines_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
      "[]"
      [.op
         "[A]_"
-        [.name "Next", .name "vars"]]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))))) (writes_name (temporal_hot calm_world (.name (d := .op
+        [.name "Next", .name "vars"]]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))))) (writes_name (temporal_hot calm_world (.name (d := .op
   "/\\"
   [.name "L!Init",
    .op
      "[]"
      [.op
         "[A]_"
-        [.name "L!Next", .name "L!$locked"]]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by with_unfolding_all rfl)) ((hr _ (fun _ h => by simp at h)).trans (by simp only [Model.den, Model.denList, Model.denArgs, List.isEmpty_cons, Bool.false_eq_true, ite_false, «lookup_L!$locked»])))))))
+        [.name "L!Next", .name "L!$locked"]]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by with_unfolding_all rfl)) ((hr _ (fun _ h => by simp at h)).trans (by simp only [Model.den, Model.denList, Model.denArgs, List.isEmpty_cons, Bool.false_eq_true, ite_false, «lookup_L!$locked»])))))))
     (by decide) (fun b ⟨H0, Hb⟩ => ⟨atom_sat.2 (Refines_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb)).1, box_sat.2 (Refines_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb)).2⟩)
 
 end MutexLockI

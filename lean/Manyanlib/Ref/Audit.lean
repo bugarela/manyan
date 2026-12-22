@@ -306,6 +306,7 @@ namespace Manyanlib.Ref
   Spec.Model.writes_sf Spec.Model.writes_and Spec.Model.writes_imp Spec.Model.writes_name Spec.Model.sat_of_writes
   Spec.Model.writes_wf_den Spec.Model.writes_sf_den Spec.Model.constBool_action Spec.Model.atomIn_reads
 #assert_axioms temporal_calm temporal_hot calmWorld_of
+#assert_axioms temporal_calm_values temporal_all Spec.Model.writes_all Spec.Model.forall_set
 #assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
 #assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
 #assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check

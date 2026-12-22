@@ -1141,8 +1141,8 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
     fun x v h => by simp [Ctx.lookup, hd, h]
   have lk_none : ∀ x, (modWorld [] D ["x", "y"]).defs.lookup x = none → (toLtlWorld [] n states enabled).lookup [] x = none :=
     fun x h => by simp [Ctx.lookup, hd, h]
-  have nf : ∀ e, (toLtlWorld [] 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld [] n states enabled) [] e = none :=
-    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have nf : ∀ ρ e, (toLtlWorld [] 0 none none).constLevel 100 ρ e = false → constBool (toLtlWorld [] n states enabled) ρ e = none :=
+    fun ρ e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
   have hA : Assumed M c := trivial
   have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
@@ -1167,7 +1167,7 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
         [.op
            "[A]_"
            [.name "Next", .name "vars"]]],
-   .op "SF_" [.name "vars", .name "A"]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_sf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl)))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
+   .op "SF_" [.name "vars", .name "A"]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_sf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl)))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
     (by decide) (fun b ⟨⟨H0, Hb⟩, F0⟩ => leadsTo_sat.2 (Live_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb) (sf_sat.1 F0)))
 
 set_option maxHeartbeats 4000000 in
@@ -1234,13 +1234,13 @@ theorem Never_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
     fun x v h => by simp [Ctx.lookup, hd, h]
   have lk_none : ∀ x, (modWorld [] D ["x", "y"]).defs.lookup x = none → (toLtlWorld [] n states enabled).lookup [] x = none :=
     fun x h => by simp [Ctx.lookup, hd, h]
-  have nf : ∀ e, (toLtlWorld [] 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld [] n states enabled) [] e = none :=
-    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have nf : ∀ ρ e, (toLtlWorld [] 0 none none).constLevel 100 ρ e = false → constBool (toLtlWorld [] n states enabled) ρ e = none :=
+    fun ρ e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
   have hA : Assumed M c := trivial
   have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
   exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
-    (writes_imp (temporal_hot calm_world (.left (by decide) (.left (by decide) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.op (n := 0) (by decide))) (by decide)) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_eventually (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
+    (writes_imp (temporal_hot calm_world (.left (by decide) (.left (by decide) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.op (n := 0) (by decide))) (by decide)) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_eventually (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
     (by decide) (fun b ⟨HP, Hb⟩ => ev_sat.2 (Never_steps M c h hA b (box_sat.1 Hb) (box_sat.1 HP)))
 
 end SfEvBad

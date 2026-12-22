@@ -1218,7 +1218,12 @@ context's (`constScope`, as `specSys` reads them). The world's facts are proved 
 definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not
-hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. A refinement
+hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. Of `\A x \in s : P ~> Q`, and of `\A x \in s : WF_v(a)` or `SF_v(a)` in
+`S`, `s` a constant: `toLtl` writes a conjunction of the values `vs` it
+computes for `s`, so `<Thm>_spec` is of any `vs` with `s`'s value
+`.set vs`, under the premise `h_v_s` that ref's `ev` of `s` gives `.set vs`
+(it does at a depth above 0, where `vs` is in canonical order), and the
+model's `s` is the set of their images. A refinement
 `S => AInit /\ [][AN]_w`, written out or by `INSTANCE`, gets the same
 `<Thm>_spec`: the formula has the flattened module's definitions, whose
 atoms are proved to read as the substituted expressions the steps prove. And, for
@@ -1344,9 +1349,11 @@ goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, `NEW STATE`,
 `ACTION` and `TEMPORAL`, the fairness of an element that is neither a name
-nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under
-`\A x \in s`, or with fairness under it (`toLtl` makes a conjunction of the
-values it finds in `s`), or of a module with operator constants.
+nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
+for `s` not a constant's name, or of a module with operator constants.
+The configuration's values are apart and canonical: a `<Thm>_spec` over a
+set checks it of that set (`h_v_s`), not yet proved of every value
+`mkWorld` makes.
 
 ## Checked, not proved
 

@@ -38,6 +38,22 @@ def Writes (k : _root_.Nat) (e : Expr) (H : (_root_.Nat → _root_.String → U)
 
 variable {M c r ρ}
 
+omit M in
+/-- `mapM` of parts each answered answers, the parts those of each. -/
+theorem mapM_parts {α β} {f : α → Ref.M β} {P : α → β → Prop} : ∀ {l : List α}, (∀ a ∈ l, ∃ b, f a = .ok b ∧ P a b) →
+    ∃ bs, l.mapM f = .ok bs ∧ (∀ b ∈ bs, ∃ a ∈ l, P a b) ∧ ∀ a ∈ l, ∃ b ∈ bs, P a b
+  | [], _ => ⟨[], rfl, by simp, by simp⟩
+  | a :: l, h => by
+    obtain ⟨b, hb, pb⟩ := h a (.head _)
+    obtain ⟨bs, hbs, p1, p2⟩ := mapM_parts (l := l) fun a ha => h a (.tail _ ha)
+    refine ⟨b :: bs, by simp only [List.mapM_cons, hb, hbs]; rfl, ?_, ?_⟩
+    · exact List.forall_mem_cons.2 ⟨⟨a, .head _, pb⟩, fun y hy =>
+        have ⟨x, hx, px⟩ := p1 y hy
+        ⟨x, .tail _ hx, px⟩⟩
+    · exact List.forall_mem_cons.2 ⟨⟨b, .head _, pb⟩, fun y hy =>
+        have ⟨x, hx, px⟩ := p2 y hy
+        ⟨x, .tail _ hx, px⟩⟩
+
 theorem reads_of_atom {e : Expr} {A : Exp U} (hf : constBool c ρ e = none) (hr : r (e, ρ) = A) :
     M.Reads c r ρ e A :=
   ⟨fun _ h => (Option.some_ne_none _ (h ▸ hf)).elim, fun _ => hr⟩
@@ -132,6 +148,62 @@ theorem writes_sf {k : _root_.Nat} {v a : Expr} {A V : Exp U}
     simp only [ne, aa, ltlSF, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads re, leaf_reads ra, Bool.not_false,
       Bool.not_true, Bool.false_eq_true, ite_false, ite_true] <;>
     simp [stepI, Classical.not_forall]
+
+/-- `\A x \in s : b`, of the values `vs` ref computes for `s`: `b` of each. -/
+theorem writes_all {k : _root_.Nat} {x : _root_.String} {s b : Expr} {vs : List Val}
+    {H : Val → (_root_.Nat → _root_.String → U) → Prop} (hs : c.ev .empty ρ s = .ok (.set vs))
+    (ht : temporal c ρ 64 (.bind .all x s b) = true)
+    (h : ∀ v ∈ vs, M.Writes c r ((x, .val v) :: ρ) k b (H v)) :
+    M.Writes c r ρ (k + 1) (.bind .all x s b) (fun g => ∀ v ∈ vs, H v g) := by
+  intro pos d hk
+  have hd : ¬ d > 1000 := by omega
+  obtain ⟨parts, hp, ip1, ip2⟩ := mapM_parts (l := vs) (f := fun v => toLtl c ((x, .val v) :: ρ) pos b d)
+    (P := fun v f => ∀ g, f.Sat (fun a => stepI M (r a)) g ↔ (H v g ↔ pos = true)) fun v hv => h v hv pos d (by omega)
+  refine ⟨parts.foldl (if true == pos then .conj else .disj) (if true == pos then .tt else .ff), ?_, fun g => ?_⟩
+  · unfold toLtl
+    simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, hs, asSet, pure, Except.pure, bind,
+      Except.bind]
+    erw [hp]
+  have conj : ∀ (l : List Formula) (f : Formula), (l.foldl .conj f).Sat (fun a => stepI M (r a)) g ↔
+      f.Sat (fun a => stepI M (r a)) g ∧ ∀ q ∈ l, q.Sat (fun a => stepI M (r a)) g := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons q l ih => intro f; simp [ih, Ltl.conj_sat, and_assoc]
+  have disj : ∀ (l : List Formula) (f : Formula), (l.foldl .disj f).Sat (fun a => stepI M (r a)) g ↔
+      f.Sat (fun a => stepI M (r a)) g ∨ ∃ q ∈ l, q.Sat (fun a => stepI M (r a)) g := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons q l ih => intro f; simp [ih, Ltl.disj_sat, or_assoc]
+  cases pos <;> simp only [beq_iff_eq, Bool.true_eq_false, Bool.false_eq_true, iff_false, iff_true, ite_false, ite_true]
+  · simp only [disj, Ltl.Sat, false_or, Classical.not_forall]
+    constructor
+    · rintro ⟨q, hq, sq⟩
+      obtain ⟨v, hv, iv⟩ := ip1 q hq
+      exact ⟨v, hv, fun c => by simpa [c] using (iv g).1 sq⟩
+    · rintro ⟨v, hv, nv⟩
+      obtain ⟨q, hq, iq⟩ := ip2 v hv
+      exact ⟨q, hq, (iq g).2 (by simpa using nv)⟩
+  · simp only [conj, Ltl.Sat, true_and]
+    constructor
+    · intro hq v hv
+      obtain ⟨q, hm, iv⟩ := ip2 v hv
+      simpa using (iv g).1 (hq q hm)
+    · intro hv q hq
+      obtain ⟨v, hm, iv⟩ := ip1 q hq
+      exact (iv g).2 (by simpa using hv v hm)
+
+/-- A constant set's members are the images of its values, so what holds of
+each value holds of each member, and the other way. -/
+theorem forall_set (h : M.Axioms) (ι : _root_.String → U) {A : Exp U} {vs : List Val}
+    (hA : ∀ m, A m = M.ofVal ι (.set vs)) (P : U → Prop) :
+    (∀ v ∈ vs, P (M.ofVal ι v)) ↔ ∀ u, (∀ m, M.holds (M.mem u (A m))) → P u := by
+  have mem : ∀ u m, M.holds (M.mem u (A m)) ↔ ∃ v ∈ vs, M.ofVal ι v = u := fun u m => by
+    rw [hA, ofVal_set, holds_mem_enum h, List.mem_map]
+  refine ⟨fun hp u hu => ?_, fun hp v hv => hp _ fun m => (mem _ m).2 ⟨v, hv, rfl⟩⟩
+  obtain ⟨v, hv, rfl⟩ := (mem u ⟨fun _ => M.default, fun _ => M.default, false⟩).1 (hu _)
+  exact hp v hv
 
 theorem writes_and {k : _root_.Nat} {a g : Expr} {Ha Hg : (_root_.Nat → _root_.String → U) → Prop}
     (ht : temporal c ρ 64 (.op "/\\" [a, g]) = true) (ha : M.Writes c r ρ k a Ha) (hg : M.Writes c r ρ k g Hg) :
@@ -345,8 +417,8 @@ theorem constLevel_congr {c c' : Ctx} (hd : c.w.defs = c'.w.defs) (hv : c.w.vars
     cases e <;> simp only [Ctx.constLevel, hl, ha, hv, hd, constLevel_congr hd hv n]
 
 /-- `toLtl` folds no part of a level not constant, however deep it evaluates. -/
-theorem constBool_none {c c' : Ctx} {e : Expr} (hd : c.w.defs = c'.w.defs) (hv : c.w.vars = c'.w.vars)
-    (h : c'.constLevel 100 [] e = false) : constBool c [] e = none := by
+theorem constBool_none {c c' : Ctx} {ρ : Env} {e : Expr} (hd : c.w.defs = c'.w.defs) (hv : c.w.vars = c'.w.vars)
+    (h : c'.constLevel 100 ρ e = false) : constBool c ρ e = none := by
   simp [constBool, constLevel_congr hd hv, h]
 
 namespace Temporal
@@ -369,10 +441,10 @@ theorem says_or {a b : StateM (List String) Bool} (ha : Says T a false) (hb : Sa
     Says T (do pure ((← a) || (← b))) false :=
   says_bind ha (says_bind (k := fun y => pure (false || y)) hb (says_pure false))
 
-theorem expand_eq {c : Ctx} (x : String) (k : Nat) (b : Expr) (s : List String) :
-    temporal.expand c [] x [] k b s = if s.contains x then (false, s) else temporal.go c [] k b (x :: s) := by
+theorem expand_eq {c : Ctx} {ρ : Env} (x : String) (k : Nat) (b : Expr) (s : List String) (hx : ρ.lookup x = none) :
+    temporal.expand c ρ x [] k b s = if s.contains x then (false, s) else temporal.go c [] k b (x :: s) := by
   rw [temporal.expand]
-  simp only [List.lookup, Option.isNone_none, ↓reduceIte]
+  simp only [hx, Option.isNone_none, ↓reduceIte]
   show (if s.contains x = true then (StateT.pure false : StateM (List String) Bool)
     else StateT.bind (modify fun s => x :: s) fun _ => temporal.go c [] k b) s = _
   split <;> rfl
@@ -399,16 +471,37 @@ theorem calmArms_mem : ∀ {as : List (Expr × Expr)}, calmArms T as = true → 
     | head => simpa [calmArm] using h.1
     | tail _ ha => exact calmArms_mem h.2 a ha
 
-theorem says_go (w : CalmWorld c T) (depth : Nat) (e : Expr) (he : calm T e = true) :
-    Says T (temporal.go c [] depth e) false := by
+/-- `ρ` binds values only. -/
+def Values (ρ : Env) : Prop := ∀ x d, ρ.lookup x = some d → ∃ v, d = .val v
+
+theorem values_nil : Values [] := fun _ _ h => by cases h
+
+theorem values_cons {ρ : Env} (h : Values ρ) (x : String) (v : Val) : Values ((x, .val v) :: ρ) := fun y d hd => by
+  simp only [List.lookup] at hd
+  split at hd
+  · exact ⟨v, (Option.some.inj hd).symm⟩
+  · exact h y d hd
+
+/-- What a name stands for, not a value, `ρ` does not bind. -/
+theorem lookup_def {c : Ctx} {ρ : Env} (hρ : Values ρ) {x : String} {d : Def} (hd : c.lookup ρ x = some d)
+    (hn : ∀ v, d ≠ .val v) : ρ.lookup x = none ∧ c.lookup [] x = some d := by
+  cases h : ρ.lookup x with
+  | none => exact ⟨rfl, by simpa [Ctx.lookup, h] using hd⟩
+  | some d' =>
+    obtain ⟨v, rfl⟩ := hρ x d' h
+    have : d = .val v := by simpa [Ctx.lookup, h] using hd.symm
+    exact absurd this (hn v)
+
+theorem says_go (w : CalmWorld c T) (ρ : Env) (hρ : Values ρ) (depth : Nat) (e : Expr) (he : calm T e = true) :
+    Says T (temporal.go c ρ depth e) false := by
   -- expanding a definition not of `T`
-  have expand : ∀ (x : String) (k : Nat) (b : Expr), x ∉ T → calm T b = true → k < depth →
-      Says T (temporal.expand c [] x [] k b) false := by
-    intro x k b hx hb hk s
-    rw [expand_eq]
+  have expand : ∀ (x : String) (k : Nat) (b : Expr), ρ.lookup x = none → x ∉ T → calm T b = true → k < depth →
+      Says T (temporal.expand c ρ x [] k b) false := by
+    intro x k b hn hx hb hk s
+    rw [expand_eq (hx := hn)]
     by_cases h : s.contains x = true
     · simp only [h, ite_true]; exact ⟨trivial, fun _ h _ => h⟩
-    · have := says_go w k b hb (x :: s)
+    · have := says_go w [] values_nil k b hb (x :: s)
       simp only [h, Bool.false_eq_true, ite_false]
       refine ⟨this.1, fun y hy ht => ?_⟩
       cases this.2 y hy ht with
@@ -424,18 +517,19 @@ theorem says_go (w : CalmWorld c T) (depth : Nat) (e : Expr) (he : calm T e = tr
     simp only [h1', Bool.false_eq_true, ite_false]
     refine says_bind (says_any fun ⟨a, ha⟩ _ => ?_) ?_
     · have := List.sizeOf_lt_of_mem ha
-      exact says_go w depth a (calms_mem h3 a ha)
+      exact says_go w ρ hρ depth a (calms_mem h3 a ha)
     · simp only [Bool.false_eq_true, ite_false]
       cases depth with
       | zero => exact says_pure _
       | succ k =>
-        show Says T (match c.lookup [] o with
-          | some (.op _ body ρ') => temporal.expand c [] o ρ' k body
+        show Says T (match c.lookup ρ o with
+          | some (.op _ body ρ') => temporal.expand c ρ o ρ' k body
           | _ => pure false) false
         split
         · next ps body ρ' hl =>
+          obtain ⟨hn, hl⟩ := lookup_def hρ hl (fun _ h => by cases h)
           obtain ⟨rfl, hb⟩ := w o ho body ρ' (.inr ⟨_, hl⟩)
-          exact expand o k body ho hb (Nat.lt_succ_self _)
+          exact expand o k body hn ho hb (Nat.lt_succ_self _)
         · exact says_pure _
   | .name x, he =>
     unfold temporal.go
@@ -443,37 +537,39 @@ theorem says_go (w : CalmWorld c T) (depth : Nat) (e : Expr) (he : calm T e = tr
     cases depth with
     | zero => exact says_pure _
     | succ k =>
-      show Says T (match c.lookup [] x with
-        | some (.expr e ρ') | some (.op [] e ρ') => temporal.expand c [] x ρ' k e
+      show Says T (match c.lookup ρ x with
+        | some (.expr e ρ') | some (.op [] e ρ') => temporal.expand c ρ x ρ' k e
         | _ => pure false) false
       split
       · next b ρ' hl =>
+        obtain ⟨hn, hl⟩ := lookup_def hρ hl (fun _ h => by cases h)
         obtain ⟨rfl, hb⟩ := w x hx b ρ' (.inl hl)
-        exact expand x k b hx hb (Nat.lt_succ_self _)
+        exact expand x k b hn hx hb (Nat.lt_succ_self _)
       · next b ρ' hl =>
+        obtain ⟨hn, hl⟩ := lookup_def hρ hl (fun _ h => by cases h)
         obtain ⟨rfl, hb⟩ := w x hx b ρ' (.inr ⟨_, hl⟩)
-        exact expand x k b hx hb (Nat.lt_succ_self _)
+        exact expand x k b hn hx hb (Nat.lt_succ_self _)
       · exact says_pure _
   | .letIn x ps d b, he =>
     unfold temporal.go
     simp only [calm, Bool.and_eq_true] at he
-    exact says_or (says_go w depth d he.1) (says_go w depth b he.2)
+    exact says_or (says_go w ρ hρ depth d he.1) (says_go w ρ hρ depth b he.2)
   | .bind q x S b, he =>
     unfold temporal.go
     simp only [calm, Bool.and_eq_true] at he
-    exact says_or (says_go w depth S he.1) (says_go w depth b he.2)
+    exact says_or (says_go w ρ hρ depth S he.1) (says_go w ρ hρ depth b he.2)
   | .case arms o, he =>
     unfold temporal.go
     simp only [calm, Bool.and_eq_true] at he
     refine says_bind (says_any fun ⟨(p, e'), ha⟩ _ => ?_) ?_
     · have := calmArms_mem he.1 _ ha
       have := List.sizeOf_lt_of_mem ha
-      exact says_or (says_go w depth p (calmArms_mem he.1 _ ha).1)
-        (says_go w depth e' (calmArms_mem he.1 _ ha).2)
+      exact says_or (says_go w ρ hρ depth p (calmArms_mem he.1 _ ha).1)
+        (says_go w ρ hρ depth e' (calmArms_mem he.1 _ ha).2)
     · simp only [Bool.false_eq_true, ite_false]
-      have other : ∀ e', o = some e' → Says T (temporal.go c [] depth e') false := fun e' h => by
+      have other : ∀ e', o = some e' → Says T (temporal.go c ρ depth e') false := fun e' h => by
         have : sizeOf e' < sizeOf o := by subst h; simp
-        exact says_go w depth e' (by simpa [h, calmOpt] using he.2)
+        exact says_go w ρ hρ depth e' (by simpa [h, calmOpt] using he.2)
       cases o with
       | none => exact says_pure _
       | some e' => exact other e' rfl
@@ -489,7 +585,37 @@ end Temporal
 
 theorem temporal_calm {c : Ctx} {T : List String} (w : CalmWorld c T) {e : Expr} (he : calm T e = true)
     (depth : Nat) : temporal c [] depth e = false :=
-  (Temporal.says_go w depth e he []).1
+  (Temporal.says_go w [] Temporal.values_nil depth e he []).1
+
+theorem temporal_calm_values {c : Ctx} {T : List String} (w : CalmWorld c T) {ρ : Env} (hρ : Temporal.Values ρ)
+    {e : Expr} (he : calm T e = true) (depth : Nat) : temporal c ρ depth e = false :=
+  (Temporal.says_go w ρ hρ depth e he []).1
+
+/-- `\A x \in s` of a temporal operator, `s` calm, is temporal. -/
+theorem temporal_all {c : Ctx} {T : List String} (w : CalmWorld c T) {x o : String} {s : Expr} {args : List Expr}
+    (hs : calm T s = true) (ho : temporalOps.contains o = true) (depth : Nat) :
+    temporal c [] depth (.bind .all x s (.op o args)) = true := by
+  have h1 := Temporal.says_go w [] Temporal.values_nil depth s hs []
+  show (temporal.go c [] depth (.bind .all x s (.op o args)) []).1 = true
+  -- the body is temporal from any names seen
+  have hb : ∀ seen : List String, (temporal.go c [] depth (.op o args) seen).1 = true := fun seen => by
+    unfold temporal.go
+    change ["[]", "<>", "~>", "WF_", "SF_"].contains o = true at ho
+    simp only [ho, ite_true]; rfl
+  rw [temporal.go.eq_def]
+  simp only [bind, StateT.bind, pure]
+  revert h1
+  generalize temporal.go c [] depth s [] = r
+  obtain ⟨v, s'⟩ := r
+  rintro ⟨rfl, -⟩
+  dsimp only
+  have := hb s'
+  revert this
+  generalize temporal.go c [] depth (.op o args) s' = r
+  obtain ⟨v, s''⟩ := r
+  rintro rfl
+  rfl
+
 
 /-- `e` reaches a temporal operator within `n` definitions, by the
 operands of its operators and by names of `T` not in `seen`. -/
@@ -531,7 +657,7 @@ theorem temporal_hot {c : Ctx} {T : List String} (w : CalmWorld c T) {n : Nat} {
     change ["[]", "<>", "~>", "WF_", "SF_"].contains _ = false at ho
     simp only [ho, Bool.false_eq_true, ite_false, List.attach_cons, List.attach_nil, List.map_nil, List.map_cons,
       List.anyM]
-    have h1 := Temporal.says_go w depth _ ha s
+    have h1 := Temporal.says_go w [] Temporal.values_nil depth _ ha s
     have h2 := ih depth hn _ fun x hx ht => hs x (h1.2 x hx ht) ht
     simp only [bind, StateT.bind, pure]
     revert h1 h2
@@ -555,7 +681,7 @@ theorem temporal_hot {c : Ctx} {T : List String} (w : CalmWorld c T) {n : Nat} {
       | head => exact .head _
       | tail _ hy => exact .tail _ (hs y hy ht)
     have e : temporal.expand c [] x [] k d s = temporal.go c [] k d (x :: s) := by
-      rw [Temporal.expand_eq]; simp only [h, Bool.false_eq_true, ite_false]
+      rw [Temporal.expand_eq (hx := by rfl)]; simp only [h, Bool.false_eq_true, ite_false]
     unfold temporal.go
     show ((match c.lookup [] x with
       | some (.expr e ρ') | some (.op [] e ρ') => temporal.expand c [] x ρ' k e

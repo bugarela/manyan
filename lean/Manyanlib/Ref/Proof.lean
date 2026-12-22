@@ -1140,13 +1140,27 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
     Option (String × String × List (Nat × String)) := do
   if fuel == 0 then none
   let calmP := "(temporal_calm calm_world (by decide +kernel) 64)"
-  let reads := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
+  let reads := s!"(reads_of_atom (nf _ _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
   let calmAtom (a : Expr) : Bool := calm T a && !γ.constLevel 100 [] a &&
     (match a with | .op "ENABLED" _ => false | _ => true)
   if !temporal γ [] 64 e then
     -- `Init`
     if !calmAtom e || !(l.init.any (sameE e)) then none
     return (s!"(writes_atom {calmP} {reads})", "H0", [(0, "(atom_sat.1 H0)")])
+  -- `\A x \in s : WF_v(a)`, `s` a constant: of each of its values `w`
+  if let .bind .all x (.name set) (.op o [v, a]) := e then
+    if o != "WF_" && o != "SF_" then none
+    let k ← l.fair.findIdx? fun f => f.bound.any (fun (y, t) => y == x && sameE t (.name set)) &&
+      f.strong == (o == "SF_") && sameE f.v v && sameE f.a a
+    if !calm T v || !calm T a || !sameE a.unmark a || (enabledMarks (.op "<<A>>_" [a, v])).isSome then none
+    let (rule, sat) := if o == "SF_" then ("writes_sf_den", "sf_sat") else ("writes_wf_den", "wf_sat")
+    let none_ (y : String) := s!"(S_none M _ {y.quote} (by decide +kernel))"
+    let lk (y : String) := s!"(lk_in {x.quote} w {y.quote} rfl rfl)"
+    return (s!"(writes_all (x := {x.quote}) (s := {exprLit (.name set)}) h_v_{leanName set} " ++
+      s!"(temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => {rule} " ++
+      s!"(Δ := ({x.quote}, .exp fun _ => M.ofVal ι w) :: S M c) {(none_ "ENABLED").replace "M _" "M c"} {(none_ "<<A>>_").replace "M _" "M c"} " ++
+      s!"(hr_in [({x.quote}, .val w)]) rfl rfl {lk "ENABLED"} {lk "<<A>>_"}))", s!"F{k}",
+      [(2 + k, s!"((forall_set h ι hA_{leanName set} _).1 (fun w hw => {sat}.1 (F{k} w hw)))")])
   let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
   match e with
   | .name x => match γ.lookup [] x with
@@ -1199,10 +1213,10 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
     let ok (a : Expr) := calm T a && !γ.constLevel 100 [] a &&
       (match a with | .op "ENABLED" _ => false | _ => true)
     let c := "(temporal_calm calm_world (by decide +kernel) 64)"
-    let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
+    let r := s!"(reads_of_atom (nf _ _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
     -- an atom of the goal as written, read as `_steps` has it
     let read (a : Expr) := if sameE a (inl a) then r else
-      s!"(reads_of_atom (nf _ (by {closed})) ((hr _ (fun _ h => by simp at h)).trans " ++
+      s!"(reads_of_atom (nf _ _ (by {closed})) ((hr _ (fun _ h => by simp at h)).trans " ++
         s!"(by simp only [Model.den, Model.denList, Model.denArgs, List.isEmpty_cons, Bool.false_eq_true, ite_false, {substs}])))"
     -- a refinement's `AInit`
     let atom (g : Expr) : Option (String × (String → String)) := do
@@ -1212,6 +1226,17 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
     let rec goal (fuel : Nat) (g : Expr) : Option (String × (String → String)) := do
       if fuel == 0 then none
       let hot := (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
+      if let .bind .all x (.name set) (.op "~>" [p, q]) := g then
+        if !(l.bound.any fun (y, t) => y == x && sameE t (.name set)) || l.ev || !sameE p l.p || !sameE q l.q then none
+        -- the atoms, `x` a value `w`
+        let ok (a : Expr) := calm T a && !γ.constLevel 100 [(x, .val (.bool true))] a &&
+          (match a with | .op "ENABLED" _ => false | _ => true)
+        if !ok p || !ok q then none
+        let c := "(temporal_calm_values calm_world (Temporal.values_cons Temporal.values_nil _ _) (by decide +kernel) 64)"
+        let r := "(reads_of_atom (nf _ _ (by with_unfolding_all rfl)) (hr_in _ _ (fun _ h => by simp at h)))"
+        return (s!"(writes_all (x := {x.quote}) (s := {exprLit (.name set)}) h_v_{leanName set} " ++
+          s!"(temporal_all calm_world (by decide +kernel) (by decide) 64) (fun w _ => writes_leadsTo {c} {c} {r} {r}))",
+          fun s => s!"fun w hw => leadsTo_sat.2 ((forall_set h ι hA_{leanName set} _).2 ({s}) w hw)")
       match g with
       | .name x => match γ.lookup [] x with
         | some (.expr d []) | some (.op [] d []) =>
@@ -1679,8 +1704,12 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
             (evShape fm t.stmt).map fun l =>
               let (n, v) := l.box.getD (.name "", .name "")
               { p := l.p, q := l.q, init := none, n, v, bound := none, fair := l.fair, ev := true, noBox := l.box.isNone }
-        let live := if !bridged then none else shaped.bind fun l =>
-          if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
+        -- the sets a `\A x \in s` is over: constants only
+        let bounds := (shaped.map fun l => l.bound.toList ++ l.fair.filterMap (·.bound)).getD []
+        let sets := (bounds.filterMap fun (_, s) => match s with
+          | .name x => if allc.contains x then some x else none
+          | _ => none).eraseDups
+        let live := if !bridged || bounds.any (fun (_, s) => !sets.any (sameE s <| .name ·)) then none else shaped.bind fun l =>
           specProof γ T closed l s!"{base}_steps M c h hA"
             (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) (inlineSubsts fm)
             (", ".intercalate ((D.map (·.1)).filter (·.contains '$') |>.map lookupName)) 64 t.stmt
@@ -1688,8 +1717,18 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let named := if inv.isSome then s!"{base}_toLtl" else s!"{base}_spec"
         if let some (w, pf) := live then
           -- the values the constants have in the checker's context
-          let vals := (List.range allc.length).map (s!"v{·}")
-          let Γ := "[" ++ ", ".intercalate ((allc.zip vals).map fun (x, v) => s!"({x.quote}, {v})") ++ "]"
+          -- (a set a `\A` is over is one, of any values `vs`)
+          let vals := (allc.zip (List.range allc.length)).filterMap fun (x, i) =>
+            if sets.contains x then none else some s!"v{i}"
+          let Γ := "[" ++ ", ".intercalate ((allc.zip (List.range allc.length)).map fun (x, i) =>
+            let v := if sets.contains x then s!".set vs_{leanName x}" else s!"v{i}"
+            s!"({x.quote}, {v})") ++ "]"
+          let setVals := String.join (sets.map fun x => s!"(vs_{leanName x} : List Val) ")
+          let evals := String.join (sets.map fun x =>
+            s!"\n    (h_v_{leanName x} : (toLtlWorld {Γ} n states enabled).ev .empty [] (.name {x.quote}) = .ok (.set vs_{leanName x}))")
+          let members := String.join (sets.map fun x =>
+            s!"  have hA_{leanName x} : ∀ m, M.den (S M c) (.name {x.quote}) m = M.ofVal ι (.set vs_{leanName x}) :=\n" ++
+            s!"    fun m => by simp only [Model.den, const_{leanName x}]; rfl\n")
           if !world then
             world := true
             thms := thms ++ s!"
@@ -1721,9 +1760,9 @@ definitions, its constants of any values `v`: each behavior satisfies it,
 its atoms read as the checker's `atomIn` has them, the constants the same
 values' (`constScope`, as `specSys`'s). -/
 theorem {named} \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
-    {if allc.isEmpty then "" else s!"({" ".intercalate vals} : Val) "}(n : _root_.Nat) (states : Option (List State)){
+    {if vals.isEmpty then "" else s!"({" ".intercalate vals} : Val) "}{setVals}(n : _root_.Nat) (states : Option (List State)){
     if assumes.isEmpty then "" else s!"\n    (hA : Assumed M ⟨cOf M ι {Γ}, fun _ _ => M.default⟩)"}
-    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)){evals} :
     ∃ f, toLtl (toLtlWorld {Γ} n states enabled) [] true ({exprLit t.stmt}) 0 = .ok f ∧
       ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι {Γ}) D a.2 a.1)) b := by
   let c : Consts U := ⟨cOf M ι {Γ}, fun _ _ => M.default⟩
@@ -1735,11 +1774,19 @@ theorem {named} \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
     fun x v h => by simp [Ctx.lookup, hd, h]
   have lk_none : ∀ x, (modWorld {Γ} D {strsLit vars}).defs.lookup x = none → (toLtlWorld {Γ} n states enabled).lookup [] x = none :=
     fun x h => by simp [Ctx.lookup, hd, h]
-  have nf : ∀ e, (toLtlWorld {Γ} 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld {Γ} n states enabled) [] e = none :=
-    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
+  have nf : ∀ ρ e, (toLtlWorld {Γ} 0 none none).constLevel 100 ρ e = false → constBool (toLtlWorld {Γ} n states enabled) ρ e = none :=
+    fun ρ e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
   {if assumes.isEmpty then "have hA : Assumed M c := trivial\n  " else ""}have hr : ∀ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
-  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
+{if sets.isEmpty then "" else s!"  have hS : M.scopeRec (κ M c ++ M.preludeScope) D = S M c := by
+    rw [scopeRec_flat (laterUses?_sound (by decide +kernel))]; rfl
+  have hr_in : ∀ ρ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) →
+      M.atomIn ι (κ M c) D ρ e = M.den (M.constScope ι (vals ρ) ++ S M c) e :=
+    fun ρ e he => by rw [atomIn_of_none he, semIn, hS]
+  have lk_in : ∀ x w y, (y == x) = false → (modWorld {Γ} D {strsLit vars}).defs.lookup y = none →
+      (toLtlWorld {Γ} n states enabled).lookup [(x, .val w)] y = none :=
+    fun x w y hy h => by simp [Ctx.lookup, List.lookup, hy, hd, h]
+{members}"}  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     {w}
     (by decide) ({pf})
 "
