@@ -178,3 +178,5 @@ ExtLocal
 RefineMap
 DefReplaced
 DefValueInst
+BoundSet
+BoundSetOk

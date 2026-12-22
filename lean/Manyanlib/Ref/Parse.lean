@@ -363,13 +363,6 @@ groups, the body; a recursive function's name last. -/
 def bindE (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : Expr :=
   .op "$bind" (.str k :: .op "$groups" (gs.map fun (ps, s) => .op "$group" (s :: ps)) :: body :: rest)
 
-/-- `bindE`, of bounds none of whose names is `@`, which names only an
-`EXCEPT`'s old value. -/
-def bindP (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : P Expr := do
-  let names (p : Expr) := match p with | .op "<<>>" xs => xs | p => [p]
-  if gs.any (·.1.any fun p => (names p).any (· matches .name "@")) then
-    throw "@ bound, which names only an EXCEPT's old value"
-  pure (bindE k gs body rest)
 
 def groupsOf : List Expr → List (List Expr × Expr)
   | [] => []
@@ -404,6 +397,21 @@ partial def lower : Expr → Expr
   | .letIn x ps d body => .letIn x ps (lower d) (lower body)
   | .case arms other => .case (arms.map fun (p, a) => (lower p, lower a)) (other.map lower)
   | e => e
+
+/-- How an error begins that rejects the module, and is not only of a form
+not read: a reader that skips what does not parse keeps it. -/
+def rejected : String := "SANY rejects: "
+
+/-- `bindE`, of bounds none of whose names is `@`, which names only an
+`EXCEPT`'s old value, or is in one of their sets: a set is outside the
+bounds, as SANY has it, so `\E x \in S, y \in {x}` has no `x` to name. -/
+def bindP (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : P Expr := do
+  let names (p : Expr) := match p with | .op "<<>>" xs => xs | p => [p]
+  if gs.any (·.1.any fun p => (names p).any (· matches .name "@")) then
+    throw "@ bound, which names only an EXCEPT's old value"
+  if let some x := gs.findSome? fun g => (lower g.2).uses.find? (boundNames gs).contains then
+    throw s!"{rejected}{x}, named in a set of the bounds that bind it"
+  pure (bindE k gs body rest)
 
 /-- A LET's definitions, in order, and its body. -/
 partial def peel : Expr → List (String × List String × Expr) × Expr

@@ -587,3 +587,7 @@ deadlock proved as written
 DefValueInst
 invariant Inv proved as written
 deadlock proved as written
+BoundSet
+error: SANY rejects: x, named in a set of the bounds that bind it
+BoundSetOk
+
