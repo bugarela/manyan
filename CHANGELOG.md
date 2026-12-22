@@ -15,6 +15,9 @@ Unreleased:
   for a value that had been freed (Specular MC-4).
 - An error in an action constraint prints its call stack as TLC's
   (Specular MC-5).
+- IOExec and IOEnvExec of a program that cannot be started stop at
+  TLC's error, Java's "Cannot run program", where they gave exit value
+  127, as a program that ran (Specular D-34).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

@@ -216,28 +216,38 @@ static ManyanValue *exec_record(int64_t code, const char *out, size_t nout, cons
 /* Runs argv with env's variables added, its standard input empty. */
 static ManyanValue *run_process(ManyanCall *call, char **argv, ManyanValue *env) {
     manyan_io(call, NULL);
-    int out[2], err[2];
+    int out[2], err[2], ex[2];   /* ex: the error exec gave, closed by one that ran */
     fflush(stdout);
-    if (pipe(out) || pipe(err)) manyan_fail(call, "Cannot run program \"%s\": %s", argv[0], strerror(errno));
+    if (pipe(out) || pipe(err) || pipe(ex) || fcntl(ex[1], F_SETFD, FD_CLOEXEC)) manyan_fail(call, "Cannot run program \"%s\": %s", argv[0], strerror(errno));
     pid_t pid = fork();
     if (pid < 0) {   /* as WebAssembly's always does */
         int e = errno;
-        close(out[0]), close(out[1]), close(err[0]), close(err[1]);
+        close(out[0]), close(out[1]), close(err[0]), close(err[1]), close(ex[0]), close(ex[1]);
         manyan_fail(call, "Cannot run program \"%s\": %s", argv[0], strerror(e));
     }
     if (pid == 0) {
         int in = open("/dev/null", O_RDONLY);
         dup2(in, 0), dup2(out[1], 1), dup2(err[1], 2);
-        close(out[0]), close(err[0]);
+        close(out[0]), close(err[0]), close(ex[0]);
         for (size_t i = 0; env && i < manyan_size(env); i++) {
             ManyanValue *v = manyan_value(env, i);
             setenv(manyan_string_value(manyan_key(env, i), NULL), manyan_kind(v) == MANYAN_STRING ? manyan_string_value(v, NULL) : manyan_print(v), 1);
         }
         execvp(argv[0], argv);
+        int e = errno;
+        if (write(ex[1], &e, sizeof e)) _exit(127);
         _exit(127);
     }
+    const char *program = argv[0];
     free(argv);
-    close(out[1]), close(err[1]);
+    close(out[1]), close(err[1]), close(ex[1]);
+    int e = 0;
+    ssize_t failed = read(ex[0], &e, sizeof e);
+    close(ex[0]);
+    if (failed == sizeof e) {   /* as Java's ProcessBuilder */
+        close(out[0]), close(err[0]), waitpid(pid, NULL, 0);
+        manyan_throw(call, "Cannot run program \"%s\": Exec failed, error: %d (%s) ", program, e, strerror(e));
+    }
     char *text[2] = {NULL, NULL};
     size_t len[2] = {0, 0};
     struct pollfd fds[2] = {{out[0], POLLIN, 0}, {err[0], POLLIN, 0}};
@@ -324,16 +334,23 @@ static ManyanValue *run_process(ManyanCall *call, char **argv, ManyanValue *env)
     }
     char *line = command_line(argv);
     PROCESS_INFORMATION pi;
-    DWORD code = 127;   /* as a POSIX shell's for a program not found */
+    DWORD code = 127, e = 0;
     if (si.hStdOutput != INVALID_HANDLE_VALUE && si.hStdError != INVALID_HANDLE_VALUE && si.hStdInput != INVALID_HANDLE_VALUE &&
         CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
         WaitForSingleObject(pi.hProcess, INFINITE);
         GetExitCodeProcess(pi.hProcess, &code);
         CloseHandle(pi.hProcess), CloseHandle(pi.hThread);
-    }
+    } else e = GetLastError();
     for (size_t i = 0; i < nenv; i++) SetEnvironmentVariableA(manyan_string_value(manyan_key(env, i), NULL), was[i]), free(was[i]);
+    const char *program = argv[0];
     free(was), free(line), free(argv);
     CloseHandle(si.hStdInput);
+    if (e) {   /* the error as POSIX names it, as on the other systems */
+        int n = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT : e == ERROR_ACCESS_DENIED ? EACCES : (int)e;
+        if (si.hStdOutput != INVALID_HANDLE_VALUE) CloseHandle(si.hStdOutput);
+        if (si.hStdError != INVALID_HANDLE_VALUE) CloseHandle(si.hStdError);
+        manyan_throw(call, "Cannot run program \"%s\": Exec failed, error: %d (%s) ", program, n, strerror(n));
+    }
     size_t nout = 0, nerr = 0;
     char *out = si.hStdOutput == INVALID_HANDLE_VALUE ? NULL : written(si.hStdOutput, &nout);
     char *err = si.hStdError == INVALID_HANDLE_VALUE ? NULL : written(si.hStdError, &nerr);
