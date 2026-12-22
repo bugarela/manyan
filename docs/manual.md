@@ -902,14 +902,20 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
   Head(<<>>) = 1 ELSE x = 3)` holds where `x` reaches 3.
 - a property TLC rejects because its tableau cannot take an action
   ("Temporal formulas containing actions must be of forms <>[]A or
-  []<>A") or a `CASE` ("TLC cannot handle the temporal formula"): with
-  `-strict` it is checked when deciding its `IF`s and `CASE`s whose
-  guards are constants, expanding its `RECURSIVE` calls, seeing through
-  its labels and splitting `[](A /\ B)` into `[]A /\ []B` leaves parts it
-  can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is the action property
-  `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN [][x']_v ELSE
-  R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))` is the two
-  fairness properties
+  []<>A"): with `-strict` it is checked, `<><<A>>_v` and `[][A]_v` anywhere
+  in the formula, under `/\`, `\/`, `~`, `=>`, `[]`, `<>` and `~>`, as
+  `P => [][x' > x]_x` or `[](x = 0 => <><<x' = 2>>_x)`. A counterexample is
+  a lasso as any other's. Under `SYMMETRY` or a `VIEW`, and where the
+  formula's disjunctive normal form, with the fairness, has more than 4096
+  disjuncts, the check keeps TLC's error.
+- a `CASE` in a temporal formula ("TLC cannot handle the temporal
+  formula"): with `-strict` it is checked when deciding its `IF`s and
+  `CASE`s whose guards are constants, expanding its `RECURSIVE` calls,
+  seeing through its labels and splitting `[](A /\ B)` into `[]A /\ []B`
+  leaves parts it can check: `IF FALSE THEN []TRUE ELSE [][x']_v` is the
+  action property `[][x']_v`, as are `R(FALSE)` with `R(d) == IF d THEN
+  [][x']_v ELSE R(~d)` and `l :: [][x']_v`, and `[](WF_v(A) /\ WF_v(B))`
+  is the two fairness properties
   ([tlaplus#1389](https://github.com/tlaplus/tlaplus/issues/1389),
   [#131](https://github.com/soasme/manyan/issues/131)). A `CASE` is
   decided only where one guard is true, or none and it has an `OTHER`: of

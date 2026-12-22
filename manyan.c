@@ -37024,6 +37024,15 @@ static int eventuality_step(int e, int p, int k) {
     return a->op == TF_ATOM && a->action && atom_holds_on(a, pnodes[p].state, state_values(pnodes[w].state));
 }
 
+/* Whether node p's tableau node holds an action, as only -strict's do:
+   the step out of p must satisfy it, so a walk that met every condition at
+   p may not stutter there unless p steps to itself. */
+static int holds_action(int p) {
+    TNode *t = &tnodes[pnodes[p].tnode];
+    for (int i = 0; i < t->nlits; i++) if (t->lits[i]->action) return 1;
+    return 0;
+}
+
 /* The cycle as TLC's printTrace starts it (LiveWorker.dfsPostFix): a walk
    through the accepted component from the entry that takes an edge
    meeting a fairness condition as soon as it sees one, and else goes on to
@@ -37085,6 +37094,19 @@ static int live_walk(int entry, List *cyc, List *acts) {
     }
     for (int i = 1; i < stack.n; i++) { list_add(cyc, stack.v[i]); list_add(acts, sacts.v[i]); }
     if (stack.n) { list_add(cyc, mk_int(cur)); list_add(acts, mk_int(act)); }
+    else if (holds_action(entry)) {   /* as pem_walk */
+        int next = -1, self = 0;
+        for (int k = 0; k < pnodes[entry].nsucc; k++) {
+            int w = pnodes[entry].succ[k];
+            self |= w == entry;
+            if (next < 0 && w != entry && where[w]) next = k;
+        }
+        if (!self && next >= 0) {
+            cur = pnodes[entry].succ[next];
+            list_add(cyc, mk_int(cur));
+            list_add(acts, mk_int(pnode_act(&pnodes[entry], next)));
+        }
+    }
     xfree(where); xfree(met);
     return cur;
 }
@@ -37930,7 +37952,7 @@ static int pem_of(TFList x, Pem *m) {
         if (t->op == TF_EVENTUALLY && t->a->op == TF_ALWAYS && !tf_has(t->a->a, 1)) tfl_add(&m->ea, t->a->a);
         else if (t->op == TF_ALWAYS && t->a->op == TF_EVENTUALLY && !tf_has(t->a->a, 1))
             tfl_add(tf_has(t->a->a, 0) ? &m->aea : &m->aes, t->a->a);
-        else if (tf_has(t, 0)) return 0;
+        else if (!strict && tf_has(t, 0)) return 0;   /* -strict: the tableau checks a node's actions on its steps */
         else tfl_add(&m->tf, t);
     }
     return 1;
@@ -38526,6 +38548,15 @@ static void sim_cycle(int node, Ints *cyc) {
         }
     }
     xfree(met);
+    if (!cyc->n && cur == node && !self_edge(node) && holds_action(node))
+        for (int i = 0; i < pnodes[node].nsucc; i++) {
+            int d = pnodes[node].succ[i];
+            if (low <= snum[d] && snum[d] <= sn3) {
+                PUSH(cyc->v, cyc->n, node);
+                cur = d;
+                break;
+            }
+        }
     snum[cur] = ++sn3;
     while (cur != node) {
         int found = 0, i;
@@ -38885,6 +38916,17 @@ static int pem_walk(int root, Ints *walk) {
         }
     }
     xfree(seen); xfree(met);
+    if (!walk->n && cur == root && holds_action(root)) {
+        int next = -1;
+        for (int k = 0; k < pnodes[root].nsucc; k++) {
+            int w = pnodes[root].succ[k];
+            if (!pem_step(root, k, NULL)) continue;
+            if (w == root) return root;
+            if (next < 0 && pem_in[w]) next = w;
+        }
+        PUSH(walk->v, walk->n, root);
+        cur = next;
+    }
     return cur;
 }
 
@@ -39051,6 +39093,8 @@ static void worker_groups(int lo, int hi) {
    -1 if TLC checks them otherwise. The disjuncts sharing a tableau are
    TLC's order of solution: their error models are searched in turn on its
    product with the state graph, a group at a time. */
+static void refuse_general(void);
+
 static int pem_violated(void) {
     if (nsymmetry || view_expr || !ntemporal_props) return -1;
     decoded_reset();
@@ -39067,7 +39111,10 @@ static int pem_violated(void) {
     f = f ? tf_new(TF_AND, f, neg) : neg;
     if (f->op == TF_FALSE) return 0;
     Dnf d = tf_dnf(f);
-    if (d.n < 0) return -1;
+    if (d.n < 0) {
+        refuse_general();   /* -strict: check_property's walk is not for actions anywhere */
+        return -1;
+    }
     Pem *pems = NEWN(Pem, d.n + 1);
     for (int i = 0; i < d.n; i++) if (!pem_of(d.v[i], &pems[i])) return -1;
     conds_s = conds_e = (TFList){0};
@@ -39161,6 +39208,16 @@ static double tf_dnf_size(TF *f) {
     return 1;
 }
 
+/* The error where a property with actions TLC's tableau cannot take, as
+   -strict allows, is past what the product's search takes. */
+static void refuse_general(void) {
+    for (int p = 0; p < ntemporal_props; p++)
+        if (!temporal_props[p].fair && tf_wrong_form(to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1))) {
+            message(2213, M_ERROR, "TLC cannot handle the temporal formula because it exceeds the maximum supported size in disjunctive normal form.\n");
+            stop(MANYAN_ERROR);
+        }
+}
+
 /* TLC's normal form of the fairness, each SF two disjuncts (a WF is one,
    []<>(~ENABLED <<A>>_v \/ <<A>>_v)), and the
    negated properties' disjunction: its size is a Java int. An error in
@@ -39207,8 +39264,11 @@ static int check_temporal_forms(int simulating) {
                 tf_reset();
                 return check_temporal_forms(simulating);
             }
-            message(2214, M_ERROR, "Temporal formulas containing actions must be of forms <>[]A or []<>A.\n");
-            return MANYAN_ERROR;
+            /* -strict: the tableau takes actions anywhere, but in the search under SYMMETRY or a VIEW */
+            if (!strict || nsymmetry || view_expr) {
+                message(2214, M_ERROR, "Temporal formulas containing actions must be of forms <>[]A or []<>A.\n");
+                return MANYAN_ERROR;
+            }
         }
         if (level_in(temporal_props[p].expr, temporal_props[p].ctx) == 3) {   /* a predicate on the initial states is no tautology */
             temporal++;
