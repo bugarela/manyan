@@ -84,6 +84,14 @@ Unreleased:
   either side of <- is refused (x <- G was ignored, A <- x crashed), a
   `[M]` value goes to a definition of M and never to a declared constant,
   and a model value may be a symbol, as <> (Specular D-37).
+- After an error under a prime, the behavior to it is rebuilt as TLC
+  rebuilds it: a LET definition of Init read a variable as of the prime
+  it failed in, and Manyan reported TLC's "Failed to recover the initial
+  state" bug where TLC prints the behavior (fuzz_lets).
+- With Integers in the spec, an error in +, -, *, ... names TLC's
+  Integers class, as TLC applies Naturals' operators by it.
+- A step's action label gives the action's arguments on one line, as TLC
+  does, where Manyan wrapped them at 80 columns (tla-py).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

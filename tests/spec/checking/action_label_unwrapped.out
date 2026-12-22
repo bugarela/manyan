@@ -1,0 +1,15 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Invariant Inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+State 2: <A([a |-> 1, bbbbbbbbbbbbbbbbbbbb |-> <<1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14>>, c |-> {"one", "two", "three"}],{{}, {1}, {2}, {1, 2}}) line 6, col 12 to line 6, col 42 of module action_label_unwrapped>
+x = 1
+
+State 3: <A([a |-> 1, bbbbbbbbbbbbbbbbbbbb |-> <<1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14>>, c |-> {"one", "two", "three"}],{{}, {1}, {2}, {1, 2}}) line 6, col 12 to line 6, col 42 of module action_label_unwrapped>
+x = 2
+
+4 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 12

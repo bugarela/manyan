@@ -862,9 +862,9 @@ static int stackless;         /* TLC's error call stack is empty: 1, or 2 for it
 static const char *java_frames[64];
 static int java_fp[64];   /* the depth of the fingerprint trace each was entered at */
 static int java_depth;
-/* TLC has read Integers, for the trace spec it writes, for -dumpTrace's
-   modules or as it reports a behavior: it then takes Naturals' operators
-   from Integers' class. */
+/* TLC has read Integers, a module of the spec, for the trace spec it
+   writes, for -dumpTrace's modules or as it reports a behavior: it then
+   takes Naturals' operators from Integers' class. */
 static int integers_read;
 /* The values TLC made with a source being worked on, outermost first: the
    function constructors computed in full, and set operations it keeps as
@@ -16661,12 +16661,13 @@ typedef struct {
     EnabledOut *enabled_out;
     int (*gen_emit)(void);
     int64_t cur_level;
+    uint64_t prime_now;
     int shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors, reprinting, unchanged_enabled;
     Cov *cov_at;
 } EvalState;
 
 static EvalState eval_save(void) {
-    return (EvalState){handler, arena, cur_state, next_state, gen_target, enabled_seen, at_value, prime_inst, enabled_now, enabled_out, gen_emit, cur_level,
+    return (EvalState){handler, arena, cur_state, next_state, gen_target, enabled_seen, at_value, prime_inst, enabled_now, enabled_out, gen_emit, cur_level, prime_now,
                        shifted, gen_init, nenabled_names, java_depth, eval_depth, keep_lazy, fp_depth, nregions, nframes, silent_errors,
                        reprinting, unchanged_enabled, cov_at};
 }
@@ -16675,7 +16676,7 @@ static void eval_restore(EvalState s) {
     handler = s.handler; arena = s.arena;
     cur_state = s.cur_state; next_state = s.next_state; gen_target = s.gen_target; enabled_seen = s.enabled_seen; at_value = s.at_value;
     enabled_out = s.enabled_out; prime_inst = s.prime_inst; enabled_now = s.enabled_now;
-    gen_emit = s.gen_emit; cur_level = s.cur_level;
+    gen_emit = s.gen_emit; cur_level = s.cur_level; prime_now = s.prime_now;
     shifted = s.shifted; gen_init = s.gen_init; nenabled_names = s.nenabled_names;
     java_depth = s.java_depth; eval_depth = s.eval_depth; keep_lazy = s.keep_lazy; fp_depth = s.fp_depth;
     nregions = s.nregions; nframes = s.nframes; silent_errors = s.silent_errors; reprinting = s.reprinting; unchanged_enabled = s.unchanged_enabled;
@@ -19689,7 +19690,7 @@ static void action_text(Buf *b, int action, const char *unnamed) {
     buf_printf(b, "<%s", a ? S(a->name) : init_name ? S(init_name) : unnamed);
     const char *sep = "(";
     for (int i = 0; a && a->op && i < a->op->nparams; i++)
-        if (!a->op->params[i]->arity) { buf_printf(b, "%s%s", sep, pretty(force(env_find(a->c.env, a->op->params[i])))); sep = ","; }
+        if (!a->op->params[i]->arity) { buf_puts(b, sep), pp_format(b, force(env_find(a->c.env, a->op->params[i])), INT_MAX, 0, ""); sep = ","; }   /* unwrapped */
     if (*sep == ',') buf_puts(b, ")");
     buf_printf(b, " line %d, col %d to line %d, col %d of module %s>", l->l1, l->c1, l->l2, l->c2, S(l->mod->name));
 }
@@ -19932,7 +19933,8 @@ static Value **kept_state(int s) { return s < gone_states ? NULL : decode_state(
    Returns whether an error did. */
 static int replay_error(Value **from) {
     sigjmp_buf here, *saved = handler;
-    int saved_lazy = keep_lazy;
+    int saved_lazy = keep_lazy, saved_shifted = shifted;
+    uint64_t saved_prime = prime_now;   /* an error under ' leaves them as there */
     handler = &here;
     keep_lazy = 0;
     int was = tracking;
@@ -19950,7 +19952,7 @@ static int replay_error(Value **from) {
     tracking = was;
     eval_fns = fns;
     replay_checks = 0;
-    keep_lazy = saved_lazy;
+    keep_lazy = saved_lazy, shifted = saved_shifted, prime_now = saved_prime;
     handler = saved;
     return failed;
 }
@@ -19960,7 +19962,8 @@ static int replay_error(Value **from) {
    stack. */
 static void replay_action_check(Check *c, Value **from, Value **to) {
     sigjmp_buf here, *saved = handler;
-    int saved_lazy = keep_lazy, was = tracking;
+    int saved_lazy = keep_lazy, was = tracking, saved_shifted = shifted;
+    uint64_t saved_prime = prime_now;
     const EvalFn *fns = eval_fns;
     handler = &here;
     keep_lazy = 0;
@@ -19971,7 +19974,7 @@ static void replay_action_check(Check *c, Value **from, Value **to) {
     if (!sigsetjmp(here, 0)) check_actions(c, 1, from, to);
     tracking = was;
     eval_fns = fns;
-    keep_lazy = saved_lazy;
+    keep_lazy = saved_lazy, shifted = saved_shifted, prime_now = saved_prime;
     handler = saved;
 }
 
@@ -31040,7 +31043,7 @@ static int search(void) {
     handler = &here;
     if (sigsetjmp(here, 0)) {
         handler = NULL;
-        keep_lazy = 0;
+        keep_lazy = shifted = 0, prime_now = 0;   /* as out of a prime it failed in */
         int nfp = fp_depth < 64 ? fp_depth : 64;
         int status = nfp ? MANYAN_FAILURE_EVAL : eval_failure_status();
         int over = stackless;
@@ -46417,6 +46420,7 @@ static int check_model(const ManyanOptions *o) {
         }
     }
     bind_natives();
+    integers_read |= find_module(intern("Integers")) != NULL;   /* its class, loaded after Naturals', overrides theirs */
     jr_seed(&draw_model, draw_seed);
     jr_seed(&draw_behaviors, draw_seed);
     starting = 1;
