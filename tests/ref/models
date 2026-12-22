@@ -193,3 +193,6 @@ E4294_Constant_Test
 E4294_Proof_Test
 E4294_Theorem_Test
 E4294_Variable_Test
+ClashSame
+ClashDiffer
+ClashDecl

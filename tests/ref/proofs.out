@@ -615,3 +615,9 @@ E4294_Theorem_Test
 error: SANY rejects: a THEOREM between a RECURSIVE declaration and its definition
 E4294_Variable_Test
 error: SANY rejects: a VARIABLE declaration between a RECURSIVE declaration and its definition
+ClashSame
+deadlock proved
+ClashDiffer
+unknown: R, which modules ClashDiffer extends define differently
+ClashDecl
+undefined: R, which ClashDecl has as a definition and as a constant or variable
