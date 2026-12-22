@@ -3,6 +3,13 @@
 them, of one world: `Procs = {1, 2}`, evaluating 12 deep. -/
 namespace FairSetBad
 open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
+-- premises
+-- world v0 = (.set [.int 1, .int 2])
+-- world vs_CupAll = [.int 0, .int 1, .int 2]
+-- world vs_CrossAll = [.fcn [(.int 1, .int 1), (.int 2, .int 1)], .fcn [(.int 1, .int 1), (.int 2, .int 2)], .fcn [(.int 1, .int 2), (.int 2, .int 1)], .fcn [(.int 1, .int 2), (.int 2, .int 2)]]
+-- world vs_SubAll = [.set [], .set [.int 1], .set [.int 1, .int 2], .set [.int 2]]
+-- world vs_FiltAll = [.int 1, .int 2]
+-- world vs_MapAll = [.fcn [(.int 1, .int 1)], .fcn [(.int 1, .int 2)]]
 #guard /- h_v_CupAll -/ Premise.gives ((toLtlWorld [("Procs", (.set [.int 1, .int 2]))] 12 none none).ev .empty [] (.name "CupAll"))
   [.int 0, .int 1, .int 2]
 #guard /- h_ok -/ modOk? fragKinds [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"] ["CrossAll", "SubAll"] []
@@ -24,4 +31,5 @@ open Manyanlib.Ref Manyanlib.Ref.Spec Manyanlib.Ref.Spec.Model
   [.fcn [(.int 1, .int 1)], .fcn [(.int 1, .int 2)]]
 #guard /- h_ev_MapAll -/ Premise.gives ((tie Oracle.exec (modWorld [("Procs", (.set [.int 1, .int 2]))] (timeless temporals D) ["done"]) 12).ev (.mk [] none true) [] (.name "MapAll"))
   [.fcn [(.int 1, .int 1)], .fcn [(.int 1, .int 2)]]
+-- end premises
 end FairSetBad
