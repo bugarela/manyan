@@ -8,14 +8,20 @@ The prover's liveness theorems are of `Ltl.Sat` of `ltlBox`, `ltlLeadsTo`,
 of the TLA⁺ formula each stands for, is proved to write a formula that
 holds of the same behaviors, so no theorem rests on a copy by hand.
 
-`Writes c r ρ e H`: the formula `toLtl` writes of `e` (of `~e`), its
-atoms read by `r`, holds of the behaviors where `H` does (does not).
-It composes: `writes_atom`, `writes_box`, `writes_leadsTo`, `writes_wf`,
-`writes_sf`, then `writes_and`, `writes_imp` and `writes_name`.
+`Writes c r ρ k e H`: `toLtl` writes a formula of `e` (of `~e`), and it,
+its atoms read by `r`, holds of the behaviors where `H` does (does not);
+`k` bounds the definitions it expands. It composes: `writes_atom`,
+`writes_box`, `writes_leadsTo`, `writes_wf`, `writes_sf`, then
+`writes_and`, `writes_imp` and `writes_name`.
 
 An atom is a `leaf`: a part of constant level `toLtl` folds to its value,
 any other it keeps, with `ρ`. `Reads c r ρ e A` says `A` agrees with both:
-with the value in every state where `e` is folded, else with `r`'s reading. -/
+with the value in every state where `e` is folded, else with `r`'s reading.
+
+Whether `toLtl` reads a part as temporal (`temporal`) the kernel cannot
+compute, so it is proved: not, of an expression that names no temporal
+operator or definition (`temporal_calm`); so, of one that reaches one
+(`Hot`, `temporal_hot`). -/
 
 namespace Manyanlib.Ref.Spec.Model
 variable {U : Type _} (M : Model U) (c : Ctx) (r : Expr × Env → Exp U) (ρ : Env)
@@ -24,10 +30,11 @@ variable {U : Type _} (M : Model U) (c : Ctx) (r : Expr × Env → Exp U) (ρ : 
 def Reads (e : Expr) (A : Exp U) : Prop :=
   (∀ g, constBool c ρ e = some g → ∀ m, M.holds (A m) ↔ g = true) ∧ (constBool c ρ e = none → r (e, ρ) = A)
 
-/-- What `toLtl` writes of `e` (of `~e`, if not `pos`) holds where `H` does
-(does not). -/
-def Writes (e : Expr) (H : (_root_.Nat → _root_.String → U) → Prop) : Prop :=
-  ∀ pos d f, toLtl c ρ pos e d = .ok f → ∀ b, f.Sat (fun a => stepI M (r a)) b ↔ (H b ↔ pos = true)
+/-- `toLtl` writes a formula of `e` (of `~e`, if not `pos`), and it holds
+where `H` does (does not). -/
+def Writes (k : _root_.Nat) (e : Expr) (H : (_root_.Nat → _root_.String → U) → Prop) : Prop :=
+  ∀ pos d, d + k ≤ 1001 → ∃ f, toLtl c ρ pos e d = .ok f ∧
+    ∀ b, f.Sat (fun a => stepI M (r a)) b ↔ (H b ↔ pos = true)
 
 variable {M c r ρ}
 
@@ -48,130 +55,140 @@ theorem toLtl_leaf {e : Expr} (ht : temporal c ρ 64 e = false) (pos : Bool) (d 
     toLtl c ρ pos e d = .ok (leaf c ρ pos e) := by
   unfold toLtl; simp [ht, pure, Except.pure]
 
-/-- `toLtl` of a temporal formula is not too deep where it answers. -/
-theorem toLtl_depth {e : Expr} {pos : Bool} {d : _root_.Nat} {f : Formula} (ht : temporal c ρ 64 e = true)
-    (h : toLtl c ρ pos e d = .ok f) : ¬ d > 1000 := fun hd => by
-  unfold toLtl at h
-  simp [ht, hd, unknown, throw, throwThe, MonadExceptOf.throw] at h
-
 /-- A part not temporal: `e` of the first step. -/
-theorem writes_atom {e : Expr} {A : Exp U} (ht : temporal c ρ 64 e = false) (h : M.Reads c r ρ e A) :
-    M.Writes c r ρ e ((Ltl.atom A true).Sat (stepI M)) := by
-  intro pos d f hf b
-  rw [toLtl_leaf ht] at hf; cases hf
+theorem writes_atom {k : _root_.Nat} {e : Expr} {A : Exp U} (ht : temporal c ρ 64 e = false) (h : M.Reads c r ρ e A) :
+    M.Writes c r ρ k e ((Ltl.atom A true).Sat (stepI M)) := by
+  intro pos d _
+  refine ⟨_, toLtl_leaf ht pos d, fun b => ?_⟩
   rw [leaf_reads h]
   cases pos <;> simp [Ltl.Sat, stepI]
 
 /-- `[]x`, `x` not temporal: `ltlBox`. -/
-theorem writes_box {x : Expr} {P : Exp U} (ht : temporal c ρ 64 x = false) (h : M.Reads c r ρ x P) :
-    M.Writes c r ρ (.op "[]" [x]) ((ltlBox P).Sat (stepI M)) := by
-  intro pos d f hf b
+theorem writes_box {k : _root_.Nat} {x : Expr} {P : Exp U} (ht : temporal c ρ 64 x = false)
+    (h : M.Reads c r ρ x P) : M.Writes c r ρ (k + 1) (.op "[]" [x]) ((ltlBox P).Sat (stepI M)) := by
+  intro pos d hk
   have hT : temporal c ρ 64 (.op "[]" [x]) = true := temporal_op _ (by decide)
-  have hd := toLtl_depth hT hf
-  unfold toLtl at hf
-  simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, toLtl_leaf ht] at hf
-  cases hf
+  have hd : ¬ d > 1000 := by omega
+  refine ⟨if pos then .always (leaf c ρ pos x) else .eventually (leaf c ρ pos x), ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, toLtl_leaf ht]
+    rfl
   cases pos <;>
     simp only [ltlBox, Ltl.Sat, leaf_reads h, Bool.false_eq_true, ite_false, ite_true] <;>
     simp [stepI]
 
 /-- `p ~> q`, neither temporal: `ltlLeadsTo`. -/
-theorem writes_leadsTo {p q : Expr} {P Q : Exp U} (hp : temporal c ρ 64 p = false) (hq : temporal c ρ 64 q = false)
-    (rp : M.Reads c r ρ p P) (rq : M.Reads c r ρ q Q) :
-    M.Writes c r ρ (.op "~>" [p, q]) ((ltlLeadsTo P Q).Sat (stepI M)) := by
-  intro pos d f hf b
+theorem writes_leadsTo {k : _root_.Nat} {p q : Expr} {P Q : Exp U} (hp : temporal c ρ 64 p = false)
+    (hq : temporal c ρ 64 q = false) (rp : M.Reads c r ρ p P) (rq : M.Reads c r ρ q Q) :
+    M.Writes c r ρ (k + 1) (.op "~>" [p, q]) ((ltlLeadsTo P Q).Sat (stepI M)) := by
+  intro pos d hk
   have hT : temporal c ρ 64 (.op "~>" [p, q]) = true := temporal_op _ (by decide)
-  have hd := toLtl_depth hT hf
-  unfold toLtl at hf
-  simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, toLtl_leaf hp, toLtl_leaf hq,
-    bind, Except.bind, pure, Except.pure] at hf
-  cases hf
+  have hd : ¬ d > 1000 := by omega
+  refine ⟨if pos then .always (.disj (leaf c ρ (!pos) p) (.eventually (leaf c ρ pos q)))
+    else .eventually (.conj (leaf c ρ (!pos) p) (.always (leaf c ρ pos q))), ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, toLtl_leaf hp, toLtl_leaf hq]
+    cases pos <;> rfl
   cases pos <;>
     simp only [ltlLeadsTo, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads rp, leaf_reads rq, Bool.not_false,
       Bool.not_true, Bool.false_eq_true, ite_false, ite_true] <;>
     simp [stepI, Classical.not_forall]
 
 /-- `WF_v(a)`: `ltlWF`. -/
-theorem writes_wf {v a : Expr} {A V : Exp U}
+theorem writes_wf {k : _root_.Nat} {v a : Expr} {A V : Exp U}
     (re : M.Reads c r ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) (M.prim "ENABLED" [M.prim "<<A>>_" [A, V]]))
     (ra : M.Reads c r ρ (.op "<<A>>_" [a.unmark, v]) (M.prim "<<A>>_" [A, V])) :
-    M.Writes c r ρ (.op "WF_" [v, a]) ((ltlWF M A V).Sat (stepI M)) := by
-  intro pos d f hf b
+    M.Writes c r ρ (k + 1) (.op "WF_" [v, a]) ((ltlWF M A V).Sat (stepI M)) := by
+  intro pos d hk
   have hT : temporal c ρ 64 (.op "WF_" [v, a]) = true := temporal_op _ (by decide)
-  have hd := toLtl_depth hT hf
-  unfold toLtl at hf
-  simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, pure, Except.pure] at hf
-  cases hf
+  have hd : ¬ d > 1000 := by omega
+  let ne := leaf c ρ (!pos) (.op "ENABLED" [.op "<<A>>_" [a, v]])
+  let aa := leaf c ρ pos (.op "<<A>>_" [a.unmark, v])
+  refine ⟨if pos then .always (.eventually (.disj ne aa)) else .eventually (.always (.conj ne aa)), ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false]
+    cases pos <;> rfl
   cases pos <;>
-    simp only [ltlWF, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads re, leaf_reads ra, Bool.not_false,
+    simp only [ne, aa, ltlWF, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads re, leaf_reads ra, Bool.not_false,
       Bool.not_true, Bool.false_eq_true, ite_false, ite_true] <;>
     simp [stepI, Classical.not_forall]
 
 /-- `SF_v(a)`: `ltlSF`. -/
-theorem writes_sf {v a : Expr} {A V : Exp U}
+theorem writes_sf {k : _root_.Nat} {v a : Expr} {A V : Exp U}
     (re : M.Reads c r ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) (M.prim "ENABLED" [M.prim "<<A>>_" [A, V]]))
     (ra : M.Reads c r ρ (.op "<<A>>_" [a.unmark, v]) (M.prim "<<A>>_" [A, V])) :
-    M.Writes c r ρ (.op "SF_" [v, a]) ((ltlSF M A V).Sat (stepI M)) := by
-  intro pos d f hf b
+    M.Writes c r ρ (k + 1) (.op "SF_" [v, a]) ((ltlSF M A V).Sat (stepI M)) := by
+  intro pos d hk
   have hT : temporal c ρ 64 (.op "SF_" [v, a]) = true := temporal_op _ (by decide)
-  have hd := toLtl_depth hT hf
-  unfold toLtl at hf
-  simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, pure, Except.pure] at hf
-  cases hf
+  have hd : ¬ d > 1000 := by omega
+  let ne := leaf c ρ (!pos) (.op "ENABLED" [.op "<<A>>_" [a, v]])
+  let aa := leaf c ρ pos (.op "<<A>>_" [a.unmark, v])
+  refine ⟨if pos then .disj (.eventually (.always ne)) (.always (.eventually aa))
+    else .conj (.always (.eventually ne)) (.eventually (.always aa)), ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [hT, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false]
+    cases pos <;> rfl
   cases pos <;>
-    simp only [ltlSF, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads re, leaf_reads ra, Bool.not_false,
+    simp only [ne, aa, ltlSF, Ltl.Sat, Ltl.conj_sat, Ltl.disj_sat, leaf_reads re, leaf_reads ra, Bool.not_false,
       Bool.not_true, Bool.false_eq_true, ite_false, ite_true] <;>
     simp [stepI, Classical.not_forall]
 
-theorem writes_and {a g : Expr} {Ha Hg : (_root_.Nat → _root_.String → U) → Prop}
-    (ht : temporal c ρ 64 (.op "/\\" [a, g]) = true) (ha : M.Writes c r ρ a Ha) (hg : M.Writes c r ρ g Hg) :
-    M.Writes c r ρ (.op "/\\" [a, g]) (fun b => Ha b ∧ Hg b) := by
-  intro pos d f hf b
-  have hd := toLtl_depth ht hf
-  unfold toLtl at hf
-  simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false] at hf
-  obtain ⟨F, hF, hf⟩ := bind_ok hf
-  obtain ⟨G, hG, hf⟩ := bind_ok hf
-  cases hf
-  have iF := ha _ _ _ hF b
-  have iG := hg _ _ _ hG b
+theorem writes_and {k : _root_.Nat} {a g : Expr} {Ha Hg : (_root_.Nat → _root_.String → U) → Prop}
+    (ht : temporal c ρ 64 (.op "/\\" [a, g]) = true) (ha : M.Writes c r ρ k a Ha) (hg : M.Writes c r ρ k g Hg) :
+    M.Writes c r ρ (k + 1) (.op "/\\" [a, g]) (fun b => Ha b ∧ Hg b) := by
+  intro pos d hk
+  have hd : ¬ d > 1000 := by omega
+  obtain ⟨F, hF, iF⟩ := ha pos d (by omega)
+  obtain ⟨G, hG, iG⟩ := hg pos d (by omega)
+  refine ⟨if pos then .conj F G else .disj F G, ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, hF, hG]
+    rfl
+  have iF := iF b
+  have iG := iG b
   cases pos <;> simp only [Bool.false_eq_true, iff_false, iff_true, ite_false, ite_true] at iF iG ⊢
   · rw [Ltl.disj_sat, iF, iG, Classical.not_and_iff_not_or_not]
   · rw [Ltl.conj_sat, iF, iG]
 
-theorem writes_imp {a g : Expr} {Ha Hg : (_root_.Nat → _root_.String → U) → Prop}
-    (ht : temporal c ρ 64 (.op "=>" [a, g]) = true) (ha : M.Writes c r ρ a Ha) (hg : M.Writes c r ρ g Hg) :
-    M.Writes c r ρ (.op "=>" [a, g]) (fun b => Ha b → Hg b) := by
-  intro pos d f hf b
-  have hd := toLtl_depth ht hf
-  unfold toLtl at hf
-  simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false] at hf
-  obtain ⟨F, hF, hf⟩ := bind_ok hf
-  obtain ⟨G, hG, hf⟩ := bind_ok hf
-  cases hf
-  have iF := ha _ _ _ hF b
-  have iG := hg _ _ _ hG b
-  cases pos <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, iff_false, iff_true, ↓reduceIte] at iF iG ⊢
+theorem writes_imp {k : _root_.Nat} {a g : Expr} {Ha Hg : (_root_.Nat → _root_.String → U) → Prop}
+    (ht : temporal c ρ 64 (.op "=>" [a, g]) = true) (ha : M.Writes c r ρ k a Ha) (hg : M.Writes c r ρ k g Hg) :
+    M.Writes c r ρ (k + 1) (.op "=>" [a, g]) (fun b => Ha b → Hg b) := by
+  intro pos d hk
+  have hd : ¬ d > 1000 := by omega
+  obtain ⟨F, hF, iF⟩ := ha (!pos) d (by omega)
+  obtain ⟨G, hG, iG⟩ := hg pos d (by omega)
+  refine ⟨if pos then .disj F G else .conj F G, ?_, fun b => ?_⟩
+  · unfold toLtl
+    simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false, hF, hG]
+    rfl
+  have iF := iF b
+  have iG := iG b
+  cases pos <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, iff_false, iff_true, ite_false,
+    ite_true] at iF iG ⊢
   · rw [Ltl.conj_sat, iF, iG, Classical.not_imp]
   · rw [Ltl.disj_sat, iF, iG]
     by_cases h : Ha b <;> simp [h]
 
 /-- A name of a temporal formula: its definition's. -/
-theorem writes_name {x : _root_.String} {d : Expr} {ρ' : Env} {H : (_root_.Nat → _root_.String → U) → Prop}
-    (ht : temporal c ρ 64 (.name x) = true)
-    (hx : c.lookup ρ x = some (.expr d ρ') ∨ c.lookup ρ x = some (.op [] d ρ')) (h : M.Writes c r ρ' d H) :
-    M.Writes c r ρ (.name x) H := by
-  intro pos k f hf b
-  have hd := toLtl_depth ht hf
-  unfold toLtl at hf
-  simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false] at hf
-  rcases hx with hx | hx <;> rw [hx] at hf <;> exact h _ _ _ hf b
+theorem writes_name {k : _root_.Nat} {x : _root_.String} {d : Expr} {ρ' : Env}
+    {H : (_root_.Nat → _root_.String → U) → Prop} (ht : temporal c ρ 64 (.name x) = true)
+    (hx : c.lookup ρ x = some (.expr d ρ') ∨ c.lookup ρ x = some (.op [] d ρ')) (h : M.Writes c r ρ' k d H)
+ :
+    M.Writes c r ρ (k + 1) (.name x) H := by
+  intro pos n hk
+  have hd : ¬ n > 1000 := by omega
+  obtain ⟨f, hf, i⟩ := h pos (n + 1) (by omega)
+  refine ⟨f, ?_, i⟩
+  unfold toLtl
+  simp only [ht, hd, Bool.not_true, Bool.false_eq_true, ite_false, dite_false]
+  rcases hx with hx | hx <;> rw [hx] <;> exact hf
 
 /-- A formula proved of every behavior is one `toLtl`'s holds of. -/
-theorem sat_of_writes {e : Expr} {H : (_root_.Nat → _root_.String → U) → Prop} (w : M.Writes c r ρ e H)
-    (h : ∀ b, H b) {d : _root_.Nat} {f : Formula} (hf : toLtl c ρ true e d = .ok f) (b : _root_.Nat → _root_.String → U) :
-    f.Sat (fun a => stepI M (r a)) b :=
-  (w _ _ _ hf b).2 (iff_of_true (h b) rfl)
+theorem sat_of_writes {k : _root_.Nat} {e : Expr} {H : (_root_.Nat → _root_.String → U) → Prop}
+    (w : M.Writes c r ρ k e H) (hk : k ≤ 1001) (h : ∀ b, H b) :
+    ∃ f, toLtl c ρ true e 0 = .ok f ∧ ∀ b, f.Sat (fun a => stepI M (r a)) b :=
+  have ⟨f, hf, i⟩ := w true 0 (by omega)
+  ⟨f, hf, fun b => (i b).2 (iff_of_true (h b) rfl)⟩
 
 /-! ## Read in a scope
 
@@ -219,14 +236,294 @@ theorem reads_fair :
 
 include ha
 
-theorem writes_wf_den : M.Writes c r ρ (.op "WF_" [v, a]) ((ltlWF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
+theorem writes_wf_den {k : _root_.Nat} : M.Writes c r ρ (k + 1) (.op "WF_" [v, a]) ((ltlWF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
   have h := reads_fair hE hA hr hm cE cA
   writes_wf h.1 (by rw [ha]; exact h.2)
 
-theorem writes_sf_den : M.Writes c r ρ (.op "SF_" [v, a]) ((ltlSF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
+theorem writes_sf_den {k : _root_.Nat} : M.Writes c r ρ (k + 1) (.op "SF_" [v, a]) ((ltlSF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
   have h := reads_fair hE hA hr hm cE cA
   writes_sf h.1 (by rw [ha]; exact h.2)
 
 end
 
 end Manyanlib.Ref.Spec.Model
+
+/-! ## Which formulas are temporal -/
+
+namespace Manyanlib.Ref
+
+/-- The temporal operators, as `temporal` has them. -/
+def temporalOps : List String := ["[]", "<>", "~>", "WF_", "SF_"]
+
+mutual
+/-- `e` names no temporal operator, and nothing of `T`. -/
+def calm (T : List String) : Expr → Bool
+  | .op o args => !temporalOps.contains o && !T.contains o && calms T args
+  | .name x => !T.contains x
+  | .letIn _ _ d b => calm T d && calm T b
+  | .bind _ _ S b => calm T S && calm T b
+  | .case arms o => calmArms T arms && calmOpt T o
+  | _ => true
+def calms (T : List String) : List Expr → Bool
+  | [] => true
+  | e :: es => calm T e && calms T es
+def calmArm (T : List String) : Expr × Expr → Bool
+  | (p, e) => calm T p && calm T e
+def calmArms (T : List String) : List (Expr × Expr) → Bool
+  | [] => true
+  | a :: as => calmArm T a && calmArms T as
+def calmOpt (T : List String) : Option Expr → Bool
+  | none => true
+  | some e => calm T e
+end
+
+/-- Each definition of `c`'s world not of `T` is calm. -/
+def CalmWorld (c : Ctx) (T : List String) : Prop :=
+  ∀ x, x ∉ T → ∀ e ρ, (c.lookup [] x = some (.expr e ρ) ∨ ∃ ps, c.lookup [] x = some (.op ps e ρ)) →
+    ρ = [] ∧ calm T e = true
+
+/-- The world of a module's definitions, no constant given a value: each of
+the module's is in it as it is written, so `T` and each calm one make it calm. -/
+theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List String} {O : Oracle} {n : Nat}
+    (h : (D.all fun d => T.contains d.1 || calm T d.2.2) = true) :
+    CalmWorld (tie O (Spec.Model.modWorld [] D vars) n) T := by
+  intro x hx e ρ hl
+  have hw : (tie O (Spec.Model.modWorld [] D vars) n).w = Spec.Model.modWorld [] D vars := by cases n <;> rfl
+  have key : ∀ (L : List (String × List String × Expr)) (v : Def), (Spec.Model.defsEnv L).lookup x = some v →
+      ∃ ps b, (x, ps, b) ∈ L ∧ v = if ps.isEmpty then .expr b [] else .op ps b [] := by
+    intro L
+    induction L with
+    | nil => intro v h; cases h
+    | cons d L ih =>
+      obtain ⟨y, ps, b⟩ := d
+      intro v h
+      simp only [Spec.Model.defsEnv, List.map_cons, List.lookup] at h
+      split at h
+      · next heq =>
+        cases eq_of_beq heq
+        exact ⟨ps, b, .head _, (Option.some.inj h).symm⟩
+      · obtain ⟨ps', b', hm, hv⟩ := ih v h
+        exact ⟨ps', b', .tail _ hm, hv⟩
+  have hD : ∀ v, (tie O (Spec.Model.modWorld [] D vars) n).lookup [] x = some v →
+      (Spec.Model.defsEnv D).lookup x = some v := fun v hv => by
+    simpa [Ctx.lookup, hw, Spec.Model.modWorld, Spec.Model.constEnv] using hv
+  have fin : ∀ ps b, (x, ps, b) ∈ D → calm T b = true := fun ps b hm => by
+    have := List.all_eq_true.1 h _ hm
+    simpa [hx] using this
+  rcases hl with hl | ⟨qs, hl⟩ <;> obtain ⟨ps, b, hm, hv⟩ := key D _ (hD _ hl) <;> split at hv <;>
+    cases hv <;> exact ⟨rfl, fin _ _ hm⟩
+
+namespace Temporal
+variable {c : Ctx} {T : List String}
+
+/-- `m` answers `v` from any names seen, and adds none of `T`. -/
+def Says (T : List String) (m : StateM (List String) Bool) (v : Bool) : Prop :=
+  ∀ s : List String, (m s).1 = v ∧ ∀ x ∈ (m s).2, x ∈ T → x ∈ s
+
+theorem says_pure (v : Bool) : Says T (pure v) v := fun _ => ⟨rfl, fun _ h _ => h⟩
+
+theorem says_bind {m : StateM (List String) Bool} {k : Bool → StateM (List String) Bool} {v w : Bool}
+    (hm : Says T m v) (hk : Says T (k v) w) : Says T (m >>= k) w := fun s => by
+  have h := hm s
+  show ((k (m s).1) (m s).2).1 = w ∧ ∀ x ∈ ((k (m s).1) (m s).2).2, x ∈ T → x ∈ s
+  rw [h.1]
+  exact ⟨(hk _).1, fun x hx ht => h.2 x ((hk _).2 x hx ht) ht⟩
+
+theorem says_or {a b : StateM (List String) Bool} (ha : Says T a false) (hb : Says T b false) :
+    Says T (do pure ((← a) || (← b))) false :=
+  says_bind ha (says_bind (k := fun y => pure (false || y)) hb (says_pure false))
+
+theorem expand_eq {c : Ctx} (x : String) (k : Nat) (b : Expr) (s : List String) :
+    temporal.expand c [] x [] k b s = if s.contains x then (false, s) else temporal.go c [] k b (x :: s) := by
+  rw [temporal.expand]
+  simp only [List.lookup, Option.isNone_none, ↓reduceIte]
+  show (if s.contains x = true then (StateT.pure false : StateM (List String) Bool)
+    else StateT.bind (modify fun s => x :: s) fun _ => temporal.go c [] k b) s = _
+  split <;> rfl
+
+theorem says_any {α} {f : α → StateM (List String) Bool} :
+    ∀ {l : List α}, (∀ a ∈ l, Says T (f a) false) → Says T (l.anyM f) false
+  | [], _ => says_pure _
+  | a :: l, h => by
+    rw [List.anyM]
+    exact says_bind (h a (.head _)) (says_any fun b hb => h b (.tail _ hb))
+
+theorem calms_mem : ∀ {es : List Expr}, calms T es = true → ∀ e ∈ es, calm T e = true
+  | _ :: _, h, e, he => by
+    simp only [calms, Bool.and_eq_true] at h
+    cases he with
+    | head => exact h.1
+    | tail _ he => exact calms_mem h.2 e he
+
+theorem calmArms_mem : ∀ {as : List (Expr × Expr)}, calmArms T as = true → ∀ a ∈ as,
+    calm T a.1 = true ∧ calm T a.2 = true
+  | (_, _) :: _, h, a, ha => by
+    simp only [calmArms, Bool.and_eq_true] at h
+    cases ha with
+    | head => simpa [calmArm] using h.1
+    | tail _ ha => exact calmArms_mem h.2 a ha
+
+theorem says_go (w : CalmWorld c T) (depth : Nat) (e : Expr) (he : calm T e = true) :
+    Says T (temporal.go c [] depth e) false := by
+  -- expanding a definition not of `T`
+  have expand : ∀ (x : String) (k : Nat) (b : Expr), x ∉ T → calm T b = true → k < depth →
+      Says T (temporal.expand c [] x [] k b) false := by
+    intro x k b hx hb hk s
+    rw [expand_eq]
+    by_cases h : s.contains x = true
+    · simp only [h, ite_true]; exact ⟨trivial, fun _ h _ => h⟩
+    · have := says_go w k b hb (x :: s)
+      simp only [h, Bool.false_eq_true, ite_false]
+      refine ⟨this.1, fun y hy ht => ?_⟩
+      cases this.2 y hy ht with
+      | head => exact absurd ht hx
+      | tail _ h => exact h
+  match e, he with
+  | .op o args, he =>
+    unfold temporal.go
+    simp only [calm, Bool.and_eq_true, Bool.not_eq_true'] at he
+    obtain ⟨⟨h1, h2⟩, h3⟩ := he
+    have h1' : ["[]", "<>", "~>", "WF_", "SF_"].contains o = false := h1
+    have ho : o ∉ T := by simpa using h2
+    simp only [h1', Bool.false_eq_true, ite_false]
+    refine says_bind (says_any fun ⟨a, ha⟩ _ => ?_) ?_
+    · have := List.sizeOf_lt_of_mem ha
+      exact says_go w depth a (calms_mem h3 a ha)
+    · simp only [Bool.false_eq_true, ite_false]
+      cases depth with
+      | zero => exact says_pure _
+      | succ k =>
+        show Says T (match c.lookup [] o with
+          | some (.op _ body ρ') => temporal.expand c [] o ρ' k body
+          | _ => pure false) false
+        split
+        · next ps body ρ' hl =>
+          obtain ⟨rfl, hb⟩ := w o ho body ρ' (.inr ⟨_, hl⟩)
+          exact expand o k body ho hb (Nat.lt_succ_self _)
+        · exact says_pure _
+  | .name x, he =>
+    unfold temporal.go
+    have hx : x ∉ T := by simpa [calm] using he
+    cases depth with
+    | zero => exact says_pure _
+    | succ k =>
+      show Says T (match c.lookup [] x with
+        | some (.expr e ρ') | some (.op [] e ρ') => temporal.expand c [] x ρ' k e
+        | _ => pure false) false
+      split
+      · next b ρ' hl =>
+        obtain ⟨rfl, hb⟩ := w x hx b ρ' (.inl hl)
+        exact expand x k b hx hb (Nat.lt_succ_self _)
+      · next b ρ' hl =>
+        obtain ⟨rfl, hb⟩ := w x hx b ρ' (.inr ⟨_, hl⟩)
+        exact expand x k b hx hb (Nat.lt_succ_self _)
+      · exact says_pure _
+  | .letIn x ps d b, he =>
+    unfold temporal.go
+    simp only [calm, Bool.and_eq_true] at he
+    exact says_or (says_go w depth d he.1) (says_go w depth b he.2)
+  | .bind q x S b, he =>
+    unfold temporal.go
+    simp only [calm, Bool.and_eq_true] at he
+    exact says_or (says_go w depth S he.1) (says_go w depth b he.2)
+  | .case arms o, he =>
+    unfold temporal.go
+    simp only [calm, Bool.and_eq_true] at he
+    refine says_bind (says_any fun ⟨(p, e'), ha⟩ _ => ?_) ?_
+    · have := calmArms_mem he.1 _ ha
+      have := List.sizeOf_lt_of_mem ha
+      exact says_or (says_go w depth p (calmArms_mem he.1 _ ha).1)
+        (says_go w depth e' (calmArms_mem he.1 _ ha).2)
+    · simp only [Bool.false_eq_true, ite_false]
+      have other : ∀ e', o = some e' → Says T (temporal.go c [] depth e') false := fun e' h => by
+        have : sizeOf e' < sizeOf o := by subst h; simp
+        exact says_go w depth e' (by simpa [h, calmOpt] using he.2)
+      cases o with
+      | none => exact says_pure _
+      | some e' => exact other e' rfl
+  | .bool _, _ | .int _, _ | .str _, _ | .lambda .., _ | .record _, _ | .recordSet _, _ | .except .., _ =>
+    unfold temporal.go; exact says_pure _
+termination_by (depth, sizeOf e)
+decreasing_by
+  all_goals first
+    | (apply Prod.Lex.left; omega)
+    | (apply Prod.Lex.right; simp at *; omega)
+
+end Temporal
+
+theorem temporal_calm {c : Ctx} {T : List String} (w : CalmWorld c T) {e : Expr} (he : calm T e = true)
+    (depth : Nat) : temporal c [] depth e = false :=
+  (Temporal.says_go w depth e he []).1
+
+/-- `e` reaches a temporal operator within `n` definitions, by the
+operands of its operators and by names of `T` not in `seen`. -/
+inductive Hot (c : Ctx) (T : List String) : List String → Nat → Expr → Prop
+  | op {seen n o args} : temporalOps.contains o = true → Hot c T seen n (.op o args)
+  | left {seen n o a b} : temporalOps.contains o = false → Hot c T seen n a → Hot c T seen n (.op o [a, b])
+  | right {seen n o a b} : temporalOps.contains o = false → calm T a = true → Hot c T seen n b →
+      Hot c T seen n (.op o [a, b])
+  | name {seen n x d} : x ∈ T → x ∉ seen → (c.lookup [] x = some (.expr d []) ∨ c.lookup [] x = some (.op [] d [])) →
+      Hot c T (x :: seen) n d → Hot c T seen (n + 1) (.name x)
+
+theorem temporal_hot {c : Ctx} {T : List String} (w : CalmWorld c T) {n : Nat} {e : Expr} (h : Hot c T [] n e)
+    {depth : Nat} (hn : n ≤ depth) : temporal c [] depth e = true := by
+  suffices ∀ seen n e, Hot c T seen n e → ∀ depth, n ≤ depth → ∀ s : List String, (∀ x ∈ s, x ∈ T → x ∈ seen) →
+      (temporal.go c [] depth e s).1 = true from this _ _ _ h _ hn [] fun _ h => by cases h
+  intro seen n e h
+  induction h with
+  | op ho =>
+    intro depth _ s _
+    unfold temporal.go
+    change ["[]", "<>", "~>", "WF_", "SF_"].contains _ = true at ho
+    simp only [ho, ite_true]; rfl
+  | left ho _ ih =>
+    intro depth hn s hs
+    unfold temporal.go
+    change ["[]", "<>", "~>", "WF_", "SF_"].contains _ = false at ho
+    simp only [ho, Bool.false_eq_true, ite_false, List.attach_cons, List.attach_nil, List.map_nil, List.map_cons,
+      List.anyM]
+    have := ih depth hn s hs
+    simp only [bind, StateT.bind, pure]
+    revert this
+    generalize temporal.go c [] depth _ s = r
+    obtain ⟨v, s'⟩ := r
+    rintro rfl
+    rfl
+  | right ho ha _ ih =>
+    intro depth hn s hs
+    unfold temporal.go
+    change ["[]", "<>", "~>", "WF_", "SF_"].contains _ = false at ho
+    simp only [ho, Bool.false_eq_true, ite_false, List.attach_cons, List.attach_nil, List.map_nil, List.map_cons,
+      List.anyM]
+    have h1 := Temporal.says_go w depth _ ha s
+    have h2 := ih depth hn _ fun x hx ht => hs x (h1.2 x hx ht) ht
+    simp only [bind, StateT.bind, pure]
+    revert h1 h2
+    generalize temporal.go c [] depth _ s = r
+    obtain ⟨v, s'⟩ := r
+    rintro h1 h2
+    obtain rfl : v = false := h1.1
+    revert h2
+    simp only [StateT.bind, bind]
+    generalize temporal.go c [] depth _ s' = r'
+    obtain ⟨v', s''⟩ := r'
+    rintro rfl
+    rfl
+  | @name seen n x d hx hns hl _ ih =>
+    intro depth hn s hs
+    obtain ⟨k, rfl⟩ : ∃ k, depth = k + 1 := ⟨depth - 1, by omega⟩
+    have h : s.contains x = false := by
+      simpa using fun h => hns (hs x h hx)
+    have := ih k (by omega) (x :: s) fun y hy ht => by
+      cases hy with
+      | head => exact .head _
+      | tail _ hy => exact .tail _ (hs y hy ht)
+    have e : temporal.expand c [] x [] k d s = temporal.go c [] k d (x :: s) := by
+      rw [Temporal.expand_eq]; simp only [h, Bool.false_eq_true, ite_false]
+    unfold temporal.go
+    show ((match c.lookup [] x with
+      | some (.expr e ρ') | some (.op [] e ρ') => temporal.expand c [] x ρ' k e
+      | _ => pure false : StateM (List String) Bool) s).1 = true
+    rcases hl with hl | hl <;> simp only [hl, e, this]
+
+end Manyanlib.Ref

@@ -2,6 +2,7 @@ import Manyanlib.Ref.Check
 import Manyanlib.Ref.Context
 import Manyanlib.Ref.Print
 import Manyanlib.Ref.Spec.FlatCheck
+import Manyanlib.Ref.Spec.ToLtl
 
 /-!
 # Theorems and their proofs, as goals for Lean
@@ -811,6 +812,119 @@ def allConsts (mods : List Module) : Nat → Module → List String × List (Str
       | none => ([], [], [])
     (ext.flatMap (·.1) ++ m.consts, ext.flatMap (·.2.1) ++ m.arities, ext.flatMap (·.2.2) ++ m.assumes)
 
+/-! ## A liveness theorem of `toLtl`'s formula
+
+`<Thm>_spec`, of a module without constants: the formula `toLtl` writes of
+the theorem, in a world of the module's definitions, is satisfied by each
+behavior. Its proof follows the claim as `toLtl` does (`Spec/ToLtl.lean`),
+so it is written only where each of its steps is known to check: what is
+temporal, and what is folded, are computed here, on that world. -/
+
+/-- The state variables of the module and of those it extends. -/
+def allVars (mods : List Module) : Nat → Module → List String
+  | 0, _ => []
+  | n + 1, m => (m.extends_.flatMap fun x => ((mods.find? (·.name == x)).map (allVars mods n)).getD []) ++ m.vars
+
+/-- A proof of `Hot` for `e`, and the definitions it goes through. -/
+partial def hotProof (γ : Ctx) (T : List String) (fuel : Nat) (e : Expr) : Option (String × Nat) :=
+  if fuel == 0 then none else match e with
+  | .op o args =>
+    if temporalOps.contains o then some (".op (n := 0) (by decide)", 0) else match args with
+    | [a, b] => if temporal γ [] 64 a then
+        (hotProof γ T (fuel - 1) a).map fun (p, n) => (s!".left (by decide) ({p})", n)
+      else if calm T a then
+        (hotProof γ T (fuel - 1) b).map fun (p, n) => (s!".right (by decide) (by decide +kernel) ({p})", n)
+      else none
+    | _ => none
+  | .name x =>
+    let at_ (d : Expr) (op : Bool) := if !T.contains x then none else
+      (hotProof γ T (fuel - 1) d).map fun (p, n) =>
+        (s!".name (d := {exprLit d}) (by decide +kernel) (by decide) ({if op then ".inr" else ".inl"} rfl) ({p})", n + 1)
+    match γ.lookup [] x with
+    | some (.expr d []) => at_ d false
+    | some (.op [] d []) => at_ d true
+    | _ => none
+  | _ => none
+
+/-- The `Writes` term of a claim of the form `l`; the pattern that takes
+apart what it assumes; and `_steps`'s arguments, each with its place. -/
+partial def writesProof (γ : Ctx) (T : List String) (l : Live) (fuel : Nat) (e : Expr) :
+    Option (String × String × List (Nat × String)) := do
+  if fuel == 0 then none
+  let calmP := "(temporal_calm calm_world (by decide +kernel) 64)"
+  let reads := "(reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))"
+  let calmAtom (a : Expr) : Bool := calm T a && (constBool γ [] a).isNone &&
+    (match a with | .op "ENABLED" _ => false | _ => true)
+  if !temporal γ [] 64 e then
+    -- `Init`
+    if !calmAtom e || !(l.init.any (sameE e)) then none
+    return (s!"(writes_atom {calmP} {reads})", "H0", [(0, "(atom_sat.1 H0)")])
+  let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
+  match e with
+  | .name x => match γ.lookup [] x with
+    | some (.expr d []) | some (.op [] d []) =>
+      let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
+      let (t, pat, args) ← writesProof γ T l (fuel - 1) d
+      return (s!"(writes_name {hot} ({side} rfl) {t})", pat, args)
+    | _ => none
+  | .op "/\\" [a, b] =>
+    let (ta, pa, xa) ← writesProof γ T l (fuel - 1) a
+    let (tb, pb, xb) ← writesProof γ T l (fuel - 1) b
+    return (s!"(writes_and {hot} {ta} {tb})", s!"⟨{pa}, {pb}⟩", xa ++ xb)
+  | .op "[]" [a] =>
+    if !calmAtom a || !(sameE a (.op "[A]_" [l.n, l.v])) then none
+    return (s!"(writes_box {calmP} {reads})", "Hb", [(1, "(box_sat.1 Hb)")])
+  | .op o [v, a] =>
+    if o != "WF_" && o != "SF_" then none
+    let k ← l.fair.findIdx? fun f => f.strong == (o == "SF_") && f.bound.isNone && sameE f.v v && sameE f.a a
+    if !sameE a.unmark a || (enabledMarks (.op "<<A>>_" [a, v])).isSome then none
+    let (rule, sat) := if o == "SF_" then ("writes_sf_den", "sf_sat") else ("writes_wf_den", "wf_sat")
+    return (s!"({rule} (S_none M _ \"ENABLED\" (by decide +kernel)) (S_none M _ \"<<A>>_\" (by decide +kernel)) " ++
+      "hr rfl rfl rfl rfl)", s!"F{k}", [(2 + k, s!"({sat}.1 F{k})")])
+  | _ => none
+
+/-- `writesProof` of the whole claim `S => (P ~> Q)`, its names unfolded:
+the `Writes` term and the proof of what it says of every behavior. -/
+partial def specProof (γ : Ctx) (T : List String) (l : Live) (steps : String) (fuel : Nat) (e : Expr) :
+    Option (String × String) := do
+  if fuel == 0 || !temporal γ [] 64 e then none
+  let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
+  match e with
+  | .name x => match γ.lookup [] x with
+    | some (.expr d []) | some (.op [] d []) =>
+      let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
+      let (t, pf) ← specProof γ T l steps (fuel - 1) d
+      return (s!"(writes_name {hot} ({side} rfl) {t})", pf)
+    | _ => none
+  | .op "=>" [s, g] =>
+    let (ts, pat, args) ← writesProof γ T l fuel s
+    -- `P ~> Q`, through the names it is written with
+    let rec goal (fuel : Nat) (g : Expr) : Option String := do
+      if fuel == 0 then none
+      let hot ← (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
+      match g with
+      | .name x => match γ.lookup [] x with
+        | some (.expr d []) | some (.op [] d []) =>
+          let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
+          return s!"(writes_name {hot} ({side} rfl) {← goal (fuel - 1) d})"
+        | _ => none
+      | .op "~>" [p, q] =>
+        if !sameE p l.p || !sameE q l.q then none
+        let ok (a : Expr) := calm T a && (constBool γ [] a).isNone &&
+          (match a with | .op "ENABLED" _ => false | _ => true)
+        if !ok p || !ok q then none
+        let c := "(temporal_calm calm_world (by decide +kernel) 64)"
+        let r := "(reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))"
+        return s!"(writes_leadsTo {c} {c} {r} {r})"
+      | _ => none
+    let tg ← goal fuel g
+    let args := args.toArray.qsort (·.1 < ·.1) |>.toList
+    let want := (if l.init.isSome then [0] else []) ++ [1] ++ (List.range l.fair.length).map (2 + ·)
+    if args.map (·.1) != want then none
+    return (s!"(writes_imp {hot} {ts} {tg})",
+      s!"fun b {pat} => leadsTo_sat.2 ({steps} b {" ".intercalate (args.map (·.2))})")
+  | _ => none
+
 /-- The Lean file of the goals of module `m`'s theorems, `mods` the
 modules it uses, as `modSem` reads them. -/
 def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except String String := do
@@ -1082,6 +1196,12 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
 "
   -- names unfold to their definitions in the modules extended too
   let fm := { m with defs := D }
+  -- the checker's world of the definitions, for `toLtl`'s formula
+  let vars := (allVars mods (mods.length + 1) m).eraseDups
+  let γ := tie Oracle.exec (Spec.Model.modWorld [] D vars) 0
+  let T := D.filterMap fun (x, _, _) => if temporal γ [] 64 (.name x) then some x else none
+  let bridged := plain && allc.isEmpty && arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
+  let mut world := false
   let mut claims := ""
   let mut thms := ""
   let mut claimNames : List String := []
@@ -1194,6 +1314,42 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let rws := ", ".intercalate (es.eraseDups.map (s!"sem_eq M c {·} (by decide +kernel)"))
         thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
         thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
+        -- a liveness theorem, of the formula `toLtl` writes
+        let live := if !bridged then none else (liveShape fm t.stmt).bind fun l =>
+          if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
+          specProof γ T l s!"{base}_steps M c h hA" 64 t.stmt
+        if let some (w, pf) := live then
+          if !world then
+            world := true
+            thms := thms ++ s!"
+/-- The checker's world of the module's definitions. -/
+def toLtlWorld : Ctx := tie Oracle.exec (modWorld [] D {strsLit vars}) 0
+
+/-- Its temporal definitions. -/
+def temporals : List _root_.String := {strsLit T}
+
+theorem calm_world : CalmWorld toLtlWorld temporals := calmWorld_of (by decide +kernel)
+
+/-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
+theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e = M.den (S M c) e := by
+  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rfl
+"
+          thms := thms ++ s!"
+/-- {base}, of the formula `toLtl` writes of it in a world of the module's
+definitions: each behavior satisfies it, its atoms read as the checker's
+`atomIn` has them. -/
+theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U){if assumes.isEmpty then "" else
+    "\n    (hA : Assumed M ⟨fun _ => M.default, fun _ _ => M.default⟩)"} :
+    ∃ f, toLtl toLtlWorld [] true ({exprLit t.stmt}) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι [] D a.2 a.1)) b := by
+  let c : Consts U := ⟨fun _ => M.default, fun _ _ => M.default⟩
+  {if assumes.isEmpty then "have hA : Assumed M c := trivial\n  " else ""}have hr : ∀ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) → M.atomIn ι [] D [] e = M.den (S M c) e :=
+    fun e he => (atomIn_reads e he).trans (sem_D M c e)
+  exact sat_of_writes (r := fun a => M.atomIn ι [] D a.2 a.1) (ρ := []) (k := 64)
+    {w}
+    (by decide) ({pf})
+"
         -- and of the specification's behaviors, as `specSys` has them
         if let some (i, n, v, p) := (if arities.isEmpty then invShape fm t.stmt else none) then
           thms := thms ++ s!"
@@ -1259,6 +1415,9 @@ set_option hygiene false in
 macro_rules
   | `(tactic| tla [$ls,*]) => `(tactic| (unfold_defs [$ls,*] at *; tla_close h))
 " ++ thms
+  if world then
+    out := out.replace "import Manyanlib.Ref.Spec.Liveness\n"
+      "import Manyanlib.Ref.Spec.Liveness\nimport Manyanlib.Ref.Spec.ToLtl\n"
   return out ++ s!"\nend {ns}\n"
 
 end Manyanlib.Ref

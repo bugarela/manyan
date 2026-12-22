@@ -2,6 +2,7 @@ import Manyanlib.Ref.Spec.ProveFlat
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ToLtl
 
 /-! Goals of the theorems of module GrantUnfair, one for each step of their
 proofs: of every model of TLAPS's axioms, each constant of any value (`c`)
@@ -595,5 +596,55 @@ theorem Live_holds {U : Type} (M : Model U) (c : Consts U)
       (ltlLeadsTo (sem M c (.name "Waiting")) (sem M c (.name "InCS"))).Sat (stepI M) b := by
   rw [sem_eq M c (.name "Init") (by decide +kernel), sem_eq M c (.op "[A]_" [.name "Next", .name "vars"]) (by decide +kernel), sem_eq M c (.name "Release") (by decide +kernel), sem_eq M c (.name "vars") (by decide +kernel), sem_eq M c (.name "Waiting") (by decide +kernel), sem_eq M c (.name "InCS") (by decide +kernel)]
   simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Live_steps M c h hA
+
+/-- The checker's world of the module's definitions. -/
+def toLtlWorld : Ctx := tie Oracle.exec (modWorld [] D ["pc", "req"]) 0
+
+/-- Its temporal definitions. -/
+def temporals : List _root_.String := ["Spec", "Live"]
+
+theorem calm_world : CalmWorld toLtlWorld temporals := calmWorld_of (by decide +kernel)
+
+/-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
+theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e = M.den (S M c) e := by
+  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rfl
+
+/-- Live, of the formula `toLtl` writes of it in a world of the module's
+definitions: each behavior satisfies it, its atoms read as the checker's
+`atomIn` has them. -/
+theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U) :
+    ∃ f, toLtl toLtlWorld [] true (.op
+  "=>"
+  [.name "Spec",
+   .op "~>" [.name "Waiting", .name "InCS"]]) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι [] D a.2 a.1)) b := by
+  let c : Consts U := ⟨fun _ => M.default, fun _ _ => M.default⟩
+  have hA : Assumed M c := trivial
+  have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι [] D [] e = M.den (S M c) e :=
+    fun e he => (atomIn_reads e he).trans (sem_D M c e)
+  exact sat_of_writes (r := fun a => M.atomIn ι [] D a.2 a.1) (ρ := []) (k := 64)
+    (writes_imp (temporal_hot calm_world (.left (by decide) (.name (d := .op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op "WF_" [.name "vars", .name "Release"]]) (by decide +kernel) (by decide) (.inl rfl) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))))) (by decide)) (writes_name (temporal_hot calm_world (.name (d := .op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "Next", .name "vars"]]],
+   .op "WF_" [.name "vars", .name "Release"]]) (by decide +kernel) (by decide) (.inl rfl) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (.inl rfl) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h))))) (writes_wf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl rfl rfl))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h))) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))))
+    (by decide) (fun b ⟨⟨H0, Hb⟩, F0⟩ => leadsTo_sat.2 (Live_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb) (wf_sat.1 F0)))
 
 end GrantUnfair
