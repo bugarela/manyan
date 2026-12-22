@@ -31236,16 +31236,26 @@ static int search(void) {
         /* It adds the state to its temporal checks, which may stop at a
            finite counterexample there, as [][]P false on it: printed. */
         if (!keep_going && ntemporal_props) note_expanded(expanding), live_cut_in(expanding + 1);
+        /* TLC evaluates the properties on the state next: an error there
+           that it catches, not one of a value it cannot fingerprint nor one
+           of Java's, it reports by its nested expressions, and replays
+           nothing: the status is the first error's. */
+        if (!keep_going && live_fails(1) && !error_java && stackless != 2) {
+            evaluating_left_out();
+            print_counts(nstates - expanded);
+            return status == MANYAN_VIOLATION_ASSERT ? status : MANYAN_ERROR;
+        }
         ErrorState first = error_save();
-        /* With -continue TLC replays the step, its properties on the state
-           first: an error there it reports, then the first again. */
+        /* With -continue TLC reports an error of the properties on the state
+           too, then replays the step and reports the first again. */
         int replayed = keep_going ? live_fails_from(expanding, 1) : 0;
         if (replayed) live_print(replayed == 2);
         else if (deadlocked && keep_going) {
             xfree(first.msg.s);
             print_counts(nstates - expanded);
             return MANYAN_VIOLATION_DEADLOCK;
-        } else replay_error(from);
+        }
+        replay_error(from);
         if (keep_going) {   /* the error first found, as TLC reports it again */
             ErrorState again = error_save();
             error_restore(&first);
@@ -31255,7 +31265,7 @@ static int search(void) {
         } else xfree(first.msg.s);
         print_unfingerprinted(fps, nfp);
         print_counts(nstates - expanded);
-        if (status == MANYAN_FAILURE_EVAL && ((error_module == 1 && !nfp) || (!keep_going && live_fails(1)))) status = MANYAN_ERROR;
+        if (status == MANYAN_FAILURE_EVAL && error_module == 1 && !nfp) status = MANYAN_ERROR;
         return status;
     }
     if (validating && !trace_named()) return MANYAN_ERROR;
@@ -36913,11 +36923,12 @@ static void live_eval(int lo, int n, int own) {
     for (live_at = evals_done(lo, n) ? n : lo; live_at < n; live_at++) live_eval_state(eval_groups, neval_groups, live_at), decoded_trim();
     if (own) {
         live_at = n;
+        Edges *r = &state_edges[n];   /* the successors found before the error */
         for (int g = 0; g < ngroups; g++) {
             live_group = g;
-            for (int i = 0; i < groups[g].act.n; i++)
-                if (!tf_has(groups[g].act.v[i], 0))
-                    eval_live(groups[g].act.v[i], state_values(n), NULL);
+            for (int e = 0; e <= r->nedges; e++)   /* the last stuttering */
+                for (int i = 0; i < groups[g].act.n; i++)
+                    eval_live(groups[g].act.v[i], state_values(n), state_values(e < r->nedges ? r->edges[2 * e] : n));
             for (int i = 0; i < groups[g].st.n; i++)
                 eval_live(groups[g].st.v[i], state_values(n), NULL);
         }

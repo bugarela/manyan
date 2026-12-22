@@ -1,3 +1,13 @@
+Unreleased:
+
+- When the next-state action fails on a state and a temporal property or
+  fairness condition fails on it too, the exit status and report are
+  TLC's: an error TLC catches there ends the run without the next state's
+  call stack (exit 255), and one of a value it cannot fingerprint leaves
+  it (75); `WF` and actions are evaluated on the stuttering step and the
+  successors already found, and with `-continue` the next-state error is
+  reported again after the property's (hardening #673).
+
 2026-12-23 0.34.0:
 
 - manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean
