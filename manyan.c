@@ -35231,7 +35231,6 @@ static void collect_fairness(Expr *e, Ctx c) {
         collect_fairness(e->def->body, instance_ctx(e, c));
         return;
     }
-    if (e->kind != K_ALWAYS && e->kind != K_EVENTUALLY && e->kind != K_LEADSTO) fail_at(e, "TLC cannot handle the fairness condition.");
     fair_rest = xrealloc(fair_rest, sizeof(Expr *) * (size_t)(nfair_rest + 1));
     fair_rest_c = xrealloc(fair_rest_c, sizeof(Ctx) * (size_t)(nfair_rest + 1));
     fair_rest[nfair_rest] = e;

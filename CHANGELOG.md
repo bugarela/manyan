@@ -54,6 +54,9 @@ Unreleased:
   I!In(0) /\ [][Next]_x had no initial state and no error; the others
   were refused for want of an initial predicate or next-state relation
   (Specular D-15, D-16, D-17).
+- Fairness may be any temporal formula, as in TLC: a conjunct with
+  \/, =>, ~ or \E stopped the check (exit 75, "TLC cannot handle the
+  fairness condition") (Specular D-18).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
