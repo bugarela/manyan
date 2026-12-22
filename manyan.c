@@ -32362,7 +32362,7 @@ static void read_config(const char *text, int scanning) {
 /* A builder's node: what a manyan_ir_ call made, in the builder's own
    memory, which a check only reads. kind is an X_ kind or an IRK_ one. */
 enum { IR_EXPR = 1, IR_PARAM, IR_BOUND, IR_PATH, IR_UNIT, IR_MODULE, IR_STMT };
-enum { IRK_MODEL = 200, IRK_CONST, IRK_VAR, IRK_DEF, IRK_FCN, IRK_REC, IRK_INST, IRK_ASSUME, IRK_THM, IRK_EXTENDS, IRK_ADD, IRK_CFG };
+enum { IRK_MODEL = 200, IRK_CONST, IRK_VAR, IRK_DEF, IRK_FCN, IRK_REC, IRK_INST, IRK_ASSUME, IRK_THM, IRK_EXTENDS, IRK_ADD, IRK_CFG, IRK_LABEL };
 typedef struct {
     unsigned char sort, used, local;
     short kind;
@@ -32804,6 +32804,16 @@ ManyanNode manyan_ir_except(ManyanIR *ir, ManyanNode f, size_t n, const ManyanNo
     return h;
 }
 
+ManyanNode manyan_ir_label(ManyanIR *ir, const char *name, size_t n, const char *const *params, ManyanNode body) {
+    IR_OK(ir);
+    if (n > 32 || !body) return ir_fail(ir, "manyan_ir_label: %s", n > 32 ? "more than 32 parameters" : "no body");
+    char **c = ir_names(ir, n, params, 0, "manyan_ir_label");
+    ManyanNode h = c ? ir_make(ir, IR_EXPR, IRK_LABEL, 0, name, 0, 0, NULL, 0, body, IR_EXPR, "manyan_ir_label") : 0;
+    if (h) ir->nodes[h].names = c, ir->nodes[h].nnames = (uint32_t)n;
+    else if (c) { for (size_t i = 0; i < n; i++) free(c[i]); free(c); }
+    return h;
+}
+
 ManyanNode manyan_ir_at(ManyanIR *ir) { IR_OK(ir); return ir_push(ir, (IrNode){.sort = IR_EXPR, .kind = X_AT}); }
 
 ManyanNode manyan_ir_fairness(ManyanIR *ir, int strong, ManyanNode vars, ManyanNode action) {
@@ -33010,6 +33020,15 @@ static Expr *ir_expr(uint32_t h) {
         break;
     }
     case X_AT: break;
+    case IRK_LABEL: {   /* as parse_label: the expression labeled */
+        Label *l = NEW(Label);
+        l->name = intern(x->s), l->n = (int)x->nnames, l->line = x->l1, l->col = x->c1;
+        l->names = NEWN(int, l->n + 1), l->at = NEWN(Expr *, l->n + 1);
+        for (int i = 0; i < l->n; i++) l->names[i] = intern(x->names[i]), l->at[i] = ir_part(x, h, (uint32_t)i);
+        e = ir_expr(k[0]);
+        l->in = e->label, e->label = l;
+        break;
+    }
     case X_LAMBDA: {
         Def *op = ir_def(D_OP, intern("LAMBDA"), x, h);
         op->nparams = (int)n - 1, op->params = ir_params(k, n - 1), op->body = ir_expr(k[n - 1]);
@@ -33237,8 +33256,19 @@ static ManyanNode *ir_export_bounds(ManyanIR *ir, Bound *b, int n) {
 }
 
 static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
-    if (e->label) return ir_out("a label");
     ManyanNode r = 0, *k;
+    if (e->label) {
+        Label *l = e->label;
+        e->label = l->in;
+        ManyanNode body = ir_export(ir, e);
+        e->label = l;
+        const char **names = NEWN(const char *, l->n + 1);
+        for (int i = 0; i < l->n; i++) names[i] = S(l->names[i]);
+        manyan_ir_locate(ir, l->line, l->col, e->l2, e->c2);
+        r = manyan_ir_label(ir, S(l->name), (size_t)l->n, names, body);
+        for (int i = 0; i < l->n; i++) manyan_ir_locate_part(ir, r, (size_t)i, l->at[i]->l1, l->at[i]->c1, l->at[i]->l2, l->at[i]->c2);
+        return r;
+    }
     int n = e->n;
     switch (e->kind) {
     case X_NUM: {

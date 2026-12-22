@@ -220,6 +220,7 @@ ManyanNode manyan_ir_field(ManyanIR *, ManyanNode record, const char *field);
 ManyanNode manyan_ir_path(ManyanIR *, size_t n, const ManyanNode *keys, const char *const *fields);
 ManyanNode manyan_ir_except(ManyanIR *, ManyanNode f, size_t n, const ManyanNode *paths, const ManyanNode *values);
 ManyanNode manyan_ir_at(ManyanIR *);   /* @ in an EXCEPT value */
+ManyanNode manyan_ir_label(ManyanIR *, const char *name, size_t n, const char *const *params, ManyanNode body);   /* name(params) :: body */
 ManyanNode manyan_ir_fairness(ManyanIR *, int strong, ManyanNode vars, ManyanNode action);   /* WF_vars(A), SF_vars(A) */
 ManyanNode manyan_ir_model_value(ManyanIR *, const char *name);   /* in a value of manyan_ir_assign */
 /* The model: what a configuration file says. */
