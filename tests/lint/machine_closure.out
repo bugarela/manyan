@@ -1,0 +1,40 @@
+line 14, col 19 to line 14, col 32 of module machine_closure
+
+The action of this fairness condition is not written as a subaction of the next-state action
+of Fair, which may therefore not be machine closed.
+
+line 15, col 19 to line 15, col 37 of module machine_closure
+
+The action of this fairness condition is not written as a subaction of the next-state action
+of Part, which may therefore not be machine closed.
+
+line 16, col 36 to line 16, col 57 of module machine_closure
+
+The action of this fairness condition is not written as a subaction of the next-state action
+of Under, which may therefore not be machine closed.
+
+line 17, col 25 to line 17, col 33 of module machine_closure
+
+This liveness condition is not a WF or SF condition
+of Eventually, which may therefore not be machine closed.
+
+line 18, col 36 to line 18, col 46 of module machine_closure
+
+This liveness condition is not a WF or SF condition
+of Recurs, which may therefore not be machine closed.
+
+line 18, col 52 to line 18, col 65 of module machine_closure
+
+This liveness condition is not a WF or SF condition
+of Recurs, which may therefore not be machine closed.
+
+line 19, col 22 to line 19, col 45 of module machine_closure
+
+This liveness condition is not a WF or SF condition
+of Either, which may therefore not be machine closed.
+
+line 20, col 13 to line 20, col 23 of module machine_closure
+
+This liveness condition is not a WF or SF condition
+of Named, which may therefore not be machine closed.
+OK

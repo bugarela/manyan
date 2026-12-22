@@ -11318,6 +11318,137 @@ static void lint_records(Module *m) {
     }
 }
 
+/* -lint -strict: machine closure. A specification Init /\ [][Next]_v /\ L
+   is machine closed (L adds no safety) when L is a conjunction of WF and SF
+   conditions on subactions of Next (Lamport, Specifying Systems §8.9).
+   Both are judged as written: with definitions expanded and put in
+   disjunctive normal form, \E passed through, each disjunct of a subaction
+   has all the conjuncts of a disjunct of Next. */
+typedef struct { List next, rest, defs; int large, init; } Closure;   /* Next's disjuncts, each a list of conjuncts; the other temporal conjuncts; whether one is of a state */
+
+#define LINT_DISJUNCTS 256   /* past it an action is not judged */
+
+/* The body of e, a call of a definition written in TLA+, else NULL. */
+static Expr *lint_body(Expr *e) {
+    return e->kind == K_CALL && e->def->kind == D_OP && !e->def->native && !e->def->recursive ? e->def->body : NULL;
+}
+
+static void conjuncts_of(List *to, List *from) {
+    for (int i = 0; i < from->n; i++) list_add(to, from->v[i]);
+}
+
+/* Adds a's disjuncts to out; 0 if there are too many. */
+static int disjuncts(Expr *a, List *out) {
+    if (lint_body(a)) return disjuncts(lint_body(a), out);
+    if (a->kind == X_LET || a->kind == X_EXISTS) return disjuncts(a->args[0], out);
+    if (a->kind == K_OR) {
+        for (int i = 0; i < a->n; i++) if (!disjuncts(a->args[i], out)) return 0;
+        return 1;
+    }
+    List these = {0};
+    List *one = NEW(List);
+    list_add(&these, (Value *)one);
+    if (a->kind == K_AND) {
+        for (int i = 0; i < a->n; i++) {
+            List each = {0}, all = {0};
+            if (!disjuncts(a->args[i], &each) || these.n * each.n > LINT_DISJUNCTS) return 0;
+            for (int j = 0; j < these.n; j++)
+                for (int k = 0; k < each.n; k++) {
+                    List *both = NEW(List);
+                    conjuncts_of(both, (List *)these.v[j]);
+                    conjuncts_of(both, (List *)each.v[k]);
+                    list_add(&all, (Value *)both);
+                }
+            these = all;
+        }
+    } else list_add(one, (Value *)a);
+    conjuncts_of(out, &these);
+    return out->n <= LINT_DISJUNCTS;
+}
+
+/* Whether a is written as b, a disjunct of Next, whose bound identifiers
+   stand for any expression. */
+static int same_action(Expr *a, Expr *b) {
+    if (b->kind == K_BOUND) return 1;
+    if (a->kind != b->kind || a->op != b->op || a->num != b->num || a->def != b->def || a->n != b->n || a->nb != b->nb) return 0;
+    if (a->len != b->len || (a->len && memcmp(a->text, b->text, (size_t)a->len))) return 0;
+    for (int i = 0; i < a->n; i++) if (!same_action(a->args[i], b->args[i])) return 0;
+    return 1;
+}
+
+static int subaction(Expr *a, List *next) {
+    List these = {0};
+    if (!disjuncts(a, &these)) return 1;
+    for (int i = 0; i < these.n; i++) {
+        List *d = (List *)these.v[i];
+        int found = 0;
+        for (int j = 0; j < next->n && !found; j++) {
+            List *n = (List *)next->v[j];
+            int k = 0;
+            for (; k < n->n; k++) {
+                int l = 0;
+                while (l < d->n && !same_action((Expr *)d->v[l], (Expr *)n->v[k])) l++;
+                if (l == d->n) break;
+            }
+            found = k == n->n;
+        }
+        if (!found) return 0;
+    }
+    return 1;
+}
+
+/* The conjuncts of e, a specification. */
+static void spec_conjuncts(Expr *e, Closure *c) {
+    if (lint_body(e)) {
+        for (int i = 0; i < c->defs.n; i++) if ((Def *)c->defs.v[i] == e->def) return;
+        list_add(&c->defs, (Value *)e->def);
+        spec_conjuncts(e->def->body, c);
+    } else if (e->kind == K_AND) for (int i = 0; i < e->n; i++) spec_conjuncts(e->args[i], c);
+    else if (e->kind == X_FORALL || e->kind == X_LET) spec_conjuncts(e->args[0], c);
+    else if (e->kind == K_ALWAYS && e->args[0]->kind == X_SQACT) c->large |= !disjuncts(e->args[0]->args[0], &c->next);
+    else if (expr_level(e) == 3) list_add(&c->rest, (Value *)e);
+    else c->init = 1;
+}
+
+/* Whether e may say that something happens. */
+static int says_eventually(Expr *e, List *seen) {
+    if (e->kind == K_EVENTUALLY || e->kind == K_LEADSTO || e->kind == K_WHILE || e->kind == X_WF || e->kind == X_SF) return 1;
+    if (lint_body(e)) {
+        for (int i = 0; i < seen->n; i++) if ((Def *)seen->v[i] == e->def) return 0;
+        list_add(seen, (Value *)e->def);
+        if (says_eventually(e->def->body, seen)) return 1;
+    }
+    for (int i = 0; i < e->n; i++) if (says_eventually(e->args[i], seen)) return 1;
+    return 0;
+}
+
+static void lint_closure(Module *m) {
+    List said = {0};
+    for (int u = 0; u < m->nunits; u++) {
+        Def *d = m->units[u].def;
+        if (m->units[u].kind != 0 || d->kind != D_OP || d->nparams || !d->body || expr_level(d->body) != 3) continue;
+        Closure c = {0};
+        spec_conjuncts(d->body, &c);
+        for (int i = 0; c.init && c.next.n && i < c.rest.n; i++) {   /* without Init and [][Next]_v: no specification */
+            Expr *e = (Expr *)c.rest.v[i];
+            List seen = {0};
+            const char *why;
+            if (e->kind == X_WF || e->kind == X_SF) {
+                if (c.large || subaction(e->args[1], &c.next)) continue;
+                why = "The action of this fairness condition is not written as a subaction of the next-state action";
+            } else if (e->kind != K_INSTCALL && e->kind != K_PARAMCALL && says_eventually(e, &seen))
+                why = "This liveness condition is not a WF or SF condition";
+            else continue;
+            int k = 0;
+            while (k < said.n && (Expr *)said.v[k] != e) k++;
+            if (k < said.n) continue;
+            list_add(&said, (Value *)e);
+            file_loc_text(&lint, e);
+            buf_printf(&lint, "\n\n%s\nof %s, which may therefore not be machine closed.\n\n\n", why, S(d->name));
+        }
+    }
+}
+
 static void resolve_module(Module *m) {
     if (m->resolved == 1) {
         printf("Circular dependency among .tla files: module %s depends on itself.\n", S(m->name));
@@ -47786,6 +47917,7 @@ static int check_model(const ManyanOptions *o) {
         parse_failed();
         return MANYAN_ERROR_PARSE;
     }
+    if (o->lint && strict) lint_closure(root);
     if (lint.n) printf("%s", lint.s);
     if (nraised) {   /* SANY's warnings made errors, by -messagesAsErrors */
         parse_failed();

@@ -90,7 +90,7 @@ those given, read and written in memory).
 | `-max-error N` | symbolic checking: the invariant violations to find (1), as Apalache's `--max-error`: those the configuration's `VIEW` tells apart |
 | `-run-dir DIR` | symbolic checking: write each counterexample to `DIR` in ITF, as Apalache's `--run-dir` |
 | `-typecheck` | experimental: check the module's types as Apalache's `apalache-mc typecheck` does, without a configuration (see [Type checking](#type-checking-experimental)) |
-| `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error) |
+| `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error); with `-strict`, also warn where a specification may not be [machine closed](#machine-closure--strict--lint) |
 | `-fmt` | format the module to standard output in one canonical layout, preserving comments, proofs and meaning (exits 0 on success, 150 on parse error) |
 | `-allow-io` | let the spec run programs, read the environment, and read and write files, through CommunityModules' IOUtils, Json and CSV, as TLC does with them on its class path |
 | `-version`, `--version` | print the version and exit |
@@ -846,6 +846,28 @@ All ten take `RUNS=` (1000) and `SEED=` (1); a run with a seed is
 repeatable. A case any of them finds becomes a test in `tests/spec`.
 A test where TLC's verdict is wrong has a line `\* semantics: WHY`; its
 expected output is Manyan's, and the oracle does not run it.
+
+## Machine closure: -strict -lint
+
+A specification `Init /\ [][Next]_v /\ L` is machine closed when `L` adds
+no safety property to `Init /\ [][Next]_v`: every finite behavior of it can
+go on to a behavior that satisfies `L`. One that is not may rule out steps
+that `Next` allows, and no check says so. It is machine closed if `L` is a
+conjunction of `WF` and `SF` conditions on subactions of `Next`
+(*Specifying Systems* §8.9). `-strict -lint` warns, for each definition of
+the module that conjoins an initial predicate and `[][Next]_v`, of
+
+- a `WF_v(A)` or `SF_v(A)` whose `A` is not written as a subaction of
+  `Next`: with definitions expanded and put in disjunctive normal form,
+  `\E` passed through, some disjunct of `A` has all the conjuncts of no
+  disjunct of `Next`;
+- a liveness condition that is not a `WF` or `SF` condition, as `<>P`,
+  `[]<>P`, `P ~> Q` or a disjunction of fairness conditions.
+
+It judges what is written, not the states: an `A` that is a subaction only
+for what is reachable is warned of too, a bound identifier of `Next` stands
+for any expression, and an action of more than 256 disjuncts is not judged.
+The warnings change no exit status.
 
 ## TLA⁺ or TLC: -strict
 
