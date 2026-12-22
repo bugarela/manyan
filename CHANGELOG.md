@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-23 0.34.0:
 
 - manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean
   file with a goal for each step of `M`'s `THEOREM`s, each proved where it
