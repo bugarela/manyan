@@ -427,7 +427,7 @@ What is missing:
   licence.
 - **Long traces.** Validating thousands of events should take seconds and
   memory in proportion to the trace. The 3,000-event run above is the first
-  case to fix.
+  case to fix ([#167](https://github.com/soasme/manyan/issues/167)).
 - **Traces from many nodes.** etcd needs every node on one machine, in one
   file. Read one file per node and merge them in order, by a timestamp or a
   logical clock the events carry, and say when two events cannot be ordered.
