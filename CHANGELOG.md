@@ -66,8 +66,9 @@ Unreleased:
   and read TLC's binary values, say that Manyan does not implement them,
   where IOSerialize answered TRUE having written nothing (Specular D-30).
 - With -jit on Linux, the generated code is built with no libc of its
-  own: the static release executable died (SIGFPE) when it loaded the
-  system's newer glibc (#146).
+  own, nor its headers: the static release executable died (SIGFPE) when
+  it loaded the system's newer glibc (#146), and gcc without libc's
+  headers now builds it too.
 - An instance's parameter substituted for a constant of a module with
   variables takes, in an operator that uses the constant, an argument of
   constant level only, as SANY: I(x)!D was checked, its constant changing
