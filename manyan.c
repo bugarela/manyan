@@ -902,8 +902,9 @@ static void frame_push(Expr *e) {
 }
 
 /* The source of a value made at e: none before the search, as TLC
-   computes the definitions of constants without one. */
-static Expr *source(Expr *e) { return arena == &scratch_arena ? e : NULL; }
+   computes the definitions of constants without one, but in an ASSUME. */
+static Arena *assume_arena;
+static Expr *source(Expr *e) { return arena == &scratch_arena || arena == assume_arena ? e : NULL; }
 
 /* TLC's exit status for an error evaluating the spec. */
 static int eval_failure_status(void) { return error_status == MANYAN_VIOLATION_ASSERT ? MANYAN_VIOLATION_ASSERT : MANYAN_FAILURE_EVAL; }
@@ -33139,7 +33140,7 @@ static int check_assumption(Unit *u) {
     handler = &here;
     if (sigsetjmp(here, 0)) {
         handler = NULL;
-        arena = saved;
+        arena = saved, assume_arena = NULL;
         if (stackless == 2)   /* TLC's Java stack overflows out of the assumption */
             message(1005, M_ERROR, "%s\n", stack_overflow);
         else {
@@ -33151,9 +33152,9 @@ static int check_assumption(Unit *u) {
         arena_free(&made);
         return stackless == 2 ? MANYAN_ERROR : MANYAN_VIOLATION_ASSUMPTION;
     }
-    arena = &made;
+    arena = assume_arena = &made;
     int holds = expected_bool(eval(u->expr, root_ctx), u->expr);
-    arena = saved;
+    arena = saved, assume_arena = NULL;
     handler = NULL;
     arena_free(&made);
     if (!holds) {

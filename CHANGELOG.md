@@ -18,6 +18,10 @@ Unreleased:
 - IOExec and IOEnvExec of a program that cannot be started stop at
   TLC's error, Java's "Cannot run program", where they gave exit value
   127, as a program that ran (Specular D-34).
+- A record written in an ASSUME keeps the order its fields are written
+  in, for ToString, ToJson and JsonSerialize, as TLC; it had the order
+  of its names in the module, and such an assumption could be found
+  false that holds, or true that does not (Specular D-27).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
