@@ -918,14 +918,17 @@ def refOf (facts : List (String × Expr)) (i n v ai an w : Expr) : Option (Expr 
     | _ => none
 
 /-- Of the cited steps `(name, claim)`, the three INV1 needs for
-`i /\\ [][n]_v => []p`: `i => I`, `I /\\ [n]_v => I'`, `I => p`. -/
+`i /\\ [][n]_v => []p`: `i => I`, `I /\\ [n]_v => I'`, `I => p`. Where `p` is
+`I` itself the third need not be a step. Gives `I` and the three proofs. -/
 def inv1Of (facts : List (String × Expr)) (i n v p : Expr) : Option (Expr × String × String × String) :=
   let same := sameE
   facts.findSome? fun (f1, c1) => match c1 with
     | .op "=>" [i', I] => if !same i' i then none else do
       let (f2, _) ← facts.find? fun (_, c) => same c (.op "=>" [.op "/\\" [I, .op "[A]_" [n, v]], .op "'" [I]])
-      let (f3, _) ← facts.find? fun (_, c) => same c (.op "=>" [I, p])
-      pure (I, f1, f2, f3)
+      let f3 ← (facts.find? fun (_, c) => same c (.op "=>" [I, p])).map (s!"h_{·.1}") <|>
+        if same I p then some "(fun _ _ => closeE_imp_self (hs := []) (S_none M c \"=>\" (by decide +kernel)) (by simp) _)"
+        else none
+      pure (I, s!"h_{f1}", s!"h_{f2}", f3)
     | _ => none
 
 /-- A goal: its Lean name, the TLA⁺ step, the facts it may use (the Lean
@@ -1802,7 +1805,7 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
       let lookups := ", ".intercalate ((D.map (·.1)).filter (unfolds g) |>.map lookupName)
       let body := match invShape fm g.claim (unfolds g) with
         | some (i, n, v, p) => match inv1Of (g.facts.filterMap fun f => (claimOf.lookup f).map (f, ·)) i n v p with
-          | some (inv, f1, f2, f3) => s!" :=\n  inv1 M c ({exprLit inv}) (by decide +kernel) h_{f1} h_{f2} h_{f3}\n"
+          | some (inv, h1, h2, h3) => s!" :=\n  inv1 M c ({exprLit inv}) (by decide +kernel) {h1} {h2} {h3}\n"
           | none => " := by\n  sorry\n"
         | none => match (liveShape fm g.claim (unfolds g)).bind fun _ => liveShape fm g.claim with
           | some l =>
