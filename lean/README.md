@@ -1174,8 +1174,8 @@ change in any release.
 
 `manyan-sem prove M.tla` reads `M`'s `THEOREM`s and their proofs
 (`<n>x.` steps, `BY`, `DEF`, `OBVIOUS`, `OMITTED`, `USE`, `HIDE`, `QED`;
-`ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `DEFINE`;
-`WITNESS` is read and left open, as is a step that does not parse)
+`ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `WITNESS`,
+`DEFINE`; a step that does not parse is left open)
 and writes a Lean file with one goal for each step, in every model of
 TLAPS's axioms and for any values of the constants its `ASSUME`s hold
 of. A step's goal is of the module's definitions in order (`Valid`, of
@@ -1252,7 +1252,13 @@ gives `[]<><<A>>_v`). Its step is proved of the cited ones by:
 - implication, of `P => Q`;
 - WF1 of a weakly fair `A`, or SF1 of a strongly fair one
   (`progress_rule`); SF1's third premise is `P => ENABLED <<A>>_v` or
-  `S => (P ~> ENABLED <<A>>_v)` (`fair_sf`);
+  `S => (P ~> ENABLED <<A>>_v)` (`fair_sf`), or a step
+  `[]P /\ [][N]_v /\ F => <>ENABLED <<A>>_v` (`fair_sf_from`), `[][N]_v`
+  and the fairness conditions `F`, each one the goal's, optional. Such a
+  step, `S => <>Q` with no `Init` in `S`, is proved of a cited `P => Q`, or
+  of a cited `S' => (P ~> R)` that assumes no more, with `R = Q`, `R => Q`
+  or `P /\ R => Q`. `SfEv` is proved so; `SfEvBad`, whose `Spec` lacks the
+  fairness `<1>3` assumes, leaves its `QED` open (TLC finds it violated);
 - transitivity, of `S => (P ~> R)` and `S => (R ~> Q)`;
 - disjunction, of `S => (P1 ~> Q)` and `S => (P2 ~> Q)` for
   `P1 \/ P2`.
@@ -1273,6 +1279,12 @@ or SF1 of a fairness condition of the same `x \in s`, its premises steps
 `ASSUME NEW x \in s PROVE ...` (`wf1_all`, `sf1_all`), or by
 transitivity of such steps. `FairAll` is proved so; `FairAllBad`, its
 fairness of a `Noop`, leaves its `QED` open (TLC finds it violated).
+A fairness condition `\A y \in s : WF_v(A)` (or `SF_v(A)`) is also that
+of one `t` in `s`, `A` with `t` written for `y` (`den_elem`): `t` the
+claim's own `\A t \in s`, by another name, or a constant a cited step
+`t \in s` puts in `s`. `t` is a name, neither bound nor free in `A`; a
+state variable is none of those. `FairOne` is proved so; `FairOneBad`,
+whose fairness is of another set, leaves both `QED`s open.
 A refinement `Spec => ASpec`, `Spec` being `Init /\ [][N]_v` and `ASpec`
 `AInit /\ [][AN]_w` (the abstract specification written in definitions of
 the concrete variables), is proved by `refine_rule` of the cited
@@ -1303,7 +1315,15 @@ goal, `p` assumed. `PICK x \in S : p` claims `\E x \in S : p`, the
 steps after it of such an `x`; the goal, which does not mention `x`, is
 of the two (`closeE_pick`). `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
 steps after it, of such an `x`; `HAVE e`, of `e' => g`, claims `e` of
-`e'`, and makes `g` the goal of the steps after it, of `e'`. A step's definition (`DEFINE x(ps) == d`, or
+`e'`, and makes `g` the goal of the steps after it, of `e'`. `WITNESS d`, of a
+goal `\E x \in S : p` (or `\E x : p`; `WITNESS d \in S` too, `S` the
+goal's), claims `d \in S`; the steps after it prove `p` of each
+`x \in {d}`, and the goal follows (`closeE_witness`). `ASSUME NEW
+VARIABLE x` assumes nothing: a claim is of every state, so of any values
+of a name the module does not define. `NEW STATE`, `ACTION` and
+`TEMPORAL` are not read: a variable is not an arbitrary state function
+(`ENABLED` gives it any next value), and an action is a meaning of two
+states, which the context, of values, does not quantify over. A step's definition (`DEFINE x(ps) == d`, or
 without `DEFINE`) is written out in the steps after it. A step that cites `e => claim` and `e` of one context
 is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
 (`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not
@@ -1311,12 +1331,12 @@ read (a step left open, a theorem skipped).
 An operator constant `CONSTANT F(_)` is any operator of values: the
 goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
-theorem of the specification of a module with them, SF1's premise as
-`[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
-(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and `<Thm>_spec` of a
-leads-to under `\A x \in s`, or with fairness under it (`toLtl` makes
-a conjunction of the values it finds in `s`), of a module with operator
-constants or instances (so none of a refinement by `INSTANCE`).
+theorem of the specification of a module with them, `NEW STATE`,
+`ACTION` and `TEMPORAL`, the fairness of an element that is not a name
+(`A(1)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with
+fairness under it (`toLtl` makes a conjunction of the values it finds in
+`s`), of a `[]P => <>Q`, or of a module with operator constants or
+instances (so none of a refinement by `INSTANCE`).
 
 ## Checked, not proved
 

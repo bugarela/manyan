@@ -21,8 +21,8 @@ A claim with temporal operators is read of behaviors, and only as
 `DEF` says, `Init`, `Next`, `v` and `P` without temporal operators:
 `P` holds at each step of each behavior whose first step `Init` holds
 of and each step `[Next]_v`. Its facts are then valid: true of every two
-states. Each other step TLAPS allows (`SUFFICES`, `ASSUME`/`PROVE`,
-`CASE`, `PICK`, ...) is read, and left open.
+states. `lean/README.md` says which steps and temporal claims are proved;
+each other step is read, and left open.
 -/
 
 namespace Manyanlib.Ref

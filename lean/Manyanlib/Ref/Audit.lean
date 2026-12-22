@@ -309,6 +309,9 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
 #assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
 #assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check
+#assert_axioms Spec.Model.closeE_lift2 Spec.Model.closeE_witness Spec.Model.closeE_witness_any
+#assert_axioms Spec.Model.WF_suffix Spec.Model.SF_suffix Spec.Model.fair_sf_from Spec.Model.ev_sat
+#assert_axioms Spec.Model.den_elem Spec.Model.mem_const
   Spec.Model.constsScope_state Spec.Model.constsScope_none Spec.Model.statePred_of_scope
   Spec.Model.statePred_cons_of_scope Spec.Model.constsScope_const Spec.Model.constsScope_op
 #assert_axioms Spec.Model.refine_rule Spec.Model.refine_den
