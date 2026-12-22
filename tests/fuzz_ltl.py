@@ -15,6 +15,7 @@ ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--opts", default="")
 ap.add_argument("--keep", default="")
 args = ap.parse_args()
+args.engine, args.sem = os.path.abspath(args.engine), os.path.abspath(args.sem)   # run in scratch directories
 
 
 def model(rng):

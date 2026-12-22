@@ -36638,8 +36638,8 @@ static void ee_report(EeNode *nodes, int node, int last, int action) {
     message(2116, M_ERROR, "Temporal properties were violated: %s. No values of what its \\EE hides satisfy it on this behavior.\n", S(ee.p->name));
     message(2121, M_ERROR, "The behavior up to this point is:\n");
     for (int i = 0; i < n; i++) print_numbered(i + 1, act[i], st[i], i ? st[i - 1] : NULL, i + 1 < n ? st[i + 1] : st[i]);
+    found_violated(ee.p->name);   /* before the behavior, which closes what is found */
     found_behavior(st, act, n, 0, 0);
-    found_violated(ee.p->name);
 }
 
 static uint64_t ee_hash(int s, const int *h, int n) {

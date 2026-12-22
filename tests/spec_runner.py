@@ -29,7 +29,7 @@ is built again through the IR's public calls (-ir-roundtrip) and checked
 in its place: the output must be the same. A test using what the IR has
 not ("Outside the IR: WHY") is counted apart by WHY; IR_KNOWN lists those
 whose output differs only where text has more than the IR can say.
-With --no-exec, a test that runs a process (IOExec) is left out, for an
+With --no-exec, a test that runs a process (IOExec, or gzip for IOSerialize) is left out, for an
 engine that cannot, as WebAssembly.
 Each run is killed past --memory MB resident (1000, or 3000 with an
 oracle), pages its processes share counted once, and only as many run at once as keep to half the machine's memory.
@@ -409,7 +409,7 @@ def main():
         engine.append("-ir-roundtrip")
     outside = {}
     tests = sorted(p for p in SPEC.rglob("*.tla") if ".files" not in str(p) and args.only in str(p)
-                   and not (args.no_exec and re.search(r"\bIO(Env)?Exec", p.read_text())))
+                   and not (args.no_exec and re.search(r"\bIO(Env)?Exec|\bIO(De)?[sS]erialize\(.*TRUE\)", p.read_text())))
 
     def check(path):
         expected_path = path.with_suffix(".out")

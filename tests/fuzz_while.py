@@ -5,8 +5,8 @@ engine's verdict against a direct reading of Specifying Systems 10.7, and a
 printed counterexample's states against it too. With fairness, of a
 subaction of Next's, so every prefix has a fair continuation and the verdict
 is the same."""
-import random, re, shutil, subprocess, sys, tempfile
-E = sys.argv[1]
+import os, random, re, shutil, subprocess, sys, tempfile
+E = os.path.abspath(sys.argv[1])   # run in a scratch directory
 def side(rng, n):
     # (init set or None, inv set or None, action relation or None)
     some = lambda: {m for m in range(n) if rng.random() < 0.6}
