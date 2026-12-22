@@ -85,6 +85,10 @@ Unreleased:
   either side of <- is refused (x <- G was ignored, A <- x crashed), a
   `[M]` value goes to a definition of M and never to a declared constant,
   and a model value may be a symbol, as <> (Specular D-37).
+- JsonSerialize, ndJsonSerialize, ToJson, ToJsonArray and ToJsonObject
+  check a value can be written before they write any of it: one that
+  could not left the text made so far unfreed, in a library host each
+  time.
 - After an error under a prime, the behavior to it is rebuilt as TLC
   rebuilds it: a LET definition of Init read a variable as of the prime
   it failed in, and Manyan reported TLC's "Failed to recover the initial

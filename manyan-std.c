@@ -1186,6 +1186,17 @@ static void json_node(ManyanCall *call, Text *t, ManyanValue *v) {
     else json_unsupported(call, v);
 }
 
+/* Fails as json_node would on v, before any text is made: a native's
+   failure frees none of it. */
+static void json_check(ManyanCall *call, ManyanValue *v) {
+    int k = manyan_kind(v), fields = is_class(v, "RecordValue") || (is_fcn(v) && !json_sequence(v));
+    if (!fields && !is_class(v, "TupleValue") && (k == MANYAN_STRING || k == MANYAN_MODEL || k == MANYAN_INT || k == MANYAN_BOOL)) return;
+    ManyanValue *elems = fields || is_class(v, "TupleValue") || is_fcn(v) ? NULL : manyan_elements(v);
+    if (!elems && !fields && !is_class(v, "TupleValue") && !is_fcn(v)) json_unsupported(call, v);
+    for (size_t i = 0, n = manyan_size(elems ? elems : v); i < n; i++)
+        json_check(call, elems ? manyan_element(elems, i) : manyan_value(v, fields ? manyan_kept(v, i) : i));
+}
+
 static ManyanValue *json_result(Text *t) {
     ManyanValue *v = manyan_string(t->s ? t->s : "", t->n);
     free(t->s);
@@ -1194,6 +1205,7 @@ static ManyanValue *json_result(Text *t) {
 
 static ManyanValue *to_json(ManyanCall *call, ManyanValue **a) {
     Text t = {0};
+    json_check(call, a[0]);
     json_node(call, &t, a[0]);
     return json_result(&t);
 }
@@ -1201,19 +1213,21 @@ static ManyanValue *to_json(ManyanCall *call, ManyanValue **a) {
 static ManyanValue *to_json_array(ManyanCall *call, ManyanValue **a) {   /* getArrayNode */
     Text t = {0};
     ManyanValue *v = a[0];
+    if (!is_class(v, "TupleValue") && !is_fcn(v) && !(manyan_kind(v) == MANYAN_SET && manyan_elements(v))) json_unsupported(call, v);
+    json_check(call, v);
     if (is_class(v, "TupleValue")) json_values(call, &t, v, 0);
     else if (is_fcn(v)) json_sequence(v) ? json_values(call, &t, v, 0) : json_fields(call, &t, v);
-    else if (manyan_kind(v) == MANYAN_SET && manyan_elements(v)) json_values(call, &t, v, 1);
-    else json_unsupported(call, v);
+    else json_values(call, &t, v, 1);
     return json_result(&t);
 }
 
 static ManyanValue *to_json_object(ManyanCall *call, ManyanValue **a) {   /* getObjectNode */
     Text t = {0};
     ManyanValue *v = a[0];
-    if (is_class(v, "RecordValue") || is_class(v, "TupleValue")) json_fields(call, &t, v);
-    else if (is_fcn(v)) json_fcn(call, &t, v);
-    else json_unsupported(call, v);
+    if (!is_class(v, "RecordValue") && !is_class(v, "TupleValue") && !is_fcn(v)) json_unsupported(call, v);
+    json_check(call, v);
+    if (is_fcn(v)) json_fcn(call, &t, v);
+    else json_fields(call, &t, v);
     return json_result(&t);
 }
 
@@ -1244,6 +1258,7 @@ static ManyanValue *json_serialize(ManyanCall *call, ManyanValue **a) {
     if (!to_tuple(a[1]) && !is_record(a[1]))
         manyan_fail(call, "The second argument of JsonSerialize should be a sequence or record, but instead it is:\n%s", manyan_print(a[1]));
     Text t = {0};
+    json_check(call, a[1]);
     json_node(call, &t, a[1]);
     json_write(call, a[0], &t);
     return manyan_bool(1);
@@ -1254,6 +1269,7 @@ static ManyanValue *nd_json_serialize(ManyanCall *call, ManyanValue **a) {
     ManyanValue *v = to_tuple(a[1]);
     if (!v) manyan_fail(call, "The second argument of ndJsonSerialize should be a sequence, but instead it is:\n%s", manyan_print(a[1]));
     Text t = {0};
+    json_check(call, v);
     for (size_t i = 0; i < manyan_size(v); i++) json_node(call, &t, manyan_value(v, i)), put(&t, "\n", 1);
     json_write(call, a[0], &t);
     return manyan_bool(1);
