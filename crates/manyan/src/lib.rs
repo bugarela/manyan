@@ -144,6 +144,8 @@ pub struct Options {
     pub allow_io: bool,
     /// Where TLC's answer is not TLA⁺'s, TLA⁺'s, as `-strict`.
     pub strict: bool,
+    /// A shortest liveness counterexample, its fairness explained, as `-minimize`.
+    pub minimize: bool,
     /// Stop the check once it has run this long, as `-timeout`, with
     /// `Status::Timeout`; `None` for no end.
     pub timeout: Option<Duration>,
@@ -163,6 +165,7 @@ impl Default for Options {
             validate_trace: None,
             allow_io: false,
             strict: false,
+            minimize: false,
             timeout: None,
             memory: None,
         }
@@ -290,6 +293,7 @@ fn run(options: &Options, call: impl FnOnce(&mut sys::ManyanOptions) -> c_int) -
     opts.validate_trace = trace_c.as_ref().map_or(ptr::null(), |s| s.as_ptr());
     opts.allow_io = options.allow_io as c_int;
     opts.strict = options.strict as c_int;
+    opts.minimize = options.minimize as c_int;
     opts.timeout = options.timeout.map_or(0.0, |t| t.as_secs_f64().max(f64::MIN_POSITIVE)); // 0 is none
     opts.memory = options.memory.map_or(0, |n| n.max(1).try_into().unwrap_or(c_longlong::MAX));
     opts.result = &mut result;

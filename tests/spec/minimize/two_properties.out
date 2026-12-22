@@ -1,0 +1,27 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal properties P and Q were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Next line 8, col 9 to line 8, col 24 of module two_properties>
+x = 1
+
+State 3: <Next line 8, col 9 to line 8, col 24 of module two_properties>
+x = 2
+
+State 4: <Next line 8, col 9 to line 8, col 24 of module two_properties>
+x = 3
+
+State 5: <Next line 8, col 9 to line 8, col 24 of module two_properties>
+x = 4
+
+Back to state 1: <Next line 8, col 9 to line 8, col 24 of module two_properties>
+
+Fairness on the loop, states 1 to 5, of this shortest counterexample:
+  WF_x(Next): its action is taken by the step from state 1 to state 2.
+6 states generated, 5 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 5.
+exit 13

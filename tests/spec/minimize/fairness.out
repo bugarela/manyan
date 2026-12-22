@@ -1,0 +1,29 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal property P was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ x = 0
+/\ y = 0
+
+State 2: <C(1) line 11, col 9 to line 11, col 42 of module fairness>
+/\ x = 0
+/\ y = 1
+
+State 3: <A line 9, col 6 to line 9, col 36 of module fairness>
+/\ x = 1
+/\ y = 1
+
+State 4: <A line 9, col 6 to line 9, col 36 of module fairness>
+/\ x = 2
+/\ y = 1
+
+Back to state 2: <B line 10, col 6 to line 10, col 35 of module fairness>
+
+Fairness on the loop, states 2 to 4, of this shortest counterexample:
+  WF_vars(A): its action is taken by the step from state 2 to state 3.
+  SF_vars(C(p)), with p = 1: its action is enabled in no state of the loop, so SF does not require it.
+15 states generated, 8 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 5.
+exit 13

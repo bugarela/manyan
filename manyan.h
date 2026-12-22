@@ -101,6 +101,7 @@ typedef struct {
     int integers;         /* the bits of an integer: 32, or 0 for 32, as TLC's, or 64; past them is TLC's overflow error (-integers) */
     const char *validate_trace;  /* a trace, ndJSON or ITF (.itf.json), each state a record of variables, some or all: check that the spec has a behavior with those states, or NULL (-validateTrace) */
     int strict;           /* where TLC's answer is not TLA+'s, TLA+'s, as manyan-sem decides it; else TLC's (-strict) */
+    int minimize;         /* a shortest liveness counterexample, its fairness explained; else TLC's (-minimize) */
     double timeout;       /* seconds the check may take, then it ends with MANYAN_TIMEOUT; 0 for no end (-timeout) */
     long long memory;     /* bytes the check and its workers may hold, not counting files' pages, then it ends with MANYAN_MEMORY; 0 for no end (-memory) */
     ManyanResult *result;  /* filled in with what the check found, or NULL */
