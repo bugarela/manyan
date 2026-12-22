@@ -1417,9 +1417,10 @@ theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c
   rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
   rfl
 
-/-- Safety, of the formula `toLtl` writes of it in a world of the module's
-definitions: each behavior satisfies it, its atoms read as the checker's
-`atomIn` has them. -/
+/-- Safety, of the formula `toLtl` writes of it in a context of the module's
+definitions, its constants of any values `v`: each behavior satisfies it,
+its atoms read as the checker's `atomIn` has them, the constants the same
+values' (`constScope`, as `specSys`'s). -/
 theorem Safety_toLtl {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
     (v0 : Val) (n : _root_.Nat) (states : Option (List State))
     (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
@@ -1427,8 +1428,10 @@ theorem Safety_toLtl {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
   "=>"
   [.name "Spec",
    .op "[]" [.name "Consistent"]]) 0 = .ok f ∧
-      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (κ M ⟨ι, fun _ _ => M.default⟩) D a.2 a.1)) b := by
-  let c : Consts U := ⟨ι, fun _ _ => M.default⟩
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι [("RM", v0)]) D a.2 a.1)) b := by
+  let c : Consts U := ⟨cOf M ι [("RM", v0)], fun _ _ => M.default⟩
+  have hκ : M.constScope ι [("RM", v0)] = κ M c := by rw [constScope_eq (by simp)]; rfl
+  rw [hκ]
   have calm_world := calm_world [("RM", v0)] n states enabled
   have hd : (toLtlWorld [("RM", v0)] n states enabled).w.defs = (modWorld [("RM", v0)] D ["rmState", "tmState", "tmPrepared", "msgs"]).defs := by rw [toLtlWorld_w]
   have lk : ∀ x v, (modWorld [("RM", v0)] D ["rmState", "tmState", "tmPrepared", "msgs"]).defs.lookup x = some v → (toLtlWorld [("RM", v0)] n states enabled).lookup [] x = some v :=

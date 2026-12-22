@@ -1209,7 +1209,8 @@ and `SF`s: `<Thm>_spec` says `toLtl`, of the theorem, in the checker's
 context of the module's definitions (`toLtlWorld`: its constants given any
 values, evaluating any depth, whatever states and `ENABLED` it has found),
 writes a formula, and every behavior satisfies it, its atoms read as the
-checker's `atomIn` has them. The world's facts are proved there, none assumed: which
+checker's `atomIn` has them, the constants of the same values as the
+context's (`constScope`, as `specSys` reads them). The world's facts are proved there, none assumed: which
 definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not

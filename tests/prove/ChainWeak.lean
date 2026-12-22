@@ -767,9 +767,10 @@ theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c
   rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
   rfl
 
-/-- Live, of the formula `toLtl` writes of it in a world of the module's
-definitions: each behavior satisfies it, its atoms read as the checker's
-`atomIn` has them. -/
+/-- Live, of the formula `toLtl` writes of it in a context of the module's
+definitions, its constants of any values `v`: each behavior satisfies it,
+its atoms read as the checker's `atomIn` has them, the constants the same
+values' (`constScope`, as `specSys`'s). -/
 theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
     (n : _root_.Nat) (states : Option (List State))
     (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
@@ -783,8 +784,10 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
         [.op "=" [.name "x", .int 0],
          .op "=" [.name "x", .int 1]],
       .op "=" [.name "x", .int 2]]]) 0 = .ok f ∧
-      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (κ M ⟨ι, fun _ _ => M.default⟩) D a.2 a.1)) b := by
-  let c : Consts U := ⟨ι, fun _ _ => M.default⟩
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (M.constScope ι []) D a.2 a.1)) b := by
+  let c : Consts U := ⟨cOf M ι [], fun _ _ => M.default⟩
+  have hκ : M.constScope ι [] = κ M c := by rw [constScope_eq (by simp)]; rfl
+  rw [hκ]
   have calm_world := calm_world [] n states enabled
   have hd : (toLtlWorld [] n states enabled).w.defs = (modWorld [] D ["x"]).defs := by rw [toLtlWorld_w]
   have lk : ∀ x v, (modWorld [] D ["x"]).defs.lookup x = some v → (toLtlWorld [] n states enabled).lookup [] x = some v :=
