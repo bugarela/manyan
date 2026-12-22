@@ -33261,6 +33261,7 @@ static Value *ir_value(uint32_t h, const char *constant) {
         uint64_t v = 0;
         int big = 0;
         for (const char *p = x->s; *p; p++) big |= v > (UINT64_MAX - 9) / 10, v = v * 10 + (uint64_t)(*p - '0');
+        if ((big || v > (uint64_t)INT64_MAX) && !x->op && strict && wide_ints) return huge_literal(x->s);   /* as cfg_int */
         if (big || v > (uint64_t)INT64_MAX || !int_fits(x->op ? -(int64_t)v : (int64_t)v)) {
             char text[96];
             snprintf(text, sizeof text, "For input string: \"%s%.64s\"\n", x->op ? "-" : "", x->s);
@@ -33548,7 +33549,8 @@ static ManyanNode ir_export_value(ManyanIR *ir, Value *v) {
     if (v->kind == V_INT) return manyan_ir_int(ir, v->u.i);
     if (v->kind == V_STR) return manyan_ir_string(ir, S((int)v->u.i), strlen(S((int)v->u.i)));
     if (v->kind == V_MODEL) return manyan_ir_model_value(ir, S((int)v->u.i));
-    if (v->kind != V_SET) return ir_out("a value of the configuration past 64 bits");
+    if (v->kind == V_BIG) return manyan_ir_numeral(ir, pretty(v));   /* -strict's, of a numeral */
+    if (v->kind != V_SET) return ir_out("a value of the configuration of another kind");
     ManyanNode *k = NEWN(ManyanNode, v->n + 1);
     for (int i = 0; i < v->n; i++) k[i] = ir_export_value(ir, v->u.set.elems[i]);
     return manyan_ir_op(ir, MANYAN_OP_SET_ENUM, (size_t)v->n, k);
