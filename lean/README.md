@@ -1214,7 +1214,8 @@ definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not
 hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. And, for
-an INV1 theorem, of the specification's behaviors (`<Thm>_spec`): `P`
+an INV1 theorem, `<Thm>_toLtl`, the same of its `toLtl` formula, and, of
+the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
 checker's verdicts are proved of, where the model has `Init` as an atom
 of the first state and `[Next]_v` as an action of each step.
@@ -1313,7 +1314,7 @@ theorem of the specification of a module with them, SF1's premise as
 leads-to under `\A x \in s`, or with fairness under it (`toLtl` makes
 a conjunction of the values it finds in `s`), of a module with operator
 constants or instances. Nor is there a theorem of `toLtl`'s formula of a
-refinement or an invariant: their `<Thm>_holds` are of formulas written by hand.
+refinement: its `<Thm>_holds` is of formulas written by hand.
 
 ## Checked, not proved
 

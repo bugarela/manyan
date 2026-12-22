@@ -883,8 +883,9 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
       "hr rfl rfl (lk_none _ rfl) (lk_none _ rfl))", s!"F{k}", [(2 + k, s!"({sat}.1 F{k})")])
   | _ => none
 
-/-- `writesProof` of the whole claim `S => (P ~> Q)`, its names unfolded:
-the `Writes` term and the proof of what it says of every behavior. -/
+/-- `writesProof` of the whole claim `S => G`, its names unfolded: the
+`Writes` term and the proof of what it says of every behavior, `G` read by
+`goal?`: its `Writes` term, `P ~> Q` or `[]P`, and how `_steps` gives it. -/
 partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (steps : String) (fuel : Nat) (e : Expr) :
     Option (String × String) := do
   if fuel == 0 || !temporal γ [] 64 e then none
@@ -898,31 +899,35 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
     | _ => none
   | .op "=>" [s, g] =>
     let (ts, pat, args) ← writesProof γ T closed l fuel s
-    -- `P ~> Q`, through the names it is written with
-    let rec goal (fuel : Nat) (g : Expr) : Option String := do
+    -- `P ~> Q` or `[]P`, through the names it is written with
+    let ok (a : Expr) := calm T a && !γ.constLevel 100 [] a &&
+      (match a with | .op "ENABLED" _ => false | _ => true)
+    let c := "(temporal_calm calm_world (by decide +kernel) 64)"
+    let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
+    let rec goal (fuel : Nat) (g : Expr) : Option (String × Bool) := do
       if fuel == 0 then none
       let hot ← (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
       match g with
       | .name x => match γ.lookup [] x with
         | some (.expr d []) | some (.op [] d []) =>
           let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-          return s!"(writes_name {hot} ({side} (lk _ _ rfl)) {← goal (fuel - 1) d})"
+          let (t, box) ← goal (fuel - 1) d
+          return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", box)
         | _ => none
       | .op "~>" [p, q] =>
-        if !sameE p l.p || !sameE q l.q then none
-        let ok (a : Expr) := calm T a && !γ.constLevel 100 [] a &&
-          (match a with | .op "ENABLED" _ => false | _ => true)
-        if !ok p || !ok q then none
-        let c := "(temporal_calm calm_world (by decide +kernel) 64)"
-        let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
-        return s!"(writes_leadsTo {c} {c} {r} {r})"
+        if !sameE p l.p || !sameE q l.q || !ok p || !ok q then none
+        return (s!"(writes_leadsTo {c} {c} {r} {r})", false)
+      | .op "[]" [p] =>
+        if !sameE p l.q || !ok p then none
+        return (s!"(writes_box {c} {r})", true)
       | _ => none
-    let tg ← goal fuel g
+    let (tg, box) ← goal fuel g
     let args := args.toArray.qsort (·.1 < ·.1) |>.toList
     let want := (if l.init.isSome then [0] else []) ++ [1] ++ (List.range l.fair.length).map (2 + ·)
     if args.map (·.1) != want then none
+    let steps := s!"{steps} b {" ".intercalate (args.map (·.2))}"
     return (s!"(writes_imp {hot} {ts} {tg})",
-      s!"fun b {pat} => leadsTo_sat.2 ({steps} b {" ".intercalate (args.map (·.2))})")
+      s!"fun b {pat} => {if box then s!"box_sat.2 ({steps})" else s!"leadsTo_sat.2 ({steps})"}")
   | _ => none
 
 /-- The Lean file of the goals of module `m`'s theorems, `mods` the
@@ -1317,10 +1322,17 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let rws := ", ".intercalate (es.eraseDups.map (s!"sem_eq M c {·} (by decide +kernel)"))
         thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
         thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
-        -- a liveness theorem, of the formula `toLtl` writes
-        let live := if !bridged then none else (liveShape fm t.stmt).bind fun l =>
+        -- a liveness or INV1 theorem, of the formula `toLtl` writes
+        let inv := invShape fm t.stmt
+        -- INV1 as a `Live` of no fairness, its `[]P`'s `P` for `Q`
+        let shaped : Option Live := match inv with
+          | some (i, n, v, p) => some { p, q := p, init := some i, n, v, bound := none, fair := [] }
+          | none => liveShape fm t.stmt
+        let live := if !bridged then none else shaped.bind fun l =>
           if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
           specProof γ T closed l s!"{base}_steps M c h hA" 64 t.stmt
+        -- INV1 has a `<Thm>_spec` of `specSys` too
+        let named := if inv.isSome then s!"{base}_toLtl" else s!"{base}_spec"
         if let some (w, pf) := live then
           -- the values the constants have in the checker's context
           let vals := (List.range allc.length).map (s!"v{·}")
@@ -1354,7 +1366,7 @@ theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M 
 /-- {base}, of the formula `toLtl` writes of it in a world of the module's
 definitions: each behavior satisfies it, its atoms read as the checker's
 `atomIn` has them. -/
-theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U){if assumes.isEmpty then "" else
+theorem {named} \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U){if assumes.isEmpty then "" else
     "\n    (hA : Assumed M ⟨ι, fun _ _ => M.default⟩)"}
     {if allc.isEmpty then "" else s!"({" ".intercalate vals} : Val) "}(n : _root_.Nat) (states : Option (List State))
     (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
