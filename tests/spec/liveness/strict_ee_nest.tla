@@ -2,7 +2,7 @@
 \* semantics: TLC cannot check \EE; one \EE checked alone and within another
 \* h starts 0 or 1 and flips with x: at x = 2 it is h's start the first time (so 0 lives)
 \* and the other the second time, after six states, where none is left.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_nest ----
 EXTENDS Naturals
 VARIABLE x

@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; definitions over the hidden variable in an instance
 \* Flag's c is 0 or 1 initially and flips with each step of x: both live.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_cache ----
 EXTENDS Naturals
 VARIABLE x

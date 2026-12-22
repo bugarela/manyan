@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; F leaves h free
 \* A refusal: h' is free in a step of x.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_no_value ----
 EXTENDS Naturals
 VARIABLE x

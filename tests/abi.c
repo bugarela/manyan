@@ -32,7 +32,7 @@ int main(void) {
     AT(ManyanOptions, allow_io, 336); AT(ManyanOptions, max_set_size, 344); AT(ManyanOptions, max_set_size_given, 352);
     AT(ManyanOptions, dfid, 360); AT(ManyanOptions, dfid_given, 368); AT(ManyanOptions, terse, 372);
     AT(ManyanOptions, coverage, 376); AT(ManyanOptions, coverage_given, 380); AT(ManyanOptions, tool, 384);
-    AT(ManyanOptions, integers, 388); AT(ManyanOptions, validate_trace, 392); AT(ManyanOptions, strict, 400);
+    AT(ManyanOptions, integers, 388); AT(ManyanOptions, validate_trace, 392); AT(ManyanOptions, strict, 400); AT(ManyanOptions, minimize, 404);
     AT(ManyanOptions, timeout, 408); AT(ManyanOptions, memory, 416); AT(ManyanOptions, result, 424); SIZE(ManyanResult, 72);
     AT(ManyanResult, length, 0); AT(ManyanResult, states, 8); AT(ManyanResult, actions, 16); AT(ManyanResult, loop, 24);
     AT(ManyanResult, violated, 32); AT(ManyanResult, generated, 40); AT(ManyanResult, distinct, 48); AT(ManyanResult, left, 56);

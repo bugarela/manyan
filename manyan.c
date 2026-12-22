@@ -915,6 +915,16 @@ static void fp_leave(Expr *where) { fp_depth -= where != NULL; }
    FingerprintException, which adds the values with a source it went
    through. */
 static int tracking;   /* 1 while replaying an error; 2 while counting coverage, which does not */
+
+/* -vacuity: each disjunct, implication antecedent, ~> and fairness the
+   pass after the check looks at, and whether it ever did anything. */
+typedef struct { Expr *e; char kind, did; } Vacuum;
+static int vacuity;   /* -vacuity, of the command line: manyan.h's structs take no new field */
+static int vac_gen, vac_implies;   /* -vacuity; the pass generating steps, or evaluating the checks */
+static Vacuum *vacuums;
+static int nvacuums, capvacuums;
+enum { VAC_DISJUNCT, VAC_IMPLIES, VAC_LEADSTO, VAC_FAIR };
+static void vac_note(Expr *e, int kind, int did);
 static Cov *cov_at;    /* with coverage, the node the expression evaluated now counts at */
 static int cov_stop;   /* with coverage, a step's continuation, met evaluating, asked to stop */
 static int coverage = -1;   /* minutes between TLC's coverage statistics (-coverage), -1 for none */
@@ -1339,6 +1349,7 @@ static Value *atom_of(Value **at, int kind, int id) {
 static Value **str_atom(int id, int model) { return &str_atoms[2 * id + model]; }
 static Value *mk_str(int id) { return atom_of(str_atom(id, 0), V_STR, id); }
 static int strict;   /* TLA+'s answer where TLC's or SANY's is not (-strict) */
+static int minimize;   /* a shortest liveness counterexample (-minimize) */
 
 /* TLC's typed model values: a name of three or more characters whose
    second is _, typed by its first. TLC fails comparing one with a value
@@ -13811,6 +13822,7 @@ static __attribute__((noinline)) Value *ev_implies(Expr *e, Ctx c) {
     }
     Value *a = eval(e->args[0], c);
     if (a->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when P was\n%s.", kind_string(a));
+    if (vac_implies) vac_note(e, VAC_IMPLIES, a->u.i != 0);
     if (!a->u.i) return TRUEV;
     Value *b = eval(e->args[1], c);
     if (b->kind != V_BOOL) fail_at(e, "Attempted to evaluate an expression of form P => Q when Q was\n%s.", kind_string(b));
@@ -17695,6 +17707,14 @@ static int gen_untracked(Expr *e, Ctx c, Cont *k) {
         return gen(e->args[from], c, k);
     }
     case K_OR:
+        if (vac_gen) {
+            for (int i = 0; i < e->n; i++) {
+                unsigned long before = gen_emits;
+                if (gen(e->args[i], c, k)) return 1;
+                vac_note(e->args[i], VAC_DISJUNCT, gen_emits != before);
+            }
+            return 0;
+        }
         if (choosing()) {   /* from a random disjunct, by a random prime step */
             int n = e->n, i = rng_index(n), p = rng_prime();
             for (int t = 0; t < n; t++, i = (i + p) % n) {
@@ -28782,6 +28802,7 @@ static int64_t search_counter(const char *key) {
 
 static void collect_fairnesses(void);
 static int live_violated(void);
+static void vac_report(void);
 static int ee_violated(void);
 static int ee_error(void);
 static int live_cut_violated(void);
@@ -28820,6 +28841,7 @@ static void note_expanded(int idx) {
 static int open_prefix(void);
 
 static int live_cut_in(int n) {
+    if (minimize) return 0;
     int saved_expanded = expanded;
     expanded = n;
     /* Mid-search, the step's values are in the scratch arena, which the
@@ -31678,6 +31700,7 @@ static int search(void) {
         print_counts(exit_requested ? nstates - expanded : 0);
         return post;
     }
+    if (vacuity && !exit_requested) vac_report();
     report_success(generated, nstates + npicked_explored);
     print_counts(exit_requested ? nstates - expanded : 0);
     return MANYAN_OK;
@@ -36515,7 +36538,7 @@ static void worker_atoms(int lo, int hi) {
 
 /* Fairness of the specification: WF_v(A) or SF_v(A), as an enabledness
    predicate on states and a step predicate on edges. */
-typedef struct { int strong; Expr *enabled, *step; Ctx c; } Fair;
+typedef struct { int strong; Expr *enabled, *step, *expr; Ctx c; } Fair;
 
 static Fair *fairs;
 static int nfairs;
@@ -36879,6 +36902,155 @@ static int ee_violated(void) {
         xfree(ee.slot);
     }
     return violated ? MANYAN_VIOLATION_LIVENESS : 0;
+}
+
+/* ---------------------------------------------------------------- -vacuity */
+
+static void vac_note(Expr *e, int kind, int did) {
+    for (int i = 0; i < nvacuums; i++)
+        if (vacuums[i].e == e && vacuums[i].kind == kind) {
+            vacuums[i].did |= (char)did;
+            return;
+        }
+    if (nvacuums == capvacuums) vacuums = xrealloc(vacuums, sizeof(Vacuum) * (size_t)(capvacuums = 2 * capvacuums + 16));
+    vacuums[nvacuums++] = (Vacuum){e, (char)kind, (char)did};
+}
+
+/* The antecedents of e, a property: P of P ~> Q and of [](P => F), P of a
+   state, noted as holding in some state or in none. */
+static void vac_property(Expr *e, Ctx c);
+
+static int vac_property_bound(Ctx c, void *body) {
+    vac_property(body, c);
+    return 0;
+}
+
+static void vac_property(Expr *e, Ctx c) {
+    Expr *own = e->n ? NULL : replaced_call(e);
+    if (own) { vac_property(own, root_ctx); return; }
+    e = unfold(e);
+    if ((e->kind == K_LEADSTO || e->kind == K_IMPLIES) && expr_level(e->args[0]) <= 1) {
+        int did = 0;
+        for (int s = 0; s < nstates && !did; s++) did = holds_from(e->args[0], c, s, NULL);
+        if (expr_level(e->args[0]) == 1) vac_note(e, e->kind == K_LEADSTO ? VAC_LEADSTO : VAC_IMPLIES, did);
+        vac_property(e->args[1], c);
+    } else if (e->kind == K_AND || e->kind == K_OR || e->kind == K_ALWAYS || e->kind == K_EVENTUALLY || e->kind == K_LEADSTO ||
+               e->kind == K_IMPLIES) {
+        for (int i = 0; i < e->n; i++) vac_property(e->args[i], c);
+    } else if (e->kind == X_FORALL || e->kind == X_EXISTS) {
+        for_bindings(e->bounds, e->nb, c, NULL, vac_property_bound, e->args[0]);
+    } else if (e->kind == K_CALL && e->def->kind == D_OP && !e->def->native && !e->def->recursive) {
+        Env *env = e->def->local == 2 ? env_find(c.env, e->def)->ctx_env : NULL;
+        for (int i = 0; i < e->n; i++) env = mk_thunk(e->def->params[i], e->args[i], c, env);
+        vac_property(e->def->body, (Ctx){env, c.inst});
+    } else if (e->kind == X_LET) vac_property(e->args[0], temporal_let(e, c));
+    else if (e->kind == K_INSTCALL && e->def->kind == D_OP && !e->def->native) vac_property(e->def->body, instance_ctx(e, c));
+}
+
+static int vac_emit(void) { return 0; }
+
+/* Whether a is b or within it, or within what b calls. */
+static int vac_within(Expr *a, Expr *b, int depth) {
+    if (!b || depth > 64) return 0;
+    if (a == b) return 1;
+    for (int i = 0; i < b->n; i++) if (vac_within(a, b->args[i], depth + 1)) return 1;
+    return (b->kind == K_CALL || b->kind == K_INSTCALL) && b->def->kind == D_OP && !b->def->native && vac_within(a, b->def->body, depth + 1);
+}
+
+static int fair_enabled(Fair *f, int s);
+static void vac_look(void) {
+    char *fired = NEWN(char, nactions + 1);
+    for (int s = 0; s < nstates; s++) {
+        Value **from = state_values(s);
+        cur_level = state_depth(s);
+        arena = &scratch_arena;
+        Region *region = region_open();
+        Value **st = NEWN(Value *, nvars);
+        for (int a = 0; a < nactions; a++) {
+            cur_state = from;
+            next_state = gen_target = st;
+            memset(st, 0, sizeof(Value *) * (size_t)nvars);
+            gen_init = 0;
+            gen_emit = vac_emit;
+            fast_stamp++;
+            unsigned long before = gen_emits;
+            vac_gen = 1;
+            gen(actions[a].e, actions[a].c, NULL);
+            vac_gen = 0;
+            if (gen_emits != before) fired[a] = 1;
+        }
+        next_state = gen_target = NULL;
+        vac_implies = 1;
+        cur_state = from;
+        next_state = NULL;
+        fast_stamp++;
+        for (int i = 0; i < ninvariants; i++) eval_bool(invariants[i].expr, invariants[i].ctx);
+        if (naction_props) {
+            generate_again(from, 0, nactions);
+            List next = real_found;
+            for (int k = 0; k < next.n; k++) {
+                cur_state = from;
+                next_state = (Value **)next.v[k];
+                fast_stamp++;
+                for (int i = 0; i < naction_props; i++) eval_bool(action_props[i].expr, action_props[i].ctx);
+            }
+            next_state = NULL;
+        }
+        vac_implies = 0;
+        region_close(region);
+        arena = &perm_arena;
+    }
+    for (int a = 0; a < nactions; a++) vac_note(actions[a].e, VAC_DISJUNCT, fired[a]);
+    for (int p = 0; p < ntemporal_props; p++) vac_property(temporal_props[p].expr, temporal_props[p].ctx);
+    collect_fairnesses();
+    for (int f = 0; f < nfairs; f++) {
+        int did = 0;
+        for (int s = 0; s < nstates && !did; s++) did = fair_enabled(&fairs[f], s);
+        vac_note(fairs[f].step, VAC_FAIR, did);
+    }
+}
+
+static void vac_report(void) {
+    static const char *const what[] = {
+        "No step comes of this part of the next-state relation", "Where it is evaluated, the antecedent of this implication never holds",
+        "What leads to something here never holds", "The action of this fairness condition is never enabled"};
+    stop_workers();
+    nvacuums = 0;
+    EvalState es = eval_save();
+    ErrorState er = error_save();
+    sigjmp_buf here, *outer = handler;
+    handler = &here;
+    int reprint = reprinting;
+    reprinting = 1;   /* what the states print, printed as they were checked */
+    int was = tracking;
+    tracking = 1;   /* interpreted, not compiled, so that each implication is seen */
+    int failed = sigsetjmp(here, 0);
+    if (!failed) vac_look();
+    tracking = was;
+    reprinting = reprint;
+    vac_gen = vac_implies = 0;
+    eval_restore(es);
+    error_restore(&er);
+    handler = outer;
+    arena = &perm_arena;
+    if (failed) {
+        warning(1000, "-vacuity could not look: evaluating the model again failed.");
+        return;
+    }
+    for (int i = 0; i < nvacuums; i++) {
+        Vacuum *v = &vacuums[i];
+        if (v->did || !v->e->mod || v->e->mod->standard) continue;
+        int inner = 0;   /* within another that is reported */
+        for (int j = 0; j < nvacuums && !inner; j++)
+            inner = j != i && !vacuums[j].did && vacuums[j].kind == VAC_DISJUNCT && v->kind == VAC_DISJUNCT &&
+                    vacuums[j].e != v->e && vac_within(v->e, vacuums[j].e, 0);
+        if (inner) continue;
+        Buf b = {0};
+        buf_printf(&b, "Vacuity: %s in any of the %d states checked%s:\n%s", what[(int)v->kind], nstates,
+                   nsymmetry || view_expr ? ", which SYMMETRY or a VIEW reduces" : "", loc_str(v->e));
+        warning(1000, b.s);
+        xfree(b.s);
+    }
 }
 
 static int tnode_admits(int n, int s) {
@@ -37341,6 +37513,7 @@ static void collect_fairness(Expr *e, Ctx c) {
         FairParts parts = fairness_parts(e);
         fairs = xrealloc(fairs, sizeof(Fair) * (size_t)(nfairs + 1));
         fairs[nfairs].strong = e->kind == X_SF;
+        fairs[nfairs].expr = e;
         fairs[nfairs].enabled = parts.enabled;
         fairs[nfairs].step = parts.angle;
         fairs[nfairs].c = c;
@@ -39902,6 +40075,393 @@ static int open_prefix(void) {
     return 0;
 }
 
+/* -minimize: a shortest lasso, measured by the states printed (a
+   stuttering end adds none). TLC's tableau keeps what is still required,
+   which may repeat only after several turns of a behavior's cycle; here a
+   node is the truth of every temporal subformula of the negation, so the
+   product's cycle is the behavior's. The truth at a step follows from the
+   step's atoms and the truth at the next, which makes the product. */
+
+#define MIN_EDGES (1 << 23)   /* past these, TLC's counterexample stands */
+#define MIN_WORK (1LL << 28)
+
+typedef struct {
+    TF **t; int nt;      /* the temporal subformulas, each a bit of a node */
+    int m, k;            /* 1 << nt, and the cycle's conditions */
+    int n;               /* nodes: state * m + truth */
+    int *first, *to, *cond, *act;   /* each node's edges */
+    char *root;          /* whether the edge starts a behavior that satisfies the formula */
+} Min;
+
+static void min_temporal(Min *g, TF *f) {
+    if (!f) return;
+    min_temporal(g, f->a);
+    min_temporal(g, f->b);
+    min_temporal(g, f->guard);
+    if (f->op != TF_ALWAYS && f->op != TF_EVENTUALLY) return;
+    for (int i = 0; i < g->nt; i++) if (g->t[i] == f) return;
+    PUSH(g->t, g->nt, f);
+}
+
+/* f on the step e of s to `to`, the truth at `to` being w. */
+static int min_holds(Min *g, TF *f, int s, int e, int to, int w) {
+    switch (f->op) {
+    case TF_TRUE: return 1;
+    case TF_FALSE: return 0;
+    case TF_AND: return min_holds(g, f->a, s, e, to, w) && min_holds(g, f->b, s, e, to, w);
+    case TF_OR: return min_holds(g, f->a, s, e, to, w) || min_holds(g, f->b, s, e, to, w);
+    case TF_NEXT: return pem_holds(f->a, to, -1, -1);   /* of a state predicate (not_while) */
+    case TF_ATOM: return pem_holds(f, s, e, to);
+    default: break;
+    }
+    int i = 0;
+    while (g->t[i] != f) i++;
+    int later = w >> i & 1;
+    if (f->op == TF_ALWAYS) return later && min_holds(g, f->a, s, e, to, w);
+    if (min_holds(g, f->a, s, e, to, w)) return 1;
+    return later && (!f->guard || min_holds(g, f->guard, s, e, to, w));
+}
+
+/* The fairness bits of a step, after the temporal subformulas': WF a step
+   of its action or a state where it is disabled; SF a step (bit 0), or
+   else a state where it is enabled (bit 1). */
+static int min_fair(Min *g, int s, int to) {
+    int c = 0, b = g->nt;
+    for (int f = 0; f < nfairs; f++) {
+        int taken = to != s && fair_step(&fairs[f], s, to, 0), on = fair_enabled(&fairs[f], s);
+        if (fairs[f].strong) c |= (taken << b) | (on << (b + 1)), b += 2;
+        else c |= (taken || !on) << b, b++;
+    }
+    return c;
+}
+
+/* The cycle's conditions the step meets: each <>A holds only where A
+   does, and each []A is false only where A is. */
+static int min_conds(Min *g, int v, int s, int e, int to, int w) {
+    int c = 0, b = 0;
+    for (int i = 0; i < g->nt; i++, b++) {
+        int now = v >> i & 1, a = min_holds(g, g->t[i]->a, s, e, to, w);
+        if (g->t[i]->op == TF_ALWAYS ? now || !a : !now || a) c |= 1 << b;
+    }
+    return c;
+}
+
+static int min_accepts(Min *g, int c) {
+    int b = 0;
+    for (int i = 0; i < g->nt; i++, b++) if (!(c >> b & 1)) return 0;
+    for (int f = 0; f < nfairs; f++) {
+        if (fairs[f].strong) {
+            if (!(c >> b & 1) && c >> (b + 1) & 1) return 0;
+            b += 2;
+        } else if (!(c >> b++ & 1)) return 0;
+    }
+    return 1;
+}
+
+/* The product of the state graph, every state stuttering too, with the
+   truth of negated's temporal subformulas; 0 if it is too large. */
+static int min_product(Min *g, TF *negated) {
+    min_temporal(g, negated);
+    g->k = g->nt;
+    for (int f = 0; f < nfairs; f++) g->k += 1 + fairs[f].strong;
+    if (g->nt > 12 || g->k > 24) return 0;
+    g->m = 1 << g->nt;
+    long long steps = 0;
+    for (int s = 0; s < nstates; s++) steps += state_edges[s].nedges + 1;
+    if (steps * g->m > MIN_EDGES || (long long)nstates * g->m > MIN_EDGES) return 0;
+    g->n = nstates * g->m;
+    int total = (int)steps * g->m, ne = 0;
+    int *from = xmalloc(sizeof(int) * (size_t)total), *to = xmalloc(sizeof(int) * (size_t)total);
+    int *cond = xmalloc(sizeof(int) * (size_t)total), *act = xmalloc(sizeof(int) * (size_t)total);
+    char *root = xmalloc((size_t)total);
+    g->first = xcalloc((size_t)g->n + 1, sizeof(int));
+    for (int s = 0; s < nstates; s++) {
+        Edges *r = &state_edges[s];
+        int self = 0;
+        for (int e = 0; e < r->nedges; e++) self |= r->edges[2 * e] == s;
+        decoded_trim();
+        for (int e = 0; e < r->nedges + !self; e++) {
+            int t = e < r->nedges ? r->edges[2 * e] : s;
+            limit_poll();
+            int fair = min_fair(g, s, t);
+            for (int w = 0; w < g->m; w++, ne++) {
+                int v = 0;
+                for (int i = 0; i < g->nt; i++) v |= min_holds(g, g->t[i], s, e, t, w) << i;
+                from[ne] = s * g->m + v, to[ne] = t * g->m + w;
+                cond[ne] = fair | min_conds(g, v, s, e, t, w);
+                root[ne] = (char)(states[s].parent == -1 && min_holds(g, negated, s, e, t, w));
+                act[ne] = e < r->nedges ? r->edges[2 * e + 1] : STUTTER;
+                g->first[from[ne] + 1]++;
+            }
+        }
+    }
+    for (int i = 0; i < g->n; i++) g->first[i + 1] += g->first[i];
+    g->to = xmalloc(sizeof(int) * (size_t)ne), g->cond = xmalloc(sizeof(int) * (size_t)ne);
+    g->act = xmalloc(sizeof(int) * (size_t)ne), g->root = xmalloc((size_t)ne);
+    int *at = xmalloc(sizeof(int) * (size_t)g->n);
+    memcpy(at, g->first, sizeof(int) * (size_t)g->n);
+    for (int i = 0; i < ne; i++) {
+        int j = at[from[i]]++;
+        g->to[j] = to[i], g->cond[j] = cond[i], g->act[j] = act[i], g->root[j] = root[i];
+    }
+    xfree(at), xfree(from), xfree(to), xfree(cond), xfree(act), xfree(root);
+    return 1;
+}
+
+static void min_free(Min *g) { xfree(g->first), xfree(g->to), xfree(g->cond), xfree(g->act), xfree(g->root); }
+
+/* Tarjan's: the component of each node reached from the roots, and into
+   fine whether it has an edge inside and meets, among its edges, the
+   conditions a cycle must (strong fairness aside). */
+static int *min_components(Min *g, char **fine) {
+    int *comp = xmalloc(sizeof(int) * (size_t)g->n), *index = xcalloc((size_t)g->n, sizeof(int)), *low = xmalloc(sizeof(int) * (size_t)g->n);
+    int *stack = xmalloc(sizeof(int) * (size_t)g->n), *call = xmalloc(sizeof(int) * (size_t)g->n), *edge = xmalloc(sizeof(int) * (size_t)g->n);
+    int sp = 0, ni = 0, nc = 0;
+    char *f = xcalloc((size_t)g->n + 1, 1);
+    for (int i = 0; i < g->n; i++) comp[i] = -1;
+    for (int r = 0; r < g->n; r++) {
+        if (index[r]) continue;
+        int cp = 0, v = r;
+        for (;;) {
+            if (v >= 0) {
+                index[v] = low[v] = ++ni;
+                stack[sp++] = v;
+                call[cp] = v, edge[cp++] = g->first[v];
+                v = -1;
+            }
+            if (!cp) break;
+            int x = call[cp - 1];
+            if (edge[cp - 1] < g->first[x + 1]) {
+                int y = g->to[edge[cp - 1]++];
+                if (!index[y]) v = y;
+                else if (comp[y] < 0 && index[y] < low[x]) low[x] = index[y];
+                continue;
+            }
+            if (--cp && low[x] < low[call[cp - 1]]) low[call[cp - 1]] = low[x];
+            if (low[x] != index[x]) continue;
+            int start = sp;
+            do start--; while (stack[start] != x);
+            for (int i = start; i < sp; i++) comp[stack[i]] = nc;
+            int all = 0, any = 0;
+            for (int i = start; i < sp; i++)
+                for (int e = g->first[stack[i]]; e < g->first[stack[i] + 1]; e++)
+                    if (comp[g->to[e]] == nc) all |= g->cond[e], any = 1;
+            for (int fr = 0, b = g->nt; fr < nfairs; b += 1 + fairs[fr].strong, fr++)
+                if (fairs[fr].strong) all |= 1 << b;   /* taken or never enabled: the cycle's own */
+            f[nc++] = (char)(any && min_accepts(g, all));
+            sp = start;
+        }
+    }
+    xfree(index), xfree(low), xfree(stack), xfree(call), xfree(edge);
+    *fine = f;
+    return comp;
+}
+
+/* A lasso: its nodes before the loop and in it, and the edge out of each. */
+typedef struct { int *node, *edge, p, c; } Lass;
+
+/* Shortens best, of length *len, to a shortest lasso of the product g, if
+   it has a shorter one; 0 past the work limit, best then only shortest
+   found. */
+static int min_search(Min *g, Lass *best, int *len, long long *work) {
+    char *fine;
+    int *comp = min_components(g, &fine);
+    /* The shortest paths from a behavior's start: by a first edge the
+       formula holds of. */
+    int *dist = xmalloc(sizeof(int) * (size_t)g->n), *par = xmalloc(sizeof(int) * (size_t)g->n), *pn = xmalloc(sizeof(int) * (size_t)g->n);
+    int *order = xmalloc(sizeof(int) * (size_t)g->n), head = 0, tail = 0;
+    char *start = xcalloc((size_t)g->n, 1);
+    for (int i = 0; i < g->n; i++) dist[i] = -1;
+    for (int v = 0; v < g->n; v++)
+        for (int e = g->first[v]; e < g->first[v + 1]; e++)
+            if (g->root[e]) {
+                start[v] = 1;
+                if (dist[g->to[e]] < 0) dist[g->to[e]] = 1, par[g->to[e]] = e, pn[g->to[e]] = v, order[tail++] = g->to[e];
+            }
+    while (head < tail) {
+        int v = order[head++];
+        for (int e = g->first[v]; e < g->first[v + 1]; e++)
+            if (dist[g->to[e]] < 0) dist[g->to[e]] = dist[v] + 1, par[g->to[e]] = e, pn[g->to[e]] = v, order[tail++] = g->to[e];
+    }
+    int *local = xmalloc(sizeof(int) * (size_t)g->n), done = 1;
+    for (int i = 0; i < g->n; i++) local[i] = -1;
+    int *nodes = xmalloc(sizeof(int) * (size_t)g->n), *qv = NULL, *qm = NULL, *qp = NULL, *qe = NULL, qcap = 0;
+    int *seen = NULL, seen_cap = 0, stamp = 0;
+    /* Each loop head: the initial nodes, reached in no step, then the
+       others in order of their distance. */
+    for (int round = 0; round < 2 && done; round++) {
+        for (int i = 0; i < (round ? tail : g->n) && done; i++) {
+            int head_node = round ? order[i] : i, p = round ? dist[head_node] : 0;
+            if (!round && !start[head_node]) continue;
+            if (p + 1 >= *len) { if (round) break; continue; }
+            int c = comp[head_node];
+            if (!fine[c]) continue;
+            /* The component's nodes, numbered. */
+            int nn = 0;
+            nodes[nn] = head_node, local[head_node] = nn++;
+            for (int j = 0; j < nn; j++)
+                for (int e = g->first[nodes[j]]; e < g->first[nodes[j] + 1]; e++) {
+                    int y = g->to[e];
+                    if (comp[y] == c && local[y] < 0) nodes[nn] = y, local[y] = nn++;
+                }
+            if ((long long)nn << g->k > MIN_EDGES) done = 0;
+            else {
+                if (nn << g->k > seen_cap) {
+                    xfree(seen);
+                    seen = xcalloc((size_t)(seen_cap = nn << g->k), sizeof(int));
+                    stamp = 0;
+                }
+                stamp++;
+                /* Breadth first over (node, conditions met), to the head
+                   again with all of them. */
+                int qh = 0, qt = 0, level_end, depth = 0, found = 0;
+                if (!qcap) qcap = 1024, qv = xmalloc(sizeof(int) * 1024), qm = xmalloc(sizeof(int) * 1024), qp = xmalloc(sizeof(int) * 1024), qe = xmalloc(sizeof(int) * 1024);
+                qv[0] = head_node, qm[0] = 0, qp[0] = -1, qt = 1;
+                while (qh < qt && !found && p + ++depth < *len) {
+                    for (level_end = qt; qh < level_end && !found; qh++) {
+                        int v = qv[qh];
+                        for (int e = g->first[v]; e < g->first[v + 1] && !found; e++) {
+                            int y = g->to[e], m = qm[qh] | g->cond[e];
+                            if (!round && !qh && !g->root[e]) continue;   /* the behavior's first step */
+                            if (comp[y] != c) continue;
+                            ++*work;
+                            if (y == head_node && min_accepts(g, m)) {
+                                found = 1;
+                                int n = p + depth, k = depth;
+                                best->node = xrealloc(best->node, sizeof(int) * (size_t)n);
+                                best->edge = xrealloc(best->edge, sizeof(int) * (size_t)n);
+                                best->p = p, best->c = depth, *len = n;
+                                best->node[p + --k] = v, best->edge[p + k] = e;
+                                for (int q = qh; qp[q] >= 0; q = qp[q]) --k, best->node[p + k] = qv[qp[q]], best->edge[p + k] = qe[q];
+                                for (int x = head_node, j = p - 1; j >= 0; x = pn[x], j--) best->node[j] = pn[x], best->edge[j] = par[x];
+                                break;
+                            }
+                            int *mark = &seen[((size_t)local[y] << g->k) + (size_t)m];
+                            if (*mark == stamp) continue;
+                            *mark = stamp;
+                            if (qt == qcap) {
+                                qcap *= 2;
+                                qv = xrealloc(qv, sizeof(int) * (size_t)qcap), qm = xrealloc(qm, sizeof(int) * (size_t)qcap);
+                                qp = xrealloc(qp, sizeof(int) * (size_t)qcap), qe = xrealloc(qe, sizeof(int) * (size_t)qcap);
+                            }
+                            qv[qt] = y, qm[qt] = m, qp[qt] = qh, qe[qt] = e, qt++;
+                        }
+                    }
+                    limit_poll();
+                    if (*work > MIN_WORK) done = 0, found = 1;
+                }
+            }
+            for (int j = 0; j < nn; j++) local[nodes[j]] = -1;
+        }
+    }
+    xfree(comp), xfree(fine), xfree(dist), xfree(par), xfree(pn), xfree(order), xfree(start), xfree(local), xfree(nodes);
+    xfree(qv), xfree(qm), xfree(qp), xfree(qe), xfree(seen);
+    return done;
+}
+
+/* A fairness conjunct as it is written, with the values of the names its
+   quantifiers and operators bound. */
+static void fair_name(Buf *b, Fair *f) {
+    Expr *e = f->expr;
+    Module *m = file_module(e->mod);
+    int line = 0, end = 0;
+    for (int i = 0; e->l1 && m && i < m->ntoks; i++) {
+        Tok *t = &m->toks[i];
+        if (t->line < e->l1 || (t->line == e->l1 && t->col < e->c1)) continue;
+        if (t->line > e->l2 || (t->line == e->l2 && t->col > e->c2)) break;
+        if (line && (t->line != line || t->col > end + 1)) buf_puts(b, " ");
+        if (t->kind == T_STR) buf_printf(b, "\"%s\"", t->text);
+        else buf_puts(b, S(t->id));
+        line = t->line, end = t->ecol;
+    }
+    const char *sep = ", with ";
+    for (Env *v = f->c.env; v; v = v->next)
+        if (v->v && !v->e) buf_printf(b, "%s%s = %s", sep, S(v->def->name), pretty(v->v)), sep = ", ";
+}
+
+/* Each fairness conjunct on the loop, the states from p + 1 on: whether
+   its action is enabled there, and taken. */
+static void min_explain(int *ls, int n, int p) {
+    Buf b = {0};
+    if (p + 1 == n) buf_printf(&b, "Fairness on the loop, state %d, of this shortest counterexample:\n", n);
+    else buf_printf(&b, "Fairness on the loop, states %d to %d, of this shortest counterexample:\n", p + 1, n);
+    if (!nfairs && !nfair_rest) buf_puts(&b, "  none assumed: nothing requires a step to be taken.\n");
+    for (int f = 0; f < nfairs; f++) {
+        int taken = -1, off = -1;
+        for (int i = p; i < n; i++) {
+            int s = ls[i], t = i + 1 < n ? ls[i + 1] : ls[p];
+            if (taken < 0 && t != s && fair_step(&fairs[f], s, t, 0)) taken = i;
+            if (off < 0 && !fair_enabled(&fairs[f], s)) off = i;
+        }
+        Buf name = {0};
+        fair_name(&name, &fairs[f]);
+        if (!name.n) buf_printf(&name, "%s conjunct %d", fairs[f].strong ? "SF" : "WF", f + 1);   /* the IR has no text */
+        buf_printf(&b, "  %s: ", name.s);
+        xfree(name.s);
+        if (taken >= 0) buf_printf(&b, "its action is taken by the step from state %d to state %d.\n", taken + 1, taken + 1 < n ? taken + 2 : p + 1);
+        else if (fairs[f].strong) buf_puts(&b, "its action is enabled in no state of the loop, so SF does not require it.\n");
+        else buf_printf(&b, "its action is not enabled in state %d, so WF does not require it.\n", off + 1);
+    }
+    if (nfair_rest) buf_puts(&b, "  the specification's other temporal conjuncts hold of it.\n");
+    message(1000, M_INFO, "%s", b.s);
+    xfree(b.s);
+}
+
+/* -minimize: a shortest counterexample over the properties, printed and
+   explained: 1, 0 if there is none, or -1 past its limits, when TLC's
+   stands. */
+static int min_violated(void) {
+    if (nsymmetry || view_expr) {
+        message(1000, M_WARNING, "-minimize takes no SYMMETRY or VIEW: the counterexample is TLC's.\n");
+        return -1;
+    }
+    decoded_reset();
+    tf_reset();
+    TF **negated = NEWN(TF *, ntemporal_props + 1), *rest = NULL;
+    for (int i = 0; i < nfair_rest; i++) {
+        TF *t = to_tf_again(fair_rest[i], fair_rest_c[i], 0);
+        rest = rest ? tf_new(TF_AND, rest, t) : t;
+    }
+    for (int p = 0; p < ntemporal_props; p++) {
+        negated[p] = to_tf_again(temporal_props[p].expr, temporal_props[p].ctx, 1);
+        if (rest) negated[p] = tf_new(TF_AND, rest, negated[p]);
+    }
+    atom_cache_reset();
+    Lass best = {0};
+    int len = INT_MAX, done = 1;
+    long long work = 0;
+    TF *shortest = NULL;
+    Min g = {0}, from = {0};
+    for (int p = 0; p < ntemporal_props && done; p++) {
+        if (negated[p]->op == TF_FALSE) continue;
+        g = (Min){0};
+        if (!min_product(&g, negated[p])) done = 0;
+        else {
+            int before = len;
+            done = min_search(&g, &best, &len, &work);
+            if (len < before) min_free(&from), from = g, shortest = negated[p];
+            else min_free(&g);
+        }
+    }
+    int violated = !done ? -1 : len < INT_MAX;
+    if (!done) message(1000, M_WARNING, "-minimize: the search for a shortest counterexample is past its limits.\n");
+    if (violated > 0) {
+        int *ls = NEWN(int, len + 1), *la = NEWN(int, len + 1), p = best.p;
+        for (int i = 0; i < len; i++) {
+            ls[i] = best.node[i] / from.m;
+            la[i] = i ? from.act[best.edge[i - 1]] : -1;
+        }
+        int back = from.act[best.edge[len - 1]];
+        live_negated = shortest;
+        if (best.c == 1 && back == STUTTER) print_lasso(ls, la, len, -1, la[len - 1], len - 1);
+        else print_lasso(ls, la, len, p, back, p);
+        min_explain(ls, len, p);
+    }
+    min_free(&from);
+    xfree(best.node), xfree(best.edge);
+    return violated;
+}
+
 static int live_violated(void) {
     if (open_prefix()) {
         message(2213, M_ERROR, "TLC cannot handle the temporal formula F -+-> G: G fails in an initial state, and no state found\n"
@@ -39909,9 +40469,12 @@ static int live_violated(void) {
         stop(MANYAN_ERROR);
     }
     if (!sim_n) tlc_fps_fill();   /* once, before the workers fork to check */
-    int cut = live_cut_violated();
+    int shortest = minimize ? min_violated() : -1;
+    if (shortest > 0) return MANYAN_VIOLATION_LIVENESS;
+    int cut = live_cut_violated();   /* TLC's first, where -minimize gives way to it */
     if (cut) return cut;
     int pem = pem_violated();
+    if (pem > 0 && !shortest) message(1000, M_WARNING, "-minimize found no counterexample where there is one: a bug in Manyan.\n");
     if (pem >= 0) return pem ? MANYAN_VIOLATION_LIVENESS : 0;
     for (int p = 0; p < ntemporal_props; p++)
         if (check_property(live_setup(p))) return MANYAN_VIOLATION_LIVENESS;
@@ -48245,7 +48808,7 @@ static void reset_check(void) {
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(lambdas_made); Z(cur_level); Z(depth_last); Z(read_text); Z(read_size); Z(prime_now); Z(primes);
-    Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(to_simulate); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
+    Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(to_simulate); Z(enabled_mark); Z(nowarning); Z(strict); Z(minimize); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);
     Z(eval_tracking); Z(effects); Z(format_msg); Z(user_file); Z(reprinting); Z(expansion_printed); Z(w_printed); Z(settling);
@@ -48261,7 +48824,7 @@ static void reset_check(void) {
     Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
-    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props); Z(ee); Z(quiet_unchanged);
+    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props); Z(ee); Z(quiet_unchanged); Z(vac_gen); Z(vac_implies); Z(vacuums); Z(nvacuums); Z(capvacuums);
     Z(nconstraints); Z(naction_constraints); Z(naction_props); Z(ntemporal_props); Z(view_expr);
     Z(periodic_expr); Z(symmetry); Z(nsymmetry); Z(fairness); Z(nfairness);
     Z(sym_models); Z(nsym_models); Z(sym_elem); Z(sym_word); Z(sym_bufs); Z(nsym_bufs); Z(fp_fps); Z(fp_vh); Z(perm_hashes_kept);
@@ -48484,6 +49047,11 @@ static int check_model(const ManyanOptions *o) {
     check_deadlock = o->check_deadlock;
     nowarning = o->nowarning;
     strict = o->strict;
+    minimize = o->minimize;
+    if (minimize && (o->simulate || o->symbolic || o->dfid_given)) {
+        fprintf(stderr, "manyan: -minimize takes no -simulate, -symbolic or -dfid\n");
+        return MANYAN_ERROR;
+    }
     to_simulate = o->simulate;
     diff_trace = o->difftrace;
     view_trace = o->view;
@@ -48660,6 +49228,8 @@ static int check_model(const ManyanOptions *o) {
         io_files[nio_files++] = o->validate_trace;
     }
     setup_model();
+    if (vacuity && (o->simulate || o->symbolic || dfid_max >= 0))
+        config_error("-vacuity looks after model checking, not with -simulate, -symbolic or -dfid.");
     if (nhidden_props && (o->simulate || o->symbolic || dfid_max >= 0))
         config_error("-strict checks \\EE by model checking, not with -simulate, -symbolic or -dfid.");
     if (validating) check_deadlock = 0;   /* the trace may end anywhere */
@@ -49195,6 +49765,7 @@ int manyan_check(const ManyanOptions *o) {
         status = check_model(o);
     }
     quit = NULL;
+    vacuity = 0;   /* asked of this check only */
     limits_stop();
     if (te_write) te_generate();
     leave_run(status == MANYAN_ERROR || status == MANYAN_TIMEOUT || status == MANYAN_MEMORY);
@@ -49600,6 +50171,7 @@ static int mcp_serve(const char *self) {
 /* The options of the command line argv into o: -1, or the exit status of
    one that checks nothing, as a usage error. */
 static int command_options(int argc, char **argv, ManyanOptions *o) {
+    vacuity = 0;
     *o = (ManyanOptions){.result = &main_result};
     o->check_deadlock = 1;
     const char **properties = xcalloc((size_t)argc, sizeof(char *));
@@ -49670,6 +50242,8 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
         } else if ((strcmp(argv[i], "-version") == 0 || strcmp(argv[i], "--version") == 0)) { printf("manyan version %s\n", MANYAN_VERSION); return 0; }
         else if (strcmp(argv[i], "-nowarning") == 0) o->nowarning = 1;
         else if (strcmp(argv[i], "-strict") == 0) o->strict = 1;
+        else if (strcmp(argv[i], "-minimize") == 0) o->minimize = 1;
+        else if (strcmp(argv[i], "-vacuity") == 0) vacuity = 1;
         else if (strcmp(argv[i], "-ir-roundtrip") == 0) ir_roundtrip = 1;   /* a test: tests/spec_runner.py --ir */
         else if (strcmp(argv[i], "-tool") == 0) o->tool = 1;
         else if (strcmp(argv[i], "-difftrace") == 0) o->difftrace = 1;
