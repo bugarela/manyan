@@ -12615,9 +12615,11 @@ static Env *mk_arg(Def *d, Expr *e, Ctx c, Env *next) {
    body reads what it reads later, the states are those it was made in. */
 #define MADE_IN USHRT_MAX
 #define PRIMED (USHRT_MAX - 1)
+#define MADE_OUTER (USHRT_MAX - 2)   /* with a lazy value, in the current state unshifted, with no next */
 static int holds(Env *b) {
     if (!b->v || !b->stateful) return !!b->v;
     if (b->stateful == MADE_IN) return made_in_these(b->made_in);
+    if (b->stateful == MADE_OUTER) return !shifted && !next_state && (!b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars)));
     if (b->stateful == PRIMED) return b->primed == prime_now;
     if (shifted >= b->stateful) return 0;
     return !b->state || (cur_state && !memcmp(b->state, cur_state, sizeof(Value *) * (size_t)nvars));
@@ -12626,7 +12628,7 @@ static int holds(Env *b) {
 /* b's value where it holds, or NULL: read as what it was computed from. */
 static Value *kept_value(Env *b) {
     if (!holds(b)) return NULL;
-    if (b->stateful == MADE_IN) lazies_made++;
+    if (b->stateful == MADE_IN || b->stateful == MADE_OUTER) lazies_made++;
     else if (b->stateful == PRIMED) read_state();
     else if (b->stateful) state_reads++;
     return b->v;
@@ -12641,7 +12643,14 @@ static Value *kept_value(Env *b) {
      (stateful 1), with the state's values where the binding may outlive
      it or see it assigned as an initial state is found; and one computed
      with a lazy value, whose body reads what it reads later, for the very
-     current and next states it was made in (MADE_IN). Primed, the current
+     current and next states it was made in (MADE_IN), or, made in the
+     current state unshifted with no next, for that state (MADE_OUTER).
+     Neither copies the state but where the binding may outlive it: a
+     binding that is not permanent lives in the evaluation of one state,
+     and a lazy value made with it leaves that evaluation only into a
+     state being assigned (a next one, so MADE_IN, or Init's, copied
+     here), a simulation's state (MADE_IN), or a register, which holds it
+     encoded. Primed, the current
      state is another, so the name is evaluated anew, and so is each name
      its definition uses: a renaming or a parameter needs no case of its own;
      anew once, kept for the rest of that prime (PRIMED), but not in ENABLED.
@@ -12664,12 +12673,15 @@ static Value *force(Env *b) {
     if (b->perm == (arena == &perm_arena)) {
         held_by(b);
         if (lazies != lazies_made) {
-            if (!b->perm) b->v = v, b->stateful = MADE_IN, b->made_in = states_now();   /* a permanent one outlives the states' values */
+            if (b->perm) ;   /* it outlives the states' values */
+            else if (cur_state && !next_state && !shifted && !simulating)
+                b->v = v, b->stateful = MADE_OUTER, b->state = gen_init && gen_target ? snapshot(cur_state) : NULL;
+            else b->v = v, b->stateful = MADE_IN, b->made_in = states_now();
         } else if (reads == state_reads) { b->v = v; b->stateful = 0; }
         else if (moving == moving_reads && !shifted && cur_state) {   /* no state, as stateless_value: nothing to keep it for */
             b->v = v;
             b->stateful = 1;
-            b->state = b->perm || gen_init ? memcpy(NEWN(Value *, nvars), cur_state, sizeof(Value *) * (size_t)nvars) : NULL;
+            b->state = b->perm || (gen_init && gen_target) ? snapshot(cur_state) : NULL;
         } else if (prime_now && !enabled_now) b->v = v, b->stateful = PRIMED, b->primed = prime_now;   /* for the rest of this prime, one state */
     }
     arena = saved;
