@@ -31567,10 +31567,12 @@ static int search(void) {
            too, then replays the step and reports the first again. */
         int replayed = keep_going ? live_fails_from(expanding, 1) : 0;
         if (replayed) {
-            Expr **f = frozen;   /* the step's, to report it again */
-            int nf = nfrozen;
-            if (replayed == 1) live_replay(), print_evaluating();
-            frozen = f, nfrozen = nf;
+            if (replayed == 1) {
+                Expr **f = frozen;   /* the step's, to report it again */
+                int nf = nfrozen;
+                live_replay(), print_evaluating();
+                frozen = f, nfrozen = nf;
+            }
             live_print(replayed == 2);
         }
         else if (deadlocked && keep_going) {
@@ -35671,7 +35673,8 @@ static FairParts fairness_parts(Expr *e) {
     return fair_parts[nfair_parts++] = f;
 }
 static int fairness_made(Expr *e) {   /* WF_v(A)'s ENABLED <<A>>_v */
-    for (int i = 0; e->kind == K_ENABLED && i < nfair_parts; i++) if (fair_parts[i].enabled == e) return 1;
+    if (e->kind != K_ENABLED) return 0;
+    for (int i = 0; i < nfair_parts; i++) if (fair_parts[i].enabled == e) return 1;
     return 0;
 }
 
