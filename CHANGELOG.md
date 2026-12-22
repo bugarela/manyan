@@ -1,5 +1,8 @@
 Unreleased:
 
+- `manyan -add`, `-remove`, `-lock` and `-sync` get TLA+ modules from git repositories
+  (tlasm, docs/tlasm.md), and a check finds them in the project's `tlasm_modules/`.
+
 - With -strict, a module the user supplies with a standard module's name
   (their own FiniteSets.tla) means what it defines: its Cardinality, not
   TLC's Java one, which Manyan still gives without -strict, as TLC.

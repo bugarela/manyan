@@ -65,12 +65,18 @@ matches `[A-Za-z0-9_]*[A-Za-z][A-Za-z0-9_]*`.
 - `git` is an `https://` or `ssh://` URL, or `user@host:path`. A `file://`
   URL is allowed in the root manifest, and in the manifest of a package
   that was itself fetched from a `file://` URL. A client refuses anything
-  else, so a manifest cannot make git run a program.
+  else, so a manifest cannot make git run a program. No part of it, split
+  at `/`, `:` and `@`, starts with `-`, and neither does a tag or a part
+  of a module path: git and ssh would take it as an option. A client also
+  puts `--` before the arguments of each git command it runs, and lets git
+  use no transport but `file`, `https` and `ssh`
+  (`GIT_ALLOW_PROTOCOL=file:https:ssh`).
 - `version` is a version range.
-- `tag` is the name of a git tag, taken exactly.
+- `tag` is the name of a git tag, taken exactly, without white space or `:`.
 - `commit` is a commit's full hexadecimal object name.
 - `modules`, optional, lists the files to take from the package, replacing
-  what the package says.
+  what the package says. The root manifest's list wins. Other lists for the
+  same name must be equal.
 
 ### Which files a package gives
 
@@ -100,12 +106,11 @@ hold:
 | comparator | holds for |
 |---|---|
 | `1.4.2` | that version |
-| `>=1.4.2`, `>1.4.2`, `<=2.0.0`, `<2.0.0` | as written |
+| `>=1.4.2`, `<2.0.0` | as written |
 | `^1.4.2` | `>=1.4.2 <2.0.0` |
 | `^0.4.2` | `>=0.4.2 <0.5.0` |
 
-A range must have a lower bound: a `^`, `>=` or exact comparator. `>` alone
-does not give one.
+A range must have a lower bound: a `^`, `>=` or exact comparator.
 
 ## Resolution
 
@@ -124,17 +129,27 @@ names are global.
    versions not selected:
    - all requirements must name the same source (see below);
    - if any requirement is a `tag` or a `commit`, all of those must be the
-     same commit, which is selected, and it must have a version tag that
-     satisfies every range, the requirement's tag if it is one;
+     same commit, which is selected. If any requirement of the name is a
+     range, that commit must have a version tag that satisfies every range,
+     the requirement's tag if it is one;
    - otherwise the highest of the commits' versions is selected, and it
      must satisfy every range.
 4. The selected commits are the project's packages. Their files must not
    include two modules of the same name.
 
-A range is therefore a minimum: a sync never takes a newer version than
+A range is therefore a minimum: resolution never takes a newer version than
 some manifest asks for, and the result does not depend on the order of the
 requirements or on the day, as long as tags do not move. To upgrade a
 dependency, raise its range.
+
+TLA+ has one namespace of modules, so two packages that give a module of the
+same name cannot be used together. A client fails and names both packages:
+
+```
+tlasm: graphs and nets both give module file Utils.tla
+```
+
+Take fewer files from one of them with the dependency's `modules`.
 
 Two URLs are the same source if they are equal after removing a trailing
 `/` and `.git`, and writing `https://host/path`, `ssh://user@host/path` and
@@ -189,25 +204,58 @@ and the SHA-256 of those lines. It is what
 The hash above is that of two files, `A.tla` holding
 `---- MODULE A ----`, newline, `====`, newline, and `B.tla` likewise.
 
-## Sync
+## Commands
 
-A sync makes `tlasm_modules/` hold the lock's files and nothing else
-ending in `.tla`.
+A client has four commands. Their names and meanings follow [uv](https://github.com/astral-sh/uv)'s
+`add`, `remove`, `lock` and `sync`.
 
-1. If `requires` differs from the manifest's `dependencies`, or there is no
-   lock, resolve. A tag that the old lock had at another commit, from the
-   same source, is an error: a tag moved.
-2. Before changing anything, check `tlasm_modules/` against the old lock.
-   Each of its packages' files must be all there with the lock's hash, or
-   all absent. There must be no other `.tla` file. Otherwise the client
-   fails and names the package or file: someone edited it. Deleting
-   `tlasm_modules/` and syncing restores it.
-3. Fetch each commit, check the fetched files against the lock's hash, and
-   only when all match, write `tlasm_modules/` and the lock. A failed sync
-   changes nothing.
+| command | manyan | does |
+|---|---|---|
+| add | `manyan -add URL[@TAG]` | write the dependency into `tlasm.json`, lock, sync |
+| remove | `manyan -remove NAME` | delete the dependency from `tlasm.json`, lock, sync |
+| lock | `manyan -lock` | write `tlasm.lock` from `tlasm.json`, install nothing |
+| sync | `manyan -sync` | lock, then make `tlasm_modules/` match the lock |
 
-A sync whose lock is current and whose directory matches it needs no
-network.
+`--locked` and `--frozen` are uv's, written `-locked` and `-frozen`:
+
+- `-sync -locked` and `-lock -locked` fail, changing nothing, if the lock is
+  missing or out of date. A continuous integration run uses this.
+- `-sync -frozen` installs the lock as it is, without comparing it with the
+  manifest. It fails if there is no lock.
+
+A lock is **out of date** when its `requires` differs from the manifest's
+`dependencies`. A client rewrites a lock only then. A moved tag or a new
+release therefore changes nothing until the manifest changes.
+
+`add` without a tag takes the highest version tag, or the head commit if
+there is none. It writes `^X.Y.Z` for a three-number tag, `>=` for a
+shorter one, `tag` for another tag and `commit` for a commit. Running it
+again for a dependency replaces it, which is how to upgrade.
+
+### Lock
+
+Locking resolves, fetches the files and records their hash. A tag that the
+old lock had at another commit, from the same source, is an error: a tag
+moved.
+
+### Sync
+
+A sync leaves `tlasm_modules/` holding exactly the lock's files.
+
+1. If every file is there with the lock's hash and there is no other `.tla`
+   file, do nothing. This needs no network, and works offline.
+2. Otherwise fetch each locked commit and check its files against the
+   lock's hash. Only when all match, write the files that differ and delete
+   every other `.tla` file. The client names each file it restores that the
+   lock already pinned, and each file it deletes that no lock had.
+
+A failed command changes nothing. `tlasm_modules/` is generated: an edit in
+it is lost at the next sync. To change a dependency, change its repository
+and depend on the change.
+
+A locked commit is fetched by its name, so a tag that moves or is deleted
+does not affect a sync. A commit that its repository no longer has is an
+error. A project that must survive that can commit `tlasm_modules/`.
 
 ## The directory
 
@@ -229,6 +277,9 @@ Tools that know nothing of tlasm take the directory as a library path:
 | TLA+ Toolbox | File > Preferences > TLA+ Preferences > TLA+ library path locations |
 | VS Code TLA+ extension | the `tlaplus.moduleSearchPaths` setting |
 
+Apalache 0.63.0 has no option for a library directory: it looks beside the
+spec and among its own modules. Copy the files beside the spec.
+
 ## CommunityModules
 
 [CommunityModules](https://github.com/tlaplus/CommunityModules) is a tlasm
@@ -244,12 +295,48 @@ Its releases promise no compatibility, so a range is `>=` and not `^`.
 A tlasm package is TLA+ source. Some CommunityModules operators are
 overridden in Java, and TLC uses the overrides only with
 `CommunityModules-deps.jar` on its class path. Manyan computes most of them
-itself ([std.md](std.md#communitymodules) lists which). The modules ending
+itself ([std.md](std.md#communitymodules) lists which), `IOUtils`' with
+`-allow-io`. Of the rest, `CBOR`'s four operators fail under Manyan, whose
+`CBOR` has only their definitions, and `GraphViz`'s `DotDiGraph` is `TRUE`
+there and not the graph's text. The others work from their definitions,
+which may be slow (`VectorClocks`' `CausalOrder`). The modules ending
 in `Theorems` and `_proofs` extend modules of the TLAPS library, which must
 be on the search path to load them.
 
 Jars remain the way to ship Java overrides. tlasm does not fetch or build
 them.
+
+## Where this follows other package managers, and where it differs
+
+Sam Boyer's [So you want to write a package
+manager](https://medium.com/@sdboyer/so-you-want-to-write-a-package-manager-4ae9c17d9527)
+describes four states: the project's code, the manifest, the lock and the
+dependency code. tlasm follows it here:
+
+- Each state is made from the one before. The lock comes only from the
+  manifests, and `tlasm_modules/` only from the lock.
+- The lock records what it was made from (`requires`), so a client can tell
+  that it is stale.
+- Commit the manifest and the lock, not `tlasm_modules/`.
+- Only manifests count in dependencies. Their lock files are ignored.
+- The lock pins commits and hashes, because tags can move.
+
+It differs here:
+
+- There is no solver. A range is a minimum and the highest minimum wins, as
+  in Go. The result is the same without a lock, conflicts are explained by
+  listing the requirements, and another client is short to write. The cost:
+  you do not get new releases until you ask.
+- Nothing is derived from the project's code. tlasm does not read `EXTENDS`
+  to find or check dependencies: a missing module is the checker's error.
+- There is no registry, cache or mirror. A package that disappears from its
+  host cannot be fetched.
+- A project has one version of each package, because TLA+ module names are
+  global. Renaming modules to allow two would change what a spec means.
+
+The commands are uv's, fewer: there is no `upgrade`, since adding again
+upgrades, and no `run`, since a checker reads `tlasm_modules/` itself and
+does not sync it first.
 
 ## Versioning of this standard
 

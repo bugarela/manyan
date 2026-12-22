@@ -133,7 +133,9 @@ in TLA⁺ (a first step may stutter). It has no `-timeout` or `-memory`, as
 Manyan has: a run is bounded from outside. With `TRACE`, a
 behavior Manyan prints, it also says whether that is a behavior of the
 specification that shows the error. Modules beside `M.tla` that it
-extends or instantiates are read too, and then, as TLC finds
+extends or instantiates are read too (not those of a project's
+`tlasm_modules/`, which Manyan finds itself, docs/tlasm.md: name the
+directory in `-DTLA-Library`), and then, as TLC finds
 CommunityModules on its class path, those of a directory of
 `-DTLA-Library=d1:d2...` that are not SANY's own (a directory only: a
 `.jar` or `.zip` there, which Manyan reads, is not read here); one not found is an
