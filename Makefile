@@ -30,16 +30,15 @@ endif
 PREFIX ?= /usr/local
 OBJDIR = .obj
 
-# TLA+ tools 1.8.0, the oracle, pinned by checksum. 1.8.0 is a pre-release,
-# whose jar can be rebuilt under the same tag: this one is commit 7c00e6c4f31e
-# (its manifest's X-Git-Revision), built 2026-12-16.
+# TLA+ tools 1.8.0, the oracle, pinned by checksum: commit 7c00e6c4f31e (its
+# manifest's X-Git-Revision), released 2026-12-16.
 TLA_JAR = $(OBJDIR)/tla/tla2tools.jar
 TLA_URL = https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
 TLA_SHA256 = b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
 # CommunityModules on TLC's class path, as tlaplus/Examples' CI puts it,
 # give the modules of its names, such as IOUtils, their Java operators.
-COMMUNITY_REV = 202611060952
-COMMUNITY_SHA256 = a3b27c40f1fb5085f30c6ead37e918457f8cfc62c1e50a1dc668ef592ad2b5fb
+COMMUNITY_REV = 202612160103
+COMMUNITY_SHA256 = 60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8
 COMMUNITY = $(OBJDIR)/CommunityModules-$(COMMUNITY_REV)
 JAVA ?= $(firstword $(wildcard /opt/homebrew/opt/openjdk/bin/java) java)
 TLC_CP = $(abspath $(TLA_JAR)):$(abspath $(COMMUNITY)/modules.jar)
