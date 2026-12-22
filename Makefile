@@ -502,8 +502,8 @@ WASM_FLAGS = -O3 -std=c11 -sSUPPORT_LONGJMP=wasm -fwasm-exceptions \
 	-sBINARYEN_EXTRA_PASSES=--one-caller-inline-max-function-size=0,--flexible-inline-max-function-size=0
 WASM_LDFLAGS = -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node -sINVOKE_RUN=0 -sEXIT_RUNTIME \
 	-sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=64MB -sINITIAL_MEMORY=128MB -sFORCE_FILESYSTEM \
-	-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU32,UTF8ToString,stringToNewUTF8 \
-	-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_manyan_explore_args,_manyan_initial,_manyan_next,_manyan_eval
+	-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPU8,HEAPU32,UTF8ToString,stringToNewUTF8 \
+	-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_manyan_explore_args,_manyan_initial,_manyan_next,_manyan_eval,_manyan_check_ir_args,_manyan_error,_manyan_error_at,_manyan_ir_new,_manyan_ir_free,_manyan_ir_error,_manyan_ir_module,_manyan_ir_extends,_manyan_ir_add,_manyan_ir_constant,_manyan_ir_variable,_manyan_ir_param,_manyan_ir_define,_manyan_ir_function_def,_manyan_ir_recursive,_manyan_ir_instance,_manyan_ir_assume,_manyan_ir_theorem,_manyan_ir_bool,_manyan_ir_int,_manyan_ir_numeral,_manyan_ir_string,_manyan_ir_name,_manyan_ir_call,_manyan_ir_through,_manyan_ir_op,_manyan_ir_lambda,_manyan_ir_bounds,_manyan_ir_bind,_manyan_ir_let,_manyan_ir_if,_manyan_ir_case,_manyan_ir_record,_manyan_ir_record_set,_manyan_ir_field,_manyan_ir_path,_manyan_ir_except,_manyan_ir_at,_manyan_ir_fairness,_manyan_ir_model_value,_manyan_ir_model,_manyan_ir_assign,_manyan_ir_replace,_manyan_ir_locate,_manyan_ir_locate_part
 
 wasm: javascript/manyan.mjs
 javascript/manyan.mjs: $(SRC) $(HDR)

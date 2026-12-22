@@ -7,6 +7,7 @@
 import { compile, spawn } from "./thread.js";
 
 export { Model, Mismatch, replay, toItf, fromItf } from "./mbt.js";
+export { IR } from "./ir.js";
 
 /**
  * Run manyan with the command line `args` in a directory holding `files`,

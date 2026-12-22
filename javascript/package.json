@@ -21,6 +21,7 @@
     "thread.js",
     "value.js",
     "mbt.js",
+    "ir.js",
     "cli.js",
     "manyan.mjs",
     "manyan.wasm",

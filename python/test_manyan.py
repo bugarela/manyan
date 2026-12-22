@@ -491,6 +491,18 @@ class TestIR(unittest.TestCase):
         self.assertEqual(run.at, ("Counter", 7, 8, 7, 14))
         self.assertIn("The second argument of \\div is 0.", run.error)
 
+    def test_except(self):
+        ir = manyan.IR()   # r = [a |-> "s"]; r' = [r EXCEPT !.a = "t\u00e9"]; Inv: r.a = "s"
+        ir.module("R")
+        ir.add(ir.variable("r"), 0)
+        ir.add(ir.define("Init", [], ir.op(ir.EQ, [ir.name("r"), ir.record(["a"], [ir.string("s")])])), 0)
+        nxt = ir.except_(ir.name("r"), [ir.path(["a"])], [ir.string("t\u00e9")])
+        ir.add(ir.define("Next", [], ir.op(ir.EQ, [ir.op(ir.PRIME, [ir.name("r")]), nxt])), 0)
+        ir.add(ir.define("Inv", [], ir.op(ir.EQ, [ir.field(ir.name("r"), "a"), ir.string("s")])), 0)
+        for kind, name in (ir.INIT, "Init"), (ir.NEXT, "Next"), (ir.INVARIANT, "Inv"):
+            ir.model(kind, name)
+        self.assertEqual(ir.check().result.states, [{"r": {"a": "s"}}, {"r": {"a": "t\u00e9"}}])
+
     def test_misuse(self):
         ir = manyan.IR()
         ir.module("M")

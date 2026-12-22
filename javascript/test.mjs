@@ -2,7 +2,7 @@
 // `make test-javascript` runs it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { run, Model, Mismatch, replay, toItf, fromItf } from "./index.js";
+import { run, IR, Model, Mismatch, replay, toItf, fromItf } from "./index.js";
 
 const example = (name) => readFileSync(new URL(`../examples/${name}`, import.meta.url), "utf8");
 const spec = (name, body, cfg) => ({ [`${name}.tla`]: `---- MODULE ${name} ----\n${body}\n====\n`, [`${name}.cfg`]: cfg });
@@ -190,3 +190,56 @@ try {
 }
 await assert.rejects(Model.load(["-version"]), /the model does not load \(exit 255\)/);
 console.log("PASS a model that does not load");
+
+// The IR: a model built in memory checked as its text is, an error where
+// the builder located it, and a misuse failing with the first.
+const counter = (fail) => {
+  const ir = new IR();
+  ir.module("Counter");
+  ir.extends("Naturals");
+  ir.add(ir.variable("x"), 0);
+  ir.add(ir.define("Init", [], ir.op(ir.EQ, [ir.name("x"), ir.int(0)])), 0);
+  ir.add(ir.define("Next", [], ir.op(ir.EQ, [ir.op(ir.PRIME, [ir.name("x")]), ir.call("+", [ir.name("x"), ir.int(1)])])), 0);
+  ir.add(ir.define("Inv", [], ir.call("<", [ir.name("x"), ir.int(3)])), 0);
+  if (fail) {
+    ir.locate(7, 8, 7, 14);
+    ir.add(ir.assume(null, ir.op(ir.EQ, [ir.call("\\div", [ir.int(1), ir.int(0)]), ir.int(0)])), 0);
+  }
+  ir.model(ir.INIT, "Init"), ir.model(ir.NEXT, "Next"), ir.model(ir.INVARIANT, "Inv");
+  return ir;
+};
+{
+  const text = await run(["-noTE", "Counter"], { files: spec("Counter", "EXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\nInv == x < 3", "INIT Init\nNEXT Next\nINVARIANT Inv\n") });
+  const r = await counter(false).check();
+  const where = /line \d+, col \d+ to line \d+, col \d+/g, untimed = (s) => s.replace(where, "").replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|[\d,]+ d?s\/min|\d+ms/g, "T");
+  assert.equal(r.status, 12);
+  assert.equal(untimed(r.output), untimed(text.output));
+  assert.deepEqual(r.result.states, text.result.states);
+  assert.deepEqual(r.result.violated, ["Inv"]);
+  assert.match(r.error, /^Invariant Inv is violated\./);
+  assert.equal((await counter(false).check(["-inv", "x < 2"])).result.states.length, 3);
+  console.log("PASS an IR's check");
+  const e = await counter(true).check();
+  assert.equal(e.status, 10);
+  assert.deepEqual(e.at, { module: "Counter", line: 7, col: 8, endLine: 7, endCol: 14 });
+  assert.match(e.error, /The second argument of \\div is 0\./);
+  console.log("PASS an IR's error, where the builder located it");
+  const bad = new IR();
+  bad.module("M");
+  const one = bad.int(1);
+  bad.op(bad.EQ, [one, one]);
+  const m = await bad.check();
+  assert.equal(m.status, 255);
+  assert.match(m.error, /a part already/);
+  console.log("PASS an IR misused");
+  const rec = new IR();   // r = [a |-> "s"]; r' = [r EXCEPT !.a = "t\u00e9"]; Inv: r.a = "s"
+  rec.module("R");
+  rec.add(rec.variable("r"), 0);
+  rec.add(rec.define("Init", [], rec.op(rec.EQ, [rec.name("r"), rec.record(["a"], [rec.string("s")])])), 0);
+  const next = rec.except(rec.name("r"), [rec.path(["a"])], [rec.string("t\u00e9")]);
+  rec.add(rec.define("Next", [], rec.op(rec.EQ, [rec.op(rec.PRIME, [rec.name("r")]), next])), 0);
+  rec.add(rec.define("Inv", [], rec.op(rec.EQ, [rec.field(rec.name("r"), "a"), rec.string("s")])), 0);
+  rec.model(rec.INIT, "Init"), rec.model(rec.NEXT, "Next"), rec.model(rec.INVARIANT, "Inv");
+  assert.deepEqual((await rec.check()).result.states, [{ r: { a: "s" } }, { r: { a: "t\u00e9" } }]);
+  console.log("PASS an IR's records, strings and EXCEPT");
+}

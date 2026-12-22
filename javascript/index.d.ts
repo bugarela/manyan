@@ -101,3 +101,78 @@ export function toItf(behavior: Step[]): object;
 
 /** The behavior an ITF trace holds. */
 export function fromItf(trace: object): Step[];
+
+/** A node an IR made: a number, 0 for none. */
+export type Node = number;
+
+/** What an IR's check gave: run's, with its first error and where, null for none. */
+export interface IRResult {
+  status: number;
+  output: string;
+  result: ManyanResult | null;
+  error: string | null;
+  at: { module: string; line: number; col: number; endLine: number; endCol: number } | null;
+}
+
+/**
+ * A model built in memory, as a frontend builds it with manyan.h's IR, in
+ * place of a module's text and its configuration (docs/frontend.md): each
+ * call of manyan_ir_NAME a method NAME, a count and its arrays one array.
+ * A misuse makes the check fail with its first error.
+ */
+export class IR {
+  readonly AND: number; readonly OR: number; readonly NOT: number; readonly IMPLIES: number; readonly EQUIV: number;
+  readonly EQ: number; readonly NEQ: number; readonly IN: number; readonly NOTIN: number; readonly CUP: number;
+  readonly CAP: number; readonly SETMINUS: number; readonly SUBSETEQ: number; readonly SUBSET: number; readonly UNION: number;
+  readonly DOMAIN: number; readonly PRIME: number; readonly UNCHANGED: number; readonly ENABLED: number; readonly ALWAYS: number;
+  readonly EVENTUALLY: number; readonly LEADSTO: number; readonly TIMES: number; readonly CDOT: number; readonly WHILE: number;
+  readonly BOOLEAN: number; readonly STRING: number; readonly AND_LIST: number; readonly OR_LIST: number; readonly SET_ENUM: number;
+  readonly TUPLE: number; readonly APPLY: number; readonly FUNCTION_SET: number; readonly SQ_ACTION: number; readonly ANGLE_ACTION: number;
+  readonly FORALL: number; readonly EXISTS: number; readonly CHOOSE: number; readonly FILTER: number; readonly MAP: number;
+  readonly FUNCTION: number; readonly TFORALL: number; readonly TEXISTS: number;
+  readonly INIT: number; readonly NEXT: number; readonly SPECIFICATION: number; readonly INVARIANT: number; readonly PROPERTY: number;
+  readonly CONSTRAINT: number; readonly ACTION_CONSTRAINT: number; readonly SYMMETRY: number; readonly VIEW: number; readonly ALIAS: number;
+  readonly POSTCONDITION: number; readonly CHECK_DEADLOCK: number;
+  locate(line: number, col: number, endLine: number, endCol: number): void;
+  locate_part(node: Node, part: number, line: number, col: number, endLine: number, endCol: number): void;
+  module(name: string): Node;
+  extends(module: string): Node;
+  add(unit: Node, local: 0 | 1): Node;
+  constant(name: string, arity: number): Node;
+  variable(name: string): Node;
+  param(name: string, arity: number): Node;
+  define(name: string, params: Node[], body: Node): Node;
+  function_def(name: string, bounds: Node[], body: Node): Node;
+  recursive(name: string, arity: number): Node;
+  instance(name: string | null, params: Node[], module: string, targets: string[], exprs: Node[]): Node;
+  assume(name: string | null, e: Node): Node;
+  theorem(name: string | null, e: Node): Node;
+  bool(b: boolean | 0 | 1): Node;
+  int(n: number | bigint): Node;
+  numeral(digits: string): Node;
+  string(s: string): Node;
+  name(name: string): Node;
+  call(name: string, args: Node[]): Node;
+  through(prefix: Node, name: string, args: Node[]): Node;
+  op(op: number, args: Node[]): Node;
+  lambda(params: Node[], body: Node): Node;
+  bounds(names: string[], tuple: 0 | 1, set: Node): Node;
+  bind(binder: number, bounds: Node[], body: Node): Node;
+  let(defs: Node[], body: Node): Node;
+  if(cond: Node, then: Node, other: Node): Node;
+  case(guards: Node[], arms: Node[], other: Node): Node;
+  record(fields: string[], values: Node[]): Node;
+  record_set(fields: string[], sets: Node[]): Node;
+  field(record: Node, field: string): Node;
+  /** A path of EXCEPT: each step a key, or a string for a field. */
+  path(steps: (Node | string)[]): Node;
+  except(f: Node, paths: Node[], values: Node[]): Node;
+  at(): Node;
+  fairness(strong: 0 | 1, vars: Node, action: Node): Node;
+  model_value(name: string): Node;
+  model(statement: number, name: string): Node;
+  assign(constant: string, value: Node): Node;
+  replace(constant: string, definition: string): Node;
+  /** Check it with the command line `args` of run, but for SPEC and -config, which the IR gives. */
+  check(args?: string[], options?: { signal?: AbortSignal }): Promise<IRResult>;
+}

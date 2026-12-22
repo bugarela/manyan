@@ -274,10 +274,11 @@ _IR_TYPES = {"s": ctypes.c_char_p, "i": ctypes.c_int, "I": ctypes.c_int64, "e": 
 class IR:
     """A model built in memory, as a frontend builds it with manyan.h's IR,
     in place of a module's text and its configuration: each call of
-    manyan_ir_NAME a method NAME, which gives the node made, an int; a
-    count and its arrays one list each (ir.define("Inv", [], ir.call("<",
-    [x, ir.int(3)]))). A misuse makes no node, and error says the first.
-    See docs/frontend.md."""
+    manyan_ir_NAME a method NAME (if_, lambda_ and except_ for Python's
+    keywords), which gives the node made, an int; a count and its arrays
+    one list each (ir.define("Inv", [], ir.call("<", [x, ir.int(3)]))),
+    and path's steps one list, each a node or a str for a field. A misuse
+    makes no node, and error says the first. See docs/frontend.md."""
 
     # the calls' arguments past the builder: s a str (or None), i an int,
     # I an int64, e a node (or None), z a size, or the count of the list
@@ -313,6 +314,7 @@ class IR:
         return e and e.decode()
 
     def __getattr__(self, name):
+        name = name.rstrip("_")   # if_, lambda_, except_: Python's keywords
         codes = IR._calls.get(name)
         if codes is None:
             raise AttributeError(name)

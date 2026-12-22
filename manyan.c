@@ -48779,4 +48779,16 @@ int manyan_explore_args(int argc, char **argv) {
     int status = command_options(argc, argv, &o);
     return status < 0 ? manyan_explore(&o) : MANYAN_ERROR;   /* as -version: no model */
 }
+
+/* manyan_check_ir with the options of a command line, its SPEC any name,
+   and -result written as the executable writes it: JavaScript's IR. */
+int manyan_check_ir_args(const ManyanIR *ir, int argc, char **argv) {
+    if (manyan_std_init()) return MANYAN_ERROR;
+    ManyanOptions o;
+    int status = command_options(argc, argv, &o);
+    if (status >= 0) return status;
+    status = manyan_check_ir(ir, &o);
+    if (result_file) write_result();
+    return status;
+}
 #endif

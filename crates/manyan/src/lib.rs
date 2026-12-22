@@ -16,6 +16,9 @@ use std::time::Duration;
 
 use manyan_sys as sys;
 
+mod ir;
+pub use ir::{Binder, Ir, Location, Node, Op, Statement, Step};
+
 /// How a check ended: the exit statuses TLC reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -198,6 +201,10 @@ pub struct Outcome {
     pub depth: Option<u64>,
     /// TLC's report, as the executable prints it.
     pub output: String,
+    /// Its first error message, as printed; `None` for none.
+    pub error: Option<String>,
+    /// Where, as the message names it.
+    pub at: Option<Location>,
 }
 
 #[derive(Debug)]
@@ -236,9 +243,27 @@ static LOCK: Mutex<()> = Mutex::new(());
 /// `Outcome::output`, not on standard output. Checks in one process run one
 /// at a time.
 pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
+    let spec_c = CString::new(spec.to_string_lossy().as_bytes()).map_err(|_| Error::Nul)?;
+    run(options, |opts| {
+        opts.spec = spec_c.as_ptr();
+        unsafe { sys::manyan_check(opts) }
+    })
+}
+
+impl Ir {
+    /// Check the model built, as [`check`] does a module's: `options`'s
+    /// config aside, which the IR gives.
+    pub fn check(&self, options: &Options) -> Result<Outcome, Error> {
+        if self.nul {
+            return Err(Error::Nul);
+        }
+        run(options, |opts| unsafe { sys::manyan_check_ir(self.raw(), opts) })
+    }
+}
+
+fn run(options: &Options, call: impl FnOnce(&mut sys::ManyanOptions) -> c_int) -> Result<Outcome, Error> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let c = |s: &str| CString::new(s).map_err(|_| Error::Nul);
-    let spec_c = c(&spec.to_string_lossy())?;
     let config_c = options.config.as_ref().map(|p| c(&p.to_string_lossy())).transpose()?;
     let trace_c = options.validate_trace.as_ref().map(|p| c(&p.to_string_lossy())).transpose()?;
     let invariants_c: Vec<CString> = options.invariants.iter().map(|s| c(s)).collect::<Result<_, _>>()?;
@@ -250,7 +275,6 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     }
     let mut result: sys::ManyanResult = unsafe { std::mem::zeroed() };
     let mut opts: sys::ManyanOptions = unsafe { std::mem::zeroed() };
-    opts.spec = spec_c.as_ptr();
     opts.config = config_c.as_ref().map_or(ptr::null(), |s| s.as_ptr());
     opts.check_deadlock = options.check_deadlock as c_int;
     opts.workers = options.workers as c_int;
@@ -271,7 +295,7 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
     opts.result = &mut result;
 
     let capture = Capture::start()?;
-    let code = unsafe { sys::manyan_check(&opts) };
+    let code = call(&mut opts);
     let output = capture.finish()?;
 
     let list = |p: *const *mut sys::ManyanValue, n: usize| -> Vec<Value> {
@@ -302,6 +326,17 @@ pub fn check(spec: &Path, options: &Options) -> Result<Outcome, Error> {
         left: count(result.left),
         depth: count(result.depth),
         output,
+        error: unsafe { (!sys::manyan_error().is_null()).then(|| text(sys::manyan_error())) },
+        at: unsafe {
+            let at = sys::manyan_error_at();
+            (!at.module.is_null()).then(|| Location {
+                module: text(at.module),
+                line: at.line,
+                col: at.col,
+                end_line: at.end_line,
+                end_col: at.end_col,
+            })
+        },
     })
 }
 
