@@ -27,9 +27,10 @@ DIFFERS = {
 
 # Options that leave the verdict as it is; a test with any other is left out. With
 # -messagesAsErrors a warning stops TLC before any verdict. (-tool drops the Error: that
-# marks a violation, so its tests would read as runs that found none.)
-NEUTRAL = {"-workers", "-fp", "-seed", "-dumpTrace", "-dump", "-difftrace", "-coverage", "-terse", "-nowarning",
-           "-metadir", "-lncheck", "-deadlock", "-continue", "-checkpoint", "-gzip", "-noTE", "-cleanup",
+# marks a violation, so its tests would read as runs that found none.) -strict asks for the
+# answers ref gives, so its expected output is ref's to agree with.
+NEUTRAL = {"-strict", "-workers", "-fp", "-seed", "-dumpTrace", "-dump", "-difftrace", "-coverage", "-terse", "-nowarning",
+           "-metadir", "-lncheck", "-deadlock", "-continue", "-checkpoint", "-gzip", "-noTE", "-noGenerateSpecTE", "-cleanup",
            "-messagesAsErrors"}
 
 
@@ -41,8 +42,8 @@ def expected(text, opts):
         return {"invariant": (m.group(1), 1 if m.group(2) else trace)} if trace or m.group(2) else None
     if re.search(r"^Error: Deadlock reached\.", text, re.M):
         return {"deadlock": trace} if trace else None
-    if re.search(r"^Error: Temporal properties were violated\.", text, re.M):
-        return {"property": True}
+    if m := re.search(r"^Error: Temporal (?:property (\S+) was violated\.|properties were violated(?:\.|: (\S+)\.))", text, re.M):
+        return {"property": m.group(1) or m.group(2)}   # the name, or None: some property
     if re.search(r"^Error: Assumption .* is false\.", text, re.M):
         return {"assume": False}
     if re.search(r"^Error:", text, re.M) or "-continue" in opts:
@@ -95,12 +96,16 @@ def compare(want, got, opts):
     if "states" in want:
         if (got.get("states"), got.get("depth")) != (want["states"], want["depth"]):
             return f"states {got.get('states')} depth {got.get('depth')}, the test {want['states']} and {want['depth']}"
+        if found := errors(got, opts) or {x: v for x, v in got["properties"].items() if v == "violated"}:
+            return f"{found}, the test finds no error"
         return None
     bad = errors(got, opts)
     if "cut" in got and "invariant" not in want and "deadlock" not in want:
         return f"in the first {got['cut']} levels {bad}, the test {want}"
     if "property" in want:
-        return None if "violated" in got["properties"].values() else f"no property violated: {got['properties']}"
+        said = got["properties"].get(want["property"])
+        ok = said == "violated" if said else "violated" in got["properties"].values()
+        return None if ok else f"{want['property']} not violated: {got['properties']}"
     name, at = want["invariant"] if "invariant" in want else ("deadlock", want["deadlock"])
     if name not in bad and "violated" in got["properties"].values():   # TLC checks []P as an invariant, named P
         return None
@@ -138,7 +143,8 @@ def one(path):
         return path, "cut short", None   # its errors, a deadlock TLC does not check for
     props = got.get("properties", {}).values()
     opens = [p for p in props if p not in ("holds", "violated")]
-    if opens and ("states" in want or "property" in want and "violated" not in props):
+    if opens and ("states" in want or "property" in want and
+                  got["properties"].get(want["property"]) != "violated" and (want["property"] or "violated" not in props)):
         if "-v" in sys.argv:   # the verdict the test expects rests on a property ref leaves open
             print(path.relative_to(spec_runner.SPEC), "|", opens[0][:200], flush=True)
         return path, opens[0].split()[2].rstrip(":"), None
