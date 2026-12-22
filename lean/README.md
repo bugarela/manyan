@@ -30,7 +30,7 @@ names in `lean-toolchain`:
 [[require]]
 name = "manyanlib"
 git = "https://github.com/soasme/manyan"
-rev = "v0.33.2"
+rev = "v0.34.0"
 ```
 
 Each release carries Manyanlib's build for Linux x86-64 and macOS arm64
@@ -179,6 +179,12 @@ body's level with each parameter its argument's, so `LET F(A, B) == A /\
 []B IN F(x = 1, x' = y + 1)` is refused, which SANY misses (`SsLetBox`);
 and `<>(1 * x' = 2)` is, which TLC checks, as its `Naturals` writes `*`
 with a body that uses neither operand.
+No parameter of an operator `RECURSIVE` declares is primed, as SANY
+checks (its level checking assumes none is): in `a'` or `UNCHANGED a`,
+as a subscript, or passed to an operator, a `LET`'s or an instance's,
+that primes it (`recprimed/`). A name a `LET RECURSIVE` operator
+captures is not its parameter (`RecCaptured`). The operators an
+instantiated module declares are not checked.
 
 `I!D` is `D` with the
 substitutions of `I == INSTANCE N WITH v <- e`, and `I(p)!D` those of
@@ -1166,6 +1172,125 @@ does, of the state alone, as the invariants are (`stRep_init`: primed,
 `manyan-sem` reads nothing primed, so its state stands for the moment either
 way).
 
+## A module's own theorems (`manyan-sem prove`)
+
+Experimental: what it reads, the Lean it writes and the names in it may
+change in any release.
+
+`manyan-sem prove M.tla` reads `M`'s `THEOREM`s and their proofs
+(`<n>x.` steps, `BY`, `DEF`, `OBVIOUS`, `OMITTED`, `USE`, `HIDE`, `QED`;
+`ASSUME`/`PROVE`, `SUFFICES`, `CASE`, `PICK`, `TAKE`, `HAVE`, `DEFINE`;
+`WITNESS` is read and left open, as is a step that does not parse)
+and writes a Lean file with one goal for each step, in every model of
+TLAPS's axioms and for any values of the constants its `ASSUME`s hold
+of. A step's goal is of the module's definitions in order (`Valid`, of
+`S`); the theorem is then proved of `modSem`, the module as written
+(`<Thm>_holds`, by `sem_eq`). A temporal claim is stated only in the
+forms below (INV1, leads-to, refinement); other temporal steps are left open,
+said so in a comment.
+The file also proves the theorem from its steps (`<Thm>_steps`, then
+`<Thm>_holds`). A temporal `<Thm>_holds` is of `Ltl.Sat`, as the checker's
+verdicts in a model read a temporal formula (`property_holds_model`):
+the formula is as `toLtl` writes it (`ltlBox`, `ltlLeadsTo`, `ltlWF`,
+`ltlSF`), each atom what `modSem` gives its expression of the step
+(`stepI`). The prover's own `WF`, `SF` and `LeadsTo` are those formulas
+(`wf_sat`, `sf_sat`, `leadsTo_sat`). And, for
+an INV1 theorem, of the specification's behaviors (`<Thm>_spec`): `P`
+holds at each state of each behavior of `specSys`, the system the
+checker's verdicts are proved of, where the model has `Init` as an atom
+of the first state and `[Next]_v` as an action of each step.
+Each step is tried at once. A step whose `BY` cites the three premises
+of INV1 (`Init => I`, `I /\ [Next]_v => I'`, `I => P`) is proved by
+`inv1`; any other is tried with `tla`, which unfolds the definitions,
+turns the model's sets and functions into Lean's propositions
+(`Spec/Tla.lean`) and calls `grind` on each conjunct of the goal, with a budget of 4000000
+heartbeats. A step it cannot prove is left
+`sorry`, so Lean names it ("declaration uses `sorry`"), and the theorem
+rests on `sorryAx`. As in TLAPS, a step unfolds only the definitions
+its `DEF` names, or a `USE DEF` before it does and no `HIDE DEF` since;
+the others are opaque, and INV1's `QED` needs `DEF` of the names its
+claim unfolds (`Spec`). `tests/prove/check.sh` (in `make test-sem`)
+checks that each module there is proved as its `\* open:` line says:
+`Mutex` and `TwoPhase` (two-phase commit, its messages records), all of
+it, for any number of processes; `MutexWrong`, a false step, and
+`MutexType`, a `Next` that breaks `TypeOK`, each with that step open;
+`MutexHide`, the steps a hidden or missing `DEF` leaves open.
+A leads-to theorem `Spec => (P ~> Q)`, `Spec` being
+`Init /\ [][N]_v /\ WF_v(A)`, is stated of the behaviors of `[N]_v`'s
+steps where `WF_v(A)` holds (§8.4's `[]<>~ENABLED <<A>>_v \/
+[]<><<A>>_v`), and proved by WF1 (`Spec/Liveness.lean`, `wf1_rule`) of
+the cited steps that are its three premises. `tla` proves an
+`ENABLED <<A>>_v` step by the state `A`'s equations `x' = e` give
+(`tla_witness`). `Grant` is proved so; `GrantUnfair`, `Release` the fair
+action, leaves `<1>3` and the `QED` open (TLC finds `Live` violated).
+A liveness claim is `S => (P ~> Q)`, `S` an `Init` or none, `[][N]_v` and
+any `WF_v(A)` and `SF_v(A)` (`SF` as §8.4 has it: `[]<>ENABLED <<A>>_v`
+gives `[]<><<A>>_v`). Its step is proved of the cited ones by:
+- implication, of `P => Q`;
+- WF1 of a weakly fair `A`, or SF1 of a strongly fair one
+  (`progress_rule`); SF1's third premise is `P => ENABLED <<A>>_v` or
+  `S => (P ~> ENABLED <<A>>_v)` (`fair_sf`);
+- transitivity, of `S => (P ~> R)` and `S => (R ~> Q)`;
+- disjunction, of `S => (P1 ~> Q)` and `S => (P2 ~> Q)` for
+  `P1 \/ P2`.
+
+A cited leads-to step may assume less than the goal: each of its
+`Init`, `[][N]_v` and fairness conditions one of the goal's. `Chain` (a
+cycle, `A0` weakly and `A1` strongly fair) uses each rule. `ChainWeak`,
+with no fairness on `A1`, leaves only the SF1 step open (TLC finds the
+property violated). `ChainSplit` proves its steps under the fairness each
+uses; `ChainSplitBad`, whose `Spec` has none on `A1`, cannot cite the
+steps that assume it (TLC: violated).
+A claim `S => \A x \in s : P ~> Q` (or `S => (P ~> Q)` under
+`ASSUME NEW x \in s`), and a fairness condition `\A x \in s : WF_v(A)`
+or `SF_v(A)`, are stated of each value `u` in `s`: `P`, `Q`, `A` and `v`
+read with `x` bound to `u` before the module's definitions (`S M c`), as
+`toLtl` reads them for each element of `s`. Such a step is proved by WF1
+or SF1 of a fairness condition of the same `x \in s`, its premises steps
+`ASSUME NEW x \in s PROVE ...` (`wf1_all`, `sf1_all`), or by
+transitivity of such steps. `FairAll` is proved so; `FairAllBad`, its
+fairness of a `Noop`, leaves its `QED` open (TLC finds it violated).
+A refinement `Spec => ASpec`, `Spec` being `Init /\ [][N]_v` and `ASpec`
+`AInit /\ [][AN]_w` (the abstract specification written in definitions of
+the concrete variables), is proved by `refine_rule` of the cited
+`Init => AInit`, `Init => Inv`, `Inv /\ [N]_v => Inv'` and
+`Inv /\ [N]_v => [AN]_w`: `MutexLock` refines a lock so, and
+`MutexLockBad` leaves the step simulation open (TLC finds `LSpec`
+violated). The constants and assumptions of a module are those of the
+modules it extends too.
+
+A module with instances is read as `ref` flattens it, without the static
+checks, which reject a module and change no definition
+(`flattenParts_unchecked`), so that the kernel computes it; `sem_eq`
+gives the module as written that meaning by `flatOk?` (`modSem_flatOk`),
+of each expression that names none of the names the flattening makes.
+`DEF I!D` unfolds an instance's definition, as in TLAPS, and what it
+substitutes for a constant or variable is always unfolded: it is no
+definition. `MutexLockI` refines `Lock` through
+`L == INSTANCE Lock WITH locked <- (owner # 0)`, `Spec => L!Spec`, and
+`MutexLockIBad` (`locked <- (owner = 0)`) leaves `Init => L!Init` open
+(TLC: `Init` violated).
+`ASSUME h1, ..., hn PROVE g` is the claim it makes: `NEW x \in S` is
+`\A x \in S :`, `NEW x` (or `NEW CONSTANT x`) `\A x :`, each other
+assumption an implication (`closeE`, `Assume`). The steps of its proof
+are of that context, as are those after a `SUFFICES ASSUME ... PROVE e`
+(or `SUFFICES e`), which claims `e => G` of the goal `G`: its steps and
+QED prove `e`, and `G` is of the two by modus ponens. `CASE p` claims the
+goal, `p` assumed. `PICK x \in S : p` claims `\E x \in S : p`, the
+steps after it of such an `x`; the goal, which does not mention `x`, is
+of the two (`closeE_pick`). `TAKE x \in S`, of a goal `\A x \in S : g`, makes `g` the goal of the
+steps after it, of such an `x`; `HAVE e`, of `e' => g`, claims `e` of
+`e'`, and makes `g` the goal of the steps after it, of `e'`. A step's definition (`DEFINE x(ps) == d`, or
+without `DEFINE`) is written out in the steps after it. A step that cites `e => claim` and `e` of one context
+is proved by `mp` (`closeE_mp`), `e => e` by `self_imp`
+(`closeE_imp_self`): `Suffices`. One with a `NEW` of another kind is not
+read (a step left open, a theorem skipped).
+Not yet: operator constants (refused), SF1's premise as
+`[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
+(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and a proof
+that `toLtl` writes the formulas `ltlLeadsTo`, `ltlWF` and `ltlSF` are
+(each copied from it: its atoms are `leaf`s, read by `atomIn`).
+
 ## Checked, not proved
 
 What the proofs rest on but do not cover, each checked another way:
@@ -1256,7 +1381,10 @@ What the proofs rest on but do not cover, each checked another way:
   definition read in the module as written (`opSubsts?`, `scopeOf_ops`,
   `written_ops_in`, `Manyanlib/Ref/Spec/OpSubst.lean`; `tests/ref/SubstOpen`),
   where the module has no instances and neither `G` nor what it uses
-  mentions such a constant. An override of an operator of the language
+  mentions such a constant. Where `N` is a definition of the module,
+  `N <- D` or `N = e`, the module as written is read without that
+  definition, its name such a constant (`asWritten`,
+  `tests/ref/DefReplaced`, `tests/ref/DefValueInst`). An override of an operator of the language
   with arguments, `Seq <- LimitedSeq`, is not yet. `manyan-sem proof` runs it, with or without a trace, on
   each assumption, invariant and next-state action and each expression
   of the model, and of each atom of a property and its

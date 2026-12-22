@@ -573,7 +573,8 @@ def checkScope (mods : List Module) (m : Module) : M Unit := do
         undef s!"{x}, which {d} binds where {m.name} has it already"
     k := k + 1
   let some scope := stdScope mods m | pure ()
-  let own := m.consts ++ m.vars ++ m.defs.map (·.1)
+  -- its own, or of a module it extends or instantiates (a file of a standard module's name)
+  let own := m.consts ++ m.vars ++ m.defs.map (·.1) ++ top ++ (m.instances.flatMap inst).map (·.1)
   for (ps, e) in m.defs.map (·.2) ++ m.assumes.map ([], ·) do
     for o in e.uses do
       if let some x := builtinModule o then
@@ -617,6 +618,21 @@ def withParts (mods : List Module) : List Module :=
                ((parts.filter fun p => !m.defs.any (·.1 == p.1)).map (·.2)),
              instances := m.instances.map fun i => { i with after := shift i.after },
              declAt := m.declAt.map fun (x, k) => (x, shift k) }
+
+/-- `m` without its definitions of the names `xs`. -/
+def Module.dropDefs (m : Module) (xs : List String) : Module :=
+  let keep (q : String × List String × Expr) := !xs.contains q.1
+  let shift (k : Nat) := ((m.defs.take k).filter keep).length
+  { m with defs := m.defs.filter keep, instances := m.instances.map fun i => { i with after := shift i.after },
+           declAt := m.declAt.map fun (x, k) => (x, shift k) }
+
+/-- The modules as written, the first `m`: each §17.3 name `D!p` defined
+as the part it selects, and without the definitions of `m` that `cfg`
+replaces, `D <- E` or `D = e`, which are its constants. -/
+def asWritten (mods : List Module) (m : Module) (cfg : Config) : Module × List Module :=
+  match withParts (m :: mods) with
+  | m' :: mods' => (m'.dropDefs (cfg.substs.map (·.1) ++ cfg.consts.map (·.1)), mods')
+  | [] => (m, mods)
 
 /-- `body` under `LET q == p IN` for each pair, the first innermost: it
 sees `q` bound as a parameter `q` would be. -/
@@ -680,6 +696,22 @@ def instanceDefs (i : Instance) (n : Module) : List (String × List String × Ex
 def interleave {α} (adds : List (Nat × List α)) (xs : List α) : List α :=
   (List.range (xs.length + 1)).flatMap fun j => (adds.filter (·.1 == j)).flatMap (·.2) ++ xs[j]?.toList
 
+/-- What `name` has from two modules it extends, `a` those before `b`.
+SANY rejects a definition of one that is a constant or variable of the
+other. Of two definitions written differently it only warns: `name` has the
+first, as the flattening does, and each module its own, which the flattening
+does not: `unknown` where the later module uses its own. -/
+def checkClashes (name : String) (a b : Module) : M Unit := do
+  let decls (k : Module) := k.consts ++ k.vars
+  let both := fun (k k' : Module) => (k.defs.map (·.1)).find? (decls k').contains
+  if let some x := (both a b).orElse fun _ => both b a then
+    undef s!"{x}, which {name} has as a definition and as a constant or variable"
+  for (d, _, _) in b.defs do
+    if let (some (_, ps, e), some (_, ps', e')) := (a.defs.find? (·.1 == d), b.defs.find? (·.1 == d)) then
+      if !(ps == ps' && e.same e') &&
+          (b.defs.any (fun (_, qs, u) => !qs.contains d && u.uses.contains d) || b.assumes.any (·.uses.contains d)) then
+        unknown s!"{d}, which modules {name} extends define differently, the later using its own"
+
 /-- A module without instances, `mods` the modules it may use: those it
 extends declare its names; an instance `I(p) == INSTANCE N WITH v <- e`
 defines `I!D(p, q)` for each definition `D(q)` of `N`, its variables and
@@ -687,15 +719,17 @@ constants `I!v(p)` the expressions substituted for them (by default, the
 names themselves). A module not in `mods` is a standard one. A definition
 `D` of a module `N` with `(N, D)` in `over` is what the configuration gives it,
 under a name no module can write, `$cfg!N!D`. `fuel` bounds how deep
-modules nest: past it, a module extends or instantiates itself. -/
+modules nest: past it, a module extends or instantiates itself. Without
+`check`, it skips the static checks, which reject a module and change no
+definition (`flattenParts_unchecked`): what the kernel can compute. -/
 def flattenParts (mods : List Module) (m : Module) (over : List (String × String) := [])
-    (fuel := mods.length + 1) : M Module :=
+    (fuel := mods.length + 1) (check := true) : M Module :=
   match fuel with
   | 0 => undef s!"{m.name}, a module that extends or instantiates itself"
   | fuel + 1 => do
-  checkScope mods m
-  checkInstances mods m
-  checkLevels mods m
+  if check then checkScope mods m
+  if check then checkInstances mods m
+  if check then checkLevels mods m
   for (n, x) in over do
     let ns := (m :: mods).filter (·.name == n)
     if !ns.any (·.defs.any (·.1 == x)) then
@@ -706,7 +740,8 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
   let mut out : Module := { m with extends_ := [], instances := [], defs := [] }
   for x in m.extends_ do
     if let some e := find x then
-      let e := hideLocals (← flattenParts mods e over fuel)
+      let e := hideLocals (← flattenParts mods e over fuel check)
+      if check then checkClashes m.name out e
       out := { out with consts := e.consts ++ out.consts, vars := e.vars ++ out.vars, arities := e.arities ++ out.arities,
                         defs := out.defs ++ e.defs, assumes := e.assumes ++ out.assumes }
   let ext := out.defs
@@ -716,7 +751,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
     let some n := find i.module |
       if libraryModules.contains i.module then unknown s!"INSTANCE {i.module}, a library module the reference does not have"
       else undef s!"INSTANCE {i.module}, a module not found"
-    let n := hideLocals (← flattenParts mods n over fuel)
+    let n := hideLocals (← flattenParts mods n over fuel check)
     -- a definition the module has before the instance it keeps, as SANY does
     let earlier := (m.defs.take i.after).map (·.1)
     let added := (instanceDefs i n).filter (!earlier.contains ·.1)
@@ -748,7 +783,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
   let own := (out.defs ++ mine).map (·.1) ++ out.consts ++ out.vars
   for i in m.instances do
     let some n := find i.module | continue
-    let n := hideLocals (← flattenParts mods n over fuel)
+    let n := hideLocals (← flattenParts mods n over fuel check)
     let its := n.defs.map (·.1) ++ n.consts ++ n.vars
     for (_, ps, e) in n.defs do
       for x in e.uses do
@@ -773,7 +808,7 @@ def flattenParts (mods : List Module) (m : Module) (over : List (String × Strin
   -- defined before what uses it
   let adds ← m.instances.mapM fun i => do
     let some n := find i.module | pure (0, [])
-    let n := hideLocals (← flattenParts mods n over fuel)
+    let n := hideLocals (← flattenParts mods n over fuel check)
     pure (min i.after m.defs.length, (instanceDefs i n).filter (!((m.defs.take i.after).map (·.1)).contains ·.1))
   pure { out with defs := ext ++ interleave adds mine, arities := given ++ out.arities }
 
@@ -795,12 +830,50 @@ def Module.paramsApart (m : Module) : Module :=
       (x, ps.map new, e.rename fun y => if clash.contains y then
         some fun | none => .name (new y) | some as => .op (new y) as else none) }
 
+/-- Whether the parameter `p` is primed in `e`, as SANY has it: in `e'`
+or `UNCHANGED e`, as a subscript (`[A]_v`, `<<A>>_v`, `WF_v`, `SF_v`),
+or in an argument for a parameter primed in the definition applied, a
+`LET`'s too (`seen` those being read). -/
+partial def primedIn (defs : List (String × List String × Expr)) (seen : List String) (p : String) (e : Expr) : Bool :=
+  go defs [] e
+where
+  /-- Whether `a` mentions `p`, itself or by a `LET` name of no parameters. -/
+  has (lets : List (String × Expr)) (a : Expr) : Bool :=
+    a.uses.any fun y => y == p || (lets.lookup y).any (has (lets.filter (·.1 != y)))
+  go (defs : List (String × List String × Expr)) (lets : List (String × Expr)) : Expr → Bool
+    | .op "'" [a] | .op "UNCHANGED" [a] => has lets a
+    | .op "[A]_" [a, v] | .op "<<A>>_" [a, v] | .op "WF_" [v, a] | .op "SF_" [v, a] => has lets v || go defs lets a
+    | .op f args => args.any (go defs lets) || match defs.find? (·.1 == f) with
+      | some (_, ps, d) => !seen.contains f && (ps.zip args).any fun (q, a) => has lets a && primedIn defs (f :: seen) q d
+      | none => false
+    | .letIn x ps d b => go defs lets d ||
+      if ps.isEmpty then go defs ((x, d) :: lets) b else go ((x, ps, d) :: defs) lets b
+    | e => ((e.mapKids (m := StateM (List Expr)) fun k => do modify (k :: ·); pure k).run []).2.any (go defs lets)
+
+/-- No parameter of a recursive operator primed, as SANY checks: its
+level checking assumes none is ("Argument 1 of recursive operator R is
+primed"). The operators are those `m` and the modules it extends declare
+`RECURSIVE` (`recs`), `fm` the module flattened. -/
+def checkRecursive (fm : Module) (recs : List (String × Nat)) : M Unit := do
+  for (x, k) in recs do
+    let some (_, ps, d) := fm.defs.find? (·.1 == x) | continue
+    for (p, i) in (ps.drop k).zipIdx do
+      if primedIn fm.defs [x] p d then
+        undef s!"argument {i + 1} of the recursive operator {(x.splitOn "$").head!} is primed, which SANY rejects"
+
 /-- `flattenParts` of the modules with the parts of definitions they
-name (`withParts`), parameters named apart (`paramsApart`). -/
-def flatten (mods : List Module) (m : Module) (over : List (String × String) := []) : M Module :=
-  Module.paramsApart <$> match withParts (m :: mods) with
-  | m :: mods => flattenParts mods m over
-  | [] => flattenParts mods m over
+name (`withParts`), parameters named apart (`paramsApart`); no
+parameter of a recursive operator primed (`checkRecursive`). -/
+def flatten (mods : List Module) (m : Module) (over : List (String × String) := []) : M Module := do
+  let fm ← match withParts (m :: mods) with
+    | m :: mods => flattenParts mods m over
+    | [] => flattenParts mods m over
+  -- the modules `m` extends, whose definitions keep their names
+  let rec ext (fuel : Nat) (k : Module) : List Module := match fuel with
+    | 0 => []
+    | fuel + 1 => k :: k.extends_.flatMap fun x => ((mods.find? (·.name == x)).map (ext fuel)).getD []
+  checkRecursive fm ((ext (mods.length + 1) m).flatMap (·.recursive))
+  pure fm.paramsApart
 
 /-- The names of `e` that nothing in `defs` defines, as the model values
 they are in a trace; in a configuration, where `defs` is empty, every

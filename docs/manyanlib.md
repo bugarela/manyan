@@ -18,7 +18,7 @@ in `lean/`). Its version is Manyan's.
 
 ## Adding it to a project
 
-A project uses the Lean toolchain of the release it requires. For 0.33.2
+A project uses the Lean toolchain of the release it requires. For 0.34.0
 that is `leanprover/lean4:v4.34.0`, in the release's `lean-toolchain`:
 
 ```sh
@@ -31,17 +31,17 @@ Then require Manyanlib at the release's tag, in `lakefile.toml`:
 [[require]]
 name = "manyanlib"
 git = "https://github.com/soasme/manyan"
-rev = "v0.33.2"
+rev = "v0.34.0"
 ```
 
 or in `lakefile.lean`:
 
 ```lean
-require manyanlib from git "https://github.com/soasme/manyan" @ "v0.33.2"
+require manyanlib from git "https://github.com/soasme/manyan" @ "v0.34.0"
 ```
 
 ```sh
-lake update    # clones the repository at v0.33.2
+lake update    # clones the repository at v0.34.0
 lake build
 ```
 
@@ -187,6 +187,16 @@ Everything else is proved against it. `lean/Manyanlib/Ref/Audit.lean`
 fails the build if a headline theorem rests on an axiom beyond Lean's
 three (`propext`, `Classical.choice`, `Quot.sound`).
 
+### A module's own theorems (experimental)
+
+`manyan-sem prove M.tla` writes a Lean file with a goal for each step of
+`M`'s `THEOREM`s, proved where it can (INV1, WF1 and SF1, refinement,
+`ASSUME`/`PROVE` and its kin, `grind` on the rest) and left `sorry`
+where it cannot. A theorem none of whose steps is left open is proved of
+the module as written, and a temporal one of the formula the checker's
+verdicts read. Its input and output may change in any release;
+`lean/README.md` ("A module's own theorems") says what it reads.
+
 ### Types
 
 `Manyanlib.Types` says what a type annotation means and proves it of the
@@ -208,8 +218,7 @@ rules that give types: `x : T` is `x \in T`.
   and `typedRows_typed`, that each has its type.
 
 Not covered: operators with parameters, recursive functions,
-`SelectSeq`, variants' and options' operators, `EXCEPT` of a path or of
-more than one key, `Real`, and temporal operators. Nothing is claimed of
+variants' and options' operators, `Real`, and temporal operators. Nothing is claimed of
 an expression that uses them.
 
 ## Modules

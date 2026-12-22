@@ -906,6 +906,10 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 
 - `\EE`: TLC cannot check it; `-strict` does ([Hidden variables](#hidden-variables-ee)),
   by hand-derived expectations, as `manyan-sem` does not decide it yet.
+- a function not yet computed, compared with itself: TLC computes it to
+  compare it, so `LET S == {{F}} IN (IF S = S THEN <<TRUE>> ELSE
+  <<FALSE>>)[1]` fails where `F`'s body does, and so does Manyan; with
+  `-strict` a value equals itself.
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say. TLC evaluates `S` first and reports its

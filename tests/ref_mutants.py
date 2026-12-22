@@ -15,6 +15,11 @@ T = str(root / 'tests' / 'ref')
 R = str(root / '.lake' / 'build' / 'bin' / 'manyan-sem')
 
 MUTANTS = [
+    ("a definition the configuration replaces kept in the module as written", 'Manyanlib/Ref/Check.lean',
+     '{ m with defs := m.defs.filter keep, instances', '{ m with defs := m.defs, instances'),
+    ("an instance after a dropped definition not moved up", 'Manyanlib/Ref/Check.lean',
+     'instances := m.instances.map fun i => { i with after := shift i.after },\n           declAt := m.declAt.map fun (x, k) => (x, shift k) }\n\n/-- The modules as written',
+     'instances := m.instances,\n           declAt := m.declAt.map fun (x, k) => (x, shift k) }\n\n/-- The modules as written'),
     ("a conjunction's parts not checked", 'Manyanlib/Ref/Check.lean',
      '| .and f g => f.boxes ++ g.boxes', '| .and _ _ => []'),
     ("an initial predicate checked at each state", 'Manyanlib/Ref/Check.lean',
@@ -175,7 +180,7 @@ MUTANTS = [
     ("the counterexample's cycle without the edges fulfilling each <>", 'Manyanlib/Ref/Check.lean',
      'for (a, b) in needed do', 'for (a, b) in needed.take 0 do'),
     ("an operator out of scope accepted", 'Manyanlib/Ref/Check.lean',
-     '  checkScope mods m\n', ''),
+     '  if check then checkScope mods m\n', ''),
     ("evaluation errors lose their state", 'Manyanlib/Ref/Graph.lean',
      '  | .error (.undef why) => undef s!"{why}, at state {k}"', '  | .error (.undef why) => undef why'),
     ("Permutations: one order only", 'Manyanlib/Ref/Sem.lean',
@@ -207,7 +212,7 @@ MUTANTS = [
      '        let i ← binding values (instanceP x ps)\n        let y := s!"{x}${(← get).module}${(← get).lets}"\n',
      '        let i ← binding values (instanceP x ps)\n        let y := x\n'),
     ("LOCAL definitions seen by the modules extending theirs", 'Manyanlib/Ref/Check.lean',
-     '      let e := hideLocals (← flattenParts mods e over fuel)\n', '      let e ← flattenParts mods e over fuel\n'),
+     '      let e := hideLocals (← flattenParts mods e over fuel check)\n', '      let e ← flattenParts mods e over fuel check\n'),
     ("a definition that uses itself, RECURSIVE not declaring it", 'Manyanlib/Ref/Parse.lean',
      'fun u => ((defined u).getD 0) > k then', 'fun u => ((defined u).getD 0) > k + 1 then'),
     ("LOCAL after a RECURSIVE: not LOCAL, as SANY", 'Manyanlib/Ref/Parse.lean',

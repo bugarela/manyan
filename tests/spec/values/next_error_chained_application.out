@@ -1,0 +1,19 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Attempted to apply Head to the empty sequence.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 7, column 9 to line 7, column 69 in next_error_chained_application
+1. Line 7, column 14 to line 7, column 69 in next_error_chained_application
+2. Line 7, column 14 to line 7, column 66 in next_error_chained_application
+3. Line 7, column 55 to line 7, column 64 in next_error_chained_application
+
+Reason:
+Attempted to apply Head to the empty sequence.
+1 states generated, 1 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75
