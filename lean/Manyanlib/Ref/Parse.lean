@@ -363,13 +363,6 @@ groups, the body; a recursive function's name last. -/
 def bindE (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : Expr :=
   .op "$bind" (.str k :: .op "$groups" (gs.map fun (ps, s) => .op "$group" (s :: ps)) :: body :: rest)
 
-/-- `bindE`, of bounds none of whose names is `@`, which names only an
-`EXCEPT`'s old value. -/
-def bindP (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : P Expr := do
-  let names (p : Expr) := match p with | .op "<<>>" xs => xs | p => [p]
-  if gs.any (·.1.any fun p => (names p).any (· matches .name "@")) then
-    throw "@ bound, which names only an EXCEPT's old value"
-  pure (bindE k gs body rest)
 
 def groupsOf : List Expr → List (List Expr × Expr)
   | [] => []
@@ -404,6 +397,21 @@ partial def lower : Expr → Expr
   | .letIn x ps d body => .letIn x ps (lower d) (lower body)
   | .case arms other => .case (arms.map fun (p, a) => (lower p, lower a)) (other.map lower)
   | e => e
+
+/-- How an error begins that rejects the module, and is not only of a form
+not read: a reader that skips what does not parse keeps it. -/
+def rejected : String := "SANY rejects: "
+
+/-- `bindE`, of bounds none of whose names is `@`, which names only an
+`EXCEPT`'s old value, or is in one of their sets: a set is outside the
+bounds, as SANY has it, so `\E x \in S, y \in {x}` has no `x` to name. -/
+def bindP (k : String) (gs : List (List Expr × Expr)) (body : Expr) (rest : List Expr := []) : P Expr := do
+  let names (p : Expr) := match p with | .op "<<>>" xs => xs | p => [p]
+  if gs.any (·.1.any fun p => (names p).any (· matches .name "@")) then
+    throw "@ bound, which names only an EXCEPT's old value"
+  if let some x := gs.findSome? fun g => (lower g.2).uses.find? (boundNames gs).contains then
+    throw s!"{rejected}{x}, named in a set of the bounds that bind it"
+  pure (bindE k gs body rest)
 
 /-- A LET's definitions, in order, and its body. -/
 partial def peel : Expr → List (String × List String × Expr) × Expr
@@ -1074,6 +1082,12 @@ structure Module where
   /-- The operators `RECURSIVE` declares, a `LET`'s too, each with how many
   names it is passed before its parameters. -/
   recursive : List (String × Nat) := []
+  /-- The names of its theorems and assumptions. -/
+  theorems : List String := []
+  /-- What its `USE`s and `HIDE`s, outside proofs, name, each with what as:
+  a fact of a `USE` (`u`) or a `HIDE` (`h`), after `DEF` (`d`), a `MODULE`
+  (`m`), or an operator in a fact (`o`). -/
+  refs : List (Char × String) := []
 
 /-- `m` with the definition `x(ps) == e`, `e` as read. -/
 def Module.define (m : Module) (x : String) (ps : List String) (e : Expr) : Module :=
@@ -1104,6 +1118,74 @@ def decls : P (List (String × Nat)) := do
   pure out.toList
 
 def names : P (List String) := return (← decls).map (·.1)
+
+/-- The standard module that defines a built-in operator, if it is one
+that a module has to extend. -/
+def builtinModule : String → Option String
+  | "+" | "-" | "*" | "^" | "<" | ">" | "<=" | ">=" | "\\div" | "%" | ".." | "Nat" => some "Naturals"
+  | "-." | "Int" => some "Integers"
+  | "Seq" | "Len" | "\\o" | "Append" | "Head" | "Tail" | "SubSeq" => some "Sequences"
+  | "IsFiniteSet" | "Cardinality" => some "FiniteSets"
+  | ":>" | "@@" | "Print" | "PrintT" | "Assert" | "TLCEval" | "Permutations" => some "TLC"
+  | _ => none
+
+/-- The items of a list, at its commas outside brackets. -/
+def commaItems (ts : List Tok) : List (List Tok) :=
+  let (out, item, _) := ts.foldl (init := (([] : List (List Tok)), ([] : List Tok), 0)) fun (out, item, depth) t =>
+    match t with
+    | .sym "," => if depth == 0 then (out ++ [item], [], 0) else (out, item ++ [t], depth)
+    | .sym "(" | .sym "[" | .sym "{" | .sym "<<" => (out, item ++ [t], depth + 1)
+    | .sym ")" | .sym "]" | .sym "}" | .sym ">>" => (out, item ++ [t], depth - 1)
+    | _ => (out, item ++ [t], depth)
+  (out ++ [item]).filter (!·.isEmpty)
+
+/-- `Module.refs` of a `USE` (`hide` not) or `HIDE` of the tokens `ts`; an
+error if a `HIDE` has a fact that is no name. -/
+def useHideRefs (hide : Bool) (ts : List Tok) : Except String (List (Char × String)) := do
+  let facts := ts.takeWhile fun t => t != .id "DEF" && t != .id "DEFS"
+  let defs := (ts.drop facts.length).drop 1
+  let mut out := []
+  for item in commaItems facts do
+    match item with
+    | [.id "MODULE", .id x] => out := out ++ [('m', x)]
+    | .id "ASSUME" :: _ => pure ()
+    | _ =>
+      -- a step's name, or a part of a fact's: not checked
+      if item.any fun t => t == .sym "!" || t == .sym "<" then continue
+      match item with
+      | [.id x] =>
+        if hide && (x == "TRUE" || x == "FALSE") then throw "a HIDE of a fact that no theorem or assumption names"
+        out := out ++ [(if hide then 'h' else 'u', x)]
+      | _ =>
+        if hide then throw "a HIDE of a fact that no theorem or assumption names"
+        out := out ++ item.filterMap fun | .sym o => some ('o', o) | _ => none
+  for item in commaItems defs do
+    match item with
+    | [.id "MODULE", .id x] => out := out ++ [('m', x)]
+    | [.id x] | [.sym x] => out := out ++ [('d', x)]
+    | _ => pure ()
+  pure out
+
+/-- Why SANY rejects `m` for what a `USE` or `HIDE` of it names, if it
+does: the names `known`, those of them theorems and assumptions `facts`,
+the standard modules `std` in scope. -/
+def refsError (m : Module) (known facts std : List String) : Option String :=
+  m.refs.findSome? fun (k, x) =>
+    let missing : Bool := match builtinModule x with
+      | some b => !std.contains b && !known.contains x
+      | none => x.all (fun c => c.isAlphanum || c == '_') && !known.contains x &&
+          !["TRUE", "FALSE", "BOOLEAN", "STRING"].contains x
+    if k == 'm' then
+      if (m.extends_ ++ m.instances.map (·.module)).contains x then none else some s!"the module {x}, which {m.name} uses and neither extends nor instantiates"
+    else if missing then some s!"{x}, which a USE or HIDE of {m.name} names and it does not have"
+    else if k == 'h' && !facts.contains x then some s!"a HIDE of {x}, which no theorem or assumption names"
+    else none
+
+/-- An error if a name `RECURSIVE` declares has no definition in `m` yet:
+SANY allows only definitions and the like until it has. -/
+def outsideRecursion (recursive : List String) (m : Module) (what : String) : P Unit := do
+  if recursive.any fun x => !m.defs.any (·.1 == x) then
+    throw s!"{rejected}{what} between a RECURSIVE declaration and its definition"
 
 /-- A module, and the modules inside it. A module inside another is
 named by the path to it, `A/B`, and seen, as SANY sees it, only from
@@ -1146,11 +1228,13 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
       else let _ ← next
     | .id "EXTENDS" => let _ ← next; m := { m with extends_ := (← names).map fun x => (scope.lookup x).getD x }
     | .id "CONSTANT" | .id "CONSTANTS" =>
+      outsideRecursion recursive m "a CONSTANT declaration"
       let _ ← next
       let ds ← decls
       m := { m with consts := m.consts ++ ds.map (·.1), arities := m.arities ++ ds.filter (·.2 > 0),
                     declAt := m.declAt ++ ds.map (·.1, m.defs.length) }
     | .id "VARIABLE" | .id "VARIABLES" =>
+      outsideRecursion recursive m "a VARIABLE declaration"
       let _ ← next
       let xs ← names
       m := { m with vars := m.vars ++ xs, declAt := m.declAt ++ xs.map (·, m.defs.length) }
@@ -1159,16 +1243,20 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
       if (← peek 1) == .sym "==" then   -- ASSUME A == e defines A, as THEOREM does
         let x ← ident
         let _ ← next
+        m := { m with theorems := m.theorems ++ [x] }
         m := { m.define x [] (← expr) with assumes := m.assumes ++ [.name x] }
       else
         let e := lower (← expr)
         assumed := assumed ++ [(m.defs.length, e)]
         m := { m with assumes := m.assumes ++ [e] }
     | .id "THEOREM" | .id "LEMMA" | .id "PROPOSITION" | .id "COROLLARY" =>
+      outsideRecursion recursive m "a THEOREM"
       -- ref checks no proofs: the statement and its proof are skipped, up to a token
       -- no further in than the theorem that is not a step (<1>2) or of a proof
       let c0 := ((← peekToken).map (·.col)).getD 0
       let _ ← next
+      if (← peek 1) == .sym "==" then
+        if let .id x ← peek then m := { m with theorems := m.theorems ++ [x] }
       if (← peek 1) == .sym "==" && (← peek 2) != .id "ASSUME" then
         try   -- THEOREM T == e defines T, as ASSUME A == e does
           let x ← ident
@@ -1186,19 +1274,24 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         if [.sym "====", .sym "----", .sym "end"].contains (← peek) || t.col ≤ c0 && !proof then break
         let _ ← next
     | .id "USE" | .id "HIDE" =>
-      -- a proof's statement, of no meaning to the module: skipped, up to a token
-      -- no further in than it
+      -- a proof's statement, of no meaning to the module: its names kept, to be
+      -- checked, up to a token no further in than it
       let c0 := ((← peekToken).map (·.col)).getD 0
-      let _ ← next
+      let hide := (← next) == .id "HIDE"
+      outsideRecursion recursive m "a USE or HIDE"
+      let mut ts := #[]
       repeat
         let some t ← peekToken | break
         if [.sym "====", .sym "----", .sym "end"].contains (← peek) || t.col ≤ c0 then break
-        let _ ← next
+        ts := ts.push (← next)
+      match useHideRefs hide ts.toList with
+      | .ok rs => m := { m with refs := m.refs ++ rs }
+      | .error why => throw s!"{rejected}{why}"
     | .id "LOCAL" =>
       let _ ← next
       if let .id k ← peek then   -- only a definition or instance is LOCAL (11.1.1)
         if ["CONSTANT", "CONSTANTS", "VARIABLE", "VARIABLES", "EXTENDS", "ASSUME", "ASSUMPTION", "AXIOM",
-            "THEOREM", "LEMMA", "PROPOSITION", "COROLLARY", "RECURSIVE", "LOCAL"].contains k then
+            "THEOREM", "LEMMA", "PROPOSITION", "COROLLARY", "RECURSIVE", "LOCAL", "USE", "HIDE"].contains k then
           throw s!"LOCAL {k}: only a definition or an instance is local"
       if ← isId "INSTANCE" then   -- seen in this module only
         m := { m with instances := m.instances ++ [{ ← instanceP "" with isLocal := true, after := m.defs.length }] }
@@ -1240,6 +1333,11 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
   for (k, us) in uses do
     if let some u := us.find? fun u => ((defined u).getD 0) > k then
       throw s!"{u} used before it is defined"
+  -- of a module that extends and instantiates none, and is inside none, the
+  -- names a USE or HIDE may name are all here
+  if scope.isEmpty && m.extends_.isEmpty && m.instances.isEmpty then
+    let known := m.consts ++ m.vars ++ m.defs.map (·.1) ++ m.theorems
+    if let some why := refsError m known m.theorems [] then throw s!"{rejected}{why}"
   let seen (i : Instance) := { i with module := (scope.lookup i.module).getD i.module }
   pure ({ m with instances := m.instances.map seen, recursive := recursive.map (·, 0) ++ m.recursive }, inner)
 

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Each module here: `manyan-sem prove` writes its .lean as committed, the
+# A module with a `\* rejects:` line is one `manyan-sem prove` refuses, saying
+# so. Each other module here: `manyan-sem prove` writes its .lean as committed, the
 # file builds, the steps it leaves open (a `sorry`) are those its
 # `\* open:` line names, each named theorem is assembled of its steps
 # (`<Thm>_holds`) unless its `\* unread:` line names it, and each theorem of
@@ -13,6 +14,8 @@
 SEM=$1; fail=0
 for t in tests/prove/*.tla; do
   m=$(basename "$t" .tla); l=tests/prove/$m.lean
+  why=$(sed -n 's/^\\\* rejects: *//p' "$t")
+  [ -z "$why" ] || "$SEM" prove "$t" 2>&1 | grep -qF "$why" || { echo "$m: not rejected: $why"; fail=1; }
   [ -f "$l" ] || continue
   "$SEM" prove "$t" | diff -u "$l" - || fail=1
   for n in $(sed -nE 's/^(THEOREM|LEMMA|PROPOSITION|COROLLARY) +([A-Za-z0-9_]+) *==.*/\2/p' "$t"); do
@@ -30,7 +33,8 @@ for t in tests/prove/*.tla; do
     while read -r n; do sed -n "${n}p" "$l" | awk '{print $2}'; done | tr '\n' ' ' | sed 's/ $//')
   # each theorem read (a claim of its own or of its steps) is assembled: of its steps, and as written
   for b in $(sed -n 's/^def claim_\([A-Za-z0-9]*\).*/\1/p' "$l" | sort -u); do
-    grep -q "^theorem ${b}_steps " "$l" && grep -q "^theorem ${b}_holds " "$l" ||
+    grep -q "^\\\\\* unread:.* $b\b" "$t" ||
+    { grep -q "^theorem ${b}_steps " "$l" && grep -q "^theorem ${b}_holds " "$l"; } ||
       { echo "$m: $b has no ${b}_steps or ${b}_holds"; fail=1; }
   done
   want=$(sed -n 's/^\\\* open: *//p' "$t")

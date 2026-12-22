@@ -587,3 +587,31 @@ deadlock proved as written
 DefValueInst
 invariant Inv proved as written
 deadlock proved as written
+BoundSet
+error: SANY rejects: x, named in a set of the bounds that bind it
+BoundSetOk
+
+test214
+error: SANY rejects: a HIDE of a fact that no theorem or assumption names
+complicated_use_hide
+error: SANY rejects: x, which a USE or HIDE of complicated_use_hide names and it does not have
+hide_multiple_definitions
+error: SANY rejects: X, which a USE or HIDE of hide_multiple_definitions names and it does not have
+simple_use_or_hide
+error: SANY rejects: X, which a USE or HIDE of simple_use_or_hide names and it does not have
+use_hide_modules
+error: SANY rejects: x, which a USE or HIDE of use_hide_modules names and it does not have
+E4200_Use_Test
+error: SANY rejects: DoesNotExist, which a USE or HIDE of E4200_Use_Test names and it does not have
+E4294_Use_or_Hide_Test
+error: SANY rejects: a USE or HIDE between a RECURSIVE declaration and its definition
+E4357_Test
+error: SANY rejects: a HIDE of def, which no theorem or assumption names
+E4294_Constant_Test
+error: SANY rejects: a CONSTANT declaration between a RECURSIVE declaration and its definition
+E4294_Proof_Test
+error: SANY rejects: a THEOREM between a RECURSIVE declaration and its definition
+E4294_Theorem_Test
+error: SANY rejects: a THEOREM between a RECURSIVE declaration and its definition
+E4294_Variable_Test
+error: SANY rejects: a VARIABLE declaration between a RECURSIVE declaration and its definition

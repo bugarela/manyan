@@ -275,6 +275,10 @@ partial def assumeP : P (Option (List Hyp × Expr)) := do
   let g := lower (← expr)
   pure ((hs.mapM id).map (·, g))
 
+/-- Nothing, for what does not parse for the reason `why`; unless it rejects the module. -/
+def skipped {α} (why : String) : P (Option α) :=
+  if why.startsWith rejected then throw why else pure none
+
 mutual
 /-- A proof of a step of level `n`, or of a theorem (`n = 0`). -/
 partial def proofP (n : Nat) : P Proof := do
@@ -309,7 +313,7 @@ partial def stepsP (k : Nat) : P (List ProofStep) := do
     let .id label ← next | throw "a step"
     let qed := (← peek) == .id "QED"
     -- a step that does not parse (a positional name, a form not read): skipped, open
-    let mut read ← try some <$> stepP label k lost catch _ => pure none
+    let mut read ← try some <$> stepP label k lost catch why => skipped why
     -- one that leaves tokens before the next step was not read to its end
     if !qed && !(← stepEnds) then read := none
     match read with
@@ -458,7 +462,7 @@ partial def theoremsP : P (List Theorem) := do
           else
             let goal := lower (← expr)
             pure (some { name, goal, pf := ← proofP 0 }))
-        catch _ => pure none
+        catch why => skipped why
       match t with
       | some (some t) => out := out ++ [{ t with uses, defs }]
       | some none => pure ()
@@ -611,6 +615,14 @@ structure Ev where
   p : Expr
   q : Expr
 
+/-- Whether `e` reaches no variable, so means the same at every moment: only
+such a `\A x \in e` over a temporal formula is read, as `∀ u` of every `m`
+(`forallText`), where TLA⁺ takes `e` in the first state. -/
+def rigid (m : Module) (e : Expr) : Bool :=
+  let step := fun (ns : List String) => (ns ++ ns.flatMap fun x =>
+    ((m.defs.find? (·.1 == x)).map fun q => Spec.Model.allNames q.2.2).getD []).eraseDups
+  (Spec.Model.fixpoint step (m.defs.length + 1) (Spec.Model.allNames e).eraseDups).all (!m.vars.contains ·)
+
 /-- The `S => <>q` of the claim, if it is one. -/
 def evShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Option Ev :=
   match unfoldTop m ok e with
@@ -625,7 +637,8 @@ def evShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : Op
       let fair ← (cs.filter fun c => (always c).isNone && (boxOf c).isNone).mapM fairOf
       let es := [p, q] ++ (box.map fun (n, v) => [n, v]).getD [] ++
         fair.flatMap fun f => [f.v, f.a] ++ (f.bound.map fun (_, s) => [s]).getD []
-      if es.any hasTemporal then none else some { box, fair, p, q }
+      if es.any hasTemporal || !fair.all (fun f => f.bound.all fun (_, s) => rigid m s) then none
+      else some { box, fair, p, q }
     | _ => none
   | _ => none
 
@@ -673,7 +686,7 @@ def liveShape (m : Module) (e : Expr) (ok : String → Bool := fun _ => true) : 
       let fair ← (cs.filter fun c => hasTemporal c && (boxOf c).isNone).mapM fairOf
       let init ← match cs.filter (!hasTemporal ·) with | [] => some none | [i] => some (some i) | _ => none
       let sets := (bound :: fair.map (·.bound)).filterMap (·.map (·.2))
-      if ([n, v, p, q] ++ sets ++ fair.flatMap (fun f => [f.v, f.a])).any hasTemporal then none
+      if ([n, v, p, q] ++ sets ++ fair.flatMap (fun f => [f.v, f.a])).any hasTemporal || !sets.all (rigid m) then none
       else some { init, n, v, fair, p, q, bound }
     | _ => none
   | _ => none
@@ -948,12 +961,16 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
     (hs : List Hyp) (claim : Expr) (text : String) : List ProofStep → List Goal
   | [] => []
   | st :: ss =>
+    -- a label again, as `<1>` alone is: a Lean name of its own
+    let nameOf (l : String) :=
+      let k := known.countP (·.1 == l)
+      s!"{base}_{leanName l}" ++ if k == 0 then "" else s!"_u{k + 1}"
     let goals (l : String) (hs' : List Hyp) (e : Expr) (t : String) (pf : Proof) :=
-      let n := s!"{base}_{leanName l}"
+      let n := nameOf l
       proofGoals n known uf ud hs' e s!"{l}. {t}" pf ++
         stepsGoals base qed ((l, provedBy n pf) :: known) uf ud hs claim text ss
     let after (l : String) (c : Expr) (t : String) (pf : Proof) (hs' : List Hyp) (e : Expr) :=
-      let n := s!"{base}_{leanName l}"
+      let n := nameOf l
       let sq := s!"{n}_qed"
       let rest := stepsGoals base sq ((l, provedBy n pf) :: known) uf ud (hs ++ hs') e text ss
       proofGoals n known uf ud hs c s!"{l}. {t}" pf ++
@@ -990,7 +1007,7 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
     -- `HAVE e` of `e' => g`: `e` of `e'`, the steps after it of `e'`, their goal `g`
     | .have_ l e pf => match claim with
       | .op "=>" [e', g] =>
-        let n := s!"{base}_{leanName l}"
+        let n := nameOf l
         proofGoals n known uf ud (hs ++ [.fact e']) e s!"{l}. HAVE {(print e).getD "?"}" pf ++
           stepsGoals base qed ((l, provedBy n pf) :: known) uf ud (hs ++ [.fact e']) g text ss
       | _ => stepsGoals base qed known uf ud hs claim text ss
@@ -1007,10 +1024,11 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
         match d with
         | none => stepsGoals base qed known uf ud hs claim text ss
         | some d =>
-          let n := s!"{base}_{leanName l}"
+          let n := nameOf l
           let sq := s!"{n}_qed"
           let member := Expr.op "\\in" [d, s]
           let hs' := [Hyp.new x (.op "{}" [d])]
+          let known := if any then known else (l, provedBy n pf) :: known
           let rest := stepsGoals base sq known uf ud (hs ++ hs') p text (.witness (l ++ "w") ws pf :: ss)
           (if any then [] else proofGoals n known uf ud hs member s!"{l}. WITNESS {(print d).getD "?"}" pf) ++
             rest ++ match ss.findSome? fun | .qed _ pf => some pf | _ => none with
@@ -2022,7 +2040,7 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
     (S M c).lookup {x.quote} = none := S_none M c _ (by decide +kernel)\n"
   out := out ++ claims
   let lemmas := ["↓ Model.den_record", "↓ Model.den_recordSet", "Valid", "Model.den", "Model.denList", "Model.denArgs", "List.lookup", "List.map",
-    "String.reduceBEq", "ite_true", "ite_false", "prim_other", "actOps", "free_var", "prim_prime", "prim_unchanged", "prim_box", "prim_angle", "prim_enabled", "prime_step",
+    "String.reduceBEq", "ite_true", "ite_false", "prim_other", "actOps", "free_var", "free_Nat", "free_Int", "free_BOOLEAN", "free_STRING", "prim_prime", "prim_unchanged", "prim_box", "prim_angle", "prim_enabled", "prime_step",
     "Model.bindParams", "List.zip", "List.zipWith_cons_cons", "List.zipWith_nil_left", "List.zipWith_nil_right",
     "List.length_cons", "List.length_nil", "List.replicate_zero", "List.cons_append", "List.nil_append", "List.append_nil",
     "List.map_cons", "List.map_nil", "Nat.reduceAdd", "Nat.reduceSub", "Model.Arg.toExp",

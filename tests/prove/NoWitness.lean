@@ -108,6 +108,31 @@ def m : Module :=
         .op
           "\\in"
           [.name "p", .name "done"]])]),
+      ("HeldSpec", [], .op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "InfNext", .name "vars"]]],
+   .bind
+     (.all)
+     "p"
+     (.name "done")
+     (.op
+       "WF_"
+       [.name "vars",
+        .op "Finish" [.name "p"]])]),
+      ("Held", [], .op
+  "=>"
+  [.name "HeldSpec",
+   .op
+     "~>"
+     [.op "=" [.name "done", .op "{}" []],
+      .op "#" [.name "done", .op "{}" []]]]),
       ("CatAll", [], .op
   "\\cup"
   [.name "Nat", .op "{}" [.int 0]]),
@@ -377,6 +402,41 @@ theorem «lookup_Var» {U : Type} (M : Model U) (c : Consts U) :
           "\\in"
           [.name "p", .name "done"]])]))) :=
   lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 13) rfl)
+    (by decide +kernel)
+
+/-- HeldSpec == Init /\ [] [InfNext]_vars /\ \A p \in done : WF_vars(Finish(p)) -/
+theorem «lookup_HeldSpec» {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "HeldSpec" = some (.exp (M.den (S M c) (.op
+  "/\\"
+  [.op
+     "/\\"
+     [.name "Init",
+      .op
+        "[]"
+        [.op
+           "[A]_"
+           [.name "InfNext", .name "vars"]]],
+   .bind
+     (.all)
+     "p"
+     (.name "done")
+     (.op
+       "WF_"
+       [.name "vars",
+        .op "Finish" [.name "p"]])]))) :=
+  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+    (by decide +kernel)
+
+/-- Held == HeldSpec => done = {} ~> done # {} -/
+theorem «lookup_Held» {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "Held" = some (.exp (M.den (S M c) (.op
+  "=>"
+  [.name "HeldSpec",
+   .op
+     "~>"
+     [.op "=" [.name "done", .op "{}" []],
+      .op "#" [.name "done", .op "{}" []]]]))) :=
+  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
 /-- CatAll == Nat \cup {0} -/
@@ -684,16 +744,20 @@ theorem none_14 {U : Type} (M : Model U) (c : Consts U) :
 theorem none_15 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "\\in" = none := S_none M c _ (by decide +kernel)
 
-/-- \/ -/
+/-- # -/
 theorem none_16 {U : Type} (M : Model U) (c : Consts U) :
+    (S M c).lookup "#" = none := S_none M c _ (by decide +kernel)
+
+/-- \/ -/
+theorem none_17 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "\\/" = none := S_none M c _ (by decide +kernel)
 
 /-- <<A>>_ -/
-theorem none_17 {U : Type} (M : Model U) (c : Consts U) :
+theorem none_18 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "<<A>>_" = none := S_none M c _ (by decide +kernel)
 
 /-- ENABLED -/
-theorem none_18 {U : Type} (M : Model U) (c : Consts U) :
+theorem none_19 {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "ENABLED" = none := S_none M c _ (by decide +kernel)
 
 /-- <1>1. ASSUME ... PROVE p \notin done /\ [InfNext]_vars => (p \notin done)' \/ (p \in done)' -/
@@ -874,6 +938,16 @@ def claim_Var_qed : Expr :=
           "\\in"
           [.name "p", .name "done"]])]
 
+/-- <1> QED of THEOREM HeldSpec => done = {} ~> done # {} -/
+def claim_Held_qed : Expr :=
+  .op
+  "=>"
+  [.name "HeldSpec",
+   .op
+     "~>"
+     [.op "=" [.name "done", .op "{}" []],
+      .op "#" [.name "done", .op "{}" []]]]
+
 /-- <1>1. ASSUME ... PROVE p \notin done /\ [CatNext]_vars => (p \notin done)' \/ (p \in done)' -/
 def claim_Cat_11 : Expr :=
   .bind
@@ -968,7 +1042,7 @@ def claim_Cat_qed : Expr :=
 syntax "unfold_defs" " [" Lean.Parser.Tactic.simpLemma,* "]" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| unfold_defs [$ls,*] $[$loc]?) =>
-    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Inf_11, claim_Inf_12, claim_Inf_13, claim_Inf_qed, claim_Var_11, claim_Var_12, claim_Var_13, claim_Var_qed, claim_Cat_11, claim_Cat_12, claim_Cat_13, claim_Cat_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, none_18, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
+    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, free_Nat, free_Int, free_BOOLEAN, free_STRING, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Inf_11, claim_Inf_12, claim_Inf_13, claim_Inf_qed, claim_Var_11, claim_Var_12, claim_Var_13, claim_Var_qed, claim_Held_qed, claim_Cat_11, claim_Cat_12, claim_Cat_13, claim_Cat_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, none_11, none_12, none_13, none_14, none_15, none_16, none_17, none_18, none_19, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
 
 /-- A step's goal, and the steps it cites, unfolded (of the definitions
 given) and closed by `grind`. -/
@@ -1044,36 +1118,9 @@ theorem Var_13 {U : Type} (M : Model U) (c : Consts U)
     ∀ s t, M.holds (M.den (S M c) claim_Var_13 { cur := s, nxt := t }) := by
   first | tla [«lookup_vars», «lookup_Finish»] | sorry
 
-theorem Var_qed {U : Type} (M : Model U) (c : Consts U)
-    (h : M.Axioms) (hA : Assumed M c)
-    (h_Var_11 : ∀ s t, M.holds (M.den (S M c) claim_Var_11 { cur := s, nxt := t }))
-    (h_Var_12 : ∀ s t, M.holds (M.den (S M c) claim_Var_12 { cur := s, nxt := t }))
-    (h_Var_13 : ∀ s t, M.holds (M.den (S M c) claim_Var_13 { cur := s, nxt := t })) :
-    ∀ b, M.holds (M.den (S M c) (.name "Init") (stepAt b 0)) →
-      (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.name "VarNext", .name "vars"]) (stepAt b k))) →
-      (∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.name "VarAll") m))) → M.WF (M.den (("p", .exp fun _ => u) :: S M c) (.op "Finish" [.name "p"])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "vars")) b) →
-      ∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.name "VarAll") m))) → ∀ k, M.holds (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\notin" [.name "p", .name "done"]) (stepAt b k)) → ∃ j, k ≤ j ∧ M.holds (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\in" [.name "p", .name "done"]) (stepAt b j)) := by
-  intro b H0 Hb F0
-  exact wf1a M c (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) h_Var_11 h_Var_12 h_Var_13 b Hb F0
+-- Var_qed: a temporal claim of none of the forms read, left open
 
-/-- Var, of its steps, in the module's definitions. -/
-theorem Var_steps {U : Type} (M : Model U) (c : Consts U)
-    (h : M.Axioms) (hA : Assumed M c) :
-    ∀ b, M.holds (M.den (S M c) (.name "Init") (stepAt b 0)) →
-      (∀ k, M.holds (M.den (S M c) (.op "[A]_" [.name "VarNext", .name "vars"]) (stepAt b k))) →
-      (∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.name "VarAll") m))) → M.WF (M.den (("p", .exp fun _ => u) :: S M c) (.op "Finish" [.name "p"])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "vars")) b) →
-      ∀ u, (∀ m, M.holds (M.mem u (M.den (S M c) (.name "VarAll") m))) → ∀ k, M.holds (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\notin" [.name "p", .name "done"]) (stepAt b k)) → ∃ j, k ≤ j ∧ M.holds (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\in" [.name "p", .name "done"]) (stepAt b j)) :=
-  (Var_qed M c h hA (Var_11 M c h hA) (Var_12 M c h hA) (Var_13 M c h hA))
-
-/-- Var, in the module as written. -/
-theorem Var_holds {U : Type} (M : Model U) (c : Consts U)
-    (h : M.Axioms) (hA : Assumed M c) :
-    ∀ b, (Ltl.atom (sem M c (.name "Init")) true).Sat (stepI M) b →
-      (ltlBox (sem M c (.op "[A]_" [.name "VarNext", .name "vars"]))).Sat (stepI M) b →
-      (∀ u, (∀ m, M.holds (M.mem u (sem M c (.name "VarAll") m))) → (ltlWF M (M.den (("p", .exp fun _ => u) :: S M c) (.op "Finish" [.name "p"])) (M.den (("p", .exp fun _ => u) :: S M c) (.name "vars"))).Sat (stepI M) b) →
-      ∀ u, (∀ m, M.holds (M.mem u (sem M c (.name "VarAll") m))) → (ltlLeadsTo (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\notin" [.name "p", .name "done"])) (M.den (("p", .exp fun _ => u) :: S M c) (.op "\\in" [.name "p", .name "done"]))).Sat (stepI M) b := by
-  rw [sem_eq M c (.name "Init") (by decide +kernel), sem_eq M c (.op "[A]_" [.name "VarNext", .name "vars"]) (by decide +kernel), sem_eq M c (.name "VarAll") (by decide +kernel)]
-  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Var_steps M c h hA
+-- Held_qed: a temporal claim of none of the forms read, left open
 
 set_option maxHeartbeats 4000000 in
 theorem Cat_11 {U : Type} (M : Model U) (c : Consts U)

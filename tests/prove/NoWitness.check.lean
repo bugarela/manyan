@@ -4,3 +4,5 @@ its premises would hold of no values. -/
 #check_failure NoWitness.Inf_spec
 #check_failure NoWitness.Var_spec
 #check_failure NoWitness.Cat_spec
+#check_failure NoWitness.Var_holds
+#check_failure NoWitness.Held_holds

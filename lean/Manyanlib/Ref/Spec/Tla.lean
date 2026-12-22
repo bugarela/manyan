@@ -284,6 +284,19 @@ theorem tuple_apply_two (h : M.Axioms) (a b : U) (l : List U) :
     M.fapply (M.tuple (a :: b :: l)) (M.ofInt 2) = b := by
   rw [tuple_eq h]; exact seqOf_apply h (i := 1) (by simp)
 
+theorem mem_Int_iff (h : M.Axioms) {k : U} : M.holds (M.mem k M.Int) ↔ ∃ z, k = M.ofInt z :=
+  ⟨Int_ofInt h, fun ⟨z, e⟩ => e ▸ ofInt_mem_Int h z⟩
+
+theorem mem_Nat_iff (h : M.Axioms) {k : U} : M.holds (M.mem k M.Nat) ↔ ∃ z, k = M.ofInt z ∧ 0 ≤ z :=
+  ⟨fun hk => let ⟨z, e⟩ := Int_ofInt h (Nat_sub_Int h hk); ⟨z, e, (ofInt_mem_Nat h).1 (e ▸ hk)⟩,
+    fun ⟨_, e, hz⟩ => e ▸ (ofInt_mem_Nat h).2 hz⟩
+
+open Classical in
+theorem cond_ite (A t e : U) : M.cond A t e = if M.holds A then t else e := by
+  split
+  · exact cond_pos (by assumption) t e
+  · exact cond_neg (by assumption) t e
+
 end Manyanlib.Ref.Spec.Model
 
 open Lean Meta Elab Tactic in
@@ -361,6 +374,36 @@ elab "tla_diag " h:term : tactic => withMainContext do
 namespace Manyanlib.Ref.Spec
 open Manyanlib.Ref.Spec.Model
 
+open Lean Elab Tactic Meta in
+/-- Takes apart each hypothesis that is an `∧`, an `∨` or an `∃`. -/
+elab "tla_cases" : tactic => do
+  let rec go (g : MVarId) (fuel : Nat) : MetaM (List MVarId) := g.withContext do
+    let fuel + 1 := fuel | return [g]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← whnfR (← instantiateMVars d.type)
+      if t.isAppOf ``And || t.isAppOf ``Or || t.isAppOf ``Exists then
+        let gs ← g.cases d.fvarId
+        return (← gs.toList.mapM fun s => go s.mvarId fuel).flatten
+    return [g]
+  liftMetaTactic fun g => go g 64
+
+/-- `tla_arith h`: integers of `Int`, `Nat` and `a..b` as Lean's, and `omega`. -/
+syntax "tla_arith " term : tactic
+set_option hygiene false in
+macro_rules
+  | `(tactic| tla_arith $h) => `(tactic| (
+    simp (config := { failIfUnchanged := false }) only [holds_mem_intvl $h, mem_Int_iff $h, mem_Nat_iff $h, holds_imp,
+      holds_conj, holds_disj, holds_eq, holds_not] at *
+    intros
+    tla_cases
+    all_goals simp_all only [cond_ite, holds_not, holds_eq, addint_ofInt $h, subint_ofInt $h, multint_ofInt $h,
+      ofInt_eq_iff $h, holds_leq_ofInt $h]
+    all_goals repeat' split
+    all_goals try simp_all only [addint_ofInt $h, subint_ofInt $h, multint_ofInt $h, ofInt_eq_iff $h,
+      holds_leq_ofInt $h, exists_eq_left', exists_and_left]
+    all_goals (first | trivial | omega | grind)))
+
 /-- `tla_close h`, `h : M.Axioms`: a goal of the model's connectives,
 sets and functions as Lean's, closed by `grind` with the facts above. -/
 syntax "tla_close " term : tactic
@@ -383,10 +426,10 @@ macro_rules
     try and_intros
     all_goals try tla_witness
     all_goals try (tla_diag $h; simp (config := { failIfUnchanged := false }) only [holds_not, holds_conj, holds_disj, holds_eq, Model.notin] at *)
-    all_goals grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
+    all_goals first | grind (splits := 64) [holds_mem_intvl' $h, str_inj $h, ofInt_inj $h, isAFcn_record $h, DOMAIN_record $h, holds_mem_enum $h,
       holds_mem_union $h, holds_subset, holds_mem_recordSet $h, distinct, record_apply $h, record_eq_iff $h,
       record_ne_length $h, update_apply $h, Fcn_apply $h, ($h).fcnIsAFcn, DOMAIN_Fcn $h,
       isAFcn_update $h, DOMAIN_update $h, holds_leq_ofInt $h, ofInt_mem_Int $h,
-      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h]))
+      holds_mem_subsetOf $h, holds_mem_setOfAll $h, holds_mem_SUBSET $h, holds_mem_UNION $h] | tla_arith $h))
 
 end Manyanlib.Ref.Spec

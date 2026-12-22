@@ -309,16 +309,6 @@ and before the modules after it in its file. -/
 def libraryModules : List String :=
   standardModules ++ ["Json", "Randomization", "RealTime", "TLCExt", "Toolbox"]
 
-/-- The standard module that defines a built-in operator, if it is one
-that a module has to extend. -/
-def builtinModule : String → Option String
-  | "+" | "-" | "*" | "^" | "<" | ">" | "<=" | ">=" | "\\div" | "%" | ".." | "Nat" => some "Naturals"
-  | "-." | "Int" => some "Integers"
-  | "Seq" | "Len" | "\\o" | "Append" | "Head" | "Tail" | "SubSeq" => some "Sequences"
-  | "IsFiniteSet" | "Cardinality" => some "FiniteSets"
-  | ":>" | "@@" | "Print" | "PrintT" | "Assert" | "TLCEval" | "Permutations" => some "TLC"
-  | _ => none
-
 /-- The standard modules whose operators extending (or instancing) the
 standard module `x` brings in. -/
 def stdExports : String → List String
@@ -580,6 +570,10 @@ def checkScope (mods : List Module) (m : Module) : M Unit := do
       if let some x := builtinModule o then
         if !scope.contains x && !own.contains o && !ps.contains o then
           undef s!"{o}, an operator of {x}, which {m.name} does not extend"
+  -- what a USE or HIDE outside proofs names is here, as SANY has it
+  let facts := m.theorems ++ mods.flatMap (·.theorems)
+  let known := own ++ facts ++ m.instances.map (·.name) ++ scope.flatMap stdNames
+  if let some why := refsError m known facts scope then undef why
 
 /-- `n` as a module that extends or instantiates it sees it: its `LOCAL`
 definitions under names no module can write, `N$x`. -/
