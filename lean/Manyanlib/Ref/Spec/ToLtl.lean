@@ -282,10 +282,11 @@ def CalmWorld (c : Ctx) (T : List String) : Prop :=
   ∀ x, x ∉ T → ∀ e ρ, (c.lookup [] x = some (.expr e ρ) ∨ ∃ ps, c.lookup [] x = some (.op ps e ρ)) →
     ρ = [] ∧ calm T e = true
 
-/-- Where `c`'s definitions are a module's, no constant given a value:
-each is in it as it is written, so `T` and each calm one make it calm. -/
-theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List String} {c : Ctx}
-    (hw : c.w.defs = (Spec.Model.modWorld [] D vars).defs)
+/-- Where `c`'s definitions are a module's, its constants given `Γ`'s
+values: each definition is in it as it is written, so `T` and each calm one
+make it calm. -/
+theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List String} {Γ : List (String × Val)}
+    {c : Ctx} (hw : c.w.defs = (Spec.Model.modWorld Γ D vars).defs)
     (h : (D.all fun d => T.contains d.1 || calm T d.2.2) = true) : CalmWorld c T := by
   intro x hx e ρ hl
   have key : ∀ (L : List (String × List String × Expr)) (v : Def), (Spec.Model.defsEnv L).lookup x = some v →
@@ -303,12 +304,31 @@ theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List S
         exact ⟨ps, b, .head _, (Option.some.inj h).symm⟩
       · obtain ⟨ps', b', hm, hv⟩ := ih v h
         exact ⟨ps', b', .tail _ hm, hv⟩
-  have hD : ∀ v, c.lookup [] x = some v → (Spec.Model.defsEnv D).lookup x = some v := fun v hv => by
-    simpa [Ctx.lookup, hw, Spec.Model.modWorld, Spec.Model.constEnv] using hv
+  -- what is not a value is a definition's, not a constant's
+  have vals : ∀ (Γ : List (String × Val)) v, (Spec.Model.constEnv Γ).lookup x = some v → ∃ w, v = .val w := by
+    intro Γ
+    induction Γ with
+    | nil => intro v h; cases h
+    | cons p Γ ih =>
+      intro v h
+      simp only [Spec.Model.constEnv, List.map_cons, List.lookup] at h
+      split at h
+      · exact ⟨p.2, (Option.some.inj h).symm⟩
+      · exact ih v h
+  have hD : ∀ v, c.lookup [] x = some v → (∀ w, v ≠ .val w) → (Spec.Model.defsEnv D).lookup x = some v :=
+    fun v hv hn => by
+      have : ((Spec.Model.constEnv Γ).lookup x).or ((Spec.Model.defsEnv D).lookup x) = some v := by
+        rw [← List.lookup_append]; simpa [Ctx.lookup, hw, Spec.Model.modWorld] using hv
+      cases hc : (Spec.Model.constEnv Γ).lookup x with
+      | none => rwa [hc] at this
+      | some u =>
+        rw [hc] at this
+        obtain ⟨w, rfl⟩ := vals Γ u hc
+        exact absurd (Option.some.inj this).symm (hn w)
   have fin : ∀ ps b, (x, ps, b) ∈ D → calm T b = true := fun ps b hm => by
     have := List.all_eq_true.1 h _ hm
     simpa [hx] using this
-  rcases hl with hl | ⟨qs, hl⟩ <;> obtain ⟨ps, b, hm, hv⟩ := key D _ (hD _ hl) <;> split at hv <;>
+  rcases hl with hl | ⟨qs, hl⟩ <;> obtain ⟨ps, b, hm, hv⟩ := key D _ (hD _ hl (fun _ h => by cases h)) <;> split at hv <;>
     cases hv <;> exact ⟨rfl, fin _ _ hm⟩
 
 /-- Which expressions are of constant level, a context's definitions and

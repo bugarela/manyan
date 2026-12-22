@@ -814,9 +814,9 @@ def allConsts (mods : List Module) : Nat → Module → List String × List (Str
 
 /-! ## A liveness theorem of `toLtl`'s formula
 
-`<Thm>_spec`, of a module without constants: the formula `toLtl` writes of
-the theorem, in a world of the module's definitions, is satisfied by each
-behavior. Its proof follows the claim as `toLtl` does (`Spec/ToLtl.lean`),
+`<Thm>_spec`: the formula `toLtl` writes of the theorem, in the checker's
+context of the module's definitions, its constants given any values, is
+satisfied by each behavior. Its proof follows the claim as `toLtl` does (`Spec/ToLtl.lean`),
 so it is written only where each of its steps is known to check: what is
 temporal, and what is folded, are computed here, on that world. -/
 
@@ -848,11 +848,11 @@ partial def hotProof (γ : Ctx) (T : List String) (fuel : Nat) (e : Expr) : Opti
 
 /-- The `Writes` term of a claim of the form `l`; the pattern that takes
 apart what it assumes; and `_steps`'s arguments, each with its place. -/
-partial def writesProof (γ : Ctx) (T : List String) (l : Live) (fuel : Nat) (e : Expr) :
+partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (fuel : Nat) (e : Expr) :
     Option (String × String × List (Nat × String)) := do
   if fuel == 0 then none
   let calmP := "(temporal_calm calm_world (by decide +kernel) 64)"
-  let reads := "(reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))"
+  let reads := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
   let calmAtom (a : Expr) : Bool := calm T a && !γ.constLevel 100 [] a &&
     (match a with | .op "ENABLED" _ => false | _ => true)
   if !temporal γ [] 64 e then
@@ -864,12 +864,12 @@ partial def writesProof (γ : Ctx) (T : List String) (l : Live) (fuel : Nat) (e 
   | .name x => match γ.lookup [] x with
     | some (.expr d []) | some (.op [] d []) =>
       let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-      let (t, pat, args) ← writesProof γ T l (fuel - 1) d
+      let (t, pat, args) ← writesProof γ T closed l (fuel - 1) d
       return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", pat, args)
     | _ => none
   | .op "/\\" [a, b] =>
-    let (ta, pa, xa) ← writesProof γ T l (fuel - 1) a
-    let (tb, pb, xb) ← writesProof γ T l (fuel - 1) b
+    let (ta, pa, xa) ← writesProof γ T closed l (fuel - 1) a
+    let (tb, pb, xb) ← writesProof γ T closed l (fuel - 1) b
     return (s!"(writes_and {hot} {ta} {tb})", s!"⟨{pa}, {pb}⟩", xa ++ xb)
   | .op "[]" [a] =>
     if !calmAtom a || !(sameE a (.op "[A]_" [l.n, l.v])) then none
@@ -885,7 +885,7 @@ partial def writesProof (γ : Ctx) (T : List String) (l : Live) (fuel : Nat) (e 
 
 /-- `writesProof` of the whole claim `S => (P ~> Q)`, its names unfolded:
 the `Writes` term and the proof of what it says of every behavior. -/
-partial def specProof (γ : Ctx) (T : List String) (l : Live) (steps : String) (fuel : Nat) (e : Expr) :
+partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (steps : String) (fuel : Nat) (e : Expr) :
     Option (String × String) := do
   if fuel == 0 || !temporal γ [] 64 e then none
   let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
@@ -893,11 +893,11 @@ partial def specProof (γ : Ctx) (T : List String) (l : Live) (steps : String) (
   | .name x => match γ.lookup [] x with
     | some (.expr d []) | some (.op [] d []) =>
       let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-      let (t, pf) ← specProof γ T l steps (fuel - 1) d
+      let (t, pf) ← specProof γ T closed l steps (fuel - 1) d
       return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", pf)
     | _ => none
   | .op "=>" [s, g] =>
-    let (ts, pat, args) ← writesProof γ T l fuel s
+    let (ts, pat, args) ← writesProof γ T closed l fuel s
     -- `P ~> Q`, through the names it is written with
     let rec goal (fuel : Nat) (g : Expr) : Option String := do
       if fuel == 0 then none
@@ -914,7 +914,7 @@ partial def specProof (γ : Ctx) (T : List String) (l : Live) (steps : String) (
           (match a with | .op "ENABLED" _ => false | _ => true)
         if !ok p || !ok q then none
         let c := "(temporal_calm calm_world (by decide +kernel) 64)"
-        let r := "(reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))"
+        let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
         return s!"(writes_leadsTo {c} {c} {r} {r})"
       | _ => none
     let tg ← goal fuel g
@@ -1198,9 +1198,12 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
   let fm := { m with defs := D }
   -- the checker's world of the definitions, for `toLtl`'s formula
   let vars := (allVars mods (mods.length + 1) m).eraseDups
-  let γ := tie Oracle.exec (Spec.Model.modWorld [] D vars) 0
+  -- the constants' values do not matter to what is temporal or folded
+  let γ := tie Oracle.exec (Spec.Model.modWorld (allc.map (·, .bool true)) D vars) 0
+  -- the kernel decides a closed fact; one of the constants' values, variables, is by unfolding
+  let closed := if allc.isEmpty then "decide +kernel" else "with_unfolding_all rfl"
   let T := D.filterMap fun (x, _, _) => if temporal γ [] 64 (.name x) then some x else none
-  let bridged := plain && allc.isEmpty && arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
+  let bridged := plain && arities.isEmpty && D.all fun (x, _, e) => T.contains x || calm T e
   let mut world := false
   let mut claims := ""
   let mut thms := ""
@@ -1317,28 +1320,33 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         -- a liveness theorem, of the formula `toLtl` writes
         let live := if !bridged then none else (liveShape fm t.stmt).bind fun l =>
           if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
-          specProof γ T l s!"{base}_steps M c h hA" 64 t.stmt
+          specProof γ T closed l s!"{base}_steps M c h hA" 64 t.stmt
         if let some (w, pf) := live then
+          -- the values the constants have in the checker's context
+          let vals := (List.range allc.length).map (s!"v{·}")
+          let Γ := "[" ++ ", ".intercalate ((allc.zip vals).map fun (x, v) => s!"({x.quote}, {v})") ++ "]"
           if !world then
             world := true
             thms := thms ++ s!"
-/-- The checker's context of the module's definitions, evaluating `n`
-deep, `states` and `enabled` what it has found. -/
-def toLtlWorld (n : _root_.Nat) (states : Option (List State)) (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) : Ctx :=
-  tie Oracle.exec \{ modWorld [] D {strsLit vars} with states, enabled } n
+/-- The checker's context of the module's definitions, its constants
+given `Γ`'s values, evaluating `n` deep, `states` and `enabled` what it has
+found. -/
+def toLtlWorld (Γ : List (_root_.String × Val)) (n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) : Ctx :=
+  tie Oracle.exec \{ modWorld Γ D {strsLit vars} with states, enabled } n
 
-theorem toLtlWorld_w (n states enabled) :
-    (toLtlWorld n states enabled).w = \{ modWorld [] D {strsLit vars} with states, enabled } := by
+theorem toLtlWorld_w (Γ n states enabled) :
+    (toLtlWorld Γ n states enabled).w = \{ modWorld Γ D {strsLit vars} with states, enabled } := by
   cases n <;> rfl
 
 /-- Its temporal definitions. -/
 def temporals : List _root_.String := {strsLit T}
 
-theorem calm_world (n states enabled) : CalmWorld (toLtlWorld n states enabled) temporals :=
+theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states enabled) temporals :=
   calmWorld_of (D := D) (vars := {strsLit vars}) (by rw [toLtlWorld_w]) (by decide +kernel)
 
 /-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
-theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e = M.den (S M c) e := by
+theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c) D e = M.den (S M c) e := by
   rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
   rfl
 "
@@ -1347,22 +1355,23 @@ theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e
 definitions: each behavior satisfies it, its atoms read as the checker's
 `atomIn` has them. -/
 theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U){if assumes.isEmpty then "" else
-    "\n    (hA : Assumed M ⟨fun _ => M.default, fun _ _ => M.default⟩)"}
-    (n : _root_.Nat) (states : Option (List State)) (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
-    ∃ f, toLtl (toLtlWorld n states enabled) [] true ({exprLit t.stmt}) 0 = .ok f ∧
-      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι [] D a.2 a.1)) b := by
-  let c : Consts U := ⟨fun _ => M.default, fun _ _ => M.default⟩
-  have calm_world := calm_world n states enabled
-  have hd : (toLtlWorld n states enabled).w.defs = (modWorld [] D {strsLit vars}).defs := by rw [toLtlWorld_w]
-  have lk : ∀ x v, (modWorld [] D {strsLit vars}).defs.lookup x = some v → (toLtlWorld n states enabled).lookup [] x = some v :=
+    "\n    (hA : Assumed M ⟨ι, fun _ _ => M.default⟩)"}
+    {if allc.isEmpty then "" else s!"({" ".intercalate vals} : Val) "}(n : _root_.Nat) (states : Option (List State))
+    (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
+    ∃ f, toLtl (toLtlWorld {Γ} n states enabled) [] true ({exprLit t.stmt}) 0 = .ok f ∧
+      ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι (κ M ⟨ι, fun _ _ => M.default⟩) D a.2 a.1)) b := by
+  let c : Consts U := ⟨ι, fun _ _ => M.default⟩
+  have calm_world := calm_world {Γ} n states enabled
+  have hd : (toLtlWorld {Γ} n states enabled).w.defs = (modWorld {Γ} D {strsLit vars}).defs := by rw [toLtlWorld_w]
+  have lk : ∀ x v, (modWorld {Γ} D {strsLit vars}).defs.lookup x = some v → (toLtlWorld {Γ} n states enabled).lookup [] x = some v :=
     fun x v h => by simp [Ctx.lookup, hd, h]
-  have lk_none : ∀ x, (modWorld [] D {strsLit vars}).defs.lookup x = none → (toLtlWorld n states enabled).lookup [] x = none :=
+  have lk_none : ∀ x, (modWorld {Γ} D {strsLit vars}).defs.lookup x = none → (toLtlWorld {Γ} n states enabled).lookup [] x = none :=
     fun x h => by simp [Ctx.lookup, hd, h]
-  have nf : ∀ e, (toLtlWorld 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld n states enabled) [] e = none :=
+  have nf : ∀ e, (toLtlWorld {Γ} 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld {Γ} n states enabled) [] e = none :=
     fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
-  {if assumes.isEmpty then "have hA : Assumed M c := trivial\n  " else ""}have hr : ∀ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) → M.atomIn ι [] D [] e = M.den (S M c) e :=
+  {if assumes.isEmpty then "have hA : Assumed M c := trivial\n  " else ""}have hr : ∀ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
-  exact sat_of_writes (r := fun a => M.atomIn ι [] D a.2 a.1) (ρ := []) (k := 64)
+  exact sat_of_writes (r := fun a => M.atomIn ι (κ M c) D a.2 a.1) (ρ := []) (k := 64)
     {w}
     (by decide) ({pf})
 "
