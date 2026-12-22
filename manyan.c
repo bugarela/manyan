@@ -3871,6 +3871,15 @@ static const char stack_overflow[] =
     "an infinite loop when trying to compute the function or its application\n"
     "to an element in its putative domain.";
 
+/* TLC's StackOverflowError in reading a module, where Manyan's stack
+   runs low: a module's walks go as deep as its expressions. */
+static _Noreturn void too_deep(void) {
+    message(1005, M_ERROR, "%s\n", stack_overflow);
+    stop(MANYAN_ERROR);
+}
+
+static void too_deep_if_low(void) { if (stack_low()) too_deep(); }
+
 static const char *breakpoint;   /* the -inv expression being read, whose errors TLC reports as its own */
 
 /* TLC's error in an -inv expression: a syntax error, or one SANY finds
@@ -4918,10 +4927,8 @@ static Expr *parse_unary(int bound, const OpInfo **prefix) {
 
 /* An expression whose operators all bind tighter than `bound` (§6.1). */
 static Expr *parse_binary(int bound) {
-    if ((++binary_nesting > stack_limit && stack_limit) || stack_low()) {
-        message(1005, M_ERROR, "%s\n", stack_overflow);
-        stop(MANYAN_ERROR);
-    }
+    if (++binary_nesting > stack_limit && stack_limit) too_deep();
+    too_deep_if_low();
     const OpInfo *last;   /* the operator before the next one, as on SANY's stack */
     Expr *left = parse_unary(bound, &last);
     for (;;) {
@@ -10574,6 +10581,7 @@ static void resolve_label(Label *l, Scope *sc, Scope *bounds, Expr *at) {
 }
 
 static void resolve_expr(Expr *e, Scope *sc) {
+    too_deep_if_low();
     if (!e->label || e->label->defs) {
         resolve_expr_body(e, sc);
         return;

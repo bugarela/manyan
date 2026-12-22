@@ -57,6 +57,9 @@ Unreleased:
 - Fairness may be any temporal formula, as in TLC: a conjunct with
   \/, =>, ~ or \E stopped the check (exit 75, "TLC cannot handle the
   fairness condition") (Specular D-18).
+- A module whose expression is deeper than the stack (a chain of
+  thousands of +) is TLC's StackOverflowError, where it crashed, the host
+  process too in a library's 2 MB thread (Specular D-24).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

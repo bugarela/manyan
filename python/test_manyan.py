@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 import warnings
 import zipfile
@@ -165,6 +166,25 @@ Inv == m # M""", "CONSTANT M = M\nINIT Init\nNEXT Next\nINVARIANT Inv\n")).resul
                 self.assertEqual(manyan.check("M", postconditions=["M!"]).status, 255)
             finally:
                 os.chdir(here)
+
+    def test_deep_expression_in_small_thread(self):
+        # Specular D-24: a chain of 3000 + in a 2 MB thread, a Rust thread's, is TLC's StackOverflowError, not a crash
+        if "MANYAN_LIB" not in os.environ:
+            return
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "M.tla").write_text("---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\nNext == x' = x\nInv == " + " + ".join(["1"] * 3000) + " > 0\n====\n")
+            Path(d, "M.cfg").write_text("INIT Init\nNEXT Next\nINVARIANT Inv\n")
+            here, out = os.getcwd(), []
+            os.chdir(d)
+            try:
+                size = threading.stack_size(2 << 20)
+                thread = threading.Thread(target=lambda: out.append(manyan.check("M")))
+                thread.start(), thread.join()
+                threading.stack_size(size)
+            finally:
+                os.chdir(here)
+            self.assertEqual(out[0].status, 255)
+            self.assertIn("StackOverflowError", out[0].output)
 
     def test_tlcset_encode_error_no_crash(self):
         run = check(["R"], spec("R", """EXTENDS Naturals, TLC, TLCExt
