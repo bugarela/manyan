@@ -22,12 +22,12 @@ def m : Module :=
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .name "m"])),
+  (.op "=" [.name "m", .int 3])),
       ("Body", [], .bind
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .int 2]))] }
+  (.op "=" [.name "m", .int 3]))] }
 
 def mods : List Module := [
   { name := "TLAPS", extends_ := [], consts := [], vars := [],
@@ -88,23 +88,23 @@ theorem «lookup_Zenon» {U : Type} (M : Model U) (c : Consts U) :
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
-/-- Member == \E m \in {1, 2} : m = m -/
+/-- Member == \E m \in {1, 2} : m = 3 -/
 theorem «lookup_Member» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Member" = some (.exp (M.den (S M c) (.bind
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .name "m"])))) :=
+  (.op "=" [.name "m", .int 3])))) :=
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
-/-- Body == \E m \in {1, 2} : m = 2 -/
+/-- Body == \E m \in {1, 2} : m = 3 -/
 theorem «lookup_Body» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Body" = some (.exp (M.den (S M c) (.bind
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .int 2])))) :=
+  (.op "=" [.name "m", .int 3])))) :=
   lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
     (by decide +kernel)
 
@@ -309,21 +309,21 @@ def claim_Member_12 : Expr :=
   [.int 3,
    .op "{}" [.int 1, .int 2]]
 
-/-- <1> QED of THEOREM \E m \in {1, 2} : m = m -/
+/-- <1> QED of THEOREM \E m \in {1, 2} : m = 3 -/
 def claim_Member_12_qed : Expr :=
   .bind
   (.all)
   "m"
   (.op "{}" [.int 3])
-  (.op "=" [.name "m", .name "m"])
+  (.op "=" [.name "m", .int 3])
 
-/-- QED of THEOREM \E m \in {1, 2} : m = m -/
+/-- QED of THEOREM \E m \in {1, 2} : m = 3 -/
 def claim_Member_qed : Expr :=
   .bind
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .name "m"])
+  (.op "=" [.name "m", .int 3])
 
 /-- <1>1. WITNESS 1 -/
 def claim_Body_11 : Expr :=
@@ -332,21 +332,21 @@ def claim_Body_11 : Expr :=
   [.int 1,
    .op "{}" [.int 1, .int 2]]
 
-/-- <1> QED of THEOREM \E m \in {1, 2} : m = 2 -/
+/-- <1> QED of THEOREM \E m \in {1, 2} : m = 3 -/
 def claim_Body_11_qed : Expr :=
   .bind
   (.all)
   "m"
   (.op "{}" [.int 1])
-  (.op "=" [.name "m", .int 2])
+  (.op "=" [.name "m", .int 3])
 
-/-- QED of THEOREM \E m \in {1, 2} : m = 2 -/
+/-- QED of THEOREM \E m \in {1, 2} : m = 3 -/
 def claim_Body_qed : Expr :=
   .bind
   (.ex)
   "m"
   (.op "{}" [.int 1, .int 2])
-  (.op "=" [.name "m", .int 2])
+  (.op "=" [.name "m", .int 3])
 
 /-- Unfolds the claims, TLAPS's operators, and the definitions whose
 `lookup_X` it is given: the others stay as they are, as `DEF` has it. -/
@@ -379,7 +379,7 @@ theorem Member_qed {U : Type} (M : Model U) (c : Consts U)
     (h_Member_12 : ∀ s t, M.holds (M.den (S M c) claim_Member_12 { cur := s, nxt := t }))
     (h_Member_12_qed : ∀ s t, M.holds (M.den (S M c) claim_Member_12_qed { cur := s, nxt := t })) :
     ∀ s t, M.holds (M.den (S M c) claim_Member_qed { cur := s, nxt := t }) :=
-  fun s t => closeE_witness (M := M) h (ρ := S M c) (hs := []) (x := "m") (d := .int 3) (p := .op "=" [.name "m", .name "m"]) (a := (.op "{}" [.int 1, .int 2]) ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Member_12 s t) (h_Member_12_qed s t)
+  fun s t => closeE_witness (M := M) h (ρ := S M c) (hs := []) (x := "m") (d := .int 3) (p := .op "=" [.name "m", .int 3]) (a := (.op "{}" [.int 1, .int 2]) ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Member_12 s t) (h_Member_12_qed s t)
 
 /-- Member, of its steps, in the module's definitions. -/
 theorem Member_steps {U : Type} (M : Model U) (c : Consts U)
@@ -411,7 +411,7 @@ theorem Body_qed {U : Type} (M : Model U) (c : Consts U)
     (h_Body_11 : ∀ s t, M.holds (M.den (S M c) claim_Body_11 { cur := s, nxt := t }))
     (h_Body_11_qed : ∀ s t, M.holds (M.den (S M c) claim_Body_11_qed { cur := s, nxt := t })) :
     ∀ s t, M.holds (M.den (S M c) claim_Body_qed { cur := s, nxt := t }) :=
-  fun s t => closeE_witness (M := M) h (ρ := S M c) (hs := []) (x := "m") (d := .int 1) (p := .op "=" [.name "m", .int 2]) (a := (.op "{}" [.int 1, .int 2]) ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Body_11 s t) (h_Body_11_qed s t)
+  fun s t => closeE_witness (M := M) h (ρ := S M c) (hs := []) (x := "m") (d := .int 1) (p := .op "=" [.name "m", .int 3]) (a := (.op "{}" [.int 1, .int 2]) ) (fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ ["=>", "\\in", "{}"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ (h_Body_11 s t) (h_Body_11_qed s t)
 
 /-- Body, of its steps, in the module's definitions. -/
 theorem Body_steps {U : Type} (M : Model U) (c : Consts U)
