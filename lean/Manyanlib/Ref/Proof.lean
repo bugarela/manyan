@@ -5,6 +5,7 @@ import Manyanlib.Ref.Spec.FlatCheck
 import Manyanlib.Ref.Spec.ToLtl
 import Manyanlib.Ref.Spec.ToLtlSet
 import Manyanlib.Ref.Spec.ProveFlat
+import Manyanlib.Ref.Spec.Inline
 
 /-!
 # Theorems and their proofs, as goals for Lean
@@ -1371,6 +1372,17 @@ theorem flat_ok : flatOk? mods {k} m fm D cnames (.name \"TRUE\") = true :=
 /-- The Lean file of the goals of module `m`'s theorems, `mods` the
 modules it uses, as `modSem` reads them. -/
 def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except String String := do
+  -- a module with instances that lists a definition twice: what it and each it
+  -- instantiates extend is written in place of their `EXTENDS` (`modSem_inline`)
+  let (m0, mods0) := (m, mods)
+  let twice := !Spec.Model.plain? mods (mods.length + 1) m &&
+    (match flattenParts mods m [] (mods.length + 1) with
+      | .ok fm => (fm.defs.map (·.1)).eraseDups.length != fm.defs.length
+      | .error _ => false) &&
+    Spec.Model.inlines? mods mods.length (mods.length + 1) m
+  let (m, mods) := if twice then
+      (Spec.Model.inline mods mods.length m, mods.map (Spec.Model.inline mods mods.length))
+    else (m, mods)
   let (allc, arities, assumes) := allConsts mods (mods.length + 1) m
   let allc := allc.eraseDups.filter fun x => !arities.any (·.1 == x)
   let plain := Spec.Model.plain? mods (mods.length + 1) m
@@ -1398,7 +1410,7 @@ def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except Str
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
 import Manyanlib.Ref.Spec.Liveness
-{if once then "import Manyanlib.Ref.Spec.Diamond\n" else ""}
+{if once then "import Manyanlib.Ref.Spec.Diamond\n" else ""}{if twice then "import Manyanlib.Ref.Spec.Inline\n" else ""}
 /-! Goals of the theorems of module {m.name}, one for each step of their
 proofs: of every model of TLAPS's axioms, each constant of any value (`c`)
 the assumptions hold of. Written by `manyan-sem prove`. -/
@@ -1414,7 +1426,22 @@ def m : Module :=
 
 def mods : List Module := [
   {",\n  ".intercalate (mods.map moduleLit)}]
+{if twice then s!"
+/-- The module as written, and the modules it uses: `m` and `mods` are these
+with what each extends written in place of its `EXTENDS`, as flattening them
+would list a definition twice. -/
+def m0 : Module :=
+  {moduleLit m0}
 
+def mods0 : List Module := [
+  {",\n  ".intercalate (mods0.map moduleLit)}]
+
+theorem m_eq : Spec.Model.inline mods0 mods0.length m0 = m := by rfl
+
+theorem mods_eq : mods0.map (Spec.Model.inline mods0 mods0.length) = mods := by rfl
+
+theorem inlined : Spec.Model.inlines? mods0 mods0.length (mods.length + 1) m0 = true := by decide +kernel
+" else ""}
 /-- The constants, of the module and those it extends. -/
 def cnames : List _root_.String := {strsLit allc}
 
@@ -1427,7 +1454,7 @@ noncomputable def κ \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
 
 /-- What `e` means in the module as written. -/
 noncomputable def sem \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : Exp U :=
-  M.modSem mods (mods.length + 1) m (κ M c) e
+  M.modSem {if twice then "mods0" else "mods"} (mods.length + 1) {if twice then "m0" else "m"} (κ M c) e
 
 {if once then s!"/-- The definitions of the module and of those it extends, in order, each
 once: some module is reached twice. -/
@@ -1473,7 +1500,7 @@ theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
 /-- The module as written means what its definitions do. -/
 theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  {if once then "rw [sem, M.modSem_once (plain?_sound (by decide +kernel)) D_later D_nodup (by decide +kernel) (by decide +kernel)" else if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
+  {if twice then "rw [sem, M.modSem_inline inlined, mods_eq, m_eq, M.modSem_flatOk (κ := κ M c) (D := D)\n    (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl\n    (flatOk?_avoids (e := .name \"TRUE\") " ++ (if split then "flat_ok (by rw [bad_eq]; exact he))" else "(by decide +kernel) he)") else if once then "rw [sem, M.modSem_once (plain?_sound (by decide +kernel)) D_later D_nodup (by decide +kernel) (by decide +kernel)" else if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
     (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
     (flatOk?_avoids (e := .name \"TRUE\") " ++ (if split then "flat_ok (by rw [bad_eq]; exact he))" else "(by decide +kernel) he)")}, Model.sem, scopeRec_flat D_later]
