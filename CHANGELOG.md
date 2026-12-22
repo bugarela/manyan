@@ -45,6 +45,9 @@ Unreleased:
 - With -strict, a configuration's numeral past 64 bits is an integer, as
   a module's is; it stopped at Java's NumberFormatException (Specular
   D-5).
+- With -strict, a constant INIT or NEXT is a predicate like any other
+  (with no variables, Init == TRUE has one state); TLC refuses it, as
+  Manyan still does without -strict (Specular D-33).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

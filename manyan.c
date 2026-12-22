@@ -33627,7 +33627,8 @@ static int setup_model(void) {
         } else if (strcmp(k, "INIT") == 0 || strcmp(k, "NEXT") == 0) {
             const char *what = k[0] == 'I' ? "initial predicate" : "next state action";
             e = config_call(it->name, what, 'r');
-            if (!symbolic_mode && !literal_def(e) && constant_value(e)) config_error("The %s %s cannot be a constant.", what, S(it->name));
+            if (!symbolic_mode && !strict && !literal_def(e) && constant_value(e)) config_error(   /* -strict: a predicate, if constant */
+                "The %s %s cannot be a constant.", what, S(it->name));
             *(k[0] == 'I' ? &init : &next) = e;
         } else if (strcmp(k, "SPECIFICATION") == 0) spec = config_call(it->name, "name", 's');
         else if (strncmp(k, "INVARIANT", 9) == 0) {
