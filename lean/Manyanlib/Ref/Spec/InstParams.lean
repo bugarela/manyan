@@ -493,7 +493,7 @@ theorem instanceDefs_params {i : Instance} {n : Module} (hp : i.params ≠ [])
   dsimp only
   rw [show ∀ (P : Prop) [Decidable P] (b : List _root_.String), (¬ P → b = []) → (if P then [] else b) = [] from
     fun P _ b h => ite_eq_left_iff.2 h]
-  · simp only [instEnabled_nil, List.map_map]
+  · simp only [instEnabledAll, instEnabled_nil, List.map_map]
     congr 1
     · exact filterMap_ite fun v _ _ => rfl
     · refine List.map_congr_left fun q _ => ?_

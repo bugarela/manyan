@@ -82,6 +82,8 @@ namespace Manyanlib.Ref
 #assert_axioms tie_fast canon_fast
 -- A model's context is `tie`'s, its definitions of constant level evaluated once, as TLC does (`Manyanlib/Ref/Check.lean`).
 #assert_axioms modelCtx_fast
+-- Instance flattening reads what reaches an `ENABLED` once for an instance's definitions (`Manyanlib/Ref/Syntax.lean`).
+#assert_axioms reaching_fast instEnabledAll_fast
 -- The states an action allows are `Gen.states`', its operators' definitions looked up in a table (`Manyanlib/Ref/Check.lean`).
 #assert_axioms Gen.states_fast genStates_fast
 -- A step is checked along the part of the action that gave it first, `TRUE` there `TRUE` (`Manyanlib/Ref/Guide.lean`).
