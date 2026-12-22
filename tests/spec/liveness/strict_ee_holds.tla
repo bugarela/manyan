@@ -1,5 +1,5 @@
 \* options: -strict -noGenerateSpecTE
-\* semantics: TLC cannot check \EE; h may step while x stutters (Specifying Systems §16.2.4)
+\* semantics: TLC cannot check \EE; h may step while x stutters (Lamport, The Temporal Logic of Actions, (49))
 \* Toggle: h = 0, 1, 0, ... with x, one of each per step of x.
 \* Between: each step of x is preceded by a step of h alone, from 0 to 1, and returns h to 0.
 \* By hand; recheck against manyan-sem once it decides \EE.

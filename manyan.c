@@ -10399,8 +10399,6 @@ static void resolve_name(Expr *e, Scope *sc, int want_arity) {
         }
         if (d->kind == D_BOUND || (d->kind == D_PARAM && d->arity == 0 && s->n == 0)) {
             e->kind = K_BOUND;
-        } else if (d->kind == D_VAR) {   /* hidden by \EE */
-            e->kind = K_DECL;
         } else if (d->kind == D_PARAM) {
             resolve_call_args(d, s, sc, e);
             e->kind = K_PARAMCALL;
@@ -10855,9 +10853,6 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
     case X_TFORALL: case X_TEXISTS: {
         Scope *inner = sc, *saved_lb = label_bounds;
         resolve_bounds(e, &inner);
-        /* -strict: \EE hides variables, which F may prime (ee_violated) */
-        for (int i = 0; strict && e->kind == X_TEXISTS && i < e->nb; i++)
-            for (int j = 0; j < e->bounds[i].n; j++) e->bounds[i].defs[j]->kind = D_VAR, e->bounds[i].defs[j]->level = 1;
         resolve_args(e->args, e->n, inner);
         label_bounds = saved_lb;
         return;
@@ -34536,12 +34531,39 @@ static int constrained(void) {
 
 /* A property: []P as an invariant, [][A]_v as an action property, the
    rest checked on the state graph (§10.5). */
+/* e, within F of \EE h : F, reads h as the variable it is made, so that
+   F may prime it: the parser's bound identifier, until a property is
+   checked, as selectors substitute for those. */
+static void hide(Expr *e, Def *h) {
+    if (!e) return;
+    if (e->kind == K_BOUND && e->def == h) e->kind = K_DECL;
+    for (int i = 0; i < e->n; i++) hide(e->args[i], h);
+    for (int i = 0; i < e->nb; i++) hide(e->bounds[i].set, h);
+    for (int i = 0; e->kind == X_LET && i < e->ndefs; i++) {
+        Def *d = e->defs[i];
+        d->level = -1, d->level_bound = 0, d->level_mask = 0;   /* found with h a constant */
+        hide(d->body, h);
+        for (int j = 0; j < d->nb; j++) hide(d->bounds[j].set, h);
+        for (int j = 0; j < d->nsubst; j++) hide(d->subst_expr[j], h);
+    }
+    if (e->kind == X_LAMBDA) hide(e->def->body, h);
+    for (int i = 0; e->kind == X_EXCEPT && i < e->n - 1; i++)
+        for (int k = 0; k < e->paths[i].n; k++) hide(e->paths[i].keys[k], h);
+    for (int i = 0; e->kind == K_INSTCALL && i < e->nseg; i++)
+        for (int k = 0; k < e->segs[i].n; k++) hide(e->segs[i].args[k], h);
+}
+
 /* The parts of F of \EE h : F into x, more \EE's variables too. */
 static void use_hidden(Def *d, Hidden *x, Expr *e, Expr *call, Ctx c, int name) {
     for (int i = 0; i < e->nb; i++) {
         if (e->bounds[i].set || e->bounds[i].tuple) config_error("\\EE hides variables, over no set:\n%s", loc_str(e));
         x->h = xrealloc(x->h, sizeof(Def *) * (size_t)(x->nh + e->bounds[i].n));
-        for (int j = 0; j < e->bounds[i].n; j++) x->h[x->nh++] = e->bounds[i].defs[j];
+        for (int j = 0; j < e->bounds[i].n; j++) {
+            Def *h = e->bounds[i].defs[j];
+            h->kind = D_VAR, h->level = 1;
+            hide(e->args[0], h);
+            x->h[x->nh++] = h;
+        }
     }
     Part *parts = NULL;
     int n = 0;
@@ -36395,7 +36417,7 @@ static Successors *real_successors(int s) {
 
 /* -strict: the behaviors satisfy \EE h : F, F of initial predicates, []P
    and [][A]_v, when the values h may have after each of their prefixes are
-   some (Specifying Systems §16.2.4: h may step while the rest stutters; h
+   some (Lamport, The Temporal Logic of Actions, (49): h may step while the rest stutters; h
    of finitely many values then has a behavior of its own, by König). The
    state graph is searched with the set of those values, breadth first. */
 typedef struct { int state, parent, action, n; int *h; } EeNode;
@@ -36409,6 +36431,7 @@ static struct {
 } ee;
 
 #define EE_VALUES 1024   /* more for one state are taken to be without end */
+#define EE_NODES (1 << 24)   /* pairs of a state and a set of values, which a subset construction may make exponentially many */
 
 static int ee_value(Value *t) {
     if (2 * ee.values.n >= ee.nslots) {
@@ -36425,7 +36448,14 @@ static int ee_value(Value *t) {
     int j = (int)(value_hash(t) & (uint64_t)(ee.nslots - 1));
     for (; ee.slot[j]; j = (j + 1) & (ee.nslots - 1))
         if (veq(ee.values.v[ee.slot[j] - 1], t)) return ee.slot[j] - 1;
-    list_add(&ee.values, t);
+    Arena *saved = arena;
+    arena = &perm_arena;
+    long budget = LONG_MAX;
+    materialize(t);
+    Value *kept = copy_value(t, &budget);
+    if (!kept) fail("-strict: \\EE cannot keep the value %s of what it hides.", pretty(t));
+    list_add(&ee.values, kept);
+    arena = saved;
     return (ee.slot[j] = ee.values.n) - 1;
 }
 
@@ -36530,8 +36560,12 @@ static int ee_search(void) {
             if (o_->state == (s) && o_->n == ee.nfound && !memcmp(o_->h, ee.found, sizeof(int) * (size_t)ee.nfound)) break; \
         } \
         if (!seen[j_]) { \
+            if (n == EE_NODES) fail("-strict: \\EE takes more than %d pairs of a state and a set of the values it hides.", EE_NODES); \
             if (n == cap) nodes = xrealloc(nodes, sizeof(EeNode) * (size_t)(cap = 2 * cap + 64)); \
+            Arena *a_ = arena; \
+            arena = &perm_arena; \
             int *h_ = NEWN(int, ee.nfound); \
+            arena = a_; \
             memcpy(h_, ee.found, sizeof(int) * (size_t)ee.nfound); \
             nodes[n] = (EeNode){(s), (from), (by), ee.nfound, h_}; \
             seen[j_] = ++n; \
@@ -36541,6 +36575,8 @@ static int ee_search(void) {
         if (states[s].parent != -1) continue;
         ee.nfound = 0;
         Value **st = state_values(s);
+        arena = &scratch_arena;
+        Region *region = region_open();
         nvars += ee.p->nh;
         ee_generate(NULL, NULL, st);
         ee_close(st);
@@ -36550,12 +36586,15 @@ static int ee_search(void) {
             ee_report(&first, 0, -1, -1);
             failed = 1;
         } else EE_QUEUE(s, -1, -1);
+        region_close(region);
     }
     for (int u = 0; u < n && !failed; u++) {
         int s = nodes[u].state;
         cur_level = state_depth(s);
         Value **from = state_values(s);
         for (int a = 0; a < nactions && !failed; a++) {
+            arena = &scratch_arena;
+            Region *region = region_open();
             generate_again(from, a, 1);
             List next = real_found;
             for (int k = 0; k < next.n && !failed; k++) {
@@ -36572,9 +36611,11 @@ static int ee_search(void) {
                     failed = 1;
                 } else EE_QUEUE(t, u, a);
             }
+            region_close(region);
         }
     }
 #undef EE_QUEUE
+    arena = &perm_arena;
     xfree(nodes);
     xfree(seen);
     return failed;
@@ -36622,6 +36663,8 @@ static int ee_closed(void) {
     for (int s = 0; s < nstates && closed; s++) {
         Value **from = state_values(s);
         cur_level = state_depth(s);
+        arena = &scratch_arena;
+        Region *region = region_open();
         real_found = (List){0};
         for (int a = 0; a < nactions; a++) ee_steps(from, actions[a].e, actions[a].c);
         List next = real_found;
@@ -36638,8 +36681,10 @@ static int ee_closed(void) {
             }
             closed = found;
         }
+        region_close(region);
     }
     eval_restore(es);
+    arena = &perm_arena;
     return closed && !ee.unassigned;
 }
 
@@ -47935,7 +47980,7 @@ static void reset_check(void) {
     Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
-    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props);
+    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props); Z(ee); Z(quiet_unchanged);
     Z(nconstraints); Z(naction_constraints); Z(naction_props); Z(ntemporal_props); Z(view_expr);
     Z(periodic_expr); Z(symmetry); Z(nsymmetry); Z(fairness); Z(nfairness);
     Z(sym_models); Z(nsym_models); Z(sym_elem); Z(sym_word); Z(sym_bufs); Z(nsym_bufs); Z(fp_fps); Z(fp_vh); Z(perm_hashes_kept);

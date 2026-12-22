@@ -2,9 +2,11 @@
 
 `\EE h : F` hides `h`. A behavior satisfies it when, after adding
 stuttering steps, some values of `h` along it make `F` hold: Lamport's
-definition (49) in *The Temporal Logic of Actions*, which *Specifying
-Systems* p. 315 says in prose (the formula on p. 316 adds no steps, and is
-not followed). TLC has no check for it.
+definition (49) in *The Temporal Logic of Actions*, and the precise definition of his
+[Hiding, Refinement, and Auxiliary Variables](https://lamport.azurewebsites.net/tla/hiding-and-refinement.pdf)
+§2, which adds and removes stuttering steps before assigning `h`;
+*Specifying Systems* p. 315 says it in prose (the formula on p. 316 adds no
+steps, and is not followed). TLC has no check for it.
 
 ## Scope
 
@@ -47,17 +49,29 @@ The shortest behavior after which no value is left, printed as TLC prints
 an action property's, under `Temporal properties were violated: NAME.`
 (exit 13). The values of `h` are not printed: none satisfy `F`.
 
-## Limits
+## Cost
+
+`Spec => \EE h : F` asks whether the visible behaviors of `Spec` are among
+those of a nondeterministic automaton, `F` with `h` projected away:
+language inclusion. For a safety `F` it takes the subset construction
+above, whose nodes are at most the states times the subsets of `h`'s
+values, exponential in their number. With liveness it takes the complement
+of a Büchi automaton, worse again. Lamport's §5 gives this as why TLC is
+unlikely ever to check `\EE`. So the check is for a safety `F` and a small
+finite domain of `h`, and past a bound it stops with an error:
 
 - 1024 values of `h` after one behavior. A counter stepping while the rest
   stutters is unbounded, though `\EE` may hold by never stepping it; that
   is reported, not decided.
-- No `WF`, `SF` or `<>` in `F`. Fairness in `F` needs the complement of a
-  Büchi automaton (the product of the graph with `F`'s tableau, then a
-  language inclusion, not a fair-cycle search). A refinement mapping, or
-  `h` as a real variable, checks those today.
-- No `SYMMETRY`, `VIEW`, `-simulate`, `-dfid`, `-symbolic`.
-- The number of nodes is up to the states times the subsets of `h`'s values.
+- 2^24 nodes.
+
+## Limits
+
+- No `WF`, `SF` or `<>` in `F`, and none is planned. The way to check
+  liveness of a spec with hidden variables is a refinement mapping, with history, prophecy and
+  stuttering variables where `h` is not a function of the state (the note's
+  §4), checked as any property.
+- No `\AA`, `SYMMETRY`, `VIEW`, `-simulate`, `-dfid`, `-symbolic`.
 
 ## Open
 

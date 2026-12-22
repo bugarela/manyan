@@ -865,6 +865,9 @@ leaves none, and the trace is that behavior.
   `UNCHANGED h` in every step `[A]_v` allows, before `h'` is read.
 - `h` may have at most 1024 values after one behavior. A counter that steps
   while the rest stutters has no end of them, and is an error.
+- The search's nodes are a state and a set of `h`'s values, exponentially
+  many in the values at worst; past 2^24 it is an error
+  ([cost](ee-design.md#cost)).
 - `F` with `WF`, `SF` or `<>` is not checked, nor is `\EE` with `SYMMETRY`,
   a `VIEW`, `-simulate`, `-dfid` or `-symbolic`.
 - `\EE` is checked without the specification's fairness, which must be `WF`

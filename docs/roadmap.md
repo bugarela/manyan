@@ -192,8 +192,10 @@ TLA⁺ that TLC does not check:
 - **`\EE` and `\AA`.** Temporal quantification hides a variable. On a
   finite model `\EE x : F` is the projection of F's automaton, so a
   property with a hidden variable is checked without a refinement mapping
-  to write. `-strict` does it for a safety `F` ([design](ee-design.md));
-  left: `F` with fairness, `\AA`, and `\EE` in `manyan-sem`.
+  to write. `-strict` does it for a safety `F` over a small finite domain
+  of the hidden variable ([design](ee-design.md), with its cost); liveness
+  under `\EE` is not planned, refinement mappings with auxiliary variables
+  serve there. Left: `\EE` in `manyan-sem`.
 - **`-+->`.** An assumption/guarantee spec: M holds one step longer than
   E has. Its safety parts check on prefixes, as invariants of the product
   with E's automaton.
