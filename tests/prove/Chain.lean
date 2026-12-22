@@ -768,13 +768,20 @@ theorem Live_holds {U : Type} (M : Model U) (c : Consts U)
    .op "=" [.name "x", .int 1]]) (by decide +kernel), sem_eq M c (.op "=" [.name "x", .int 2]) (by decide +kernel)]
   simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using Live_steps M c h hA
 
-/-- The checker's world of the module's definitions. -/
-def toLtlWorld : Ctx := tie Oracle.exec (modWorld [] D ["x"]) 0
+/-- The checker's context of the module's definitions, evaluating `n`
+deep, `states` and `enabled` what it has found. -/
+def toLtlWorld (n : _root_.Nat) (states : Option (List State)) (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) : Ctx :=
+  tie Oracle.exec { modWorld [] D ["x"] with states, enabled } n
+
+theorem toLtlWorld_w (n states enabled) :
+    (toLtlWorld n states enabled).w = { modWorld [] D ["x"] with states, enabled } := by
+  cases n <;> rfl
 
 /-- Its temporal definitions. -/
 def temporals : List _root_.String := ["Spec", "Live"]
 
-theorem calm_world : CalmWorld toLtlWorld temporals := calmWorld_of (by decide +kernel)
+theorem calm_world (n states enabled) : CalmWorld (toLtlWorld n states enabled) temporals :=
+  calmWorld_of (D := D) (vars := ["x"]) (by rw [toLtlWorld_w]) (by decide +kernel)
 
 /-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
 theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e = M.den (S M c) e := by
@@ -784,8 +791,9 @@ theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem [] D e 
 /-- Live, of the formula `toLtl` writes of it in a world of the module's
 definitions: each behavior satisfies it, its atoms read as the checker's
 `atomIn` has them. -/
-theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U) :
-    ∃ f, toLtl toLtlWorld [] true (.op
+theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String → U)
+    (n : _root_.Nat) (states : Option (List State)) (enabled : Option (State → Env → Expr → Manyanlib.Ref.M Bool)) :
+    ∃ f, toLtl (toLtlWorld n states enabled) [] true (.op
   "=>"
   [.name "Spec",
    .op
@@ -797,6 +805,14 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
       .op "=" [.name "x", .int 2]]]) 0 = .ok f ∧
       ∀ b : _root_.Nat → _root_.String → U, f.Sat (fun a => stepI M (M.atomIn ι [] D a.2 a.1)) b := by
   let c : Consts U := ⟨fun _ => M.default, fun _ _ => M.default⟩
+  have calm_world := calm_world n states enabled
+  have hd : (toLtlWorld n states enabled).w.defs = (modWorld [] D ["x"]).defs := by rw [toLtlWorld_w]
+  have lk : ∀ x v, (modWorld [] D ["x"]).defs.lookup x = some v → (toLtlWorld n states enabled).lookup [] x = some v :=
+    fun x v h => by simp [Ctx.lookup, hd, h]
+  have lk_none : ∀ x, (modWorld [] D ["x"]).defs.lookup x = none → (toLtlWorld n states enabled).lookup [] x = none :=
+    fun x h => by simp [Ctx.lookup, hd, h]
+  have nf : ∀ e, (toLtlWorld 0 none none).constLevel 100 [] e = false → constBool (toLtlWorld n states enabled) [] e = none :=
+    fun e h => constBool_none (by rw [toLtlWorld_w, toLtlWorld_w]) (by rw [toLtlWorld_w, toLtlWorld_w]) h
   have hA : Assumed M c := trivial
   have hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → M.atomIn ι [] D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
@@ -814,7 +830,7 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
               "[A]_"
               [.name "Next", .name "vars"]]],
       .op "WF_" [.name "vars", .name "A0"]],
-   .op "SF_" [.name "vars", .name "A1"]]) (by decide +kernel) (by decide) (.inl rfl) (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))))) (by decide)) (writes_name (temporal_hot calm_world (.name (d := .op
+   .op "SF_" [.name "vars", .name "A1"]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))))) (by decide)) (writes_name (temporal_hot calm_world (.name (d := .op
   "/\\"
   [.op
      "/\\"
@@ -827,7 +843,7 @@ theorem Live_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
               "[A]_"
               [.name "Next", .name "vars"]]],
       .op "WF_" [.name "vars", .name "A0"]],
-   .op "SF_" [.name "vars", .name "A1"]]) (by decide +kernel) (by decide) (.inl rfl) (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))))) (by decide)) (.inl rfl) (writes_and (temporal_hot calm_world (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h))))) (writes_wf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl rfl rfl)) (writes_sf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl rfl rfl))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h))) (reads_of_atom (by decide +kernel) (hr _ (fun _ h => by simp at h)))))
+   .op "SF_" [.name "vars", .name "A1"]]) (by decide +kernel) (by decide) (.inl (lk _ _ rfl)) (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))))) (by decide)) (.inl (lk _ _ rfl)) (writes_and (temporal_hot calm_world (.left (by decide) (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))))) (by decide)) (writes_and (temporal_hot calm_world (.left (by decide) (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide)))) (by decide)) (writes_and (temporal_hot calm_world (.right (by decide) (by decide +kernel) (.op (n := 0) (by decide))) (by decide)) (writes_atom (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))) (writes_box (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))))) (writes_wf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl))) (writes_sf_den (S_none M _ "ENABLED" (by decide +kernel)) (S_none M _ "<<A>>_" (by decide +kernel)) hr rfl rfl (lk_none _ rfl) (lk_none _ rfl)))) (writes_leadsTo (temporal_calm calm_world (by decide +kernel) 64) (temporal_calm calm_world (by decide +kernel) 64) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h))) (reads_of_atom (nf _ (by decide +kernel)) (hr _ (fun _ h => by simp at h)))))
     (by decide) (fun b ⟨⟨⟨H0, Hb⟩, F0⟩, F1⟩ => leadsTo_sat.2 (Live_steps M c h hA b (atom_sat.1 H0) (box_sat.1 Hb) (wf_sat.1 F0) (sf_sat.1 F1)))
 
 end Chain

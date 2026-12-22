@@ -282,13 +282,12 @@ def CalmWorld (c : Ctx) (T : List String) : Prop :=
   ∀ x, x ∉ T → ∀ e ρ, (c.lookup [] x = some (.expr e ρ) ∨ ∃ ps, c.lookup [] x = some (.op ps e ρ)) →
     ρ = [] ∧ calm T e = true
 
-/-- The world of a module's definitions, no constant given a value: each of
-the module's is in it as it is written, so `T` and each calm one make it calm. -/
-theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List String} {O : Oracle} {n : Nat}
-    (h : (D.all fun d => T.contains d.1 || calm T d.2.2) = true) :
-    CalmWorld (tie O (Spec.Model.modWorld [] D vars) n) T := by
+/-- Where `c`'s definitions are a module's, no constant given a value:
+each is in it as it is written, so `T` and each calm one make it calm. -/
+theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List String} {c : Ctx}
+    (hw : c.w.defs = (Spec.Model.modWorld [] D vars).defs)
+    (h : (D.all fun d => T.contains d.1 || calm T d.2.2) = true) : CalmWorld c T := by
   intro x hx e ρ hl
-  have hw : (tie O (Spec.Model.modWorld [] D vars) n).w = Spec.Model.modWorld [] D vars := by cases n <;> rfl
   have key : ∀ (L : List (String × List String × Expr)) (v : Def), (Spec.Model.defsEnv L).lookup x = some v →
       ∃ ps b, (x, ps, b) ∈ L ∧ v = if ps.isEmpty then .expr b [] else .op ps b [] := by
     intro L
@@ -304,14 +303,31 @@ theorem calmWorld_of {D : List (String × List String × Expr)} {T vars : List S
         exact ⟨ps, b, .head _, (Option.some.inj h).symm⟩
       · obtain ⟨ps', b', hm, hv⟩ := ih v h
         exact ⟨ps', b', .tail _ hm, hv⟩
-  have hD : ∀ v, (tie O (Spec.Model.modWorld [] D vars) n).lookup [] x = some v →
-      (Spec.Model.defsEnv D).lookup x = some v := fun v hv => by
+  have hD : ∀ v, c.lookup [] x = some v → (Spec.Model.defsEnv D).lookup x = some v := fun v hv => by
     simpa [Ctx.lookup, hw, Spec.Model.modWorld, Spec.Model.constEnv] using hv
   have fin : ∀ ps b, (x, ps, b) ∈ D → calm T b = true := fun ps b hm => by
     have := List.all_eq_true.1 h _ hm
     simpa [hx] using this
   rcases hl with hl | ⟨qs, hl⟩ <;> obtain ⟨ps, b, hm, hv⟩ := key D _ (hD _ hl) <;> split at hv <;>
     cases hv <;> exact ⟨rfl, fin _ _ hm⟩
+
+/-- Which expressions are of constant level, a context's definitions and
+variables say, not how deep it evaluates. -/
+theorem constLevel_congr {c c' : Ctx} (hd : c.w.defs = c'.w.defs) (hv : c.w.vars = c'.w.vars) :
+    ∀ n, c.constLevel n = c'.constLevel n
+  | 0 => by funext ρ e; simp [Ctx.constLevel]
+  | n + 1 => by
+    funext ρ e
+    have hl : ∀ ρ x, c.lookup ρ x = c'.lookup ρ x := fun ρ x => by simp [Ctx.lookup, hd]
+    have ha : c.arg = c'.arg := by
+      funext ρ e
+      cases e <;> simp only [Ctx.arg, hd]
+    cases e <;> simp only [Ctx.constLevel, hl, ha, hv, hd, constLevel_congr hd hv n]
+
+/-- `toLtl` folds no part of a level not constant, however deep it evaluates. -/
+theorem constBool_none {c c' : Ctx} {e : Expr} (hd : c.w.defs = c'.w.defs) (hv : c.w.vars = c'.w.vars)
+    (h : c'.constLevel 100 [] e = false) : constBool c [] e = none := by
+  simp [constBool, constLevel_congr hd hv, h]
 
 namespace Temporal
 variable {c : Ctx} {T : List String}
