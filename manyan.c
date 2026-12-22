@@ -22266,7 +22266,8 @@ static FastCheck *fast_check(Check *c) {
     if (fc && nvars <= 64) check_leaves(c->expr, NULL, &leaves, &within, &defs);
     if (leaves.n > 1) {
         fc->ndefs = defs.n;
-        fc->defs = memcpy(xcalloc((size_t)defs.n + 1, sizeof(Def *)), defs.v, sizeof(Def *) * (size_t)defs.n);
+        fc->defs = xcalloc((size_t)defs.n + 1, sizeof(Def *));
+        if (defs.n) memcpy(fc->defs, defs.v, sizeof(Def *) * (size_t)defs.n);
         fc->within = memcpy(xcalloc((size_t)leaves.n, sizeof(Def *)), within.v, sizeof(Def *) * (size_t)leaves.n);
         fc->leaves = xcalloc((size_t)leaves.n, sizeof *fc->leaves);
         fc->reads = xcalloc((size_t)leaves.n, sizeof *fc->reads);
@@ -27002,7 +27003,7 @@ static void ids_drop(void) {
     scratch_resets++;   /* a value's address may now be another's */
 }
 static int dump_actions, dump_text;   /* dump_text: -dump FILE, each state as a trace prints it */
-static int *dump_ranked, dump_nranked, dump_written, dump_unclosed;
+static int *dump_ranked, dump_nranked, capdump_ranked, dump_written, dump_unclosed;
 static const char DUMP_HEAD[] = "strict digraph DiskGraph {\nnode [shape=box,style=rounded]\nnodesep=0.35;\nsubgraph cluster_graph {\ncolor=\"white\";\n";
 
 /* -dump FILE: a state written, numbered as TLC counts them. */
@@ -27050,7 +27051,7 @@ static char *dot_label(Value **st, Value **prev, int level) {
 
 static void dump_rank(int idx) {
     if (dump_nranked && dump_ranked[dump_nranked - 1] == idx) return;
-    dump_ranked = xrealloc(dump_ranked, sizeof(int) * (size_t)(dump_nranked + 1));
+    if (dump_nranked == capdump_ranked) dump_ranked = xrealloc(dump_ranked, sizeof(int) * (size_t)(capdump_ranked = 2 * capdump_ranked + 16));
     dump_ranked[dump_nranked++] = idx;
 }
 
@@ -27115,7 +27116,7 @@ static void dump_close(void) {
     dump_file = NULL;
     xfree(dump_ranked);
     dump_ranked = NULL;
-    dump_nranked = 0;
+    dump_nranked = capdump_ranked = 0;
     xfree(dump_redo);
     dump_redo = NULL;
     dump_nredo = 0;
@@ -29117,7 +29118,7 @@ static void worker_expand(int idx) {
     for (int i = 0; i < npossibles && !w_clean; i++) possible_counts[i] = possibles_before[i];   /* the search counts them */
     while (!w_clean && ncov_undos) ncov_undos--, *cov_undos[ncov_undos].at -= cov_undos[ncov_undos].by;
     if (!w_clean) { w_n = head + 3 * sizeof(int); w_found = 0; w_printed.n = 0; }
-    memcpy(results[w_id] + w_n, w_printed.s, w_printed.n);
+    if (w_printed.n) memcpy(results[w_id] + w_n, w_printed.s, w_printed.n);
     w_n += printed_room(w_printed.n);
     int header[3] = {w_clean, w_found, (int)w_printed.n};
     memcpy(results[w_id] + head, header, sizeof header);
@@ -29201,7 +29202,7 @@ static void tallies_out(void) {
     if (w_n + n > results_size && (write(from_worker[w_id][1], "t", 1) != 1 || read(to_worker[w_id][0], &c, 1) != 1)) _exit(1);
     if (w_n + n > results_size) w_n = 0;
     char *p = results[w_id] + w_n;
-    memcpy(p, possible_counts, sizeof(int64_t) * (size_t)npossibles), p += sizeof(int64_t) * (size_t)npossibles;
+    if (npossibles) memcpy(p, possible_counts, sizeof(int64_t) * (size_t)npossibles), p += sizeof(int64_t) * (size_t)npossibles;
     for (int i = 0; i < npossibles; i++) possible_counts[i] = -1;
     for (int64_t i = 0; cov_bytes && i < ncov; i++) {
         memcpy(p, &cov_all[i]->count, sizeof(int64_t)), p += sizeof(int64_t);
@@ -34432,7 +34433,7 @@ static void expand(TF **v, int n, int **out_v, int *out_n) {
     Ints out = particles(terms, alphas, betas);
     arena = saved;
     *out_v = xmalloc(sizeof(int) * (size_t)(out.n + 1));
-    memcpy(*out_v, out.v, sizeof(int) * (size_t)out.n);
+    if (out.n) memcpy(*out_v, out.v, sizeof(int) * (size_t)out.n);
     *out_n = out.n;
     arena_free(&tmp);
 }
@@ -44206,7 +44207,7 @@ static void tc_sort(void) {
         for (int i = 0; i < n; i++) if (layer[i]) { done[i] = 1; if (used[i]) sorted[m++] = tc_decls[i]; }
     }
     for (int i = 0; i < n; i++) if (!done[i] && used[i]) sorted[m++] = tc_decls[i];   /* a cycle: as they were */
-    memcpy(tc_decls, sorted, sizeof *sorted * (size_t)m);
+    if (m) memcpy(tc_decls, sorted, sizeof *sorted * (size_t)m);
     tc_ndecls = m;
     xfree(uses), xfree(done), xfree(layer), xfree(used);
 }
@@ -44375,7 +44376,7 @@ static Expr *mono_def(Def *d, Def ***seen, int *nseen) {
 
 static int mono_open(Expr *e) {
     if (e->kind != X_SETENUM && !(e->kind == X_TUPLE && !e->n)) return 0;
-    TSeen key = {e, NULL, 0}, *x = bsearch(&key, tc_seen, (size_t)ntc_seen, sizeof *x, tc_seen_order);
+    TSeen key = {e, NULL, 0}, *x = ntc_seen ? bsearch(&key, tc_seen, (size_t)ntc_seen, sizeof *x, tc_seen_order) : NULL;
     if (!x) return 0;
     while (x > tc_seen && x[-1].e == e) x--;
     for (; x < tc_seen + ntc_seen && x->e == e; x++) {
@@ -44438,7 +44439,7 @@ static Def *let_clash(Expr *e) {
 
 /* The expression Apalache refuses, of those the specification uses. */
 static Expr *sym_refused(void) {
-    qsort(tc_seen, (size_t)ntc_seen, sizeof *tc_seen, tc_seen_order);
+    if (ntc_seen) qsort(tc_seen, (size_t)ntc_seen, sizeof *tc_seen, tc_seen_order);
     Def **seen = NULL;
     int nseen = 0;
     Expr *bad = mono_walk(init_expr, &seen, &nseen);
@@ -44550,7 +44551,7 @@ static int sym_types(void) {
         printf("Error: %s: Apalache!Repeat expects a constant positive integer as its second argument.\n", tc_where(open));
         status = MANYAN_ERROR;
     } else if (open) {
-        TSeen key = {open, NULL, 0}, *x = bsearch(&key, tc_seen, (size_t)ntc_seen, sizeof *x, tc_seen_order);
+        TSeen key = {open, NULL, 0}, *x = ntc_seen ? bsearch(&key, tc_seen, (size_t)ntc_seen, sizeof *x, tc_seen_order) : NULL;
         printf("Error: %s: Expected a non-polymorphic type, found: %s. You may need to annotate an empty collection.\n", tc_where(open), ty_text(ty_zonk(x->t)));
         status = MANYAN_ERROR;
     }
@@ -46071,7 +46072,7 @@ static void reset_check(void) {
     Z(trace_failure_java); Z(posts); Z(nposts); Z(possibles); Z(npossibles); Z(possible_counts); Z(possibles_before);
     Z(expanding_depth); Z(expanding_state); Z(succ); Z(succ_count); Z(violation); Z(error_check);
     Z(error_state); Z(edge_pool); Z(edge_pool_used); Z(edge_pool_size); Z(dump_file); Z(dump_actions); Z(dump_text); Z(dump_written); Z(dump_labeling); Z(dump_nredo); Z(dump_unclosed); Z(made_states); Z(nmade); Z(dumped_after); Z(dumped_from); Z(dump_from); Z(ranked_after);
-    Z(dump_ranked); Z(dump_nranked); Z(picked_explored); Z(violation_fresh); Z(fingerprinting); Z(started);
+    Z(dump_ranked); Z(dump_nranked); Z(capdump_ranked); Z(picked_explored); Z(violation_fresh); Z(fingerprinting); Z(started);
     Z(empty_counter_example); Z(gen_after); Z(ngen_after); Z(seen_after);
     Z(nseen_after); Z(control); Z(batches); Z(claims); Z(results); Z(to_worker); Z(from_worker);
     Z(worker_pids); Z(workers_running); Z(max_claims); Z(results_size); Z(w_id); Z(w_n);
