@@ -19,6 +19,11 @@ Recurs == Init /\ [][Next]_vars /\ []<>(x = 3) /\ (x = 0 ~> y = 1)
 Either == Safety /\ (WF_vars(A) \/ SF_vars(A))
 Progress == <>[](x > 2)
 Named == Safety /\ Progress
+Set(n) == x = 0 /\ x' = n /\ y' = y
+Other == Init /\ [][Set(1)]_vars /\ WF_vars(Set(2))
+VARIABLE f
+Upd == f' = [f EXCEPT ![1] = 0]
+Key == Init /\ [][Upd]_f /\ WF_f(f' = [f EXCEPT ![2] = 0])
 \* safety conjuncts are not liveness
 Fine == Safety /\ [](x >= 0) /\ WF_vars(A)
 ====

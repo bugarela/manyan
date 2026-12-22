@@ -1,0 +1,15 @@
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal properties were violated: P. No values of what its \EE hides satisfy it on this behavior.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+State 2: <Action line 9, col 21 to line 9, col 36 of module strict_ee_violated>
+x = 1
+
+State 3: <Action line 9, col 21 to line 9, col 36 of module strict_ee_violated>
+x = 2
+
+4 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 13

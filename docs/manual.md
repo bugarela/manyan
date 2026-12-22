@@ -847,6 +847,32 @@ repeatable. A case any of them finds becomes a test in `tests/spec`.
 A test where TLC's verdict is wrong has a line `\* semantics: WHY`; its
 expected output is Manyan's, and the oracle does not run it.
 
+## Hidden variables: \EE
+
+TLC cannot check a property `\EE h : F`, and neither does Manyan without
+`-strict`. With it, `F` of initial predicates, `[]P` and `[][A]_v` is
+checked (`h`, `k` and more `\EE` within alike): a behavior satisfies
+`\EE h : F` when some values of `h`, stepping also while the rest
+stutters, make `F` hold of it (Lamport, *The Temporal Logic of Actions*,
+(49)). So
+`F` may be an instance's `Spec`, as `\EE q : Inner(q)!Spec`. Manyan
+searches the state graph with the set of values `h` may have; the property
+is violated, `Temporal properties were violated` (exit 13), when a behavior
+leaves none, and the trace is that behavior.
+
+- `F` must say the values of `h` as `Init` and `Next` say a variable's:
+  `h = e` or `h \in S` initially, and `h' = e`, `h' \in S` or
+  `UNCHANGED h` in every step `[A]_v` allows, before `h'` is read.
+- `h` may have at most 1024 values after one behavior. A counter that steps
+  while the rest stutters has no end of them, and is an error.
+- `F` with `WF`, `SF` or `<>` is not checked, nor is `\EE` with `SYMMETRY`,
+  a `VIEW`, `-simulate`, `-dfid` or `-symbolic`.
+- `\EE` is checked without the specification's fairness, which must be `WF`
+  and `SF` conditions of subactions of `Next`, so that it is machine closed:
+  on each state of the graph, every step of their actions is a `Next` step.
+  Else, or with a constraint, `\EE` is refused.
+- `manyan-sem` does not decide `\EE` yet.
+
 ## Machine closure: -strict -lint
 
 A specification `Init /\ [][Next]_v /\ L` is machine closed when `L` adds
@@ -866,7 +892,8 @@ the module that conjoins an initial predicate and `[][Next]_v`, of
 
 It judges what is written, not the states: an `A` that is a subaction only
 for what is reachable is warned of too, a bound identifier of `Next` stands
-for any expression, and an action of more than 256 disjuncts is not judged.
+for any expression, a definition is expanded only where its arguments are
+bound identifiers, and an action of more than 256 disjuncts is not judged.
 The warnings change no exit status.
 
 ## TLA⁺ or TLC: -strict
@@ -874,6 +901,8 @@ The warnings change no exit status.
 Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 `-strict` gives TLA⁺'s instead, as `manyan-sem` (`lean/`) decides it:
 
+- `\EE`: TLC cannot check it; `-strict` does ([Hidden variables](#hidden-variables-ee)),
+  by hand-derived expectations, as `manyan-sem` does not decide it yet.
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say. TLC evaluates `S` first and reports its
@@ -1153,7 +1182,7 @@ miss a counterexample of a property such as `P ~> Q`, or report another.
 A simulated behavior prints each record with its fields in the standard
 order; TLC prints a record in its constructor's order until it first
 compares or fingerprints it, which it does as it goes. Real numbers
-(`Reals`, decimals) and `\AA`/`\EE` give TLC's errors, as TLC cannot
+(`Reals`, decimals), `\AA` and `\EE` (but with [`-strict`](#hidden-variables-ee)) give TLC's errors, as TLC cannot
 check them either. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` draw as TLC in a simulation, and in the assumptions
 and constants when model checking. SANY also parses `\A <<>> \in S :

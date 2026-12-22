@@ -10399,6 +10399,8 @@ static void resolve_name(Expr *e, Scope *sc, int want_arity) {
         }
         if (d->kind == D_BOUND || (d->kind == D_PARAM && d->arity == 0 && s->n == 0)) {
             e->kind = K_BOUND;
+        } else if (d->kind == D_VAR) {   /* hidden by \EE */
+            e->kind = K_DECL;
         } else if (d->kind == D_PARAM) {
             resolve_call_args(d, s, sc, e);
             e->kind = K_PARAMCALL;
@@ -10853,6 +10855,9 @@ static void resolve_expr_body(Expr *e, Scope *sc) {
     case X_TFORALL: case X_TEXISTS: {
         Scope *inner = sc, *saved_lb = label_bounds;
         resolve_bounds(e, &inner);
+        /* -strict: \EE hides variables, which F may prime (ee_violated) */
+        for (int i = 0; strict && e->kind == X_TEXISTS && i < e->nb; i++)
+            for (int j = 0; j < e->bounds[i].n; j++) e->bounds[i].defs[j]->kind = D_VAR, e->bounds[i].defs[j]->level = 1;
         resolve_args(e->args, e->n, inner);
         label_bounds = saved_lb;
         return;
@@ -11337,12 +11342,22 @@ static void conjuncts_of(List *to, List *from) {
     for (int i = 0; i < from->n; i++) list_add(to, from->v[i]);
 }
 
-/* Adds a's disjuncts to out; 0 if there are too many. */
-static int disjuncts(Expr *a, List *out) {
-    if (lint_body(a)) return disjuncts(lint_body(a), out);
-    if (a->kind == X_LET || a->kind == X_EXISTS) return disjuncts(a->args[0], out);
+/* Adds a's disjuncts to out; 0 if there are too many. A call is expanded
+   if its arguments are bound identifiers: expanded, others would be lost.
+   With calls, as of Next, each call is a disjunct too, for the same one
+   with other arguments to be found. */
+static int disjuncts(Expr *a, List *out, int calls) {
+    int bound = 1;
+    for (int i = 0; i < a->n; i++) bound &= a->args[i]->kind == K_BOUND;
+    if (lint_body(a) && calls) {
+        List *one = NEW(List);
+        list_add(one, (Value *)a);
+        list_add(out, (Value *)one);
+    }
+    if (lint_body(a) && bound) return disjuncts(lint_body(a), out, calls);
+    if (a->kind == X_LET || a->kind == X_EXISTS) return disjuncts(a->args[0], out, calls);
     if (a->kind == K_OR) {
-        for (int i = 0; i < a->n; i++) if (!disjuncts(a->args[i], out)) return 0;
+        for (int i = 0; i < a->n; i++) if (!disjuncts(a->args[i], out, calls)) return 0;
         return 1;
     }
     List these = {0};
@@ -11351,7 +11366,7 @@ static int disjuncts(Expr *a, List *out) {
     if (a->kind == K_AND) {
         for (int i = 0; i < a->n; i++) {
             List each = {0}, all = {0};
-            if (!disjuncts(a->args[i], &each) || these.n * each.n > LINT_DISJUNCTS) return 0;
+            if (!disjuncts(a->args[i], &each, calls) || these.n * each.n > LINT_DISJUNCTS) return 0;
             for (int j = 0; j < these.n; j++)
                 for (int k = 0; k < each.n; k++) {
                     List *both = NEW(List);
@@ -11372,13 +11387,26 @@ static int same_action(Expr *a, Expr *b) {
     if (b->kind == K_BOUND) return 1;
     if (a->kind != b->kind || a->op != b->op || a->num != b->num || a->def != b->def || a->n != b->n || a->nb != b->nb) return 0;
     if (a->len != b->len || (a->len && memcmp(a->text, b->text, (size_t)a->len))) return 0;
+    if (a->nseg != b->nseg || a->ndefs != b->ndefs || (a->ndefs && a->kind == X_LET && a != b)) return 0;
     for (int i = 0; i < a->n; i++) if (!same_action(a->args[i], b->args[i])) return 0;
+    for (int i = 0; i < a->nb; i++)
+        if (!a->bounds[i].set != !b->bounds[i].set || (a->bounds[i].set && !same_action(a->bounds[i].set, b->bounds[i].set))) return 0;
+    for (int i = 0; i < a->nseg; i++) {
+        if (a->segs[i].name != b->segs[i].name || a->segs[i].n != b->segs[i].n) return 0;
+        for (int k = 0; k < a->segs[i].n; k++) if (!same_action(a->segs[i].args[k], b->segs[i].args[k])) return 0;
+    }
+    for (int i = 0; a->kind == X_EXCEPT && i < a->n - 1; i++) {
+        Path *p = &a->paths[i], *q = &b->paths[i];
+        if (p->n != q->n) return 0;
+        for (int k = 0; k < p->n; k++)
+            if (p->fields[k] != q->fields[k] || (p->fields[k] < 0 && !same_action(p->keys[k], q->keys[k]))) return 0;
+    }
     return 1;
 }
 
 static int subaction(Expr *a, List *next) {
     List these = {0};
-    if (!disjuncts(a, &these)) return 1;
+    if (!disjuncts(a, &these, 0)) return 1;
     for (int i = 0; i < these.n; i++) {
         List *d = (List *)these.v[i];
         int found = 0;
@@ -11405,7 +11433,7 @@ static void spec_conjuncts(Expr *e, Closure *c) {
         spec_conjuncts(e->def->body, c);
     } else if (e->kind == K_AND) for (int i = 0; i < e->n; i++) spec_conjuncts(e->args[i], c);
     else if (e->kind == X_FORALL || e->kind == X_LET) spec_conjuncts(e->args[0], c);
-    else if (e->kind == K_ALWAYS && e->args[0]->kind == X_SQACT) c->large |= !disjuncts(e->args[0]->args[0], &c->next);
+    else if (e->kind == K_ALWAYS && e->args[0]->kind == X_SQACT) c->large |= !disjuncts(e->args[0]->args[0], &c->next, 1);
     else if (expr_level(e) == 3) list_add(&c->rest, (Value *)e);
     else c->init = 1;
 }
@@ -13502,7 +13530,9 @@ static void warn_except(Expr *e) {
 
 /* TLC's warning that UNCHANGED names variable e, which the action has
    given another value. */
+static int quiet_unchanged;   /* \EE asks which steps [A]_v allows */
 static void warn_unchanged(Expr *e) {
+    if (quiet_unchanged) return;
     Buf b = {0};
     buf_printf(&b, "The variable %s was changed while it is specified as UNCHANGED at\n", S(e->def->name));
     warn_at(2143, b.s, e);
@@ -19324,6 +19354,17 @@ static void add_init(void) {
 static Ctx root_ctx;
 static Check *invariants, *implied_inits, *constraints, *action_constraints, *action_props, *temporal_props;
 static int ninvariants, nimplied_inits, nconstraints, naction_constraints, naction_props, ntemporal_props;
+
+/* -strict: a property \EE h, ... : F, F of initial predicates, []P and
+   [][A]_v. */
+typedef struct {
+    int name, nh;
+    Def **h;
+    Check *inits, *invs, *boxes;
+    int ninits, ninvs, nboxes;
+} Hidden;
+static Hidden *hidden_props;
+static int nhidden_props;
 static Expr *view_expr;
 static Expr *periodic_expr;   /* _PERIODIC: TLC evaluates it at its progress reports */
 static Value **symmetry;     /* permutations of model values */
@@ -28717,6 +28758,8 @@ static int64_t search_counter(const char *key) {
 
 static void collect_fairnesses(void);
 static int live_violated(void);
+static int ee_violated(void);
+static int ee_error(void);
 static int live_cut_violated(void);
 static int live_error(void);
 /* The states generated when each state had been expanded, with temporal
@@ -31566,6 +31609,19 @@ static int search(void) {
         if (sigsetjmp(live, 0)) return live_error();
         int violated = live_violated();
         if (violated == MANYAN_VIOLATION_SAFETY) return cut_reported(violated);
+        if (violated) {
+            check_posts(1);
+            print_counts(exit_requested ? nstates - expanded : 0);
+            return violated;
+        }
+        handler = &here;
+    }
+    if (nhidden_props) {
+        arena = &perm_arena;
+        sigjmp_buf hidden;
+        handler = &hidden;
+        if (sigsetjmp(hidden, 0)) return ee_error();
+        int violated = ee_violated();
         if (violated) {
             check_posts(1);
             print_counts(exit_requested ? nstates - expanded : 0);
@@ -34480,11 +34536,43 @@ static int constrained(void) {
 
 /* A property: []P as an invariant, [][A]_v as an action property, the
    rest checked on the state graph (§10.5). */
+/* The parts of F of \EE h : F into x, more \EE's variables too. */
+static void use_hidden(Def *d, Hidden *x, Expr *e, Expr *call, Ctx c, int name) {
+    for (int i = 0; i < e->nb; i++) {
+        if (e->bounds[i].set || e->bounds[i].tuple) config_error("\\EE hides variables, over no set:\n%s", loc_str(e));
+        x->h = xrealloc(x->h, sizeof(Def *) * (size_t)(x->nh + e->bounds[i].n));
+        for (int j = 0; j < e->bounds[i].n; j++) x->h[x->nh++] = e->bounds[i].defs[j];
+    }
+    Part *parts = NULL;
+    int n = 0;
+    property_parts(e->args[0], call, c, name, &parts, &n);
+    for (int i = 0; i < n; i++) {
+        Expr *f = parts[i].e, *in = parts[i].call;
+        Ctx fc = parts[i].c;
+        if (f->kind == X_TEXISTS) { use_hidden(d, x, f, in, fc, name); continue; }
+        if (level_in_bound(in_instance(in, f), fc) <= 1) add_check(&x->inits, &x->ninits, d, in_instance(in, f), fc, name);
+        else {
+            Expr *body = f->kind == K_ALWAYS ? unfold(f->args[0]) : NULL;
+            if (body && level_in_bound(in_instance(in, body), fc) <= 1) add_check(&x->invs, &x->ninvs, d, in_instance(in, f->args[0]), fc, name);
+            else if (body && body->kind == X_SQACT) add_check(&x->boxes, &x->nboxes, d, in_instance(in, body), fc, name);
+            else config_error("-strict checks \\EE h : F for F of initial predicates, []P and [][A]_v only, not\n%s", loc_str(f));
+        }
+    }
+    xfree(parts);
+}
+
 static void use_parts(Def *d, Part *parts, int n) {
     for (int i = 0; i < n; i++) {
         Expr *e = parts[i].e, *call = parts[i].call;
         Ctx c = parts[i].c;
-        int name = parts[i].name, level = level_in_bound(in_instance(call, e), c);   /* TLC's getLevelBound */
+        int name = parts[i].name;
+        if (strict && e->kind == X_TEXISTS) {
+            hidden_props = xrealloc(hidden_props, sizeof(Hidden) * (size_t)(nhidden_props + 1));
+            hidden_props[nhidden_props] = (Hidden){.name = name};
+            use_hidden(d, &hidden_props[nhidden_props++], e, call, c, name);
+            continue;
+        }
+        int level = level_in_bound(in_instance(call, e), c);   /* TLC's getLevelBound */
         Def *in = NULL;
         if (call) instance_name(call, &in);
         Check **list = &temporal_props;
@@ -36301,6 +36389,277 @@ static Successors *real_successors(int s) {
     arena = saved;
     *r = (Successors){n, fp, holds, fair};
     return r;
+}
+
+/* ---------------------------------------------------------------- \EE */
+
+/* -strict: the behaviors satisfy \EE h : F, F of initial predicates, []P
+   and [][A]_v, when the values h may have after each of their prefixes are
+   some (Specifying Systems §16.2.4: h may step while the rest stutters; h
+   of finitely many values then has a behavior of its own, by König). The
+   state graph is searched with the set of those values, breadth first. */
+typedef struct { int state, parent, action, n; int *h; } EeNode;
+static struct {
+    Hidden *p;
+    int base;                        /* the variables but h */
+    List values;                     /* the tuples of h met, once each */
+    int *slot, nslots;               /* each value's index + 1, by hash */
+    int *found, nfound, capfound;    /* those the last generation gave */
+    int unassigned;
+} ee;
+
+#define EE_VALUES 1024   /* more for one state are taken to be without end */
+
+static int ee_value(Value *t) {
+    if (2 * ee.values.n >= ee.nslots) {
+        int n = ee.nslots ? 2 * ee.nslots : 64;
+        int *slot = xcalloc((size_t)n, sizeof(int));
+        for (int i = 0; i < ee.values.n; i++) {
+            int j = (int)(value_hash(ee.values.v[i]) & (uint64_t)(n - 1));
+            while (slot[j]) j = (j + 1) & (n - 1);
+            slot[j] = i + 1;
+        }
+        xfree(ee.slot);
+        ee.slot = slot, ee.nslots = n;
+    }
+    int j = (int)(value_hash(t) & (uint64_t)(ee.nslots - 1));
+    for (; ee.slot[j]; j = (j + 1) & (ee.nslots - 1))
+        if (veq(ee.values.v[ee.slot[j] - 1], t)) return ee.slot[j] - 1;
+    list_add(&ee.values, t);
+    return (ee.slot[j] = ee.values.n) - 1;
+}
+
+/* The value of h in the state assigned joins those found, if []P holds. */
+static int ee_emit(void) {
+    for (int i = ee.base; i < nvars; i++)
+        if (!gen_target[i]) {
+            ee.unassigned = i;
+            return 1;
+        }
+    for (int i = 0; i < ee.p->ninvs; i++)
+        if (!holds_in(ee.p->invs[i].expr, ee.p->invs[i].ctx, gen_target, NULL)) return 0;
+    Value *t = mk_tuple(nvars - ee.base);
+    for (int i = ee.base; i < nvars; i++) t->u.fcn.vals[i - ee.base] = gen_target[i];
+    int v = ee_value(t);
+    for (int i = 0; i < ee.nfound; i++) if (ee.found[i] == v) return 0;
+    if (ee.nfound == EE_VALUES) fail("-strict: \\EE has more than %d values of what it hides after one behavior.", EE_VALUES);
+    if (ee.nfound == ee.capfound) ee.found = xrealloc(ee.found, sizeof(int) * (size_t)(ee.capfound = 2 * ee.capfound + 16));
+    ee.found[ee.nfound++] = v;
+    return 0;
+}
+
+/* Adds to those found the values of h initially (from NULL), or after a
+   step from the state from with h the tuple was, to the state to. */
+static void ee_generate(Value **from, Value *was, Value **to) {
+    Check *first = from ? ee.p->boxes : ee.p->inits;
+    int n = from ? ee.p->nboxes : ee.p->ninits;
+    if (!n) fail("-strict: \\EE h : F needs F to say the values of h %s.", from ? "after a step, by [][A]_v" : "initially");
+    Cont *k = NULL;
+    for (int i = n - 1; i > 0; i--) k = mk_cont(first[i].expr, first[i].ctx, k);
+    Value **st = NEWN(Value *, nvars), **cur = st;
+    memcpy(st, to, sizeof(Value *) * (size_t)ee.base);
+    if (from) {
+        cur = NEWN(Value *, nvars);
+        memcpy(cur, from, sizeof(Value *) * (size_t)ee.base);
+        for (int i = ee.base; i < nvars; i++) cur[i] = was->u.fcn.vals[i - ee.base];
+    }
+    cur_state = cur;
+    next_state = from ? st : NULL;
+    gen_target = st;
+    gen_init = !from;
+    gen_emit = ee_emit;
+    fast_stamp++;
+    quiet_unchanged = 1;
+    gen(first[0].expr, first[0].ctx, k);
+    quiet_unchanged = 0;
+    if (ee.unassigned)
+        fail("-strict: \\EE: no value is given to %s%s by F, which must say it as a next-state action says a variable's.",
+             S(vars[ee.unassigned]->name), from ? "'" : "");
+}
+
+/* h may step while the rest of the state st stutters. */
+static void ee_close(Value **st) {
+    for (int i = 0; i < ee.nfound; i++) ee_generate(st, ee.values.v[ee.found[i]], st);
+}
+
+static int ee_by_value(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+
+/* The behavior of the states of node to the state last, at which h has no
+   value left. */
+static void ee_report(EeNode *nodes, int node, int last, int action) {
+    int n = 0;
+    for (int i = node; i >= 0; i = nodes[i].parent) n++;
+    if (last >= 0) n++;
+    Value ***st = NEWN(Value **, n);
+    int *act = NEWN(int, n);
+    int k = n;
+    if (last >= 0) st[--k] = state_values(last), act[k] = action;
+    for (int i = node; i >= 0; i = nodes[i].parent) st[--k] = state_values(nodes[i].state), act[k] = nodes[i].action;
+    message(2116, M_ERROR, "Temporal properties were violated: %s. No values of what its \\EE hides satisfy it on this behavior.\n", S(ee.p->name));
+    message(2121, M_ERROR, "The behavior up to this point is:\n");
+    for (int i = 0; i < n; i++) print_numbered(i + 1, act[i], st[i], i ? st[i - 1] : NULL, i + 1 < n ? st[i + 1] : st[i]);
+    found_behavior(st, act, n, 0, 0);
+    found_violated(ee.p->name);
+}
+
+static uint64_t ee_hash(int s, const int *h, int n) {
+    uint64_t x = (uint64_t)s * 0x9e3779b97f4a7c15u;
+    for (int i = 0; i < n; i++) x = (x ^ (uint64_t)h[i]) * 0xbf58476d1ce4e5b9u;
+    return x >> 16;
+}
+
+static int ee_search(void) {
+    EeNode *nodes = NULL;
+    int n = 0, cap = 0, *seen = NULL, nseen = 0;
+    /* A node of the state s with the values found: queued, if new. */
+#define EE_QUEUE(s, from, by) do { \
+        qsort(ee.found, (size_t)ee.nfound, sizeof(int), ee_by_value); \
+        if (2 * n >= nseen) { \
+            nseen = nseen ? 2 * nseen : 64; \
+            seen = xrealloc(seen, sizeof(int) * (size_t)nseen); \
+            memset(seen, 0, sizeof(int) * (size_t)nseen); \
+            for (int i_ = 0; i_ < n; i_++) { \
+                int j_ = (int)(ee_hash(nodes[i_].state, nodes[i_].h, nodes[i_].n) & (uint64_t)(nseen - 1)); \
+                while (seen[j_]) j_ = (j_ + 1) & (nseen - 1); \
+                seen[j_] = i_ + 1; \
+            } \
+        } \
+        int j_ = (int)(ee_hash((s), ee.found, ee.nfound) & (uint64_t)(nseen - 1)); \
+        for (; seen[j_]; j_ = (j_ + 1) & (nseen - 1)) { \
+            EeNode *o_ = &nodes[seen[j_] - 1]; \
+            if (o_->state == (s) && o_->n == ee.nfound && !memcmp(o_->h, ee.found, sizeof(int) * (size_t)ee.nfound)) break; \
+        } \
+        if (!seen[j_]) { \
+            if (n == cap) nodes = xrealloc(nodes, sizeof(EeNode) * (size_t)(cap = 2 * cap + 64)); \
+            int *h_ = NEWN(int, ee.nfound); \
+            memcpy(h_, ee.found, sizeof(int) * (size_t)ee.nfound); \
+            nodes[n] = (EeNode){(s), (from), (by), ee.nfound, h_}; \
+            seen[j_] = ++n; \
+        } } while (0)
+    int failed = 0;
+    for (int s = 0; s < nstates && !failed; s++) {
+        if (states[s].parent != -1) continue;
+        ee.nfound = 0;
+        Value **st = state_values(s);
+        nvars += ee.p->nh;
+        ee_generate(NULL, NULL, st);
+        ee_close(st);
+        nvars = ee.base;
+        if (!ee.nfound) {
+            EeNode first = {s, -1, -1, 0, NULL};
+            ee_report(&first, 0, -1, -1);
+            failed = 1;
+        } else EE_QUEUE(s, -1, -1);
+    }
+    for (int u = 0; u < n && !failed; u++) {
+        int s = nodes[u].state;
+        cur_level = state_depth(s);
+        Value **from = state_values(s);
+        for (int a = 0; a < nactions && !failed; a++) {
+            generate_again(from, a, 1);
+            List next = real_found;
+            for (int k = 0; k < next.n && !failed; k++) {
+                int t = fp_find(fingerprint((Value **)next.v[k], state_depth(s) + 1));
+                if (t < 0) continue;
+                Value **to = state_values(t);
+                ee.nfound = 0;
+                nvars += ee.p->nh;
+                for (int i = 0; i < nodes[u].n; i++) ee_generate(from, ee.values.v[nodes[u].h[i]], to);
+                ee_close(to);
+                nvars = ee.base;
+                if (!ee.nfound) {
+                    ee_report(nodes, u, t, a);
+                    failed = 1;
+                } else EE_QUEUE(t, u, a);
+            }
+        }
+    }
+#undef EE_QUEUE
+    xfree(nodes);
+    xfree(seen);
+    return failed;
+}
+
+static int ee_error(void) {
+    if (ee.base) nvars = ee.base;
+    quiet_unchanged = 0;
+    handler = NULL;
+    print_error();
+    return MANYAN_FAILURE_EVAL;
+}
+
+static int ee_step_emit(void) {
+    for (int i = 0; i < nvars; i++)
+        if (!gen_target[i]) {
+            ee.unassigned = 1;
+            return 1;
+        }
+    list_add(&real_found, (Value *)memcpy(NEWN(Value *, nvars), gen_target, sizeof(Value *) * (size_t)nvars));
+    return 0;
+}
+
+/* The successors of from by e, into real_found. */
+static void ee_steps(Value **from, Expr *e, Ctx c) {
+    Value **st = NEWN(Value *, nvars);
+    cur_state = from;
+    next_state = gen_target = st;
+    gen_init = 0;
+    gen_emit = ee_step_emit;
+    fast_stamp++;
+    gen(e, c, NULL);
+}
+
+/* Whether the fairness is machine closed: WF and SF conditions whose every
+   step from a state of the graph is a step of Next (Specifying Systems
+   §8.9). A behavior h has no value for then starts a fair one. */
+static int nfair_rest;
+static void collect_fairnesses(void);
+static int ee_closed(void) {
+    collect_fairnesses();
+    if (nfair_rest) return 0;
+    EvalState es = eval_save();
+    int closed = 1;
+    for (int s = 0; s < nstates && closed; s++) {
+        Value **from = state_values(s);
+        cur_level = state_depth(s);
+        real_found = (List){0};
+        for (int a = 0; a < nactions; a++) ee_steps(from, actions[a].e, actions[a].c);
+        List next = real_found;
+        real_found = (List){0};
+        for (int f = 0; f < nfairs; f++) ee_steps(from, fairs[f].step, fairs[f].c);
+        for (int i = 0; i < real_found.n && closed; i++) {
+            Value **t = (Value **)real_found.v[i];
+            int found = 0;
+            for (int k = 0; k < next.n && !found; k++) {
+                Value **u = (Value **)next.v[k];
+                int v = 0;
+                while (v < nvars && veq(t[v], u[v])) v++;
+                found = v == nvars;
+            }
+            closed = found;
+        }
+    }
+    eval_restore(es);
+    return closed && !ee.unassigned;
+}
+
+static int ee_violated(void) {
+    ee.base = 0;
+    ee.unassigned = 0;
+    if (nsymmetry || view_expr) config_error("-strict does not check \\EE under SYMMETRY or a VIEW.");
+    if (nfairness && (constrained() || !ee_closed()))
+        config_error("-strict checks \\EE with fairness only for WF and SF of subactions of Next, without a constraint:\n"
+                     "else a behavior it refutes may start no fair one.");
+    int violated = 0;
+    for (int p = 0; p < nhidden_props && !violated; p++) {
+        Hidden *x = &hidden_props[p];
+        ee.p = x, ee.base = nvars, ee.values = (List){0}, ee.nslots = 0, ee.slot = NULL, ee.unassigned = 0;
+        vars = xrealloc(vars, sizeof(Def *) * (size_t)(nvars + x->nh));
+        for (int i = 0; i < x->nh; i++) x->h[i]->var_index = nvars + i, vars[nvars + i] = x->h[i];
+        violated = ee_search();
+        xfree(ee.slot);
+    }
+    return violated ? MANYAN_VIOLATION_LIVENESS : 0;
 }
 
 static int tnode_admits(int n, int s) {
@@ -47576,7 +47935,7 @@ static void reset_check(void) {
     Z(nstates); Z(capstates); Z(store); Z(vals); Z(queue_only); Z(gone_states); Z(gone_low); Z(gone_high); Z(recovered_states); Z(fp_table); Z(fp_size); Z(fp_cap); Z(fp_spilled); Z(fp_recent); Z(fp_runs); Z(nfp_runs); Z(fp_paths); Z(fp_gen); Z(forked_fp_gen); Z(fp_mapped); Z(fp_region);
     Z(fp_region_used); Z(fp_region_size); Z(init_expr); Z(next_expr); Z(init_name); Z(init_where);
     Z(init_names); Z(ninits); Z(init_wheres); Z(root_ctx); Z(invariants); Z(implied_inits); Z(constraints);
-    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits);
+    Z(action_constraints); Z(action_props); Z(temporal_props); Z(ninvariants); Z(nimplied_inits); Z(hidden_props); Z(nhidden_props);
     Z(nconstraints); Z(naction_constraints); Z(naction_props); Z(ntemporal_props); Z(view_expr);
     Z(periodic_expr); Z(symmetry); Z(nsymmetry); Z(fairness); Z(nfairness);
     Z(sym_models); Z(nsym_models); Z(sym_elem); Z(sym_word); Z(sym_bufs); Z(nsym_bufs); Z(fp_fps); Z(fp_vh); Z(perm_hashes_kept);
@@ -47975,6 +48334,8 @@ static int check_model(const ManyanOptions *o) {
         io_files[nio_files++] = o->validate_trace;
     }
     setup_model();
+    if (nhidden_props && (o->simulate || o->symbolic || dfid_max >= 0))
+        config_error("-strict checks \\EE by model checking, not with -simulate, -symbolic or -dfid.");
     if (validating) check_deadlock = 0;   /* the trace may end anywhere */
 
     for (int i = 0; i < nfinished; i++) evaluate_constants(finished[i]);

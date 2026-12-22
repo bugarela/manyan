@@ -37,4 +37,14 @@ line 20, col 13 to line 20, col 23 of module machine_closure
 
 This liveness condition is not a WF or SF condition
 of Named, which may therefore not be machine closed.
+
+line 23, col 37 to line 23, col 51 of module machine_closure
+
+The action of this fairness condition is not written as a subaction of the next-state action
+of Other, which may therefore not be machine closed.
+
+line 26, col 29 to line 26, col 58 of module machine_closure
+
+The action of this fairness condition is not written as a subaction of the next-state action
+of Key, which may therefore not be machine closed.
 OK
