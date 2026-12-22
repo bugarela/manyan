@@ -492,14 +492,31 @@ class TestIR(unittest.TestCase):
         self.assertIn("The second argument of \\div is 0.", run.error)
 
     def test_guards(self):
-        """examples/ir/guards.py, a frontend of its own: its trace in its source's lines."""
-        out = subprocess.run([sys.executable, "-c", "import sys, manyan, runpy; lib = sys.argv.pop(1); manyan.find_manyan_lib = lambda: lib; "
-                              "runpy.run_path(sys.argv.pop(1), run_name='__main__')", os.environ["MANYAN_LIB"],
-                              str(ROOT / "examples/ir/guards.py")], capture_output=True, text=True,
-                             env={**os.environ, "PYTHONPATH": str(ROOT / "python")}).stdout.splitlines()
+        """examples/ir/guards.py, a frontend of its own: its trace in its source's lines, and an error's line."""
+        def guards(*source):
+            with tempfile.TemporaryDirectory() as d:
+                args = [os.path.join(d, "g")] if source else []
+                if source:
+                    Path(args[0]).write_text("\n".join(source))
+                return subprocess.run([sys.executable, "-c", "import sys, manyan, runpy; lib = sys.argv.pop(1); "
+                                       "manyan.find_manyan_lib = lambda: lib; runpy.run_path(sys.argv.pop(1), run_name='__main__')",
+                                       os.environ["MANYAN_LIB"], str(ROOT / "examples/ir/guards.py"), *args], capture_output=True,
+                                      text=True, env={**os.environ, "PYTHONPATH": str(ROOT / "python")}).stdout.splitlines()
+        out = guards()
         self.assertEqual(len(out), 8)
         self.assertTrue(out[1].startswith("rule fill: ") and out[1].endswith("{'small': 3, 'big': 0}"))
         self.assertEqual(out[-1], "fails: check big != 4")
+        out = guards("var x = 1", "rule up: x < 5 -> x := x + 1", "rule half: x > 1 -> x := 10 // (x - 2)", "check x < 9")
+        self.assertEqual(out[-1], "fails: rule half: x > 1 -> x := 10 // (x - 2): The second argument of \\div is 0.")
+
+    def test_error_at_search(self):
+        """An error evaluating, which names no expression, at the innermost TLC was evaluating: its call stack's last."""
+        files = spec("E", "EXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = 1 \\div x\nInv == TRUE", "INIT Init\nNEXT Next\nINVARIANT Inv\n")
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in files.items():
+                Path(d, name).write_text(text)
+            run = manyan.check(os.path.join(d, "E.tla"))
+        self.assertEqual(run.at, ("E", 5, 14, 5, 21))   # 1 \div x
 
     def test_except(self):
         ir = manyan.IR()   # r = [a |-> "s"]; r' = [r EXCEPT !.a = "t\u00e9"]; Inv: r.a = "s"

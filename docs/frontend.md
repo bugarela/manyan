@@ -226,6 +226,14 @@ const char *manyan_error(void);        /* the last check's first error message, 
 ManyanLocation manyan_error_at(void);  /* where: {module, line, col, end_line, end_col}; module NULL for nowhere */
 ```
 
+An error evaluating the model whose message names no place, as `The
+second argument of \div is 0.`, is still located: at the innermost
+expression TLC was evaluating, the last of the nested expressions TLC
+prints (which Manyan's report leaves out). Through the IR that is the
+innermost node the frontend located, so a frontend points at the rule
+or line of its own source that failed, as
+[`examples/ir/guards.py`](../examples/ir/guards.py) does.
+
 They live until the next check. In a trace, each action is a record with a
 `location` field (`r.actions[i]`), so each step maps back to the
 frontend's source.

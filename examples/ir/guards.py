@@ -1,7 +1,8 @@
 """A frontend in one page: Guards, a made-up language of guarded rules,
 checked through manyan.IR with no TLA+ text. Its expressions are Python's,
 read with ast. A model of its own source is checked, and the trace printed
-in that source's lines: the rule each step takes, and the state after it.
+in that source's lines: the rule each step takes, the state after it,
+and the line that fails.
 Run it with a file of Guards, or with none for the model below."""
 import ast
 import sys
@@ -85,5 +86,7 @@ for action, state in zip(run.result.actions, run.result.states):   # the trace, 
     print(f"{lines[at - 1] if at else 'start':<70} {dict(state)}")
 if run.result.violated:
     print("fails: " + lines[int(run.result.violated[0][len("Check"):]) - 1])
+elif run.at and run.at[1]:   # an error evaluating, at the line of its rule or check
+    print(f"fails: {lines[run.at[1] - 1]}: {run.error.strip()}")
 else:
     print((run.error or f"no error: {run.result.distinct} states").strip())

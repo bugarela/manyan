@@ -48332,7 +48332,7 @@ ManyanLocation manyan_error_at(void) {
             return at;
         }
     }
-    Expr *e = first_error_expr;
+    Expr *e = first_error_expr ? first_error_expr : nfrozen > 0 ? frozen[nfrozen - 1] : NULL;   /* else the innermost of TLC's call stack */
     if (!e || !e->mod) return (ManyanLocation){0};
     snprintf(module, sizeof module, "%s", S(e->mod->name));
     return (ManyanLocation){module, e->l1, e->c1, e->l2, e->c2};

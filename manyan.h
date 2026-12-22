@@ -246,8 +246,9 @@ ManyanNode manyan_ir_replace_in(ManyanIR *, const char *module, const char *cons
 int manyan_check_ir(const ManyanIR *, const ManyanOptions *);
 int manyan_explore_ir(const ManyanIR *, const ManyanOptions *);
 /* The last check's error: its message as printed, and where it is (the
-   first location the message names), or NULL and a location of NULL
-   module. They live until the next check. */
+   first location the message names, else the innermost expression TLC
+   was evaluating), or NULL and a location of NULL module. They live
+   until the next check. */
 typedef struct { const char *module; int line, col, end_line, end_col; } ManyanLocation;
 const char *manyan_error(void);
 ManyanLocation manyan_error_at(void);

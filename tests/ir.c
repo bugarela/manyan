@@ -16,7 +16,7 @@ static int bad, checks;
    EXTENDS Naturals
    VARIABLE x
    Init == x = 0
-   Next == x' = x + 1
+   Next == x' = x + 1         (x \div 0 to fail in the search)
    Inv == x < 3
    ASSUME 1 \div 0 = 0        (to fail)
    ==== */
@@ -32,7 +32,8 @@ static ManyanIR *counter(int failing) {
     manyan_ir_add(ir, manyan_ir_define(ir, "Init", 0, NULL, manyan_ir_op(ir, MANYAN_OP_EQ, 2, init)), 0);
     manyan_ir_locate(ir, 5, 9, 5, 18);
     ManyanNode x = manyan_ir_name(ir, "x"), plus[] = {manyan_ir_name(ir, "x"), manyan_ir_int(ir, 1)};
-    ManyanNode next[] = {manyan_ir_op(ir, MANYAN_OP_PRIME, 1, &x), manyan_ir_call(ir, "+", 2, plus)};
+    if (failing == 2) plus[1] = manyan_ir_int(ir, 0);
+    ManyanNode next[] = {manyan_ir_op(ir, MANYAN_OP_PRIME, 1, &x), manyan_ir_call(ir, failing == 2 ? "\\div" : "+", 2, plus)};
     manyan_ir_locate(ir, 5, 1, 5, 4);
     manyan_ir_add(ir, manyan_ir_define(ir, "Next", 0, NULL, manyan_ir_op(ir, MANYAN_OP_EQ, 2, next)), 0);
     manyan_ir_locate(ir, 6, 12, 6, 18);
@@ -41,7 +42,7 @@ static ManyanIR *counter(int failing) {
     ManyanNode lt[] = {manyan_ir_name(ir, "x"), limit};
     manyan_ir_locate(ir, 6, 1, 6, 3);
     manyan_ir_add(ir, manyan_ir_define(ir, "Inv", 0, NULL, manyan_ir_call(ir, "<", 2, lt)), 0);
-    if (failing) {
+    if (failing == 1) {
         manyan_ir_locate(ir, 7, 8, 7, 14);
         ManyanNode div[] = {manyan_ir_int(ir, 1), manyan_ir_int(ir, 0)};
         ManyanNode eq[] = {manyan_ir_call(ir, "\\div", 2, div), manyan_ir_int(ir, 0)};
@@ -142,6 +143,12 @@ int main(void) {
     ManyanLocation at = manyan_error_at();
     EXPECT(status == MANYAN_VIOLATION_ASSUMPTION, "the failing counter's status %d", status);
     EXPECT(at.module && !strcmp(at.module, "counter") && at.line == 7 && at.col == 8, "the error at %s line %d: %s", at.module ? at.module : "NULL", at.line, manyan_error() ? manyan_error() : "");
+    manyan_ir_free(ir);
+
+    ir = counter(2);   /* x \div 0 in Next: the search's error, which names no expression, at the innermost one TLC was evaluating */
+    quiet_check(ir, &o);
+    at = manyan_error_at();
+    EXPECT(at.module && at.line == 5 && at.col == 9 && at.end_col == 18, "Next's error at %s line %d, col %d to %d", at.module ? at.module : "NULL", at.line, at.col, at.end_col);
     manyan_ir_free(ir);
 
     ir = counter(0);   /* stepped, as manyan_explore steps a model */
