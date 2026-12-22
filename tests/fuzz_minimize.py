@@ -4,7 +4,7 @@
 printed lasso is a fair behavior that violates a property, as manyan-sem
 (SEM) also says, and no lasso of fewer states is. For the latter the
 formulas are evaluated on a lasso here, with no tableau."""
-import random, re, subprocess, sys, tempfile
+import os, random, re, subprocess, sys, tempfile
 
 
 def holds(f, lasso, loop):
@@ -135,7 +135,7 @@ def shortest(init, succ, fairs, props, below):
 
 
 def main():
-    engine, sem, runs, opts = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4:]
+    engine, sem, runs, opts = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]   # run in scratch directories
     kinds, fails = {}, 0
     for i in range(runs):
         rng = random.Random(i)
