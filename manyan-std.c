@@ -367,6 +367,44 @@ static ManyanValue *io_env_exec(ManyanCall *call, ManyanValue **a) {
     return run_process(call, command_words(call, a[1], "IOEnvExec"), a[0]);
 }
 
+/* IOExecTemplate's words: each of template's, String.format with the
+   parameters, strings each as IOExec's words are. */
+static char **template_words(ManyanCall *call, ManyanValue *t, ManyanValue *p, const char *op) {
+    for (int i = 0; i < 2; i++)
+        if (manyan_kind(i ? p : t) != MANYAN_TUPLE)
+            manyan_fail(call, "The argument of %s should be a sequence, but instead it is:\n%s", op, manyan_print(i ? p : t));
+    char **words = command_words(call, t, op);
+    size_t n = manyan_size(p);
+    const char **args = manyan_alloc(sizeof *args * (n + 1));
+    for (size_t i = 0; i < n; i++) {
+        ManyanValue *v = manyan_value(p, i);
+        if (manyan_kind(v) != MANYAN_STRING) manyan_fail(call, "The argument of IOExec should be a sequence, but instead it is:\n%s", manyan_print(v));
+        args[i] = manyan_string_value(v, NULL);
+    }
+    for (size_t i = 0; words[i]; i++) words[i] = (char *)manyan_string_value(manyan_format(call, words[i], n, args), NULL);
+    return words;
+}
+
+static ManyanValue *io_exec_template(ManyanCall *call, ManyanValue **a) { return run_process(call, template_words(call, a[0], a[1], "IOExecTemplate"), NULL); }
+
+static ManyanValue *io_env_exec_template(ManyanCall *call, ManyanValue **a) {
+    if (!is_record(a[0])) manyan_fail(call, "The argument of IOEnvExecTemplate should be a record, but instead it is:\n%s", manyan_print(a[0]));
+    return run_process(call, template_words(call, a[1], a[2], "IOEnvExecTemplate"), a[0]);
+}
+
+/* IOSerialize and IODeserialize write and read TLC's binary values, which
+   Manyan does not: it says so, where the definitions would answer TRUE
+   having written nothing, or fail on their CHOOSE. */
+static ManyanValue *io_serialize(ManyanCall *call, ManyanValue **a) {
+    (void)a;
+    manyan_fail(call, "Manyan does not write TLC's binary values: IOSerialize is not implemented.");
+}
+
+static ManyanValue *io_deserialize(ManyanCall *call, ManyanValue **a) {
+    (void)a;
+    manyan_fail(call, "Manyan does not read TLC's binary values: IODeserialize is not implemented.");
+}
+
 /* Serialize(payload, file, [format |-> "TXT", charset |-> ..., openOptions |-> ...])
    writes the string payload to file, with Java's StandardOpenOptions; TLC
    leaves another format to the definition. */
@@ -1687,6 +1725,13 @@ int manyan_std_init(void) {
         {"IOUtils", "atoi", 1, atoi_, OVERRIDE("IOUtils", "atoi(" J_V ")")},
         {"IOUtils", "IOExec", 1, io_exec, OVERRIDE("IOUtils", "ioExec(" J_V ") throws java.io.IOException,java.lang.InterruptedException")},
         {"IOUtils", "IOEnvExec", 2, io_env_exec, OVERRIDE("IOUtils", "ioEnvExec(" J_V "," J_V ") throws java.io.IOException,java.lang.InterruptedException")},
+        {"IOUtils", "IOSerialize", 3, io_serialize,
+         "public static final tlc2.value.IValue tlc2.overrides.IOUtils.ioSerialize(tlc2.value.IValue,tlc2.value.impl.StringValue,tlc2.value.impl.BoolValue) throws java.io.IOException"},
+        {"IOUtils", "IODeserialize", 2, io_deserialize,
+         "public static final tlc2.value.IValue tlc2.overrides.IOUtils.ioDeserialize(tlc2.value.impl.StringValue,tlc2.value.impl.BoolValue) throws java.io.IOException"},
+        {"IOUtils", "IOExecTemplate", 2, io_exec_template, OVERRIDE("IOUtils", "ioExecTemplate(" J_V "," J_V ") throws java.io.IOException,java.lang.InterruptedException")},
+        {"IOUtils", "IOEnvExecTemplate", 3, io_env_exec_template,
+         OVERRIDE("IOUtils", "ioEnvExecTemplate(" J_V "," J_V "," J_V ") throws java.io.IOException,java.lang.InterruptedException")},
         {"IOUtils", "Serialize", MANYAN_LAZY, serialize,
          "public static synchronized " J_V " tlc2.overrides.IOUtils.textSerialize(" J_EVAL ")"},
         {"_TLAPlusCounterExample", "Serialize", MANYAN_LAZY, serialize,   /* -dumpTrace tla's, IOUtils' */

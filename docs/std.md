@@ -36,7 +36,7 @@ gives, error messages included.
 | FiniteSetsExt | `FoldSet`, `Quantify` (not `kSubset`, a set TLC's Java keeps unevaluated: Manyan's is the definition's, the same set, but its errors are the definition's, for a first argument not a number, a second not a set, a non-set tested for membership, and a set of an infinite one printed) |
 | Functions | `FoldFunction`, `FoldFunctionOnSet`, `IsInjective`, `AntiFunction` |
 | Graphs | `SimplePath`, `AreConnectedIn`, `IsStronglyConnected` |
-| IOUtils | `IOEnv`, `atoi`, `IOExec`, `IOEnvExec`, `Serialize` (format `TXT`; another format is the definition's) |
+| IOUtils | `IOEnv`, `atoi`, `IOExec`, `IOEnvExec`, `IOExecTemplate`, `IOEnvExecTemplate`, `Serialize` (format `TXT`; another format is the definition's); not `IOSerialize` and `IODeserialize`, which write and read TLC's binary values: each stops the check, saying so |
 | Json | `ToJson`, `ToJsonArray`, `ToJsonObject`, `JsonSerialize`, `ndJsonSerialize`, `JsonDeserialize`, `ndJsonDeserialize` |
 | SequencesExt | `SetToSeq`, `SetToSeqs`, `Contains`, `LongestCommonPrefix`, `FoldSeq`, `FoldLeft`, `FoldRight`, `FoldLeftDomain`, `FoldRightDomain`, `ReplaceFirstSubSeq` and `ReplaceAllSubSeqs` (of strings; of other values the definitions'), `SelectInSeq`, `SelectInSubSeq`, `SelectLastInSeq`, `SelectLastInSubSeq`, `RemoveFirst`, `RemoveFirstMatch`, `Suffixes`, `AllSubSeqs`, `IsPrefix` |
 | Statistics | `ChiSquare` |

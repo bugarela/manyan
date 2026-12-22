@@ -1,0 +1,8 @@
+[exitValue |-> 0, stdout |-> "ab-cd cd|ab  |ab|CD%\n", stderr |-> ""]
+[exitValue |-> 0, stdout |-> "x y z\n", stderr |-> ""]
+[exitValue |-> 0, stdout |-> "none\n", stderr |-> ""]
+Finished computing initial states: 1 distinct state generated.
+Model checking completed. No error has been found.
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+exit 0
