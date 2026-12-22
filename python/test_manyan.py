@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -192,6 +193,28 @@ Next == x' = x""", "INIT Init\nNEXT Next\n"))
             run = manyan.run([library, "U"], cwd=d)
             self.assertEqual(run.status, 150)
             self.assertIn("Cannot find source file for module Deep", run.output)
+
+    def test_library_jar_as_java(self):
+        # Specular D-36: an archive read as Java's ZipFile: of two entries of a name the last, after a
+        # script in front, and with an end record's signature in its comment
+        with tempfile.TemporaryDirectory() as d:
+            lib = lambda n: f"---- MODULE Lib ----\nLimit == {n}\n====\n"
+            def jar(name, *limits, comment=b""):
+                for n in limits:   # each appended, so a name may come twice
+                    with warnings.catch_warnings(), zipfile.ZipFile(Path(d, name), "a") as z:
+                        warnings.simplefilter("ignore")
+                        z.writestr("Lib.tla", lib(n))
+                        z.comment = comment
+            jar("duplicate.jar", 2, 3)
+            jar("signature.jar", 3, comment=b"its end record PK\5\6 named in the comment")
+            jar("three.jar", 3)
+            jar("two.jar", 2)
+            Path(d, "script.jar").write_bytes(b"#!/bin/sh\nexec java -jar \"$0\" \"$@\"\n" + Path(d, "three.jar").read_bytes())
+            for name, text in spec("M", "EXTENDS Naturals, Lib\nVARIABLE x\nInit == x = 0\nNext == x < Limit /\\ x' = x + 1\nInv == x <= 2",
+                                   "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n").items():
+                Path(d, name).write_text(text)
+            for library in ["duplicate.jar", "signature.jar", "script.jar", "script.jar" + os.pathsep + "two.jar"]:
+                self.assertEqual(manyan.run(["-DTLA-Library=" + library, "M"], cwd=d).status, 12, library)   # Lib's Limit 3
 
     def test_io_needs_allow_io(self):
         # #11: a spec reaches the host only with -allow-io, even through a module of its own named IOUtils

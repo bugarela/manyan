@@ -6518,11 +6518,11 @@ static unsigned char *read_at(FILE *f, long size, long at, size_t n) {
     return s;
 }
 
-/* The file of central directory entry c of f, of size bytes, checked by
-   its CRC; NULL where it cannot be read. */
-static char *jar_entry(FILE *f, long size, const unsigned char *c) {
+/* The file of central directory entry c of f, of size bytes, the archive
+   at base in it, checked by its CRC; NULL where it cannot be read. */
+static char *jar_entry(FILE *f, long size, long base, const unsigned char *c) {
     size_t csize = le32(c + 20), usize = le32(c + 24);
-    long at = (long)le32(c + 42);
+    long at = base + (long)le32(c + 42);
     if (usize / 1032 > csize) return NULL;   /* more than deflate makes of it */
     unsigned char *local = read_at(f, size, at, 30), *data = NULL;
     if (local && le32(local) == 0x04034b50) data = read_at(f, size, at + 30 + (long)le16(local + 26) + (long)le16(local + 28), csize);
@@ -6537,7 +6537,10 @@ static char *jar_entry(FILE *f, long size, const unsigned char *c) {
 
 /* A file of a jar or zip, as TLC finds one on its class path: path is
    the archive's n bytes, a slash, and the entry's name. Only its index
-   and that entry are read. NULL where it has none, or none it can read. */
+   and that entry are read. NULL where it has none, or none it can read.
+   As Java's ZipFile: the end record the last whose comment ends the file,
+   or whose index and first entry are where it says; the archive where
+   that puts it, after a script in front; of two entries of a name, the last. */
 static char *read_jar(const char *path, size_t n) {
     char *jar = xstrndup(path, n), *text = NULL;
     const char *name = path + n + 1;
@@ -6547,18 +6550,26 @@ static char *read_jar(const char *path, size_t n) {
     fseek(f, 0, SEEK_END);
     long size = ftell(f), tail = size < 65557 ? size : 65557;   /* the end record and its longest comment */
     unsigned char *end = read_at(f, size, size - tail, (size_t)tail), *index = NULL, *e = NULL;
-    for (long i = tail - 22; end && i >= 0 && !e; i--) if (le32(end + i) == 0x06054b50) e = end + i;
+    long cen = 0, base = 0;
+    for (long i = tail - 22; end && i >= 0 && !e; i--) {
+        if (le32(end + i) != 0x06054b50) continue;
+        cen = size - tail + i - (long)le32(end + i + 12), base = cen - (long)le32(end + i + 16);
+        unsigned char *c = NULL, *l = NULL;
+        if (i + 22 + le16(end + i + 20) == tail ||
+            (cen >= 0 && base >= 0 && (c = read_at(f, size, cen, 4)) && le32(c) == 0x02014b50 && (l = read_at(f, size, base, 4)) && le32(l) == 0x04034b50))
+            e = end + i;
+        xfree(c), xfree(l);
+    }
     size_t isize = e ? le32(e + 12) : 0;
-    if (e) index = read_at(f, size, (long)le32(e + 16), isize);
+    if (e && base >= 0) index = read_at(f, size, cen, isize);
+    const unsigned char *found = NULL;
     for (size_t at = 0; index && at + 46 <= isize && le32(index + at) == 0x02014b50;) {
         const unsigned char *c = index + at;
         size_t nname = le16(c + 28);
-        if (at + 46 + nname <= isize && nname == strlen(name) && !memcmp(c + 46, name, nname)) {
-            text = jar_entry(f, size, c);
-            break;
-        }
+        if (at + 46 + nname <= isize && nname == strlen(name) && !memcmp(c + 46, name, nname)) found = c;
         at += 46 + nname + le16(c + 30) + le16(c + 32);
     }
+    if (found) text = jar_entry(f, size, base, found);
     xfree(end), xfree(index);
     fclose(f);
     if (text && dist_port) dist_keep(path, text, strlen(text));

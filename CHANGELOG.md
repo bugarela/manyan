@@ -32,6 +32,10 @@ Unreleased:
   name a step by an action that does not take it, in its output and in
   `-dumpTrace`: each step is now named by the action TLC finds replaying
   it (Specular D-26).
+- A module in a `-DTLA-Library` jar is read as Java's ZipFile reads it,
+  as TLC on its class path: of two entries of one name the last, and
+  from a jar with a script in front or an end record's signature in its
+  comment, where it was missed or taken from another (Specular D-36).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
