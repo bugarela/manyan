@@ -32231,6 +32231,7 @@ static Value *cfg_value(CfgLexer *L, int kind) {
     if (kind == 's') return mk_str(cfg_str);
     if (cfg_is(kind, "TRUE")) return TRUEV;
     if (cfg_is(kind, "FALSE")) return FALSEV;
+    if (kind == 'p') cfg_name(L, kind);   /* a symbol, joined as a name's: <> */
     int name = intern_n(cfg_text, cfg_len);
     return cfg_scanning ? NULL : mk_model(name);
 }
@@ -33665,6 +33666,8 @@ static int setup_model(void) {
             Module *m = it->module ? find_module(it->module) : root;
             Sym *s = m ? module_lookup(m, it->name) : NULL;
             if (s && s->def->thm && it->op != '=') s = NULL;   /* as TLC, a theorem's or an assumption's name is none to substitute */
+            if (s && it->op == '<' && s->def->kind == D_VAR) s = NULL;   /* nor a variable's */
+            if (s && it->module && s->def->kind == D_CONST) continue;   /* [M] names M's definitions, not its constants */
             int *missing = !m ? &no_module : it->module ? &module_stray : &stray;
             if (!s && it->op != '=' && !*missing) *missing = m ? it->name : it->module;
             if (!s) continue;
@@ -33681,7 +33684,7 @@ static int setup_model(void) {
             }
             else {
                 Sym *t = root_sym(it->target);
-                if (!t || t->def->thm) d->bad_target = it->target;   /* reported with the constants, as TLC */
+                if (!t || t->def->thm || t->def->kind == D_VAR) d->bad_target = it->target;   /* reported with the constants, as TLC */
                 else if (t->npath && t->def->kind == D_OP && !t->def->nparams) {   /* through an INSTANCE, with its substitutions */
                     Def *r = NEW(Def);
                     *r = (Def){.kind = D_OP, .name = t->def->name, .mod = root, .where = t->def->where, .level = -1, .body = config_sym_call(t, t->name, "name", 0)};

@@ -1,0 +1,2 @@
+Error: The configuration file substitutes for A with the undefined identifier x.
+exit 151

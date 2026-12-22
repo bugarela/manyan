@@ -80,6 +80,10 @@ Unreleased:
   are found once, where a LET definition's level for a parameter, a
   definition's own level while its parameters were probed, and what a
   group of recursive operators may do were found again along every path.
+- The configuration's CONSTANT lines as TLC reads them: a variable on
+  either side of <- is refused (x <- G was ignored, A <- x crashed), a
+  `[M]` value goes to a definition of M and never to a declared constant,
+  and a model value may be a symbol, as <> (Specular D-37).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
