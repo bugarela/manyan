@@ -72,17 +72,32 @@ def ok (e : Expr) : Bool := true
 noncomputable def S {U : Type} (M : Model U) (c : Consts U) : Scope U :=
   M.scopeOf (κ M c ++ M.preludeScope) D
 
+/-- Each definition uses only what is defined before it, and no name twice:
+checked once, as each lemma below needs both. -/
+theorem D_later_3 : laterUses? (D.drop 3) = true := by decide +kernel
+theorem D_later_2 : laterUses? (D.drop 2) = true := laterUses?_at (by decide +kernel) D_later_3
+theorem D_later_1 : laterUses? (D.drop 1) = true := laterUses?_at (by decide +kernel) D_later_2
+theorem D_later_0 : laterUses? (D.drop 0) = true := laterUses?_at (by decide +kernel) D_later_1
+
+theorem D_later : Later D := laterUses?_sound D_later_0
+
+/-- Its names as numbers, which the kernel compares far faster than strings. -/
+theorem D_nodup : (D.map (·.1)).Nodup := by
+  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
+  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
+  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
+
 /-- The module as written means what its definitions do. -/
 theorem sem_eq {U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) (by decide +kernel) (scoped?_sound (by decide +kernel))
-    (laterUses?_sound (by decide +kernel)), Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+    D_later, show flatPlain mods (mods.length + 1) m = D from rfl, Model.sem, scopeRec_flat D_later]
   rfl
 
 /-- Init == locked = FALSE -/
 theorem «lookup_Init» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Init" = some (.exp (M.den (S M c) (.op "=" [.name "locked", .bool false]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 0) rfl)
     (by decide +kernel)
 
 /-- Next == (~ locked /\ locked' = TRUE) \/ (locked /\ locked' = FALSE) -/
@@ -103,7 +118,7 @@ theorem «lookup_Next» {U : Type} (M : Model U) (c : Consts U) :
         "="
         [.op "'" [.name "locked"],
          .bool false]]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 1) rfl)
     (by decide +kernel)
 
 /-- Spec == Init /\ [] [Next]_locked -/
@@ -116,7 +131,7 @@ theorem «lookup_Spec» {U : Type} (M : Model U) (c : Consts U) :
      [.op
         "[A]_"
         [.name "Next", .name "locked"]]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 2) rfl)
     (by decide +kernel)
 
 

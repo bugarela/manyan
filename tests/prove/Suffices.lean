@@ -169,29 +169,54 @@ def ok (e : Expr) : Bool := true
 noncomputable def S {U : Type} (M : Model U) (c : Consts U) : Scope U :=
   M.scopeOf (κ M c ++ M.preludeScope) D
 
+/-- Each definition uses only what is defined before it, and no name twice:
+checked once, as each lemma below needs both. -/
+theorem D_later_13 : laterUses? (D.drop 13) = true := by decide +kernel
+theorem D_later_12 : laterUses? (D.drop 12) = true := laterUses?_at (by decide +kernel) D_later_13
+theorem D_later_11 : laterUses? (D.drop 11) = true := laterUses?_at (by decide +kernel) D_later_12
+theorem D_later_10 : laterUses? (D.drop 10) = true := laterUses?_at (by decide +kernel) D_later_11
+theorem D_later_9 : laterUses? (D.drop 9) = true := laterUses?_at (by decide +kernel) D_later_10
+theorem D_later_8 : laterUses? (D.drop 8) = true := laterUses?_at (by decide +kernel) D_later_9
+theorem D_later_7 : laterUses? (D.drop 7) = true := laterUses?_at (by decide +kernel) D_later_8
+theorem D_later_6 : laterUses? (D.drop 6) = true := laterUses?_at (by decide +kernel) D_later_7
+theorem D_later_5 : laterUses? (D.drop 5) = true := laterUses?_at (by decide +kernel) D_later_6
+theorem D_later_4 : laterUses? (D.drop 4) = true := laterUses?_at (by decide +kernel) D_later_5
+theorem D_later_3 : laterUses? (D.drop 3) = true := laterUses?_at (by decide +kernel) D_later_4
+theorem D_later_2 : laterUses? (D.drop 2) = true := laterUses?_at (by decide +kernel) D_later_3
+theorem D_later_1 : laterUses? (D.drop 1) = true := laterUses?_at (by decide +kernel) D_later_2
+theorem D_later_0 : laterUses? (D.drop 0) = true := laterUses?_at (by decide +kernel) D_later_1
+
+theorem D_later : Later D := laterUses?_sound D_later_0
+
+/-- Its names as numbers, which the kernel compares far faster than strings. -/
+theorem D_nodup : (D.map (·.1)).Nodup := by
+  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
+  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
+  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
+
 /-- The module as written means what its definitions do. -/
 theorem sem_eq {U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) (by decide +kernel) (scoped?_sound (by decide +kernel))
-    (laterUses?_sound (by decide +kernel)), Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+    D_later, show flatPlain mods (mods.length + 1) m = D from rfl, Model.sem, scopeRec_flat D_later]
   rfl
 
 /-- PTL == TRUE -/
 theorem «lookup_PTL» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "PTL" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 0) rfl)
     (by decide +kernel)
 
 /-- SMT == TRUE -/
 theorem «lookup_SMT» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "SMT" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 1) rfl)
     (by decide +kernel)
 
 /-- Zenon == TRUE -/
 theorem «lookup_Zenon» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Zenon" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 2) rfl)
     (by decide +kernel)
 
 /-- Plain == \A S : \A T : S \subseteq T => \A x \in S : x \in T -/
@@ -216,7 +241,7 @@ theorem «lookup_Plain» {U : Type} (M : Model U) (c : Consts U) :
          (.op
            "\\in"
            [.name "x", .name "T"])]))))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 3) rfl)
     (by decide +kernel)
 
 /-- Two == \A p \in {1, 2} : p # 1 => p = 2 -/
@@ -229,7 +254,7 @@ theorem «lookup_Two» {U : Type} (M : Model U) (c : Consts U) :
     "=>"
     [.op "#" [.name "p", .int 1],
      .op "=" [.name "p", .int 2]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 4) rfl)
     (by decide +kernel)
 
 /-- Bad == \A p \in {1, 2, 3} : p # 1 => p = 2 -/
@@ -244,7 +269,7 @@ theorem «lookup_Bad» {U : Type} (M : Model U) (c : Consts U) :
     "=>"
     [.op "#" [.name "p", .int 1],
      .op "=" [.name "p", .int 2]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 5) rfl)
     (by decide +kernel)
 
 /-- Cases == \A p \in {1, 2, 3} : p # 2 => p = 1 \/ p = 3 -/
@@ -262,7 +287,7 @@ theorem «lookup_Cases» {U : Type} (M : Model U) (c : Consts U) :
        "\\/"
        [.op "=" [.name "p", .int 1],
         .op "=" [.name "p", .int 3]]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 6) rfl)
     (by decide +kernel)
 
 /-- Cases2 == \A p \in {1, 2, 3} : p = 1 \/ p = 3 -/
@@ -277,7 +302,7 @@ theorem «lookup_Cases2» {U : Type} (M : Model U) (c : Consts U) :
     "\\/"
     [.op "=" [.name "p", .int 1],
      .op "=" [.name "p", .int 3]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 7) rfl)
     (by decide +kernel)
 
 /-- Pick == \A S : (\E y \in S : y = 3) => 3 \in S -/
@@ -294,7 +319,7 @@ theorem «lookup_Pick» {U : Type} (M : Model U) (c : Consts U) :
        (.name "S")
        (.op "=" [.name "y", .int 3]),
      .op "\\in" [.int 3, .name "S"]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 8) rfl)
     (by decide +kernel)
 
 /-- PickBad == \A S : (\E y \in S : y = 3) => 3 \in S -/
@@ -311,7 +336,7 @@ theorem «lookup_PickBad» {U : Type} (M : Model U) (c : Consts U) :
        (.name "S")
        (.op "=" [.name "y", .int 3]),
      .op "\\in" [.int 3, .name "S"]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 9) rfl)
     (by decide +kernel)
 
 /-- Take == \A S : \A x \in S : x \in S \cup {1} -/
@@ -330,7 +355,7 @@ theorem «lookup_Take» {U : Type} (M : Model U) (c : Consts U) :
        .op
          "\\cup"
          [.name "S", .op "{}" [.int 1]]]))))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 10) rfl)
     (by decide +kernel)
 
 /-- Have == \A p \in {1, 2} : p # 1 => p = 2 -/
@@ -343,7 +368,7 @@ theorem «lookup_Have» {U : Type} (M : Model U) (c : Consts U) :
     "=>"
     [.op "#" [.name "p", .int 1],
      .op "=" [.name "p", .int 2]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 11) rfl)
     (by decide +kernel)
 
 /-- HaveBad == \A p \in {1, 2} : p # 1 => p = 2 -/
@@ -356,7 +381,7 @@ theorem «lookup_HaveBad» {U : Type} (M : Model U) (c : Consts U) :
     "=>"
     [.op "#" [.name "p", .int 1],
      .op "=" [.name "p", .int 2]])))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 12) rfl)
     (by decide +kernel)
 
 

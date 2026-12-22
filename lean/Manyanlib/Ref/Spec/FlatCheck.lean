@@ -42,6 +42,26 @@ theorem laterUses?_sound : ∀ {defs : List (_root_.String × List _root_.String
       · rw [mentions?_complete hm] at h'; cases h'
     | cons d' pre => cases e; exact laterUses?_sound h.2 pre q post rfl
 
+/-- `laterUses?`'s checks of definition `i` alone. -/
+def laterAt? (l : List (_root_.String × List _root_.String × Expr)) (i : _root_.Nat) : Bool :=
+  match l.drop i with
+  | [] => true
+  | q :: post => (post.map (·.1)).all (fun y => !mentions? y q.2.2 || q.2.1.contains y) &&
+      (!q.2.1.isEmpty || !mentions? q.1 q.2.2)
+
+/-- `laterUses?` a definition at a time, each a kernel check of its own: one
+check of every pair runs out of memory past some two hundred definitions. -/
+theorem laterUses?_at {l : List (_root_.String × List _root_.String × Expr)} {i : _root_.Nat} (h : laterAt? l i = true)
+    (h' : laterUses? (l.drop (i + 1)) = true) : laterUses? (l.drop i) = true := by
+  rw [← List.tail_drop] at h'
+  unfold laterAt? at h
+  cases e : l.drop i with
+  | nil => rfl
+  | cons q post =>
+    rw [e] at h h'
+    simp only [laterUses?, h, Bool.true_and]
+    exact h'
+
 /-- Whether a module is `Plain`. -/
 def plain? (mods : List Module) : _root_.Nat → Module → Bool
   | 0, _ => false
@@ -94,10 +114,13 @@ theorem hidExt_mem {mods : List Module} {k : _root_.Nat} {m : Module} {B : List 
     simp only [List.contains_iff_mem, List.mem_append, hidExt, List.mem_filter]
     exact .inr ⟨hy, by simpa [List.contains_iff_mem] using hv⟩
 
-/-- Whether a module is `Scoped` in `N`. -/
+/-- Whether a module is `Scoped` in `N`: its definitions name none of the
+names of `N` it lacks. Where it lacks none, as a root module, no body is read. -/
 def scoped? (mods : List Module) (N : List _root_.String) : _root_.Nat → Module → Bool
   | 0, _ => false
-  | n + 1, m => m.defs.all (fun q => N.all fun y => !mentions? y q.2.2 || decide (y ∈ (flatPlain mods (n + 1) m).map (·.1))) &&
+  | n + 1, m =>
+      let own := (flatPlain mods (n + 1) m).map (·.1)
+      ((if N == own then [] else N.filter (!own.contains ·)).all fun y => m.defs.all fun q => !mentions? y q.2.2) &&
       m.extends_.all fun x => match mods.find? (·.name == x) with
         | some e => scoped? mods N n e
         | none => true
@@ -105,12 +128,15 @@ def scoped? (mods : List Module) (N : List _root_.String) : _root_.Nat → Modul
 theorem scoped?_sound {mods : List Module} {N : List _root_.String} : ∀ {n m}, scoped? mods N n m = true → Scoped mods N n m
   | 0, _, h => by cases h
   | n + 1, m, h => by
-    simp only [scoped?, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+    simp only [scoped?, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨hd, he⟩ := h
     refine ⟨fun q hq y hm hy => ?_, fun x hx e hf => scoped?_sound ?_⟩
-    · rcases hd q hq y hy with h | h
-      · rw [mentions?_complete hm] at h; cases h
-      · exact h
+    · apply Classical.byContradiction
+      intro hn
+      split at hd
+      · next h => exact hn (eq_of_beq h ▸ hy)
+      · have := hd y (List.mem_filter.2 ⟨hy, by simpa using hn⟩) q hq
+        rw [mentions?_complete hm] at this; cases this
     · have := he x hx
       simp only [hf] at this
       exact this

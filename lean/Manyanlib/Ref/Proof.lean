@@ -1348,22 +1348,35 @@ def ok (e : Expr) : Bool := avoids? (m.instances.flatMap (instSubsts mods mods.l
 noncomputable def S \{U : Type} (M : Model U) (c : Consts U) : Scope U :=
   M.scopeOf (κ M c ++ M.preludeScope) D
 
+/-- Each definition uses only what is defined before it, and no name twice:
+checked once, as each lemma below needs both. -/
+theorem D_later_{D.length} : laterUses? (D.drop {D.length}) = true := by decide +kernel
+{"".intercalate ((List.range D.length).reverse.map fun i =>
+  s!"theorem D_later_{i} : laterUses? (D.drop {i}) = true := laterUses?_at (by decide +kernel) D_later_{i+1}\n")}
+theorem D_later : Later D := laterUses?_sound D_later_0
+
+/-- Its names as numbers, which the kernel compares far faster than strings. -/
+theorem D_nodup : (D.map (·.1)).Nodup := by
+  let key (x : _root_.String) := x.toList.foldl (fun n c => n * 1114112 + c.toNat) 1
+  have h : ((D.map (·.1)).map key).Nodup := by decide +kernel
+  exact (List.pairwise_map.1 h).imp fun h e => h (congrArg key e)
+
 /-- The module as written means what its definitions do. -/
 theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) (by decide +kernel) (scoped?_sound (by decide +kernel))
-    (laterUses?_sound (by decide +kernel))" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
+  {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+    D_later, show flatPlain mods (mods.length + 1) m = D from rfl" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
     (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
-    (flatOk?_avoids (e := .name \"TRUE\") (by decide +kernel) he)"}, Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+    (flatOk?_avoids (e := .name \"TRUE\") (by decide +kernel) he)"}, Model.sem, scopeRec_flat D_later]
   rfl
 
-{"".intercalate (D.map fun (x, ps, d) =>
+{"".intercalate (D.zipIdx.map fun ((x, ps, d), i) =>
   let mean := if ps.isEmpty then s!".exp (M.den (S M c) ({exprLit d}))"
     else s!".op fun as => M.den (M.bindParams {strsLit ps} as ++ S M c) ({exprLit d})"
   s!"/-- {x}{if ps.isEmpty then "" else "(" ++ ", ".intercalate ps ++ ")"} == {(print d).getD "?"} -/
 theorem {lookupName x} \{U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup {x.quote} = some ({mean}) :=
-  lookup_flat (D := D) (ps := {strsLit ps}) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := {strsLit ps}) D_later D_nodup (List.mem_of_getElem? (i := {i}) rfl)
     (by decide +kernel)
 
 ")}
@@ -1827,7 +1840,7 @@ theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states ena
 
 /-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
 theorem sem_D \{U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c) D e = M.den (S M c) e := by
-  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [Model.sem, scopeRec_flat D_later]
   rfl
 "
           if !others.isEmpty && !fragment then
@@ -1863,7 +1876,7 @@ theorem {named} \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String →
   {if assumes.isEmpty then "have hA : Assumed M c := trivial\n  " else ""}have hr : ∀ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) → M.atomIn ι (κ M c) D [] e = M.den (S M c) e :=
     fun e he => (atomIn_reads e he).trans (sem_D M c e)
 {if sets.isEmpty then "" else s!"  have hS : M.scopeRec (κ M c ++ M.preludeScope) D = S M c := by
-    rw [scopeRec_flat (laterUses?_sound (by decide +kernel))]; rfl
+    rw [scopeRec_flat D_later]; rfl
   have hr_in : ∀ ρ e, (∀ y, e = .op \"ENABLED\" [y] → enabledMarks y = none) →
       M.atomIn ι (κ M c) D ρ e = M.den (M.constScope ι (vals ρ) ++ S M c) e :=
     fun ρ e he => by rw [atomIn_of_none he, semIn, hS]
@@ -1888,7 +1901,7 @@ theorem {base}_spec \{U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String
       ∀ k, M.holds (M.sem (M.constScope ι Γ) D ({exprLit p}) (M.moment ι (b k) (b k))) :=
   spec_of_steps (ρ := S M (⟨cOf M ι Γ, fun _ _ => M.default⟩))
     (by rw [constScope_eq (by rw [hΓ]; decide +kernel), hΓ]; rfl)
-    (laterUses?_sound (by decide +kernel)) (S_none M _ _ (by decide +kernel))
+    D_later (S_none M _ _ (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
