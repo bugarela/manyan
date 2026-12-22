@@ -32512,12 +32512,34 @@ static ManyanNode ir_stmt(ManyanIR *ir, uint32_t h) {
 
 ManyanNode manyan_ir_module(ManyanIR *ir, const char *name) {
     IR_OK(ir);
+    if (ir->mod && ir->nodes[ir->mod].op) return ir_fail(ir, "manyan_ir_module: a nested module not ended");
     char *s = ir_name(ir, name, "manyan_ir_module");
     for (uint32_t i = 0; s && i < ir->nstmts; i++)
         if (ir->nodes[ir->stmts[i]].sort == IR_MODULE && !strcmp(ir->nodes[ir->stmts[i]].s, s)) ir_fail(ir, "manyan_ir_module: %s twice", s);
     ManyanNode h = s ? ir_push(ir, (IrNode){.sort = IR_MODULE, .s = s}) : 0;
     if (!h) free(s);
     return h && ir_stmt(ir, h) ? ir->mod = h : 0;
+}
+
+static ManyanNode ir_module_add(ManyanIR *ir, int names, void *what);
+
+/* A module nested in the module last begun (op), which it ends with
+   manyan_ir_end (len the next handle then). */
+ManyanNode manyan_ir_nested(ManyanIR *ir, const char *name) {
+    IR_OK(ir);
+    if (!ir->mod) return ir_fail(ir, "manyan_ir_nested: no module begun");
+    char *s = ir_name(ir, name, "manyan_ir_nested");
+    ManyanNode h = s ? ir_push(ir, (IrNode){.sort = IR_MODULE, .op = (int)ir->mod, .s = s, .used = 1}) : 0;
+    if (!h) { free(s); return 0; }
+    return ir_module_add(ir, 0, (void *)(uintptr_t)h) ? ir->mod = h : 0;
+}
+
+ManyanNode manyan_ir_end(ManyanIR *ir) {
+    IR_OK(ir);
+    IrNode *m = ir->mod ? &ir->nodes[ir->mod] : NULL;
+    if (!m || !m->op) return ir_fail(ir, "manyan_ir_end: no nested module begun");
+    m->len = ir->n;
+    return ir->mod = (uint32_t)m->op;
 }
 
 /* Adds what h is to the module last begun, as its last name or unit. */
@@ -33147,11 +33169,19 @@ static Module *ir_module(uint32_t h) {
     ir_depth = 0;
     Module *m = ir_mod = NEW(Module);
     m->name = intern(x->s);
-    m->path = xstrdup(x->s);
+    if (x->op) m->pos = 2 * (int)h, m->end = 2 * (int)(x->len ? x->len : cur_ir->n) - 1, m->line = x->l1, m->eline = x->l2;   /* nested */
+    else m->path = xstrdup(x->s);
     m->extends = NEWN(int, x->nnames + 1);
     for (uint32_t i = 0; i < x->nnames; i++) m->extends[m->nextends++] = intern(x->names[i]);
     for (uint32_t i = 0; i < x->nkids; i++) {
         const IrNode *u = &cur_ir->nodes[x->kids[i]];
+        if (u->sort == IR_MODULE) {
+            Module *inner = ir_module(x->kids[i]);
+            ir_mod = m, inner->outer = m;
+            Unit *at = add_unit(m, 3, NULL, NULL, inner, 0);
+            at->pos = inner->pos, at->end = inner->end, at->line = inner->line, at->eline = inner->eline;
+            continue;
+        }
         int local = u->local;
         ir_section = u->kind == IRK_ASSUME ? 1 : u->kind == IRK_THM ? 2 : 0;
         Def *d = ir_unit(x->kids[i]);
@@ -33169,6 +33199,7 @@ static Module *ir_module(uint32_t h) {
         at->pos = 2 * (int)x->kids[i], at->end = at->pos + 1, at->line = u->l1, at->eline = u->l2;
     }
     ir_mod = NULL;
+    if (!x->op) collect_nested(m);
     return m;
 }
 
@@ -33452,14 +33483,14 @@ static ManyanNode ir_export_def(ManyanIR *ir, Def *d) {
 }
 
 static void ir_export_module(ManyanIR *ir, Module *m) {
-    if (m->nnested) ir_out("a nested module");
-    manyan_ir_module(ir, S(m->name));
+    if (m->outer) manyan_ir_locate(ir, m->line, 1, m->eline, 1), manyan_ir_nested(ir, S(m->name));
+    else manyan_ir_module(ir, S(m->name));
     for (int i = 0; i < m->nextends; i++) manyan_ir_extends(ir, S(m->extends[i]));
     for (int i = 0; i < m->nunits && !ir_outside; i++) {
         Unit *u = &m->units[i];
         ManyanNode h = 0;
-        if (u->kind == 3) ir_out("a nested module");
-        else if (u->kind == 5 || (u->kind == 4 && u->def->kind == D_THM)) continue;   /* a separator; an assumption's or theorem's name, which it adds */
+        if (u->kind == 3) { ir_export_module(ir, u->module); continue; }
+        if (u->kind == 5 || (u->kind == 4 && u->def->kind == D_THM)) continue;   /* a separator; an assumption's or theorem's name, which it adds */
         else if (u->kind == 2 || u->kind == 6) {
             if (u->proof || !(u->assume || u->expr)) { ir_out("a proof, USE or HIDE"); break; }
             if (u->kind == 2 && u->kw == intern("AXIOM")) { ir_out("an AXIOM"); break; }
@@ -33470,6 +33501,7 @@ static void ir_export_module(ManyanIR *ir, Module *m) {
         } else h = ir_export_def(ir, u->def);
         manyan_ir_add(ir, h, u->local);
     }
+    if (m->outer) manyan_ir_end(ir);
 }
 
 /* m, read from its file, made again through the IR. */

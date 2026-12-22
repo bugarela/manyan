@@ -188,6 +188,10 @@ void manyan_ir_locate_part(ManyanIR *, ManyanNode node, size_t part, int line, i
 ManyanNode manyan_ir_module(ManyanIR *, const char *name);
 ManyanNode manyan_ir_extends(ManyanIR *, const char *module);
 ManyanNode manyan_ir_add(ManyanIR *, ManyanNode unit, int local);   /* local: LOCAL, of a definition or instance */
+/* A module nested in the module last begun, after what it holds: what is
+   added next is its, until manyan_ir_end, after which what is made sees it. */
+ManyanNode manyan_ir_nested(ManyanIR *, const char *name);
+ManyanNode manyan_ir_end(ManyanIR *);
 /* What a module holds, or a LET (definitions, instances, RECURSIVE). */
 ManyanNode manyan_ir_constant(ManyanIR *, const char *name, int arity);
 ManyanNode manyan_ir_variable(ManyanIR *, const char *name);
