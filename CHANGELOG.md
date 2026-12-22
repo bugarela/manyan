@@ -48,6 +48,12 @@ Unreleased:
 - With -strict, a constant INIT or NEXT is a predicate like any other
   (with no variables, Init == TRUE has one state); TLC refuses it, as
   Manyan still does without -strict (Specular D-33).
+- A specification is followed into an instance's operator applied to
+  arguments (I!In(0), I!Sp(1)), into an operator the configuration
+  replaces, and into an operator's argument (Q([][Next]_x)), as TLC.
+  I!In(0) /\ [][Next]_x had no initial state and no error; the others
+  were refused for want of an initial predicate or next-state relation
+  (Specular D-15, D-16, D-17).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

@@ -32482,7 +32482,7 @@ static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
         eval_depth--;
         return;
     }
-    if (e->kind == K_INSTCALL && e->n == 0 && e->def->kind == D_OP && !e->def->native) {
+    if (e->kind == K_INSTCALL && e->n == e->def->nparams && e->def->kind == D_OP && !e->def->native) {   /* its arguments go with the call */
         if (expr_level(e->def->body) > 1) {
             conjuncts(e->def->body, through(call, e), out, n, spec);
             return;
@@ -32492,6 +32492,11 @@ static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
     /* As TLC, a specification's operator applied to arguments, or its
        LET, is followed into, each part in its scope; not where it reaches
        an instance. */
+    Def *r = e->kind == K_CALL ? e->def->replacement : NULL;
+    if (spec && r && r->kind == D_OP && !r->native && r->nparams == e->n && e->n) {   /* the configuration's operator, as called */
+        Expr *c = NEW(Expr);
+        *c = *e, c->def = r, e = c;
+    }
     int scope = (e->kind == K_CALL && e->n && e->def->kind == D_OP && !e->def->native && !e->def->replacement &&
                  e->def->nparams == e->n) || e->kind == X_LET;
     if (spec && scope && expr_level(e) > 1 && eval_depth < 5000) {
@@ -32502,6 +32507,12 @@ static void conjuncts(Expr *e, Expr *call, Expr ***out, int *n, int spec) {
         eval_depth--;
         for (int i = 1; i < m; i += 2) same &= parts[i] == call;
         for (int i = 0; same && i < m; i += 2) {
+            int j = e->kind == K_CALL && parts[i]->kind == K_BOUND ? e->n - 1 : -1;
+            while (j >= 0 && e->def->params[j] != parts[i]->def) j--;
+            if (j >= 0) {   /* a parameter: its argument, where the call is */
+                conjuncts(e->args[j], call, out, n, spec);
+                continue;
+            }
             *out = xrealloc(*out, sizeof(Expr *) * (size_t)(*n + 2));
             (*out)[(*n)++] = rescope(e, parts[i]);
             (*out)[(*n)++] = call;
