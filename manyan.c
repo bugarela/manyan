@@ -23890,7 +23890,11 @@ static void jit_compile(void) {
             if (pid > 0) setpgid(pid, pid), catch_ends();   /* its own group, which jit_abandon stops whole */
             if (pid == 0) {
                 setpgid(0, 0);
+#ifdef __linux__   /* no libc of its own: a static Manyan's glibc loads no other (#146) */
+                execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O1", "-fPIC", "-shared", "-nostdlib", "-w", "-o", lib, src, (char *)NULL);
+#else
                 execlp(cc && *cc ? cc : "cc", cc && *cc ? cc : "cc", "-O1", "-fPIC", "-shared", "-w", "-o", lib, src, (char *)NULL);
+#endif
                 _exit(127);
             }
             if (pid > 0) {

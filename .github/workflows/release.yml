@@ -106,6 +106,23 @@ jobs:
           python3 tests/recover_runner.py ./manyan
           python3 tests/worker_death.py ./manyan
           python3 tests/limits.py ./manyan
+      # -jit's code loads in the static executable on a newer glibc than its
+      # own (#146): a check long enough to load it, to its count.
+      - run: |
+          mkdir jit
+          cat > jit/J.tla <<'EOF'
+          ---- MODULE J ----
+          EXTENDS Integers
+          VARIABLE x, y
+          Init == x = 0 /\ y = 0
+          Next == x < 600000 /\ x' = x + 1 /\ y' = (y * 7 + x) % 13
+          ====
+          EOF
+          printf 'INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n' > jit/J.cfg
+          docker run --rm -e MANYAN_JIT_AFTER=0 -v "$PWD":/io -w /io/jit ubuntu:26.04 sh -ec '
+            apt-get update -qq && apt-get install -y -qq gcc > /dev/null
+            ../manyan -jit J > out 2>&1 || { cat out; exit 1; }
+            cat out; if grep -q "not built or loaded" out; then exit 1; fi; grep -q "^600001 states generated" out'
       - run: |
           dir=manyan-${{ needs.version.outputs.version }}-linux-${{ matrix.arch }}
           mkdir $dir && cp manyan README.md CHANGELOG.md LICENSE $dir
