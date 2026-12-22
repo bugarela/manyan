@@ -641,3 +641,38 @@ ClashDiffer
 unknown: R, which modules ClashDiffer extends define differently, the later using its own
 ClashDecl
 undefined: R, which ClashDecl has as a definition and as a constant or variable
+ActionTemporal
+deadlock proved as written
+property Often proved as written
+property Never proved as written
+property Again proved as written
+property NoStep proved as written
+property Leads proved as written
+property Either proved as written
+property Neither proved as written
+property Nested proved as written
+ActionStutter
+deadlock proved as written
+property Moves proved as written
+property Later proved as written
+property Through proved as written
+property Ends proved as written
+OpenArrow
+deadlock proved as written
+property Both not proved: the temporal operator -+->
+property Same not proved: X0 -+-> X0 is not of the fragment
+property Bad not proved: X0 -+-> X1 is not of the fragment
+property Bad1 not proved: X1 -+-> X1 is not of the fragment
+property Vac not proved: No -+-> x = 5 is not of the fragment
+property Lag not proved: the temporal operator -+->
+property Short not proved: the temporal operator -+->
+property Longer not proved: the temporal operator -+->
+property Live not proved: the temporal operator -+->
+property NoValF not proved: the temporal operator -+->
+property NoValG not proved: the temporal operator -+->
+OpenUnfair
+deadlock proved as written
+property P not proved: the temporal operator -+->
+OpenCycle
+deadlock proved as written
+property P not proved: x = 0 -+-> x = 1 is not of the fragment

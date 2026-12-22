@@ -196,3 +196,8 @@ E4294_Variable_Test
 ClashSame
 ClashDiffer
 ClashDecl
+ActionTemporal
+ActionStutter
+OpenArrow
+OpenUnfair
+OpenCycle

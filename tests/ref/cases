@@ -23,3 +23,4 @@ DieHard diehard_diff.tlc
 Alias alias.tlc
 AliasHidden alias.tlc
 OpenStep open_step.itf.json
+ActionStutter action_stutter.tlc

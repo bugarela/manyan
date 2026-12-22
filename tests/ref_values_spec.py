@@ -26,7 +26,8 @@ TLC = re.compile(r"^(Finished computing|Error:|Warning:|Model checking|exit \d+|
 
 def cases(path):
     """The (expression, value printed) pairs of a test, or none."""
-    if spec_runner.options(path) or not path.with_suffix(".out").exists():
+    # -strict asks for the values ref gives
+    if spec_runner.options(path) not in ([], ["-strict"]) or not path.with_suffix(".out").exists():
         return []
     module = re.split(r"^====+[ \t]*$", path.read_text(errors="replace"), flags=re.M)[0]
     assumes = [l for l in module.split("\n") if re.match(r"^\s*ASSUME\b", l)]

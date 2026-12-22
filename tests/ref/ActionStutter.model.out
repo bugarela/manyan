@@ -1,0 +1,7 @@
+states 3
+init 1
+depth 3
+property Moves violated
+property Later violated
+property Through holds
+property Ends holds

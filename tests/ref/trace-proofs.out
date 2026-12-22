@@ -67,3 +67,10 @@ AliasHidden alias.tlc
 unknown: a trace TLC prints under ALIAS Hidden, which does not give each variable as it is
 OpenStep open_step.itf.json
 behavior not proved: ref trace leaves it open
+ActionStutter action_stutter.tlc
+behavior proved as written
+loop proved as written
+property Moves proved as written
+property Later proved as written
+property Through proved as written
+property Ends proved as written

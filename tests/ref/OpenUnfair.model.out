@@ -1,0 +1,5 @@
+states 3
+init 1
+depth 2
+deadlock 2
+property P unknown: manyan-sem can neither prove -+-> nor find a behavior against it

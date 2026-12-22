@@ -1,0 +1,11 @@
+states 3
+init 1
+depth 3
+property Often holds
+property Never violated
+property Again holds
+property NoStep violated
+property Leads holds
+property Either holds
+property Neither violated
+property Nested holds
