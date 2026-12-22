@@ -168,11 +168,13 @@ typedef enum {
     MANYAN_BIND_FUNCTION,   /* [x \in S |-> e] */
     MANYAN_BIND_TFORALL, MANYAN_BIND_TEXISTS   /* \AA, \EE: unbounded */
 } ManyanBinder;
-/* The configuration's statements, by name; CHECK_DEADLOCK's "TRUE" or "FALSE". */
+/* The configuration's statements, by name; CHECK_DEADLOCK's "TRUE" or "FALSE";
+   then Manyan's own, _POSSIBLE, _PERIODIC and _RL_REWARD (docs/manual.md). */
 typedef enum {
     MANYAN_MODEL_INIT, MANYAN_MODEL_NEXT, MANYAN_MODEL_SPECIFICATION, MANYAN_MODEL_INVARIANT,
     MANYAN_MODEL_PROPERTY, MANYAN_MODEL_CONSTRAINT, MANYAN_MODEL_ACTION_CONSTRAINT, MANYAN_MODEL_SYMMETRY,
-    MANYAN_MODEL_VIEW, MANYAN_MODEL_ALIAS, MANYAN_MODEL_POSTCONDITION, MANYAN_MODEL_CHECK_DEADLOCK
+    MANYAN_MODEL_VIEW, MANYAN_MODEL_ALIAS, MANYAN_MODEL_POSTCONDITION, MANYAN_MODEL_CHECK_DEADLOCK,
+    MANYAN_MODEL_POSSIBLE, MANYAN_MODEL_PERIODIC, MANYAN_MODEL_RL_REWARD
 } ManyanModel;
 ManyanIR *manyan_ir_new(int version);   /* NULL for a version this library cannot read, or out of memory */
 void manyan_ir_free(ManyanIR *);

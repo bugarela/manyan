@@ -32822,13 +32822,15 @@ ManyanNode manyan_ir_fairness(ManyanIR *ir, int strong, ManyanNode vars, ManyanN
 }
 
 static const char *const ir_model_keys[] = {"INIT", "NEXT", "SPECIFICATION", "INVARIANT", "PROPERTY", "CONSTRAINT",
-                                            "ACTION_CONSTRAINT", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION", "CHECK_DEADLOCK"};
+                                            "ACTION_CONSTRAINT", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION", "CHECK_DEADLOCK",
+                                            "_POSSIBLE", "_PERIODIC", "_RL_REWARD"};
 
 ManyanNode manyan_ir_model(ManyanIR *ir, ManyanModel kind, const char *name) {
     IR_OK(ir);
     if ((unsigned)kind >= sizeof ir_model_keys / sizeof *ir_model_keys) return ir_fail(ir, "manyan_ir_model: no statement %d", (int)kind);
     int once = kind == MANYAN_MODEL_INIT || kind == MANYAN_MODEL_NEXT || kind == MANYAN_MODEL_SPECIFICATION || kind == MANYAN_MODEL_SYMMETRY ||
-               kind == MANYAN_MODEL_VIEW || kind == MANYAN_MODEL_ALIAS || kind == MANYAN_MODEL_CHECK_DEADLOCK;
+               kind == MANYAN_MODEL_VIEW || kind == MANYAN_MODEL_ALIAS || kind == MANYAN_MODEL_CHECK_DEADLOCK || kind == MANYAN_MODEL_PERIODIC ||
+               kind == MANYAN_MODEL_RL_REWARD;
     for (uint32_t i = 0; once && i < ir->nstmts; i++)
         if (ir->nodes[ir->stmts[i]].kind == IRK_CFG && ir->nodes[ir->stmts[i]].op == (int)kind) return ir_fail(ir, "manyan_ir_model: %s twice", ir_model_keys[kind]);
     if (kind == MANYAN_MODEL_CHECK_DEADLOCK && (!name || (strcmp(name, "TRUE") && strcmp(name, "FALSE")))) return ir_fail(ir, "manyan_ir_model: CHECK_DEADLOCK takes TRUE or FALSE");
@@ -33482,7 +33484,7 @@ static void ir_again_config(void) {
     ir_outside = NULL;
     for (int i = 0; i < ncfg; i++) {
         CfgItem *it = &cfg[i];
-        static const char *const plural[] = {"", "", "", "INVARIANTS", "PROPERTIES", "CONSTRAINTS", "ACTION_CONSTRAINTS", "", "", "", "POSTCONDITIONS", ""};
+        static const char *const plural[] = {"", "", "", "INVARIANTS", "PROPERTIES", "CONSTRAINTS", "ACTION_CONSTRAINTS", "", "", "", "POSTCONDITIONS", "", "", "", ""};
         int key = 0;
         while (key < (int)(sizeof ir_model_keys / sizeof *ir_model_keys) && strcmp(it->keyword, ir_model_keys[key]) && strcmp(it->keyword, plural[key])) key++;
         if (!strncmp(it->keyword, "CONSTANT", 8)) {
@@ -33492,8 +33494,7 @@ static void ir_again_config(void) {
             for (int j = 0; j < n; j++) args[j] = ir_export_value(ir, it->args->u.fcn.vals[j]);
             if (it->op == '=') manyan_ir_assign_in(ir, module, S(it->name), (size_t)n, args, ir_export_value(ir, it->value));
             else manyan_ir_replace_in(ir, module, S(it->name), S(it->target));
-        } else if (key == (int)(sizeof ir_model_keys / sizeof *ir_model_keys)) ir_out("a configuration's statement of Manyan's own");
-        else manyan_ir_model(ir, (ManyanModel)key, key == MANYAN_MODEL_CHECK_DEADLOCK ? it->value == TRUEV ? "TRUE" : "FALSE" : S(it->name));
+        } else manyan_ir_model(ir, (ManyanModel)key, key == MANYAN_MODEL_CHECK_DEADLOCK ? it->value == TRUEV ? "TRUE" : "FALSE" : S(it->name));
     }
     if (ir_outside || ir->error) {
         printf("Outside the IR: %s\n", ir_outside ? ir_outside : ir->error);
