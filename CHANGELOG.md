@@ -6,6 +6,9 @@ Unreleased:
   is that value: the spec is trivially false, or cannot be used, exit 151,
   where Manyan reported a violation or passed
   (tlaplus/model-checker-hardening manyan-038).
+- A lazy function compared with itself, or inside a value compared with
+  itself, is computed, and its error reported, as TLC does; `-strict`
+  still finds a value equal to itself (manyan-039).
 
 2026-12-23 0.34.0:
 

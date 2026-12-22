@@ -2046,9 +2046,32 @@ static Value *not_interval_key(Value *a, Value *b) {
     Value *k = ia != ib && a->n ? fcn_key(ia ? b : a, 0) : NULL;
     return k && k->kind != V_INT ? k : NULL;
 }
+static int lambdas_made;   /* whether there is a lazy function, to find in a value */
+
+/* Whether v holds a lazy function, which TLC computes, or fails to, as it
+   compares v, even with itself. */
+static int holds_lambda(Value *v) {
+    int found = v->kind == V_LAMBDA;
+    if (v->kind == V_SET)
+        for (int i = 0; i < v->n && !found; i++) found = holds_lambda(v->u.set.elems[i]);
+    else if (v->kind == V_TUPLE || v->kind == V_FCN)
+        for (int i = 0; i < v->n && !found; i++) found = holds_lambda(v->u.fcn.vals[i]) || (v->kind == V_FCN && holds_lambda(v->u.fcn.keys[i]));
+    else if (v->kind == V_LAZY) switch (v->lazy) {
+        case L_CUP: case L_CAP: case L_DIFF: case L_FCNSET: found = holds_lambda(v->u.l.b); /* fall through */
+        case L_SUBSET: case L_UNION: case L_SEQ: case L_ENUM: found = found || holds_lambda(v->u.l.a); break;
+        case L_TIMES: case L_RCDSET: for (int i = 0; i < v->n && !found; i++) found = holds_lambda(v->u.l.names[v->n + i]); break;
+        default: break;
+    }
+    return found;
+}
+
+/* Whether a is b, and so equal to it, with nothing in it to compute; with
+   -strict, as TLA+, whatever is in it. */
+static inline int identical(Value *a, Value *b) { return a == b && (!lambdas_made || strict || !holds_lambda(a)); }
+
 static int vcmp(Value *a, Value *b) {
     if (a->kind == b->kind && a->kind <= V_MODEL) return (a->u.i > b->u.i) - (a->u.i < b->u.i);
-    if (a == b) return 0;
+    if (identical(a, b)) return 0;
     if (a->kind == b->kind && (a->kind == V_SET || a->kind == V_TUPLE)) {   /* of atoms, as the cases below */
         if (a->n != b->n) return a->n < b->n ? -1 : 1;
         int c = a->kind == V_SET ? atoms_cmp(a->u.set.elems, b->u.set.elems, a->n) : atoms_cmp(a->u.fcn.vals, b->u.fcn.vals, a->n);
@@ -2196,7 +2219,7 @@ static __attribute__((noinline)) int in_product(Value *p, Value *b, Value *a) {
 }
 
 static int veq(Value *a, Value *b) {
-    if (a == b) return 1;
+    if (identical(a, b)) return 1;
     if (a->kind == V_LAMBDA || b->kind == V_LAMBDA) realize_both(&a, &b);
     if (a->kind == V_MODEL || b->kind == V_MODEL) return a->kind == b->kind && a->u.i == b->u.i;
     Expr *src = value_source(a);   /* named in an error in its parts, as vcmp */
@@ -12283,6 +12306,7 @@ static MadeIn *made_elsewhere(Value *f) {
 static Value *mk_lambda(Value *dom, Expr *e, Def *d, Ctx c) {
     Value *f = NEW(Value);
     f->kind = V_LAMBDA;
+    lambdas_made = 1;
     f->u.l.a = dom;
     f->u.l.expr = e;
     f->u.l.b = at_value;
@@ -46072,7 +46096,7 @@ static void reset_check(void) {
     Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
-    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(cur_level); Z(depth_last); Z(read_text); Z(read_size); Z(prime_now); Z(primes);
+    Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(lambdas_made); Z(cur_level); Z(depth_last); Z(read_text); Z(read_size); Z(prime_now); Z(primes);
     Z(eval_depth); Z(boolean_set); Z(order_keys); Z(simulating); Z(to_simulate); Z(enabled_mark); Z(nowarning); Z(strict); Z(as_errors); Z(suppressed);
     Z(keep_going); Z(inst_consts); Z(ninst_consts); Z(te_started); Z(run_begun); Z(now_buf); Z(tool_at_buf); Z(te_spec); Z(te_write); Z(te_dir); Z(te_name); Z(te_json_path); Z(te); Z(te_constants); Z(cfg_raw); Z(sim_stopped); Z(json_traced); Z(validating); Z(first_trace); Z(warned); Z(warnings_seen); Z(nwarnings_seen); Z(fixed_making); Z(witnesses); Z(built); Z(post_given);
     Z(nwitnesses); Z(gen_values); Z(ngen_values); Z(gen_step); Z(apalache_name); Z(folds_name); Z(gen_name);

@@ -1,0 +1,25 @@
+Error: Attempted to evaluate a CASE with no conditions true.
+line 8, col 21 to line 8, col 35 of module lazy_function_applied_fold_tlc
+While working on the initial state:
+x = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 9, column 9 to line 9, column 13 in lazy_function_applied_fold_tlc
+1. Line 12, column 8 to line 12, column 31 in lazy_function_applied_fold_tlc
+2. Line 12, column 8 to line 12, column 28 in lazy_function_applied_fold_tlc
+3. Line 7, column 15 to line 7, column 72 in lazy_function_applied_fold_tlc
+4. Line 7, column 37 to line 7, column 72 in lazy_function_applied_fold_tlc
+5. Line 7, column 15 to line 7, column 72 in lazy_function_applied_fold_tlc
+6. Line 7, column 18 to line 7, column 23 in lazy_function_applied_fold_tlc
+7. Line 7, column 18 to line 7, column 18 in lazy_function_applied_fold_tlc
+8. Line 7, column 45 to line 7, column 71 in lazy_function_applied_fold_tlc
+9. Line 8, column 21 to line 8, column 35 in lazy_function_applied_fold_tlc
+
+Reason:
+Attempted to evaluate a CASE with no conditions true.
+line 8, col 21 to line 8, col 35 of module lazy_function_applied_fold_tlc
+1 states generated, 1 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

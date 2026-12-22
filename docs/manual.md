@@ -846,6 +846,10 @@ expected output is Manyan's, and the oracle does not run it.
 Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 `-strict` gives TLA⁺'s instead, as `manyan-sem` (`lean/`) decides it:
 
+- a function not yet computed, compared with itself: TLC computes it to
+  compare it, so `LET S == {{F}} IN (IF S = S THEN <<TRUE>> ELSE
+  <<FALSE>>)[1]` fails where `F`'s body does, and so does Manyan; with
+  `-strict` a value equals itself.
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say. TLC evaluates `S` first and reports its
