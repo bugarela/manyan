@@ -123,10 +123,17 @@ These become `CfgItem`s, as a `.cfg` file's statements do.
 
 ## Checking
 
-`ManyanOptions` gains one field, `const ManyanIR *ir`. When it is set,
-`manyan_check` and `manyan_explore` take the root module from it (the
-first module begun) and the configuration from its model, and ignore
-`spec` and `config`. Every other option applies as before: workers,
+```c
+int manyan_check_ir(const ManyanIR *, const ManyanOptions *);
+int manyan_explore_ir(const ManyanIR *, const ManyanOptions *);
+```
+
+These take the root module from the builder (the first module begun) and
+the configuration from its model, and ignore `spec` and `config`.
+`ManyanOptions` and `ManyanResult` are unchanged: a program built against
+an older header passes the struct it knows, so neither grows (an ABI test,
+below, holds them to their size and offsets). Every other option applies
+as before: workers,
 simulation, `-strict`, limits, `result`, `dump_trace` and so on. The check
 copies what it needs out of the builder, so one builder can be checked
 any number of times and changed between checks.
@@ -138,15 +145,17 @@ the location given by `manyan_ir_locate`, in the form TLC uses: `line 3,
 col 5 to line 3, col 20 of module counter.qnt`. A frontend that gives its
 own lines therefore gets messages about its own files.
 
-`ManyanResult` gains what a frontend would otherwise parse out of text:
+What a frontend would otherwise parse out of text comes from accessors on
+the last check, so `ManyanResult` keeps its layout:
 
 ```c
 typedef struct { const char *source; int line, col, end_line, end_col; } ManyanLocation;
-/* in ManyanResult: */
-const char *error;                        /* the error's message, as printed, or NULL */
-ManyanLocation error_at;                  /* where it is; source NULL if nowhere */
-const ManyanLocation *action_at;          /* each step of the trace: the action's location */
+const char *manyan_error(void);                 /* the last check's error message, as printed, or NULL */
+ManyanLocation manyan_error_at(void);           /* where it is; source NULL if nowhere */
+ManyanLocation manyan_action_at(size_t step);   /* the action of the trace's step, as ManyanResult numbers them */
 ```
+
+They live until the next check, as `ManyanResult`'s values do.
 
 The trace's states are already values (`ManyanValue`), named by the IR's
 variable names.
@@ -185,6 +194,26 @@ something outside IR v1 (below) is counted apart, by reason, and must
 fail with "outside the IR", never with a different answer. The run goes
 into `make test`.
 
+## ABI test
+
+`tests/abi.c`, run by `make test`, checks `sizeof` and `offsetof` of every
+field of `ManyanOptions` and `ManyanResult` against the 0.34.0 values.
+manyan-sys's layout tests cover the same from Rust. Any change to either
+struct then fails a test, and the only way forward is a new entry point.
+
+## Hostile input
+
+The builder is fed by other people's frontends, so every call checks its
+handles, counts, sorts and names, and refuses an expression that contains
+itself. `fuzz_ir` is a libFuzzer harness (built with clang, and run as a
+plain driver over a corpus with gcc). It reads its input as a sequence of
+builder calls with arguments drawn from the bytes, including bad handles,
+wrong arities, NULL and overlong strings and cycles, then checks the
+result with a time and memory limit. It runs under ASan and UBSan on
+racknerd before each push of `ir`. The pass condition: no crash, leak or
+hang, and every bad input ends in the builder's first error or a check's
+ordinary error.
+
 ## Bindings
 
 - **Rust** (`manyan` crate): an `Ir` builder with a `Node` newtype, and
@@ -192,7 +221,20 @@ into `make test`.
 - **Python**: `manyan.IR` over ctypes, with methods named after the C
   calls. `manyan.check(ir=...)`.
 - **JS/npm**: the wasm build exports the calls. `ir.js` wraps them in a
-  class, and `check({ ir })` works in Node and the browser.
+  class, and `check({ ir })` works in Node and the browser. The wasm build
+  has the npm package's limits (javascript/README.md), and Quint gets
+  these with it:
+  - It is single-threaded: one worker, since WebAssembly cannot fork, so
+    `-workers N` gives the same answer, no faster.
+  - No `-jit`, which needs a C compiler at run time.
+  - At most 4 GB of memory. `-memory` counts what the heap grows by.
+  - Recursion holds about a thousand calls in a browser, against the
+    native 5000 (Node gives 64 MB of stack, which holds more).
+  - No `IOExec`, and `-metadir`, checkpoints and `-recover` work only
+    on files in memory.
+
+  A native Node addon over the C library would lift all of these. It is
+  later work, out of scope here.
 - Each gets a small example: a counter with an invariant that fails, and
   its trace.
 
