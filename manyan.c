@@ -33391,8 +33391,8 @@ static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
         if (e->bullet) core = core == MANYAN_OP_AND ? MANYAN_OP_AND_LIST : MANYAN_OP_OR_LIST;
         return manyan_ir_op(ir, (ManyanOp)core, (size_t)n, k);
     }
-    case X_TUPLE: if (e->field) return ir_out("a tuple taken for a bound"); /* fallthrough */
-    case X_SETENUM: case X_APPLY: case X_FCNSET: case X_SQACT: case X_ANGLEACT: {
+    /* a tuple too that SANY takes for a bound, {<<a, b>> \in S}: a tuple, as only its text can be read otherwise */
+    case X_TUPLE: case X_SETENUM: case X_APPLY: case X_FCNSET: case X_SQACT: case X_ANGLEACT: {
         if (e->kind == X_SQACT && e->named) return ir_out("[A] without its subscript");
         if (e->kind == X_ANGLEACT && !e->args[0]) return ir_out("<<A>>_v of no one action");
         k = ir_export_all(ir, e->args, n);

@@ -330,6 +330,7 @@ def place(command, options):
 IR_KNOWN = {
     "checking/coverage.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
     "checking/coverage_values.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
+    "parsing/set_enumeration_tuple_names_tlc.tla": "SANY reads {<<a, e>> \\in S} as a bound with no expression, which only text can be read as",
 }
 IR_OUTSIDE = re.compile(r"^Outside the IR: (.*)$", re.M)
 
