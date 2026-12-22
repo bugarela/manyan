@@ -1255,7 +1255,8 @@ of INV1 (`Init => I`, `I /\ [Next]_v => I'`, `I => P`) is proved by
 `inv1`; any other is tried with `tla`, which unfolds the definitions,
 turns the model's sets and functions into Lean's propositions
 (`Spec/Tla.lean`) and calls `grind` on each conjunct of the goal, with a budget of 4000000
-heartbeats. A step it cannot prove is left
+heartbeats. Of sequences, `grind` has what `Seq(S)`, `Len`, `Head`, `Tail`,
+`Append` and `\o` give (`Spec/TlaSeq.lean`; `tests/prove/SeqFacts`). A step it cannot prove is left
 `sorry`, so Lean names it ("declaration uses `sorry`"), and the theorem
 rests on `sorryAx`. As in TLAPS, a step unfolds only the definitions
 its `DEF` names, or a `USE DEF` before it does and no `HIDE DEF` since;
@@ -1375,6 +1376,25 @@ theorem of the specification of a module with them, `NEW STATE`,
 nor a literal (`A(<<1, 2>>)`), and `<Thm>_spec` of a leads-to under `\A x \in s`, or with fairness under it,
 for `s` not a name (a set written in place), nor of a set ref's soundness
 does not read, or of a module with operator constants.
+
+Where flattening a module with instances would list a definition twice (one
+two modules extend, as `TLAPS`), the file reads it, and each module it
+instantiates, with what it extends written in place of its `EXTENDS`
+(`inline`, `Spec/Inline.lean`; `modSem_inline` gives that this means the same
+where `inlines?` holds: what is extended is plain, no definition of it names
+one of a module it does not extend, and nothing is `LOCAL`;
+`tests/prove/Inline`). `sem` stays of the module as written.
+
+Not yet, so of TLAPS-Bench's twelve such modules only `Consensus/Voting` is
+read this way: one that extends a module with instances (`PaxosCommit_proof`,
+`etcd_raft`); one where the duplicates come of an unnamed `LOCAL INSTANCE`
+too, as `SequenceTheorems`' of `NaturalsInduction` (`tcp_proof`,
+`SumSequence`, `OpenAddressing_proof`, `Quicksort`,
+`SchedulingAllocator_proof`, `bcastByz`, `BlockingQueueFair_proofs`); and an
+instance of a module with `ENABLED` whose variables it substitutes
+(`EWD998_proof`, `BlockingQueueFair`). Their files do not build (`D_nodup` or
+`flat_ok` is false).
+
 A `<Thm>_spec` over a constant set assumes (`h_v_s`) that ref gives it back
 in the order of `vs`, as it does where `vs` is canonical: not yet proved of
 every value `mkWorld` makes (nor that each is apart, which `h_ok` asks), so
@@ -1441,8 +1461,8 @@ What the proofs rest on but do not cover, each checked another way:
   `ENABLED` unless the instance keeps each of its variables (`WF_v(A)`
   of `INSTANCE N`, `tests/ref/InstEn`), no recursive definition, each
   `e` for a constant that takes arguments, `Op(_)`, is a `LAMBDA` of
-  as many parameters or a name bound there
-  (flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
+  as many parameters, a name bound there or an operator of the prelude
+  (`Cardinality`; flattening defines `I!$Op(#p0, ..)`, its arguments read as values,
   as `Op` reads them: `lambdaEntry_meaning`, `nameEntry_meaning`,
   `Manyanlib/Ref/Spec/OpConst.lean`; `tests/ref/OpSteps`), and a variable an instance without
   a name keeps (`v <- v`, written or not) is applied nowhere (a name

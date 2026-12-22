@@ -439,13 +439,16 @@ def validateTrace (args : List String) : IO UInt32 :=
 /-- `manyan-sem prove M.tla`: a Lean file of the goals of the module's
 theorems, one for each step of their proofs (`goalsLean`). -/
 def prove (args : List String) : IO UInt32 := do
-  let [mPath] := args | throw (IO.userError "usage: manyan-sem prove M.tla")
-  let text ← IO.FS.readFile mPath
-  let (m, mods) ← Manyanlib.load mPath (← library.get)
-  match theoremsOf text >>= goalsLean mods m with
-  | .ok out => IO.print out
-  | .error why => IO.println s!"error: {why}"
-  pure 0
+  -- what it prints is a Lean file, so an error is none of it
+  let fail (why : String) : IO UInt32 := do IO.eprintln s!"error: {why}"; pure 1
+  try
+    let [mPath] := args | fail "usage: manyan-sem prove M.tla"
+    let text ← IO.FS.readFile mPath
+    let (m, mods) ← Manyanlib.load mPath (← library.get)
+    match theoremsOf text >>= goalsLean mods m with
+    | .ok out => IO.print out; pure 0
+    | .error why => fail why
+  catch e => fail (toString e)
 
 /-- `manyan-sem next`: the states that follow a trace one step further, in ITF. -/
 def nextStates (args : List String) : IO UInt32 :=

@@ -15,7 +15,11 @@ SEM=$1; fail=0
 for t in tests/prove/*.tla; do
   m=$(basename "$t" .tla); l=tests/prove/$m.lean
   why=$(sed -n 's/^\\\* rejects: *//p' "$t")
-  [ -z "$why" ] || "$SEM" prove "$t" 2>&1 | grep -qF "$why" || { echo "$m: not rejected: $why"; fail=1; }
+  if [ -n "$why" ]; then
+    err=$("$SEM" prove "$t" 2>&1 >/dev/null) && { echo "$m: exit 0"; fail=1; }
+    echo "$err" | grep -qF "$why" || { echo "$m: not rejected: $why"; fail=1; }
+    [ -z "$("$SEM" prove "$t" 2>/dev/null)" ] || { echo "$m: rejected, but wrote a file"; fail=1; }
+  fi
   [ -f "$l" ] || continue
   "$SEM" prove "$t" | diff -u "$l" - || fail=1
   for n in $(sed -nE 's/^(THEOREM|LEMMA|PROPOSITION|COROLLARY) +([A-Za-z0-9_]+) *==.*/\2/p' "$t"); do
