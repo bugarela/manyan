@@ -61,6 +61,8 @@ inductive ProofStep where
   | take (label : String) (xs : List (String × Expr))
   /-- `HAVE e`, of a goal `e' => g`: `e` of `e'`. -/
   | have_ (label : String) (e : Expr) (pf : Proof)
+  /-- `WITNESS e1, ...`, of a goal `\E x1 \in s1 : ...`. -/
+  | witness (label : String) (es : List Expr) (pf : Proof)
   /-- `DEFINE x(ps) == d`: written out in the steps after it. -/
   | define (label x : String) (ps : List String) (d : Expr)
   /-- `CASE p`: the goal, `p` assumed. -/
@@ -76,6 +78,8 @@ structure Theorem where
   hyps : List Hyp := []
   goal : Expr
   pf : Proof
+  /-- The names the file declares by `NEW VARIABLE`: of no definition. -/
+  vars : List String := []
   deriving Repr, Inhabited
 
 /-- What a theorem claims. -/
@@ -100,6 +104,7 @@ partial def ProofStep.mapE (f : Expr → Expr) : ProofStep → ProofStep
   | .pick l x s p pf => .pick l x (f s) (f p) (pf.mapE f)
   | .take l xs => .take l (xs.map fun (x, s) => (x, f s))
   | .have_ l e pf => .have_ l (f e) (pf.mapE f)
+  | .witness l es pf => .witness l (es.map f) (pf.mapE f)
   | st => st
 end
 
@@ -207,14 +212,17 @@ partial def defP : P (String × List String × Expr) := do
   pure (x, ps, lower (← expr))
 
 /-- `ASSUME h1, ..., hn PROVE g` after its `ASSUME`: what it assumes, and
-`g`. `NEW x \in S`, `NEW x` and `NEW CONSTANT x` are `\A x`. None of a
-`NEW` of another kind (`VARIABLE`, `ACTION`, an operator). -/
+`g`. `NEW x \in S`, `NEW x` and `NEW CONSTANT x` are `\A x`. `NEW
+VARIABLE x` assumes nothing: `x`, no definition, is read of the states,
+which every claim is of all. None of a `NEW` of another kind (`STATE`,
+`ACTION`, `TEMPORAL`, an operator): a variable is not an arbitrary one of
+those (`ENABLED` gives it any next value). -/
 partial def assumeP : P (Option (List Hyp × Expr)) := do
   let mut hs : List (Option Hyp) := []
   repeat
     if ← isId "NEW" then
       let _ ← next
-      -- `NEW CONSTANT x`; of another kind, or an operator `NEW F(_)`, not read
+      -- `NEW CONSTANT x`, `NEW VARIABLE x`; of another kind, or an operator `NEW F(_)`, not read
       let kind ← match ← peek with
         | .id k => if ["CONSTANT", "VARIABLE", "STATE", "ACTION", "TEMPORAL"].contains k then
             do let _ ← next; pure k else pure "CONSTANT"
@@ -232,7 +240,8 @@ partial def assumeP : P (Option (List Hyp × Expr)) := do
         let _ ← next
         let set := lower (← expr)
         hs := hs ++ [if kind == "CONSTANT" then some (.new x set) else none]
-      else hs := hs ++ [if kind == "CONSTANT" then some (.new x (.name "$any")) else none]
+      else if kind != "VARIABLE" then
+        hs := hs ++ [if kind == "CONSTANT" then some (.new x (.name "$any")) else none]
     else hs := hs ++ [some (.fact (lower (← expr)))]
     if !(← isSym ",") then break
     let _ ← next
@@ -346,7 +355,15 @@ partial def stepP (label : String) (k : Nat) (lost : Bool) : P (ProofStep × Boo
     let pf ← proofP k
     pure (if lost then .other label "PICK" else .pick label x s p pf, lost)
   | .id w =>
-    if w == "WITNESS" then throw w
+    if w == "WITNESS" then
+      let _ ← next
+      let mut es := []
+      repeat
+        es := es ++ [lower (← expr)]
+        if !(← isSym ",") then break
+        let _ ← next
+      let pf ← proofP k
+      pure (if lost then .other label w else .witness label es pf, lost)
     -- `x == d`, a definition without `DEFINE`
     else match ← try some <$> defP catch _ => pure none with
       | some (x, ps, d) => pure (.define label x ps d, lost)
@@ -393,7 +410,11 @@ partial def theoremsP : P (List Theorem) := do
 def theoremsOf (s : String) : Except String (List Theorem) := do
   let toks ← tokenize s
   let (ts, _) ← theoremsP.run { toks := stepTokens toks }
-  pure ts
+  let vars := (List.range toks.size).filterMap fun i =>
+    match (toks[i]?.map (·.tok) : Option Tok), (toks[i + 1]?.map (·.tok) : Option Tok), (toks[i + 2]?.map (·.tok) : Option Tok) with
+    | some (.id "NEW"), some (.id "VARIABLE"), some (.id x) => some x
+    | _, _, _ => none
+  pure (ts.map ({ · with vars }))
 
 /-! ## Goals -/
 
@@ -754,6 +775,32 @@ partial def stepsGoals (base qed : String) (known : List (String × String)) (uf
         proofGoals n known uf ud (hs ++ [.fact e']) e s!"{l}. HAVE {(print e).getD "?"}" pf ++
           stepsGoals base qed ((l, provedBy n pf) :: known) uf ud (hs ++ [.fact e']) g text ss
       | _ => stepsGoals base qed known uf ud hs claim text ss
+    -- `WITNESS d` of `\E x \in s : p`: `d \in s`, the steps after it of `x \in {d}`,
+    -- their goal `p`
+    | .witness _ [] _ => stepsGoals base qed known uf ud hs claim text ss
+    | .witness l (w :: ws) pf => match claim with
+      | .bind .ex x s p =>
+        let any := sameE s (.name "$any")
+        -- `WITNESS d \in t`, `t` the set the goal's `x` is in
+        let d := match any, w with
+          | false, .op "\\in" [d, t] => if sameE s t then some d else none
+          | _, _ => some w
+        match d with
+        | none => stepsGoals base qed known uf ud hs claim text ss
+        | some d =>
+          let n := s!"{base}_{leanName l}"
+          let sq := s!"{n}_qed"
+          let member := Expr.op "\\in" [d, s]
+          let hs' := [Hyp.new x (.op "{}" [d])]
+          let rest := stepsGoals base sq known uf ud (hs ++ hs') p text (.witness (l ++ "w") ws pf :: ss)
+          (if any then [] else proofGoals n known uf ud hs member s!"{l}. WITNESS {(print d).getD "?"}" pf) ++
+            rest ++ match ss.findSome? fun | .qed _ pf => some pf | _ => none with
+            | some qpf =>
+              let facts := (uf ++ (if any then [] else [provedBy n pf]) ++
+                [if ws.isEmpty then provedBy sq qpf else sq]).eraseDups
+              [{ name := qed, text := "QED of " ++ text, claim := closeE hs claim, defs := ud, facts := facts }]
+            | none => []
+      | _ => stepsGoals base qed known uf ud hs claim text ss
     | .other .. | .define .. => stepsGoals base qed known uf ud hs claim text ss
 end
 
@@ -773,6 +820,33 @@ where
       if y == y1 && y == y2 && sameE s s1 && sameE s s2 then
         (pickOf c c1 c2).map fun (hs, r) => (.new y s :: hs, r) else none
     | _, _, _ => none
+
+/-- `c = closeE hs (\E x \in s : p)`, `c2 = closeE hs (\A x \in {d} : p)` and,
+`s` a set, `c1 = closeE hs (d \in s)`: `(hs, x, s, d, p)`. -/
+partial def witnessOf (c : Expr) (c1 : Option Expr) (c2 : Expr) : Option (List Hyp × String × Expr × Expr × Expr) :=
+  match c, c2 with
+  | .bind .ex x s p, .bind .all x' (.op "{}" [d]) p' =>
+    let any := sameE s (.name "$any")
+    let member := match c1 with
+      | some c1 => !any && sameE c1 (.op "\\in" [d, s])
+      | none => any
+    if x == x' && sameE p p' && member then some ([], x, s, d, p) else peel
+  | _, _ => peel
+where
+  peel := match c, c2 with
+    | .op "=>" [h, c], .op "=>" [h2, c2] => do
+      let c1 ← match c1 with
+        | none => some none
+        | some (.op "=>" [h1, c1]) => if sameE h h1 then some (some c1) else none
+        | _ => none
+      if sameE h h2 then (witnessOf c c1 c2).map fun (hs, r) => (.fact h :: hs, r) else none
+    | .bind .all y s c, .bind .all y2 s2 c2 => do
+      let c1 ← match c1 with
+        | none => some none
+        | some (.bind .all y1 s1 c1) => if y == y1 && sameE s s1 then some (some c1) else none
+        | _ => none
+      if y == y2 && sameE s s2 then (witnessOf c c1 c2).map fun (hs, r) => (.new y s :: hs, r) else none
+    | _, _ => none
 
 /-- `c = closeE hs (a => a)`: `(hs, a)`. -/
 partial def selfOf (c : Expr) : Option (List Hyp × Expr) :=
@@ -960,6 +1034,9 @@ def goalsLean (mods : List Module) (m : Module) (ts : List Theorem) : Except Str
     | .ok fm => pure fm.defs
     | .error e => throw s!"{m.name}: {repr e}"
   let ns := leanName m.name
+  -- a `NEW VARIABLE` of a name defined or declared, which SANY rejects, would read as it
+  if let some x := (ts.flatMap (·.vars)).find? (D.map (·.1) ++ allc ++ Spec.prelude.map (·.1)).contains then
+    throw s!"{m.name}: NEW VARIABLE {x}, a name already defined"
   let mut out := s!"import Manyanlib.Ref.Spec.ProveFlat
 import Manyanlib.Ref.Spec.Induction
 import Manyanlib.Ref.Spec.Tla
@@ -1301,7 +1378,18 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
               let pk : Option (String × String × List Hyp × String × Expr × Expr × Expr) :=
                 if hasTemporal g.claim then none else facts.findSome? fun (f1 : String × Expr) =>
                   facts.findSome? fun (f2 : String × Expr) => (pickOf g.claim f1.2 f2.2).map fun r => (f1.1, f2.1, r)
-              match mp, selfOf g.claim, pk with
+              let wit : Option (String × List Hyp × String × Expr × Expr × Expr) :=
+                if hasTemporal g.claim then none else facts.findSome? fun (f2 : String × Expr) =>
+                  ((witnessOf g.claim none f2.2).map fun r => (s!"(h_{f2.1} s t)", r)) <|>
+                  facts.findSome? fun (f1 : String × Expr) =>
+                    (witnessOf g.claim (some f1.2) f2.2).map fun r => (s!"(h_{f1.1} s t) (h_{f2.1} s t)", r)
+              if let some (args, hs, x, s, d, p) := wit then
+                let thm := if sameE s (.name "$any") then "closeE_witness_any" else "closeE_witness"
+                let ex := if sameE s (.name "$any") then "" else s!"({exprLit s}) "
+                s!" :=\n  fun s t => {thm} (M := M) h (ρ := S M c) (hs := {hyps hs}) (x := {x.quote}) (d := {exprLit d}) (p := {exprLit p}) " ++
+                  (if sameE s (.name "$any") then "" else s!"(a := {ex}) ") ++
+                  s!"(fun o ho => S_none M c o ((by decide +kernel : ∀ o ∈ [\"=>\", \"\\\\in\", \"\{}\"], (D.map (·.1) ++ (cnames ++ onames) ++ prelude.map (·.1)).contains o = false) o ho)) (by decide +kernel) _ {args}\n"
+              else match mp, selfOf g.claim, pk with
               | _, _, some (f1, f2, hs, x, s, p, g') =>
                 s!" :=\n  pick M c {hyps hs} {x.quote} ({exprLit s}) ({exprLit p}) ({exprLit g'}) (by decide +kernel) " ++
                   s!"(by decide +kernel) (by decide +kernel) h_{f1} h_{f2}\n"

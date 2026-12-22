@@ -329,3 +329,67 @@ theorem constsScope_op {xs ys : List _root_.String} {c : Consts U} {D : List (_r
   rfl
 
 end Manyanlib.Ref.Spec.Model
+
+/-! ## `WITNESS` -/
+
+namespace Manyanlib.Ref.Spec.Model
+open Manyanlib.Ref
+variable {U : Type _} {M : Model U}
+
+/-- What a context's claims give, its claim gives: `a` and `b` give `g` in
+every scope that names none of `O` as `ρ` does, so in the context `hs`. -/
+theorem closeE_lift2 {O : List _root_.String} {hs : List Hyp} {ρ : Scope U} {a b g : Expr}
+    (hρ : ∀ o ∈ O, ρ.lookup o = none) (hi : "=>" ∈ O) (hx : (hs.all fun | .new x _ => !O.contains x | .fact _ => true) = true)
+    (m : Moment U)
+    (f : ∀ ρ' : Scope U, (∀ o ∈ O, ρ'.lookup o = none) → M.holds (M.den ρ' a m) → M.holds (M.den ρ' b m) →
+      M.holds (M.den ρ' g m))
+    (h1 : M.holds (M.den ρ (closeE hs a) m)) (h2 : M.holds (M.den ρ (closeE hs b) m)) :
+    M.holds (M.den ρ (closeE hs g) m) := by
+  induction hs generalizing ρ with
+  | nil => simp only [closeE] at h1 h2 ⊢; exact f ρ hρ h1 h2
+  | cons h hs ih =>
+    rw [List.all_cons, Bool.and_eq_true] at hx
+    cases h with
+    | fact c =>
+      simp only [closeE] at h1 h2 ⊢
+      rw [den_prim2 (hρ _ hi)] at h1 h2 ⊢
+      exact holds_imp.2 fun hc => ih hρ hx.2 (holds_imp.1 h1 hc) (holds_imp.1 h2 hc)
+    | new x s =>
+      simp only [closeE] at h1 h2 ⊢
+      have hρ' : ∀ u : Exp U, ∀ o ∈ O, (((x, Meaning.exp u) :: ρ) : Scope U).lookup o = none := fun u o ho =>
+        lookup_cons_none (hρ o ho) fun e => by
+          have hxO : x ∉ O := by simpa using hx.1
+          exact hxO (e ▸ ho)
+      rw [holds_den_all] at h1 h2 ⊢
+      exact fun u hu => ih (hρ' _) hx.2 (h1 u hu) (h2 u hu)
+
+/-- `\A x \in {d} : p` of `\E x : p`: its witness is `d`'s value. -/
+theorem den_witness (h : M.Axioms) {ρ : Scope U} {x : _root_.String} {s d p : Expr} {m : Moment U}
+    (hρ : ρ.lookup "{}" = none) (hm : s ≠ .name "$any" → M.holds (M.mem (M.den ρ d m) (M.den ρ s m)))
+    (ha : M.holds (M.den ρ (.bind .all x (.op "{}" [d]) p) m)) : M.holds (M.den ρ (.bind .ex x s p) m) := by
+  have he : (Expr.op "{}" [d]) ≠ .name "$any" := by simp
+  refine holds_den_ex.2 ⟨M.den ρ d m, hm, holds_den_all.1 ha (M.den ρ d m) fun _ => ?_⟩
+  rw [den_prim1 hρ]
+  exact (holds_mem_enum h).2 (List.mem_singleton.2 rfl)
+
+/-- `WITNESS d`, of a context `hs`: `d \in a` and `p` of each `x \in {d}`
+give `\E x \in a : p`. -/
+theorem closeE_witness (h : M.Axioms) {hs : List Hyp} {ρ : Scope U} {x : _root_.String} {a d p : Expr}
+    (hρ : ∀ o ∈ ["=>", "\\in", "{}"], ρ.lookup o = none)
+    (hx : (hs.all fun | .new x _ => !["=>", "\\in", "{}"].contains x | .fact _ => true) = true) (m : Moment U)
+    (h1 : M.holds (M.den ρ (closeE hs (.op "\\in" [d, a])) m))
+    (h2 : M.holds (M.den ρ (closeE hs (.bind .all x (.op "{}" [d]) p)) m)) :
+    M.holds (M.den ρ (closeE hs (.bind .ex x a p)) m) :=
+  closeE_lift2 hρ (by simp) hx m (fun ρ' hρ' h1 h2 => by
+    rw [den_prim2 (hρ' "\\in" (by simp))] at h1
+    exact den_witness h (hρ' _ (by simp)) (fun _ => h1) h2) h1 h2
+
+/-- `WITNESS d` of `\E x : p`. -/
+theorem closeE_witness_any (h : M.Axioms) {hs : List Hyp} {ρ : Scope U} {x : _root_.String} {d p : Expr}
+    (hρ : ∀ o ∈ ["=>", "\\in", "{}"], ρ.lookup o = none)
+    (hx : (hs.all fun | .new x _ => !["=>", "\\in", "{}"].contains x | .fact _ => true) = true) (m : Moment U)
+    (h2 : M.holds (M.den ρ (closeE hs (.bind .all x (.op "{}" [d]) p)) m)) :
+    M.holds (M.den ρ (closeE hs (.bind .ex x (.name "$any") p)) m) :=
+  closeE_lift2 hρ (by simp) hx m (fun ρ' hρ' _ h2 => den_witness h (hρ' _ (by simp)) (fun hs => absurd rfl hs) h2) h2 h2
+
+end Manyanlib.Ref.Spec.Model
