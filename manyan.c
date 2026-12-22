@@ -14361,7 +14361,9 @@ static const EvalFn eval_kind[K_WHILE + 1] = {
 
 /* e's frame, unless manyan made e, and through an instance that substitutes
    the INSTANCE's, as TLC enters its substitutions. */
+static int live_replaying;   /* TLC's tableau evaluates an action's body and subscript, never <<A>>_v or WF_v(A) whole */
 static void frames_push(Expr *e) {
+    if (live_replaying && (e->kind == X_SQACT || e->kind == X_ANGLEACT || e->kind == X_WF || e->kind == X_SF)) return;
     if (!e->made) frame_push(e);
     if (e->kind == K_INSTCALL && e->def->kind == D_OP)
         for (int i = 0; i < e->ndefs; i++) if (e->defs[i]->nsubst && e->defs[i]->where) frame_push(e->defs[i]->where);
@@ -36242,6 +36244,7 @@ static void live_init(Value **st) {
    behavior to the state and the counts of that moment. */
 static int live_at;   /* the state live_eval is at; read after an error jumps back */
 static int live_group;   /* the group it is at */
+static int live_lo, live_hi, live_own;   /* the last evaluation's states and own, which live_replay does again */
 
 static int live_graph_has(int g, int s);
 
@@ -36318,12 +36321,28 @@ static int live_graph_has(int g, int s) {
     return found;
 }
 
+/* The evaluation that met the error, again with TLC's call stack kept,
+   as TLC meets it: the nested expressions it prints. */
+static void live_replay(void) {
+    int was = tracking, saved = expanding;
+    const EvalFn *fns = eval_fns;
+    tracking = 1;
+    for (int i = 0; i <= K_WHILE; i++) eval_tracking[i] = eval_tracked;
+    eval_fns = eval_tracking;
+    nframes = 0, nfrozen = -1;
+    expanding = live_hi, live_replaying = 1;
+    live_fails_from(live_lo, live_own);
+    expanding = saved, live_replaying = 0;
+    tracking = was;
+    eval_fns = fns;
+}
+
 static int live_report(int fp) {
     handler = NULL;
     /* TLC's tableau stops at a finite counterexample once the state is
        expanded, as an initial state that falsifies the property, first */
     if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
-    if (!fp && !live_graph_has(live_group, live_at)) print_evaluating();
+    if (!fp && !live_graph_has(live_group, live_at)) live_replay(), print_evaluating();
     live_print(fp);
     print_counts_after(live_at);
     dump_again(live_at);
@@ -36339,6 +36358,7 @@ static int live_report(int fp) {
    the first state not yet evaluated. */
 static int live_fails_from(int lo, int own) {
     if (!ntemporal_props || simulating || expanding < 0) return 0;
+    live_lo = lo, live_hi = expanding, live_own = own;
     EvalState es = eval_save();
     ErrorState first = error_save();
     const char *java = error_java;
@@ -36406,6 +36426,7 @@ static int live_error(void) {
     sigjmp_buf here;
     handler = &here;
     if (sigsetjmp(here, 0)) return live_report(live_unfingerprinted());
+    live_lo = 0, live_hi = nstates, live_own = 0;
     live_eval(0, nstates, 0);
     /* Not found so: as it came. */
     handler = NULL;
@@ -46106,7 +46127,7 @@ static void reset_check(void) {
     Z(shapes); Z(nshapes); Z(capshapes); Z(exp_vals); Z(exp_ids); Z(search_ids); Z(nsearch_ids); Z(ids_arena); Z(ids_on); Z(state_memos); Z(state_memo_arena); Z(memo_state); Z(memo_epoch); Z(fg_first); Z(fg_last); Z(fg_capacts); Z(seen_first_known); Z(outside); Z(noutside); Z(capoutside); Z(outside_on); Z(outside_cur); Z(outside_h); Z(outside_epoch); Z(outside_frees); Z(step_state); Z(step_fp); Z(step_known); Z(steps_held); Z(nsteps_held); Z(capsteps_held); Z(held_epoch); Z(steps_pure); Z(subst_memos); Z(subst_memo_arena);
     Z(nfair_rest); Z(search_arena); Z(pem_off); Z(pem_blocked); Z(npem_blocked); Z(accepted); Z(naccepted);
     Z(live_negated); Z(shown_pem); Z(snum); Z(sn1); Z(sn2); Z(sn3); Z(snfirst); Z(snsecond); Z(snstart2); Z(snstart3);
-    Z(scom); Z(build_stack); Z(nbuild_stack); Z(capbuild_stack); Z(init_lits); Z(ninit_lits); Z(live_at); Z(live_group);
+    Z(scom); Z(build_stack); Z(nbuild_stack); Z(capbuild_stack); Z(init_lits); Z(ninit_lits); Z(live_at); Z(live_group); Z(live_lo); Z(live_hi); Z(live_own);
     Z(pem); Z(promises); Z(pem_in); Z(pem_job); Z(pem_njob); Z(pem_nroots);
     Z(pem_roots); Z(pem_models); Z(pem_found); Z(conds_s); Z(conds_e); Z(offers); Z(noffers); Z(pem_comp);
     Z(comp_nodes); Z(comp_at); Z(npem_evals); Z(pem_filled); Z(group_pems); Z(group_first); Z(group_npems);
