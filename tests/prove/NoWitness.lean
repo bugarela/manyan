@@ -211,7 +211,9 @@ noncomputable def S {U : Type} (M : Model U) (c : Consts U) : Scope U :=
 
 /-- Each definition uses only what is defined before it, and no name twice:
 checked once, as each lemma below needs both. -/
-theorem D_later_18 : laterUses? (D.drop 18) = true := by decide +kernel
+theorem D_later_20 : laterUses? (D.drop 20) = true := by decide +kernel
+theorem D_later_19 : laterUses? (D.drop 19) = true := laterUses?_at (by decide +kernel) D_later_20
+theorem D_later_18 : laterUses? (D.drop 18) = true := laterUses?_at (by decide +kernel) D_later_19
 theorem D_later_17 : laterUses? (D.drop 17) = true := laterUses?_at (by decide +kernel) D_later_18
 theorem D_later_16 : laterUses? (D.drop 16) = true := laterUses?_at (by decide +kernel) D_later_17
 theorem D_later_15 : laterUses? (D.drop 15) = true := laterUses?_at (by decide +kernel) D_later_16
@@ -424,7 +426,7 @@ theorem «lookup_HeldSpec» {U : Type} (M : Model U) (c : Consts U) :
        "WF_"
        [.name "vars",
         .op "Finish" [.name "p"]])]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 14) rfl)
     (by decide +kernel)
 
 /-- Held == HeldSpec => done = {} ~> done # {} -/
@@ -436,7 +438,7 @@ theorem «lookup_Held» {U : Type} (M : Model U) (c : Consts U) :
      "~>"
      [.op "=" [.name "done", .op "{}" []],
       .op "#" [.name "done", .op "{}" []]]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 15) rfl)
     (by decide +kernel)
 
 /-- CatAll == Nat \cup {0} -/
@@ -444,7 +446,7 @@ theorem «lookup_CatAll» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "CatAll" = some (.exp (M.den (S M c) (.op
   "\\cup"
   [.name "Nat", .op "{}" [.int 0]]))) :=
-  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 14) rfl)
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 16) rfl)
     (by decide +kernel)
 
 /-- CatNext == \E p \in CatAll : Finish(p) -/
@@ -454,7 +456,7 @@ theorem «lookup_CatNext» {U : Type} (M : Model U) (c : Consts U) :
   "p"
   (.name "CatAll")
   (.op "Finish" [.name "p"])))) :=
-  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 15) rfl)
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 17) rfl)
     (by decide +kernel)
 
 /-- CatSpec == Init /\ [] [CatNext]_vars /\ \A p \in CatAll : WF_vars(Finish(p)) -/
@@ -477,7 +479,7 @@ theorem «lookup_CatSpec» {U : Type} (M : Model U) (c : Consts U) :
        "WF_"
        [.name "vars",
         .op "Finish" [.name "p"]])]))) :=
-  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 16) rfl)
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 18) rfl)
     (by decide +kernel)
 
 /-- Cat == CatSpec => \A p \in CatAll : p \notin done ~> p \in done -/
@@ -497,7 +499,7 @@ theorem «lookup_Cat» {U : Type} (M : Model U) (c : Consts U) :
         .op
           "\\in"
           [.name "p", .name "done"]])]))) :=
-  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 17) rfl)
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 19) rfl)
     (by decide +kernel)
 
 
