@@ -6,6 +6,14 @@ line 4, col 63 to line 4, col 66 of module init_error_replay
 <<"init", 1>>
 <<"init", 2>>
 <<"init", 3>>
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 4, column 9 to line 4, column 71 in init_error_replay
+1. Line 4, column 9 to line 4, column 48 in init_error_replay
+2. Line 4, column 9 to line 4, column 23 in init_error_replay
+3. Line 4, column 54 to line 4, column 70 in init_error_replay
+4. Line 4, column 63 to line 4, column 70 in init_error_replay
+5. Line 4, column 63 to line 4, column 66 in init_error_replay
 
 2 states generated, 2 distinct states found, 2 states left on queue.
 The depth of the complete state graph search is 1.

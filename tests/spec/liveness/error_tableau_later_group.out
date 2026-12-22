@@ -1,4 +1,8 @@
 Finished computing initial states: 1 distinct state generated.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 12, column 28 to line 12, column 41 in error_tableau_later_group
+1. Line 12, column 28 to line 12, column 37 in error_tableau_later_group
 
 Error: Attempted to apply Head to the empty sequence.
 Error: The behavior up to this point is:

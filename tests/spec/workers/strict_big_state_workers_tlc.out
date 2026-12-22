@@ -1,4 +1,10 @@
 Error: Overflow when computing 2^62
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 39 in strict_big_state_workers_tlc
+1. Line 6, column 9 to line 6, column 29 in strict_big_state_workers_tlc
+2. Line 6, column 15 to line 6, column 29 in strict_big_state_workers_tlc
+3. Line 6, column 16 to line 6, column 19 in strict_big_state_workers_tlc
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

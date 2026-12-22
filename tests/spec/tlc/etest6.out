@@ -13,6 +13,17 @@ State 1: <Initial predicate>
 x = <<1, 2>>
 
 "Should complain about undefined value of x."  TRUE
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 15, column 13 to line 17, column 53 in etest6
+1. Line 15, column 16 to line 15, column 23 in etest6
+2. Line 16, column 16 to line 16, column 24 in etest6
+3. Line 13, column 14 to line 13, column 43 in etest6
+4. Line 13, column 19 to line 13, column 43 in etest6
+5. Line 13, column 36 to line 13, column 42 in etest6
+6. Line 13, column 37 to line 13, column 40 in etest6
+7. Line 13, column 37 to line 13, column 37 in etest6
+8. Line 16, column 23 to line 16, column 23 in etest6
 
 1 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.

@@ -15,6 +15,15 @@ State 2: <Next line 7, col 9 to line 7, col 44 of module tuple_stored>
 /\ n = 2
 /\ t = <<1, 2>>
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 44 in tuple_stored
+1. Line 7, column 9 to line 7, column 28 in tuple_stored
+2. Line 7, column 9 to line 7, column 18 in tuple_stored
+3. Line 7, column 23 to line 7, column 28 in tuple_stored
+4. Line 7, column 33 to line 7, column 44 in tuple_stored
+5. Line 7, column 33 to line 7, column 40 in tuple_stored
+
 2 states generated, 2 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 2.
 exit 75

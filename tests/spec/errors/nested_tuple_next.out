@@ -1,0 +1,30 @@
+Warning: The invariant Inv is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+(Use the -nowarning option to disable this warning.)
+Finished computing initial states: 1 distinct state generated.
+Error: TLC threw an unexpected exception.
+This was probably caused by an error in the spec or model.
+See the User Output or TLC Console for clues to what happened.
+The exception was a java.lang.RuntimeException
+: Attempted to access index 7 of tuple
+<<1>>
+which is out of bounds.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+x = 0
+
+Error: TLC was unable to fingerprint.
+
+Fingerprint Stack Trace:
+0. Line 6, column 9 to line 6, column 34 in nested_tuple_next
+1. Line 6, column 9 to line 6, column 13 in nested_tuple_next
+2. Line 6, column 18 to line 6, column 34 in nested_tuple_next
+3. Line 6, column 23 to line 6, column 34 in nested_tuple_next
+4. Line 6, column 23 to line 6, column 27 in nested_tuple_next
+
+Reason:
+Attempted to access index 7 of tuple
+<<1>>
+which is out of bounds.
+1 states generated, 1 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 1.
+exit 75

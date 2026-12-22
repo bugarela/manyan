@@ -3,6 +3,11 @@ public static tlc2.value.impl.Value tlc2.module.TLC.PrintT(tlc2.value.impl.Value
 but it produced the following error:
 Attempted to compare integer 2 with non-integer:
 TRUE
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 9 to line 6, column 39 in java_method_set_unnormalizable
+1. Line 6, column 9 to line 6, column 13 in java_method_set_unnormalizable
+2. Line 6, column 18 to line 6, column 39 in java_method_set_unnormalizable
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

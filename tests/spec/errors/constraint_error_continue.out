@@ -39,6 +39,11 @@ x = 2
 State 4: <Next line 9, col 9 to line 9, col 18 of module constraint_error_continue>
 x = 3
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 6 to line 10, column 13 in constraint_error_continue
+1. Line 10, column 6 to line 10, column 9 in constraint_error_continue
+
 4 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 75

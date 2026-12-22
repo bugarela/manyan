@@ -1,6 +1,10 @@
 Error: Attempted to check if the value:
 [a |-> 1, b |-> 2]
 is an element of a set of 2-tuples.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 4, column 9 to line 4, column 78 in filter_tuple_non_tuple
+1. Line 4, column 14 to line 4, column 77 in filter_tuple_non_tuple
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

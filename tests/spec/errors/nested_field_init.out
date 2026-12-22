@@ -1,0 +1,15 @@
+Warning: The invariant Inv is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+(Use the -nowarning option to disable this warning.)
+Error: Attempted to select nonexistent field "b" from the record
+[a |-> 1]
+line 5, col 18 to line 5, col 28 of module nested_field_init
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 5, column 9 to line 5, column 32 in nested_field_init
+1. Line 5, column 9 to line 5, column 13 in nested_field_init
+2. Line 5, column 18 to line 5, column 32 in nested_field_init
+3. Line 5, column 18 to line 5, column 28 in nested_field_init
+
+0 states generated, 0 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 0.
+exit 75

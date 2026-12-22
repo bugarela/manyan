@@ -740,12 +740,6 @@ static const char *tool_at(void) {
     return tool ? tool_at_buf : "";
 }
 
-/* Where TLC prints the nested expressions it was evaluating, which
-   Manyan leaves out: the blank line that ends them, alone of a message. */
-static void evaluating_left_out(void) {
-    if (!tool) printf("\n");
-}
-
 /* SANY is done, its errors printed: TLC starts. */
 static void sany_finished(void) {
     tool_message(2219, "SANY finished.\n");
@@ -927,6 +921,7 @@ static int coverage = -1;   /* minutes between TLC's coverage statistics (-cover
 static void cov_report(void);
 static Expr **frames, **frozen;
 static int capframes, nfrozen = -1;
+static void print_evaluating(void);
 static int frame_floor = -1;   /* the frames TLC holds as it fingerprints; frozen only by an error above them */
 
 static void frame_push(Expr *e) {
@@ -4425,8 +4420,9 @@ static Expr *parse_subscript(int applied) {
             Seg *g = &segs[n++];
             *g = (Seg){.line = peek()->line, .col = peek()->col};
             g->name = expect_ident();
-            finish(e);
+            if (applied) finish(e);   /* as SANY, the arguments it drops are none of its span */
             if (is_op(peek(), "(") && (applied || args_before_paren())) g->args = parse_args(&g->n);
+            if (!applied) finish(e);
             if (n == 32 || !is_op(peek(), "!") || peek_at(1)->kind != T_IDENT) break;
             next();
         }
@@ -14459,7 +14455,9 @@ static const EvalFn eval_kind[K_WHILE + 1] = {
 
 /* e's frame, unless manyan made e, and through an instance that substitutes
    the INSTANCE's, as TLC enters its substitutions. */
+static int live_replaying;   /* TLC's tableau evaluates an action's body and subscript, never <<A>>_v or WF_v(A) whole */
 static void frames_push(Expr *e) {
+    if (live_replaying && (e->kind == X_SQACT || e->kind == X_ANGLEACT || e->kind == X_WF || e->kind == X_SF)) return;
     if (!e->made) frame_push(e);
     if (e->kind == K_INSTCALL && e->def->kind == D_OP)
         for (int i = 0; i < e->ndefs; i++) if (e->defs[i]->nsubst && e->defs[i]->where) frame_push(e->defs[i]->where);
@@ -20052,7 +20050,7 @@ static int replay_error(Value **from) {
 /* An action property c that failed to evaluate on the step from `from`
    to `to`, evaluated there again, as TLC does to report where: its call
    stack. */
-static void replay_action_check(Check *c, Value **from, Value **to) {
+static void replay_check(Check *c, Value **from, Value **to) {   /* a state constraint's with no from */
     sigjmp_buf here, *saved = handler;
     int saved_lazy = keep_lazy, was = tracking, saved_shifted = shifted;
     uint64_t saved_prime = prime_now;
@@ -20063,7 +20061,7 @@ static void replay_action_check(Check *c, Value **from, Value **to) {
     for (int i = 0; i <= K_WHILE; i++) eval_tracking[i] = eval_tracked;
     eval_fns = eval_tracking;
     nframes = 0;
-    if (!sigsetjmp(here, 0)) check_actions(c, 1, from, to);
+    if (!sigsetjmp(here, 0)) from ? check_actions(c, 1, from, to) : check_list(c, 1, to);
     tracking = was;
     eval_fns = fns;
     keep_lazy = saved_lazy, shifted = saved_shifted, prime_now = saved_prime;
@@ -28775,7 +28773,7 @@ static int expand_one(int idx) {
             /* an error there TLC reports as it does any after the first: where it was */
             if (ntemporal_props) {
                 expanding = idx + 1;
-                if (live_fails_from(idx, 0)) evaluating_left_out();
+                if (live_fails_from(idx, 0)) print_evaluating();
                 expanding = idx;
             }
             print_counts(nstates - expanded - violation_fresh);
@@ -30488,11 +30486,28 @@ static void compare_stack(Buf *b, Value *v) {
 /* After an error, the function constructors that were being computed in
    full, innermost first, which TLC reports it cannot fingerprint (Output §5.2);
    else a blank line. */
+/* Where TLC prints the nested expressions it was evaluating: its call
+   stack replaying the error, outermost first; none, the blank line that
+   ends them, alone of a message. */
+static void print_evaluating(void) {
+    if (nfrozen <= 0) {
+        if (!tool) printf("\n");
+        return;
+    }
+    begin_message(2103, M_ERROR);
+    printf("The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n");
+    for (int i = 0, k = 0; i < nfrozen; i++)
+        if (!i || frozen[i] != frozen[i - 1])
+            printf("%d. Line %d, column %d to line %d, column %d in %s\n", k++, frozen[i]->l1, frozen[i]->c1, frozen[i]->l2, frozen[i]->c2, S(file_module(frozen[i]->mod)->name));
+    printf("\n\n");
+    end_message(2103);
+}
+
 /* TLC's fingerprint stack trace: its call stack replaying the error;
    without one, the values with a source, innermost first. */
 static void print_unfingerprinted(Expr **fps, int n) {
     if (!n) {   /* TLC's bound on a set, a Java exception, has no positions */
-        if (!error_java || strcmp(error_java, "util.WrongInvocationException")) evaluating_left_out();
+        if (!error_java || strcmp(error_java, "util.WrongInvocationException")) print_evaluating();
         return;
     }
     begin_message(2147, M_ERROR);
@@ -31233,8 +31248,7 @@ static int search(void) {
                     }
                 }
             }
-            else if (nfp && checking(action_constraints, naction_constraints))   /* its call stack, as an action property's */
-                replay_action_check(error_check, decode_state(expanding), error_state);
+            else replay_check(error_check, checking(action_constraints, naction_constraints) ? decode_state(expanding) : NULL, error_state);   /* its call stack */
             if (!over && (nfp || bad < 0)) print_unfingerprinted(fps, nfp);   /* after its NullPointerException, nothing */
             print_counts(outside ? nstates - expanded : 0);
             return error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
@@ -31257,7 +31271,7 @@ static int search(void) {
                 if (unfingerprinted) print_trace(expanding, error_state, cur_action);
                 else if (keep_going) print_next_failure(expanding, error_state, cur_action, status);
             }
-            if (nfp) replay_action_check(error_check, decode_state(expanding), error_state);
+            replay_check(error_check, decode_state(expanding), error_state);
             print_unfingerprinted(fps, nfp);
             print_counts(nstates - expanded - violation_fresh);
             return failed ? failed : error_module == 1 && !nfp ? MANYAN_ERROR : MANYAN_FAILURE_EVAL;
@@ -31285,7 +31299,7 @@ static int search(void) {
                 replay_counting = 0;
                 if (again && keep_going && !replay_invariant) print_next_failure(expanding, NULL, 0, failed = eval_failure_status()), again = 0;
             }
-            if (failed) evaluating_left_out();
+            if (failed) print_evaluating();
             /* As after an error of a step, TLC adds the state to its
                temporal checks, which may stop at a finite counterexample
                there: printed. */
@@ -31355,7 +31369,7 @@ static int search(void) {
        it began, unflushed and unclosed. */
     if (dump_file && !live_init_failed && (violation == MANYAN_VIOLATION_SAFETY || violation == MANYAN_VIOLATION_LIVENESS)) dump_unflushed();
     if (live_init_failed) {   /* TLC stops */
-        if (violation) evaluating_left_out();
+        if (violation) print_evaluating();
         print_counts(nstates);
         return live_init_failed;
     }
@@ -31772,7 +31786,7 @@ static void sim_print_stopped(States *b, int counted) {
     sim_print(b);
     if (counted) sim_summary();
     if (!nposts) return;
-    if (!counted) evaluating_left_out();
+    if (!counted) print_evaluating();
     sim_stopped = 1;
     post_behavior(b->a, b->act, b->n, 0, 0, 1);
     check_posts(1);
@@ -37581,6 +37595,7 @@ static void live_init(Value **st) {
    behavior to the state and the counts of that moment. */
 static int live_at;   /* the state live_eval is at; read after an error jumps back */
 static int live_group;   /* the group it is at */
+static int live_lo, live_hi, live_own;   /* the last evaluation's states and own, which live_replay does again */
 
 static int live_graph_has(int g, int s);
 
@@ -37657,12 +37672,28 @@ static int live_graph_has(int g, int s) {
     return found;
 }
 
+/* The evaluation that met the error, again with TLC's call stack kept,
+   as TLC meets it: the nested expressions it prints. */
+static void live_replay(void) {
+    int was = tracking, saved = expanding;
+    const EvalFn *fns = eval_fns;
+    tracking = 1;
+    for (int i = 0; i <= K_WHILE; i++) eval_tracking[i] = eval_tracked;
+    eval_fns = eval_tracking;
+    nframes = 0, nfrozen = -1;
+    expanding = live_hi, live_replaying = 1;
+    live_fails_from(live_lo, live_own);
+    expanding = saved, live_replaying = 0;
+    tracking = was;
+    eval_fns = fns;
+}
+
 static int live_report(int fp) {
     handler = NULL;
     /* TLC's tableau stops at a finite counterexample once the state is
        expanded, as an initial state that falsifies the property, first */
     if (live_cut_in(live_at + 1)) return cut_reported(MANYAN_VIOLATION_SAFETY);
-    if (!fp && !live_graph_has(live_group, live_at)) evaluating_left_out();
+    if (!fp && !live_graph_has(live_group, live_at)) live_replay(), print_evaluating();
     live_print(fp);
     print_counts_after(live_at);
     dump_again(live_at);
@@ -37678,6 +37709,7 @@ static int live_report(int fp) {
    the first state not yet evaluated. */
 static int live_fails_from(int lo, int own) {
     if (!ntemporal_props || simulating || expanding < 0) return 0;
+    live_lo = lo, live_hi = expanding, live_own = own;
     EvalState es = eval_save();
     ErrorState first = error_save();
     const char *java = error_java;
@@ -37745,6 +37777,7 @@ static int live_error(void) {
     sigjmp_buf here;
     handler = &here;
     if (sigsetjmp(here, 0)) return live_report(live_unfingerprinted());
+    live_lo = 0, live_hi = nstates, live_own = 0;
     live_eval(0, nstates, 0);
     /* Not found so: as it came. */
     handler = NULL;
@@ -47444,7 +47477,7 @@ static void reset_check(void) {
     Z(shapes); Z(nshapes); Z(capshapes); Z(exp_vals); Z(exp_ids); Z(search_ids); Z(nsearch_ids); Z(ids_arena); Z(ids_on); Z(state_memos); Z(state_memo_arena); Z(memo_state); Z(memo_epoch); Z(fg_first); Z(fg_last); Z(fg_capacts); Z(seen_first_known); Z(outside); Z(noutside); Z(capoutside); Z(outside_on); Z(outside_cur); Z(outside_h); Z(outside_epoch); Z(outside_frees); Z(step_state); Z(step_fp); Z(step_known); Z(steps_held); Z(nsteps_held); Z(capsteps_held); Z(held_epoch); Z(steps_pure); Z(subst_memos); Z(subst_memo_arena);
     Z(nfair_rest); Z(search_arena); Z(pem_off); Z(pem_blocked); Z(npem_blocked); Z(accepted); Z(naccepted);
     Z(live_negated); Z(shown_pem); Z(snum); Z(sn1); Z(sn2); Z(sn3); Z(snfirst); Z(snsecond); Z(snstart2); Z(snstart3);
-    Z(scom); Z(build_stack); Z(nbuild_stack); Z(capbuild_stack); Z(init_lits); Z(ninit_lits); Z(live_at); Z(live_group);
+    Z(scom); Z(build_stack); Z(nbuild_stack); Z(capbuild_stack); Z(init_lits); Z(ninit_lits); Z(live_at); Z(live_group); Z(live_lo); Z(live_hi); Z(live_own);
     Z(pem); Z(promises); Z(pem_in); Z(pem_job); Z(pem_njob); Z(pem_nroots);
     Z(pem_roots); Z(pem_models); Z(pem_found); Z(conds_s); Z(conds_e); Z(offers); Z(noffers); Z(pem_comp);
     Z(comp_nodes); Z(comp_at); Z(npem_evals); Z(pem_filled); Z(group_pems); Z(group_first); Z(group_npems);

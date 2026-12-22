@@ -4,6 +4,13 @@ Error: The behavior up to this point is:
 State 1: <Initial predicate>
 x = 0
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 12 to line 10, column 33 in dump_error_again
+1. Line 10, column 12 to line 10, column 16 in dump_error_again
+2. Line 10, column 21 to line 10, column 33 in dump_error_again
+3. Line 10, column 26 to line 10, column 33 in dump_error_again
+
 3 states generated, 2 distinct states found, 1 states left on queue.
 The depth of the complete state graph search is 2.
 exit 255

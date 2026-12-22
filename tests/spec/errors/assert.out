@@ -11,6 +11,12 @@ x = 1
 State 3: <Next line 5, col 9 to line 5, col 52 of module assert>
 x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 5, column 9 to line 5, column 52 in assert
+1. Line 5, column 9 to line 5, column 18 in assert
+2. Line 5, column 23 to line 5, column 52 in assert
+
 3 states generated, 3 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 3.
 exit 14

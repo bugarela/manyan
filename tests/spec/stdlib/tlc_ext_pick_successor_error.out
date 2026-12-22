@@ -15,6 +15,10 @@ x = 0
 State 2: <Next line 6, col 9 to line 6, col 18 of module tlc_ext_pick_successor_error>
 x = 1
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 7, column 9 to line 7, column 29 in tlc_ext_pick_successor_error
+
 2 states generated, 1 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 1.
 exit 75

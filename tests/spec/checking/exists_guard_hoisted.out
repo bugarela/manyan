@@ -19,6 +19,16 @@ State 3: <Inc line 9, col 8 to line 9, col 36 of module exists_guard_hoisted>
 /\ f = <<0, 0>>
 /\ x = 2
 
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 12, column 8 to line 12, column 66 in exists_guard_hoisted
+1. Line 12, column 8 to line 12, column 12 in exists_guard_hoisted
+2. Line 12, column 17 to line 12, column 66 in exists_guard_hoisted
+3. Line 12, column 35 to line 12, column 66 in exists_guard_hoisted
+4. Line 12, column 35 to line 12, column 56 in exists_guard_hoisted
+5. Line 12, column 35 to line 12, column 46 in exists_guard_hoisted
+6. Line 12, column 35 to line 12, column 42 in exists_guard_hoisted
+
 43 states generated, 23 distinct states found, 8 states left on queue.
 The depth of the complete state graph search is 4.
 exit 75

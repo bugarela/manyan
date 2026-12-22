@@ -2,6 +2,10 @@ Error: Attempted to apply the operator overridden by the Java method
 public static tlc2.value.impl.Value tlc2.overrides.Statistics.chiSquare(tlc2.value.impl.Value,tlc2.value.impl.Value,tlc2.value.impl.Value),
 but it produced the following error:
 out of bounds significance level ∞, must be between 0 and 0.5
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 5, column 9 to line 5, column 53 in chi_square_large_alpha
+1. Line 5, column 13 to line 5, column 53 in chi_square_large_alpha
 
 0 states generated, 0 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 0.

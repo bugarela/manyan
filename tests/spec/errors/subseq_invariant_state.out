@@ -2,6 +2,12 @@ Error: The second argument of SubSeq must be in the domain of its first argument
 <<>>
 , but instead it is
 1
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 5, column 9 to line 5, column 27 in subseq_invariant_state
+1. Line 7, column 8 to line 7, column 32 in subseq_invariant_state
+2. Line 7, column 8 to line 7, column 27 in subseq_invariant_state
+3. Line 7, column 12 to line 7, column 26 in subseq_invariant_state
 
 1 states generated, 1 distinct states found, 1 states left on queue.
 The depth of the complete state graph search is 1.
