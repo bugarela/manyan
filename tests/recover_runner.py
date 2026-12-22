@@ -215,7 +215,7 @@ def disk_full(engine, tmp):
 def forks(engine):
     """Whether the engine takes workers on other machines: a build that
     cannot fork (native Windows) refuses -coordinator."""
-    with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = str(s.getsockname()[1])
         s.close()
@@ -237,7 +237,7 @@ def main():
         print(f"recover: {len(CASES) - len(cases)} cases with -coordinator or a checkpoint not written left out: this build cannot fork")
     passed = 0
     for config, checkpointing, last, recovering in cases:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS[config])
             err = []
@@ -257,7 +257,7 @@ def main():
                 print(f"FAIL {config} {' '.join(checkpointing)} / {' '.join(recovering)}: " + (f"{got[:3]} {err}" if run else f"no checkpoint {last}"))
     total = len(cases)
     for name, test in (("damaged", damaged), ("let go", let_go), ("simulated", simulated), ("disk full", disk_full)):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / "R.tla").write_text(MODEL.replace("x < 60 /\\ y < 60 /\\ w < 60", "x < 600 /\\ y < 600 /\\ w < 600") if name == "disk full" else MODEL)
             (Path(tmp) / "R.cfg").write_text(CONFIGS["deadlock" if name == "disk full" else "invariant"])
             ok = test(engine, tmp)
