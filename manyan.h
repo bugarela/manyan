@@ -213,7 +213,9 @@ ManyanNode manyan_ir_numeral(ManyanIR *, const char *numeral);   /* as TLA+ writ
 ManyanNode manyan_ir_string(ManyanIR *, const char *, size_t);
 ManyanNode manyan_ir_name(ManyanIR *, const char *name);   /* a name in scope, or an operator passed as an argument */
 ManyanNode manyan_ir_call(ManyanIR *, const char *name, size_t n, const ManyanNode *args);
-ManyanNode manyan_ir_through(ManyanIR *, ManyanNode prefix, const char *name, size_t n, const ManyanNode *args);   /* prefix!name(args): prefix a name, call or through */
+/* prefix!name(args): prefix a name, call or through; name may be a
+   subexpression selector, 1, 2, ..., <<, >>, :, @, or () for !(args) */
+ManyanNode manyan_ir_through(ManyanIR *, ManyanNode prefix, const char *name, size_t n, const ManyanNode *args);
 ManyanNode manyan_ir_op(ManyanIR *, ManyanOp, size_t n, const ManyanNode *args);
 ManyanNode manyan_ir_lambda(ManyanIR *, size_t n, const ManyanNode *params, ManyanNode body);
 ManyanNode manyan_ir_bounds(ManyanIR *, size_t n, const char *const *names, int tuple, ManyanNode set);   /* x, y \in S, or <<x, y>> \in S; set 0: unbounded */

@@ -32990,6 +32990,14 @@ static Expr *ir_numeral_expr(const IrNode *x, uint32_t h) {
     return neg;
 }
 
+/* A selector's name in manyan_ir_through, as its Seg's sel; 0 for a name. */
+static const char *const ir_sels[] = {"<<", ">>", ":", "@", "()"};   /* SEL_LL ... SEL_NULL */
+static int ir_selector(const char *s) {
+    for (int k = 0; k < 5; k++) if (!strcmp(s, ir_sels[k])) return -1 - k;
+    if (strspn(s, "0123456789") != strlen(s) || s[0] == '0') return 0;
+    return strlen(s) > 9 ? INT32_MAX : atoi(s);
+}
+
 static Expr *ir_expr(uint32_t h) {
     if (++ir_depth > stack_limit && stack_limit) too_deep();
     too_deep_if_low();
@@ -33016,7 +33024,8 @@ static Expr *ir_expr(uint32_t h) {
         for (uint32_t i = 0, at = 0; i < x->nnames; at += x->counts[3 * i++]) {
             Seg *s = &e->segs[i];
             const uint32_t *c = &x->counts[3 * i];
-            s->name = ir_intern(x->names[i]), s->line = (int)c[1], s->col = (int)c[2];
+            s->line = (int)c[1], s->col = (int)c[2];
+            if (!i || !(s->sel = ir_selector(x->names[i]))) s->name = ir_intern(x->names[i]);
             if (c[0]) s->args = ir_exprs(k + at, c[0]), s->n = (int)c[0];
         }
         e->op = e->segs[e->nseg - 1].name;
@@ -33353,13 +33362,15 @@ static ManyanNode ir_export(ManyanIR *ir, Expr *e) {
     case X_BOOL: ir_here(ir, e); return manyan_ir_bool(ir, (int)e->num);
     case X_OPREF: ir_here(ir, e); return manyan_ir_name(ir, S(e->op));
     case X_NAME: {
-        for (int i = 0; i < e->nseg; i++) if (e->segs[i].sel) return ir_out("a subexpression selector");
         for (int i = 0; i < e->nseg; i++) {
             Seg *s = &e->segs[i];
+            char number[16];
+            snprintf(number, sizeof number, "%d", s->sel);
+            const char *name = s->sel > 0 ? number : s->sel ? ir_sels[-1 - s->sel] : S(s->name);
             k = ir_export_all(ir, s->args, s->n);
             manyan_ir_locate(ir, s->line, s->col, e->l2, e->c2);
             if (!i && e->nseg == 1) ir_here(ir, e);
-            r = i ? manyan_ir_through(ir, r, S(s->name), (size_t)s->n, k) : s->n ? manyan_ir_call(ir, S(s->name), (size_t)s->n, k)
+            r = i ? manyan_ir_through(ir, r, name, (size_t)s->n, k) : s->n ? manyan_ir_call(ir, S(s->name), (size_t)s->n, k)
                                                                               : manyan_ir_name(ir, S(s->name));
         }
         return r;
