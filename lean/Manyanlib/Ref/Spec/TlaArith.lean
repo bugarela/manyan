@@ -3,8 +3,9 @@ import Manyanlib.Ref.Spec.Arith
 
 /-! # `tla_arith`: `tla`'s goals of integers and logic
 
-Integers of `Int`, `Nat` and `a..b` become Lean's, `+`, `-`, `*`, `\\div`, `%`, the orders and
-`IF` theirs, each by a fact of the model's axioms; `omega` then closes. -/
+Integers of `Int`, `Nat` and `a..b` become Lean's, and `+`, `-`, `*`, `\div`,
+`%`, the orders and `IF` theirs, each by a fact of the model's axioms;
+`omega` then closes. -/
 
 namespace Manyanlib.Ref.Spec.Model
 variable {U : Type _} {M : Model U}
@@ -60,21 +61,31 @@ elab "tla_bounded " n:num t:tacticSeq : tactic => do
       withTheReader Core.Context (fun c => { c with maxHeartbeats := n.getNat * 1000 }) <| evalTactic t)
     fun _ => do s.restore; throwError "tla_bounded: out of heartbeats or depth"
 
+/-- `tla_ints h`: hypotheses and goals rewritten with each other, integer
+terms as Lean's. `decide` settles the `0 < b` of `\div` and `%` for a
+literal `b`; another divisor stays. -/
+syntax "tla_ints " term : tactic
+set_option hygiene false in
+macro_rules
+  | `(tactic| tla_ints $h) => `(tactic|
+    simp_all (config := { decide := true }) only [cond_ite, holds_not, holds_conj, holds_disj, holds_eq,
+      addint_ofInt $h, subint_ofInt $h, multint_ofInt $h, div_ofInt $h, mod_ofInt $h, ofInt_eq_iff $h,
+      holds_leq_ofInt $h, exists_eq_left', exists_and_left])
+
 /-- `tla_arith h`: integers of `Int`, `Nat` and `a..b` as Lean's, and `omega`. -/
 syntax "tla_arith " term : tactic
 set_option hygiene false in
 macro_rules
   | `(tactic| tla_arith $h) => `(tactic| tla_bounded 200000 (
-    simp (config := { failIfUnchanged := false }) only [holds_mem_intvl $h, mem_Int_iff $h, mem_Nat_iff $h, Model.less,
-      holds_imp, holds_conj, holds_disj, holds_iff, holds_eq, holds_not, holds_bAll, holds_bEx, holds_All, holds_Ex] at *
+    simp (config := { failIfUnchanged := false }) only [holds_mem_intvl $h, mem_Int_iff $h, mem_Nat_iff $h,
+      Model.less, holds_imp, holds_conj, holds_disj, holds_iff, holds_eq, holds_not, holds_bAll, holds_bEx,
+      holds_All, holds_Ex] at *
     all_goals intros
     all_goals try and_intros
     all_goals tla_cases
-    all_goals try simp_all (config := { decide := true }) only [cond_ite, holds_not, holds_conj, holds_disj, holds_eq, addint_ofInt $h, subint_ofInt $h,
-      multint_ofInt $h, div_ofInt $h, mod_ofInt $h, ofInt_eq_iff $h, holds_leq_ofInt $h]
+    all_goals try tla_ints $h
     all_goals repeat' split
-    all_goals try simp_all (config := { decide := true }) only [addint_ofInt $h, subint_ofInt $h, multint_ofInt $h, div_ofInt $h,
-      mod_ofInt $h, ofInt_eq_iff $h, holds_leq_ofInt $h, exists_eq_left', exists_and_left]
+    all_goals try tla_ints $h
     all_goals try and_intros
     all_goals (first | trivial | omega | exact ⟨_, rfl, by omega⟩ | exact ⟨_, rfl⟩ | grind)))
 
