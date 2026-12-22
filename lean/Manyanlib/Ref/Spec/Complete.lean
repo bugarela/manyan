@@ -2614,14 +2614,6 @@ inductive PropAtom (θ : Kinds) (O R vars : List _root_.String)
       PropAtom θ O R vars defs ρ (.op "ENABLED" [y])
   | name {y d} : ρ.lookup y = none → (y, [], d) ∈ defs → AtomE θ O R d → PropAtom θ O R vars defs ρ (.name y)
 
-theorem atomIn_of_none {ι : _root_.String → U} {κ : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
-    {ρ : Env} {e : Expr} (h : ∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) :
-    atomIn M ι κ defs ρ e = semIn M ι κ defs ρ e := by
-  unfold atomIn
-  split
-  · rename_i y; rw [h y rfl]
-  · rfl
-
 /-- Of an atom of `AtomE`, `atomIn` is `semIn`. -/
 theorem atomIn_atomE {Γ : List (_root_.String × Val)} {defs : List (_root_.String × List _root_.String × Expr)}
     {vars S Rs : List _root_.String} (mo : ModOk θ Γ defs vars S Rs) {ι : _root_.String → U} {κ : Scope U}

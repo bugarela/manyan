@@ -177,32 +177,54 @@ theorem sat_of_writes {e : Expr} {H : (_root_.Nat → _root_.String → U) → P
 
 `r` reads each atom of an expression no instance marks as `den` does in
 `Δ`: the prover's `sem` (`fun a => M.den (S M c) a.1`), and the checker's
-`atomIn` (`atomIn_of_none`). -/
+`atomIn` (`atomIn_reads`). The atoms of `WF_v(a)` and `SF_v(a)` are not
+of constant level, so `toLtl` folds neither (`constBool_action`). -/
+
+/-- `ENABLED`, `<<A>>_v` and `[A]_v` no definition names are not folded. -/
+theorem constBool_action {o : _root_.String} {args : List Expr} (ho : o ∈ ["ENABLED", "<<A>>_", "[A]_"])
+    (hc : c.lookup ρ o = none) : constBool c ρ (.op o args) = none := by
+  have hs : (o == "IF" || Ctx.strictOps.contains o) = false := by
+    rcases List.mem_cons.1 ho with rfl | ho
+    · decide
+    rcases List.mem_cons.1 ho with rfl | ho
+    · decide
+    rcases List.mem_cons.1 ho with rfl | ho
+    · decide
+    cases ho
+  have hl : c.constLevel 100 ρ (.op o args) = false := by
+    simp only [Ctx.constLevel, hc, hs, Bool.false_and]
+  simp [constBool, hl]
+
+/-- The checker's reading of an atom (`property_holds_model`), of a
+formula with no value bound. -/
+theorem atomIn_reads {ι : _root_.String → U} {κ : Scope U} {defs : List (_root_.String × List _root_.String × Expr)}
+    (e : Expr) (h : ∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) :
+    atomIn M ι κ defs [] e = M.sem κ defs e := by
+  rw [atomIn_of_none h, semIn_nil]
 
 section
 variable {Δ : Scope U} {v a : Expr} (hE : Δ.lookup "ENABLED" = none) (hA : Δ.lookup "<<A>>_" = none)
   (hr : ∀ e, (∀ y, e = .op "ENABLED" [y] → enabledMarks y = none) → r (e, ρ) = M.den Δ e)
   (ha : a.unmark = a) (hm : enabledMarks (.op "<<A>>_" [a, v]) = none)
-  (fe : constBool c ρ (.op "ENABLED" [.op "<<A>>_" [a, v]]) = none)
-  (fa : constBool c ρ (.op "<<A>>_" [a, v]) = none)
-include hE hA hr hm fe fa
+  (cE : c.lookup ρ "ENABLED" = none) (cA : c.lookup ρ "<<A>>_" = none)
+include hE hA hr hm cE cA
 
 theorem reads_fair :
     M.Reads c r ρ (.op "ENABLED" [.op "<<A>>_" [a, v]])
         (M.prim "ENABLED" [M.prim "<<A>>_" [M.den Δ a, M.den Δ v]]) ∧
       M.Reads c r ρ (.op "<<A>>_" [a, v]) (M.prim "<<A>>_" [M.den Δ a, M.den Δ v]) := by
-  refine ⟨reads_of_atom fe ?_, reads_of_atom fa ?_⟩
+  refine ⟨reads_of_atom (constBool_action (by decide) cE) ?_, reads_of_atom (constBool_action (by decide) cA) ?_⟩
   · rw [hr _ (fun y h => by cases h; exact hm), den_prim1 hE, den_prim2 hA]
   · rw [hr _ (fun y h => by simp at h), den_prim2 hA]
 
 include ha
 
 theorem writes_wf_den : M.Writes c r ρ (.op "WF_" [v, a]) ((ltlWF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
-  have h := reads_fair hE hA hr hm fe fa
+  have h := reads_fair hE hA hr hm cE cA
   writes_wf h.1 (by rw [ha]; exact h.2)
 
 theorem writes_sf_den : M.Writes c r ρ (.op "SF_" [v, a]) ((ltlSF M (M.den Δ a) (M.den Δ v)).Sat (stepI M)) :=
-  have h := reads_fair hE hA hr hm fe fa
+  have h := reads_fair hE hA hr hm cE cA
   writes_sf h.1 (by rw [ha]; exact h.2)
 
 end

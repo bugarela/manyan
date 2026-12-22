@@ -1199,7 +1199,10 @@ so that a theorem proved of every behavior is one `toLtl`'s formula
 holds of, `sat_of_writes`). That is of any checker context whose
 folding of each atom of constant level agrees with the reading
 (`Reads`; an atom not folded need only be read as its expression is,
-as `den` and, unmarked, `atomIn` read it: `writes_wf_den`). And, for
+as `den` and, unmarked, `atomIn` read it: `writes_wf_den`,
+`atomIn_reads`; `WF`'s and `SF`'s atoms are never folded,
+`constBool_action`). The generated files do not apply it: they state no
+theorem of `toLtl`'s formula. And, for
 an INV1 theorem, of the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
 checker's verdicts are proved of, where the model has `Init` as an atom
@@ -1295,10 +1298,11 @@ goals are of each (`Consts`, `constsScope_state`), `OpConst`.
 Not yet: operator constants of a module with instances (refused), and a
 theorem of the specification of a module with them, SF1's premise as
 `[]P /\ [][N]_v => <>ENABLED <<A>>_v`, the fairness of one element
-(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and, of a claim
-under `\A x \in s`, that `toLtl`'s conjunction over the values the
-checker finds in `s` is the theorem's `\A` (of each value's formula it
-is: `Writes` is of any `ρ`).
+(WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and a generated
+theorem of the formula `toLtl` writes of each liveness claim: the lemmas
+above take what a module's checker context looks up, what it finds
+temporal and that it folds `Init`, `p` and `q`, if it does, to their
+values, and say nothing of the conjunction `toLtl` makes of `\A x \in s`.
 
 ## Checked, not proved
 
