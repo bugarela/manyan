@@ -1364,7 +1364,7 @@ theorem D_nodup : (D.map (·.1)).Nodup := by
 /-- The module as written means what its definitions do. -/
 theorem sem_eq \{U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by decide +kernel))
+  {if plain then "rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
     D_later, show flatPlain mods (mods.length + 1) m = D from rfl" else "rw [sem, M.modSem_flatOk (κ := κ M c) (D := D)
     (by unfold κ onames; rw [constsScope_nil]; exact valScope_consts cnames c.val) hfl
     (flatOk?_avoids (e := .name \"TRUE\") (by decide +kernel) he)"}, Model.sem, scopeRec_flat D_later]

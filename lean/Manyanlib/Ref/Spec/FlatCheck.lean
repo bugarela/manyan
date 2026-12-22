@@ -114,13 +114,10 @@ theorem hidExt_mem {mods : List Module} {k : _root_.Nat} {m : Module} {B : List 
     simp only [List.contains_iff_mem, List.mem_append, hidExt, List.mem_filter]
     exact .inr ⟨hy, by simpa [List.contains_iff_mem] using hv⟩
 
-/-- Whether a module is `Scoped` in `N`: its definitions name none of the
-names of `N` it lacks. Where it lacks none, as a root module, no body is read. -/
+/-- Whether a module is `Scoped` in `N`. -/
 def scoped? (mods : List Module) (N : List _root_.String) : _root_.Nat → Module → Bool
   | 0, _ => false
-  | n + 1, m =>
-      let own := (flatPlain mods (n + 1) m).map (·.1)
-      ((if N == own then [] else N.filter (!own.contains ·)).all fun y => m.defs.all fun q => !mentions? y q.2.2) &&
+  | n + 1, m => m.defs.all (fun q => N.all fun y => !mentions? y q.2.2 || decide (y ∈ (flatPlain mods (n + 1) m).map (·.1))) &&
       m.extends_.all fun x => match mods.find? (·.name == x) with
         | some e => scoped? mods N n e
         | none => true
@@ -128,18 +125,50 @@ def scoped? (mods : List Module) (N : List _root_.String) : _root_.Nat → Modul
 theorem scoped?_sound {mods : List Module} {N : List _root_.String} : ∀ {n m}, scoped? mods N n m = true → Scoped mods N n m
   | 0, _, h => by cases h
   | n + 1, m, h => by
-    simp only [scoped?, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [scoped?, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
     obtain ⟨hd, he⟩ := h
     refine ⟨fun q hq y hm hy => ?_, fun x hx e hf => scoped?_sound ?_⟩
-    · apply Classical.byContradiction
-      intro hn
-      split at hd
-      · next h => exact hn (eq_of_beq h ▸ hy)
-      · have := hd y (List.mem_filter.2 ⟨hy, by simpa using hn⟩) q hq
-        rw [mentions?_complete hm] at this; cases this
+    · rcases hd q hq y hy with h | h
+      · rw [mentions?_complete hm] at h; cases h
+      · exact h
     · have := he x hx
       simp only [hf] at this
       exact this
+
+/-- `scoped?` as the kernel can run it: only the names of `N` the module
+lacks are looked for, and where it lacks none, as a root module, no body is
+read. -/
+def scopedFast? (mods : List Module) (N : List _root_.String) : _root_.Nat → Module → Bool
+  | 0, _ => false
+  | n + 1, m =>
+      let own := (flatPlain mods (n + 1) m).map (·.1)
+      ((if N == own then [] else N.filter (!own.contains ·)).all fun y => m.defs.all fun q => !mentions? y q.2.2) &&
+      m.extends_.all fun x => match mods.find? (·.name == x) with
+        | some e => scopedFast? mods N n e
+        | none => true
+
+theorem scoped?_fast (mods : List Module) (N : List _root_.String) : ∀ n m, scoped? mods N n m = scopedFast? mods N n m
+  | 0, _ => rfl
+  | n + 1, m => by
+    simp only [scoped?, scopedFast?, scoped?_fast mods N n]
+    congr 1
+    generalize (flatPlain mods (n + 1) m).map (·.1) = own
+    have e : (if N == own then [] else N.filter (!own.contains ·)) = N.filter (!own.contains ·) := by
+      split
+      · next h =>
+        cases eq_of_beq h
+        exact (List.filter_eq_nil_iff.2 fun y hy => by simpa using hy).symm
+      · rfl
+    rw [e, Bool.eq_iff_iff]
+    simp only [List.all_eq_true, List.mem_filter, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+      List.contains_eq_mem, decide_eq_false_iff_not]
+    constructor
+    · intro h y ⟨hy, hn⟩ q hq
+      exact (h q hq y hy).resolve_right hn
+    · intro h q hq y hy
+      by_cases ho : y ∈ own
+      · exact .inr ho
+      · exact .inl (h y ⟨hy, ho⟩ q hq)
 
 /-- Whether instance `i` of `n` renames none of `S` and makes no name of it. -/
 def untouched? (i : Instance) (n : Module) (S : List _root_.String) : Bool :=
