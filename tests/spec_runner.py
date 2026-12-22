@@ -88,8 +88,6 @@ NESTED_KNOWN = {
     "liveness/error_successor_compare.tla",
     "liveness/error_successor.tla",
     "liveness/fairness_subscript_error_disjunct.tla",
-    "liveness/fairness_subscript_error.tla",
-    "liveness/fairness_subscript_spec.tla",
     "liveness/live_error_after_violation.tla",
     "parsing/fairness_subscript_call.tla",
 }

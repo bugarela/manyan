@@ -4350,8 +4350,9 @@ static Expr *parse_subscript(int applied) {
             Seg *g = &segs[n++];
             *g = (Seg){.line = peek()->line, .col = peek()->col};
             g->name = expect_ident();
-            finish(e);
+            if (applied) finish(e);   /* as SANY, the arguments it drops are none of its span */
             if (is_op(peek(), "(") && (applied || args_before_paren())) g->args = parse_args(&g->n);
+            if (!applied) finish(e);
             if (n == 32 || !is_op(peek(), "!") || peek_at(1)->kind != T_IDENT) break;
             next();
         }

@@ -1,4 +1,7 @@
 Finished computing initial states: 1 distinct state generated.
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 10, column 34 to line 10, column 43 in fairness_subscript_spec
 
 Error: Attempted to apply Head to the empty sequence.
 Error: The behavior up to this point is:
