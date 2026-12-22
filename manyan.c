@@ -33599,8 +33599,12 @@ static int setup_model(void) {
             }
             else {
                 Sym *t = root_sym(it->target);
-                if (t && !t->def->thm) d->replacement = t->def;
-                else d->bad_target = it->target;   /* reported with the constants, as TLC */
+                if (!t || t->def->thm) d->bad_target = it->target;   /* reported with the constants, as TLC */
+                else if (t->npath && t->def->kind == D_OP && !t->def->nparams) {   /* through an INSTANCE, with its substitutions */
+                    Def *r = NEW(Def);
+                    *r = (Def){.kind = D_OP, .name = t->def->name, .mod = root, .where = t->def->where, .level = -1, .body = config_sym_call(t, t->name, "name", 0)};
+                    d->replacement = r;
+                } else d->replacement = t->def;
             }
         } else if (strcmp(k, "INIT") == 0 || strcmp(k, "NEXT") == 0) {
             const char *what = k[0] == 'I' ? "initial predicate" : "next state action";

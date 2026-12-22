@@ -25,6 +25,9 @@ Unreleased:
 - JsonDeserialize and ndJsonDeserialize read a number past 64 bits, or
   a decimal past them, as 0: it is the low 32 bits of its integer part,
   as TLC's Gson and BigDecimal give it (Specular D-29).
+- The configuration's `A <- Num`, Num a definition of an unnamed
+  INSTANCE's module, is Num with the instance's substitutions; it was
+  Num with none, an error for each constant parameter (Specular CR-5).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a
