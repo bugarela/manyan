@@ -144,6 +144,10 @@ until the output specification, then against that.
     without a limit. Still in memory: the pages of the checker's heap it
     writes, and the decoded states, up to a sixteenth of the memory.
 - Checking should scale with cores, liveness checking included.
+- Partial-order reduction for deadlock and safety checks on specs with many
+  independent actions. TLA⁺ has no independence relation, so it is computed
+  from the variables each action reads and writes. The oracle is the same
+  engine without the reduction, which must give the same verdicts. Not filed.
 - Since 6c39f84 liveness evaluates every condition of the properties and
   fairness on every state and step after the search, as TLC does as it
   expands each state, so an error there is TLC's. It is more than the
@@ -164,6 +168,9 @@ until the output specification, then against that.
   without parsing printed text.
 - Build bindings on that API: Python first, then an editor or language
   server integration.
+- A Quint frontend through the IR: `quint verify --backend manyan --manyan-ir`
+  builds the model through Manyan's C IR instead of text, in a proof of
+  concept ([frontend.md](frontend.md)). Whether to offer it to Quint is open.
 - Done in 0.14.0: the executable on PyPI, a WebAssembly build on npm, and
   a browser playground that checks a pasted spec with nothing installed.
 
@@ -185,6 +192,18 @@ A check that passes for want of anything to check is warned of by
 `P ~> Q` that never happens, fairness never used. Left: the other
 subformulas of a property.
 
+[Hillel Wayne's challenge](https://buttondown.com/hillelwayne/archive/my-challenge-to-everyone-making-tla-model-checkers/)
+to TLA⁺ checker authors asks for what TLC cannot check: `\EE`, `-+->`,
+`Reals` and `RealTime`, temporal forms TLC rejects, and Andrew Helwer's
+wishlist. The items below answer it where a checker can. Each is an issue
+under [#149](https://github.com/soasme/manyan/issues/149). Each is opt-in, by an option or under `-strict`, so without it
+Manyan prints TLC's output as before. `manyan-sem` is the oracle: a feature is done when it
+and Manyan agree on a generated corpus of small models, and one that
+disagrees with TLC on a formula TLC accepts does not ship. Each works with
+`-workers`, `-jit`, `SYMMETRY`, `VIEW` and the IR, or says which it refuses.
+What is infinite or proof-shaped goes to the prover (goal 5), and the
+checker's refusal says so.
+
 TLA⁺ that TLC does not check:
 
 - **Unbounded models.** A variable over `Nat` with no constraint, a
@@ -194,18 +213,47 @@ TLA⁺ that TLC does not check:
   report a counterexample of any length.
 - **Reals.** The Reals module's operators, exactly: rationals for `+`,
   `-`, `*` and `/`, and real arithmetic in the symbolic engine's solver.
+  The prover gives `Reals` and `RealTime` their meaning, with proof rules where a
+  lower and an upper bound on a step turn a liveness claim into a safety one;
+  the checker keeps TLC's error and points to it ([#159](https://github.com/soasme/manyan/issues/159)).
 - **`\EE` and `\AA`.** Temporal quantification hides a variable. On a
   finite model `\EE x : F` is the projection of F's automaton, so a
   property with a hidden variable is checked without a refinement mapping
   to write. `-strict` does it for a safety `F` over a small finite domain
-  of the hidden variable ([design](ee-design.md), with its cost); liveness
+  of the hidden variable ([design](ee-design.md), with its cost; [#154](https://github.com/soasme/manyan/issues/154)); liveness
   under `\EE` is not planned, refinement mappings with auxiliary variables
-  serve there. Left: `\EE` in `manyan-sem`.
+  serve there. Left: `\EE` in `manyan-sem` ([#150](https://github.com/soasme/manyan/issues/150)).
 - **`-+->` with liveness.** `-strict` checks `F -+-> G` of safety `F` and
   `G`; a machine-closed `G` with fairness would check as its safety part
-  and `F => G`.
+  and `F => G`. The exact reading for formulas that are not safety is decided in Lean ([#152](https://github.com/soasme/manyan/issues/152)).
+- **Refinement with mappings.** `Spec2 => \EE v : Spec1` is proved by a
+  refinement mapping, and where none exists, history, stuttering or prophecy
+  variables added to `Spec2` make one exist. Check `Spec2 => Spec1` under a
+  mapping, help add the auxiliary variables with a check that each is sound,
+  say which kind a failing mapping probably needs, and explain a failure:
+  which `Spec1` variable differs, in which state, and which `Spec2` action
+  took the step. The Lean proof rules cover every N, not one instance, and
+  print the mapping so TLC rechecks it ([#155](https://github.com/soasme/manyan/issues/155)).
+- **Liveness under symmetry.** A cycle in the quotient graph is a real cycle
+  only when the permutations along it compose to the identity, so each edge
+  keeps its permutation and the search unfolds until it does. Ordinal
+  symmetry, where values are interchangeable only up to their order, is a
+  second kind of group. This is a correctness fix where TLC can be wrong
+  ([#157](https://github.com/soasme/manyan/issues/157)).
+- **Refusals that point to the prover.** One table from each error kind to
+  its name and pointer: proof constructs and infinite sets point to the
+  prover, `\EE` and `-+->` outside their fragments to refinement mappings
+  and the prover. Under `-strict` only; the default keeps TLC's message and
+  exit status ([#165](https://github.com/soasme/manyan/issues/165)).
 - Done: temporal formulas past TLC's fragment, `<><<A>>_v` and `[][A]_v`
-  nested anywhere, and `F -+-> G` of safety formulas, with `-strict`.
+  nested anywhere, and `F -+-> G` of safety formulas, with `-strict` ([#151](https://github.com/soasme/manyan/issues/151), [#152](https://github.com/soasme/manyan/issues/152)).
+- Done for 0.35.0: `-strict -lint` warns where a specification may not be machine closed
+  ([#153](https://github.com/soasme/manyan/issues/153)). `-vacuity` warns of what a passing check passed for want of anything
+  to check: an action never enabled, an implication whose antecedent never holds, a
+  `P ~> Q` with `P` unreachable, a `WF` or `SF` condition whose action is never enabled
+  ([#161](https://github.com/soasme/manyan/issues/161)). `-minimize` finds the shortest liveness counterexample and says for
+  each `WF` and `SF` condition whether its action is enabled and taken in the cycle
+  ([#162](https://github.com/soasme/manyan/issues/162)).
 
 Properties that are not TLA⁺-shaped, in spec languages that make them
 first-class, on the state graph the search already builds:
@@ -213,10 +261,16 @@ first-class, on the state graph the search already builds:
 - **Reachability.** "From every reachable state a reset can still be
   reached": branching-time operators, as CTL's `AG EF`, which TLA⁺, a
   linear-time logic, cannot state. Checked in time linear in the graph,
-  with a path as the witness.
+  with a path as the witness. It also gives `ENABLED Next^+`, which Andrew
+  Helwer's reachability note encodes as `(Spec /\ F) => []<>P` for a
+  machine-closed `F`: a backward search from the `P` states, then the fairness
+  part ([#156](https://github.com/soasme/manyan/issues/156)).
 - **Probability.** Actions that choose with weights make a Markov chain
   or decision process: the probability of reaching a state, the expected
   steps to it, exactly, in rationals. Oracle: PRISM or Storm.
+- **Statistical estimates.** `-simulate` already draws random behaviors. A
+  report of how often a `_POSSIBLE` predicate or a property held, with a
+  confidence bound. Not filed.
 - **Hypersafety.** Properties of pairs of behaviors, as noninterference
   or determinism: the product of the graph with itself, and HyperLTL's
   fragment for which that is enough.
@@ -288,6 +342,34 @@ In order:
    so liveness and refinement are proved for every model, not checked on
    one.
 
+A prover's bar is higher than a checker's. It is hard to write, and it needs
+a small trusted base. Lean's kernel is small, and independent kernel checkers
+exist to recheck its proofs. To be trusted:
+
+- **A small trusted base that reads.** List every trusted file. Keep the
+  trusted definitions short enough to read in one sitting, so that a reader
+  can trace each TLA⁺ construct to its definition.
+- **An independent recheck.** Recheck every proof with an independent Lean
+  kernel checker, not only Lean's own kernel.
+- **Lean-checked certificates.** For a holds verdict, Manyan writes the set
+  of reachable states, and `manyan-sem certify` checks in Lean that it
+  contains `Init`, is closed under `Next` and implies the invariant. A C
+  search that drops a state then fails its certificate instead of passing
+  silently ([#164](https://github.com/soasme/manyan/issues/164)).
+- **Counterexamples to induction.** An `-inductive` mode takes a candidate
+  invariant and finds states that satisfy it and have a successor that does
+  not, as a helper for step 4. The checker refutes candidates and the prover
+  proves them ([#163](https://github.com/soasme/manyan/issues/163)).
+- **Beyond finite models.** Unbounded `CHOOSE` and infinite quantification get
+  their meaning in Manyanlib, with `CHOOSE` as Hilbert's epsilon and proof
+  rules for them. The symbolic engine's unbounded `Nat` variables stay in the
+  checker, because they find counterexamples to induction ([#160](https://github.com/soasme/manyan/issues/160)).
+- **Compositional reasoning.** The Abadi and Lamport composition theorem
+  concludes a property of the whole from each component's assumption and
+  guarantee, for any number of components. It is a proof rule in Manyanlib,
+  and the checker's part is to check each component against its assumption.
+  Not filed.
+
 Oracle: `tlapm`, on the proofs of tlaplus/Examples and TLAPS's library. A
 proof accepted here and rejected by `tlapm`, or the reverse, is settled
 against the logic, as a difference with TLC is. What a proof rests on is
@@ -297,6 +379,66 @@ Lean's kernel, its three axioms and the trusted spec; nothing else.
 keeps its one C file and no dependencies. No outside prover is called (Z3,
 Zenon, LS4, Isabelle) and none is rebuilt; where Lean's tactics fall
 short, a step stays open until it is split or proved by hand in Lean.
+
+## 6. Production traces
+
+Trace validation checks that a real system's log is a behavior of its spec.
+It exists: `manyan -validateTrace FILE` checks a recorded ndJSON or ITF trace
+offline and exits 12 when no behavior of the spec matches,
+`manyan-sem validate` cross-checks it, and model-based testing drives an
+implementation from a spec with `mbt.replay` and `mbt.walk`
+([manual](manual.md#trace-validation)). What is missing:
+
+- **Explain a failed trace.** Today the report says only "No behavior of the
+  specification has the trace's first N states." and prints one behavior
+  that has the first N-1. For each matched step it should name the action
+  that took it and the values the trace did not mention. At the failing
+  step it should list the states the spec could have reached, and for each
+  enabled action the variable where its result differs from the trace's
+  next state. It should hint at the usual causes, a state repeated where
+  `Next` allows no stutter or a variable that is not the spec's, and print
+  the report as JSON beside the text. What is accepted does not change
+  ([#166](https://github.com/soasme/manyan/issues/166)).
+- **An online mode.** Check events from a running system as they arrive, and
+  flag a violation at once, instead of after the log is written.
+- **Adapters.** Small libraries that emit the trace format from real code, so
+  that users do not write it by hand.
+
+## 7. Ecosystem
+
+Manyan ships with a package manager for TLA⁺ specs that belongs to no one
+tool. Two files describe a project's dependencies: `tlasm.json`, the
+manifest, and `tlasm.lock`, the lock file ("tlasm" stands for TLA⁺ spec
+manager).
+
+- A written standard for both files, so that TLC, Apalache, TLAPS and other
+  TLA⁺ tools can read them too. Manyan is one client of the standard, not its
+  owner. The standard is to be offered to the TLA⁺ community.
+- At first, dependencies resolve into a local directory that existing tools
+  already read, such as a library path for TLC's `-DTLA-Library` or SANY's
+  search path.
+- Commands: `manyan -add`, `manyan -remove`, `manyan -sync`, and the others a
+  package manager needs.
+- Dependencies come through git, from git URLs (`git@` and `https`) and
+  release tags.
+
+A model-checker manager installs and manages versions of TLA⁺ model
+checkers, much as rustup does for Rust. Today a user installs each checker,
+TLC, Apalache and the rest, by hand. With the manager, a project integrates
+only Manyan, which gets the other checkers when they are needed. It
+simplifies model-checker onboarding for tools such as Specular.
+
+- Install, list and switch versions of each checker, with one pinned version
+  per project. The pins can live beside `tlasm.json`, as a setting of their
+  own that does not merge with the spec dependencies.
+- A separate project that builds each checker at its different versions and
+  ships them as ready-to-run release artifacts, as python-build-standalone
+  does for the Python builds that uv installs. Users then do not build or
+  install each checker themselves.
+- Manyan is the front door. A user runs a check through `manyan` with a
+  chosen backend, for example a backend flag, and Manyan sets up that checker
+  on demand and runs it as a proxy.
+- No registry or hosting beyond the release artifacts.
 
 ## Next
 
@@ -482,6 +624,21 @@ workers (`tests/distributed.py`). Left, in order:
 Pulling an RPC or cluster framework into the core breaks the one C file,
 no dependencies rule: the workers use plain POSIX sockets, behind
 opt-in options, never changing what a check without them prints.
+
+## Not planned
+
+- **Monotonic data types.** A speed and library idea, not a gap in TLA⁺'s
+  semantics: a `VIEW` already normalises counters, as the TLC maintainers
+  answered in tlaplus/tlaplus#854 ([#158](https://github.com/soasme/manyan/issues/158), closed).
+- **Automatic parameterized cutoffs.** A cutoff is valid only with a theorem
+  about the protocol's shape, and a wrong cutoff gives a false pass. A sweep
+  over N is one command and needs no feature, and a proof for all N belongs to
+  goal 5.
+- **A P frontend.** P has its own semantics and its own checker. The
+  translation is large, and the gain is a second way to run P models.
+- **PlusCal frontends.** Manyan checks a module's PlusCal translation as SANY
+  does, so PlusCal already works through text. Showing traces in PlusCal
+  terms is a feature of the editor, not the checker.
 
 ## What stays
 
