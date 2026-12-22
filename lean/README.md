@@ -1214,7 +1214,9 @@ context's (`constScope`, as `specSys` reads them). The world's facts are proved 
 definitions are temporal (`temporals`, `temporal_calm`, `temporal_hot`,
 since the kernel cannot compute `temporal`), that no atom is folded (none
 is of constant level, `constBool_none`), and each name's definition. Where one of these would not
-hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. And, for
+hold (a `Q` that is `TRUE`, say), no `<Thm>_spec` is written. A refinement
+`S => AInit /\ [][AN]_w` written out, not by `INSTANCE`, gets the same
+`<Thm>_spec`. And, for
 an INV1 theorem, `<Thm>_toLtl`, the same of its `toLtl` formula, and, of
 the specification's behaviors (`<Thm>_spec`): `P`
 holds at each state of each behavior of `specSys`, the system the
@@ -1314,8 +1316,7 @@ theorem of the specification of a module with them, SF1's premise as
 (WF1 of `A(t)` by `\A x \in s : WF_v(A(x))`), and `<Thm>_spec` of a
 leads-to under `\A x \in s`, or with fairness under it (`toLtl` makes
 a conjunction of the values it finds in `s`), of a module with operator
-constants or instances. Nor is there a theorem of `toLtl`'s formula of a
-refinement: its `<Thm>_holds` is of formulas written by hand.
+constants or instances (so none of a refinement by `INSTANCE`).
 
 ## Checked, not proved
 

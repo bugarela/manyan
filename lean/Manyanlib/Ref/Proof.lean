@@ -884,9 +884,11 @@ partial def writesProof (γ : Ctx) (T : List String) (closed : String) (l : Live
   | _ => none
 
 /-- `writesProof` of the whole claim `S => G`, its names unfolded: the
-`Writes` term and the proof of what it says of every behavior, `G` read by
-`goal?`: its `Writes` term, `P ~> Q` or `[]P`, and how `_steps` gives it. -/
-partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (steps : String) (fuel : Nat) (e : Expr) :
+`Writes` term and the proof of what it says of every behavior. `G` is
+`P ~> Q`, `[]P`, or of a refinement `ref` (`AInit`, `AN`, `w`) the
+conjunction `AInit /\ [][AN]_w`. -/
+partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) (steps : String)
+    (ref : Option (Expr × Expr × Expr)) (fuel : Nat) (e : Expr) :
     Option (String × String) := do
   if fuel == 0 || !temporal γ [] 64 e then none
   let hot ← (hotProof γ T 64 e).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
@@ -894,40 +896,56 @@ partial def specProof (γ : Ctx) (T : List String) (closed : String) (l : Live) 
   | .name x => match γ.lookup [] x with
     | some (.expr d []) | some (.op [] d []) =>
       let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-      let (t, pf) ← specProof γ T closed l steps (fuel - 1) d
+      let (t, pf) ← specProof γ T closed l steps ref (fuel - 1) d
       return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", pf)
     | _ => none
   | .op "=>" [s, g] =>
     let (ts, pat, args) ← writesProof γ T closed l fuel s
-    -- `P ~> Q` or `[]P`, through the names it is written with
+    -- the goal, through the names it is written with: its `Writes` term, and
+    -- the proof of it of `_steps`'s result
     let ok (a : Expr) := calm T a && !γ.constLevel 100 [] a &&
       (match a with | .op "ENABLED" _ => false | _ => true)
     let c := "(temporal_calm calm_world (by decide +kernel) 64)"
     let r := s!"(reads_of_atom (nf _ (by {closed})) (hr _ (fun _ h => by simp at h)))"
-    let rec goal (fuel : Nat) (g : Expr) : Option (String × Bool) := do
+    -- a refinement's `AInit`
+    let atom (g : Expr) : Option (String × (String → String)) := do
+      let (ai, _, _) ← ref
+      if !sameE g ai || !ok g then none
+      return (s!"(writes_atom {c} {r})", fun s => s!"atom_sat.2 ({s}).1")
+    let rec goal (fuel : Nat) (g : Expr) : Option (String × (String → String)) := do
       if fuel == 0 then none
-      let hot ← (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
+      let hot := (hotProof γ T 64 g).map fun (p, _) => s!"(temporal_hot calm_world ({p}) (by decide))"
       match g with
       | .name x => match γ.lookup [] x with
         | some (.expr d []) | some (.op [] d []) =>
-          let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
-          let (t, box) ← goal (fuel - 1) d
-          return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", box)
+          match hot with
+          | some hot =>
+            let side := match γ.lookup [] x with | some (.expr ..) => ".inl" | _ => ".inr"
+            let (t, pf) ← goal (fuel - 1) d
+            return (s!"(writes_name {hot} ({side} (lk _ _ rfl)) {t})", pf)
+          | none => atom g
         | _ => none
       | .op "~>" [p, q] =>
-        if !sameE p l.p || !sameE q l.q || !ok p || !ok q then none
-        return (s!"(writes_leadsTo {c} {c} {r} {r})", false)
+        if ref.isSome || !sameE p l.p || !sameE q l.q || !ok p || !ok q then none
+        return (s!"(writes_leadsTo {c} {c} {r} {r})", fun s => s!"leadsTo_sat.2 ({s})")
       | .op "[]" [p] =>
-        if !sameE p l.q || !ok p then none
-        return (s!"(writes_box {c} {r})", true)
-      | _ => none
-    let (tg, box) ← goal fuel g
+        let (want, part) := match ref with
+          | some (_, an, w) => (Expr.op "[A]_" [an, w], ".2")
+          | none => (l.q, "")
+        if !sameE p want || !ok p then none
+        return (s!"(writes_box {c} {r})", fun s => s!"box_sat.2 ({s}){part}")
+      | .op "/\\" [a, b] =>
+        if ref.isNone then none
+        let (ta, pa) ← goal (fuel - 1) a
+        let (tb, pb) ← goal (fuel - 1) b
+        return (s!"(writes_and {← hot} {ta} {tb})", fun s => s!"⟨{pa s}, {pb s}⟩")
+      | _ => atom g
+    let (tg, goalPf) ← goal fuel g
     let args := args.toArray.qsort (·.1 < ·.1) |>.toList
     let want := (if l.init.isSome then [0] else []) ++ [1] ++ (List.range l.fair.length).map (2 + ·)
     if args.map (·.1) != want then none
-    let steps := s!"{steps} b {" ".intercalate (args.map (·.2))}"
     return (s!"(writes_imp {hot} {ts} {tg})",
-      s!"fun b {pat} => {if box then s!"box_sat.2 ({steps})" else s!"leadsTo_sat.2 ({steps})"}")
+      s!"fun b {pat} => {goalPf s!"{steps} b {" ".intercalate (args.map (·.2))}"}")
   | _ => none
 
 /-- The Lean file of the goals of module `m`'s theorems, `mods` the
@@ -1322,15 +1340,19 @@ theorem or_lt \{U : Type} (M : Model U) (c : Consts U) \{p q : Expr}
         let rws := ", ".intercalate (es.eraseDups.map (s!"sem_eq M c {·} (by decide +kernel)"))
         thms := thms ++ s!"\n/-- {base}, of its steps, in the module's definitions. -/\ntheorem {base}_steps \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {st} :=\n  {pf}\n"
         thms := thms ++ s!"\n/-- {base}, in the module as written. -/\ntheorem {base}_holds \{U : Type} (M : Model U) (c : Consts U)\n    (h : M.Axioms) (hA : Assumed M c) :\n    {tmpl.replace "SEM" "sem M c "} := by\n  rw [{rws}]\n  simpa only [atom_sat, box_sat, wf_sat, sf_sat, leadsTo_sat, and_sat] using {base}_steps M c h hA\n"
-        -- a liveness or INV1 theorem, of the formula `toLtl` writes
+        -- a liveness, INV1 or refinement theorem, of the formula `toLtl` writes
         let inv := invShape fm t.stmt
         -- INV1 as a `Live` of no fairness, its `[]P`'s `P` for `Q`
-        let shaped : Option Live := match inv with
-          | some (i, n, v, p) => some { p, q := p, init := some i, n, v, bound := none, fair := [] }
-          | none => liveShape fm t.stmt
+        let safe (i n v p : Expr) : Live := { p, q := p, init := some i, n, v, bound := none, fair := [] }
+        let ref := (refShape fm t.stmt).map fun (_, _, _, ai, an, w) => (ai, an, w)
+        let shaped : Option Live := match inv, liveShape fm t.stmt with
+          | some (i, n, v, p), _ => some (safe i n v p)
+          | none, some l => some l
+          | none, none => (refShape fm t.stmt).map fun (i, n, v, ai, _, _) => safe i n v ai
         let live := if !bridged then none else shaped.bind fun l =>
           if l.bound.isSome || l.fair.any (·.bound.isSome) then none else
-          specProof γ T closed l s!"{base}_steps M c h hA" 64 t.stmt
+          specProof γ T closed l s!"{base}_steps M c h hA"
+            (if inv.isNone && (liveShape fm t.stmt).isNone then ref else none) 64 t.stmt
         -- INV1 has a `<Thm>_spec` of `specSys` too
         let named := if inv.isSome then s!"{base}_toLtl" else s!"{base}_spec"
         if let some (w, pf) := live then
