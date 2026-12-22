@@ -1044,9 +1044,10 @@ Not supported, by decision, each for the reason given:
   Java's serialization: `-dumpTrace json` and `-loadTrace json` keep the
   same behavior in an open format. `-dumpTrace`'s other formats are
   written by CommunityModules' operators that Manyan does not have.
-- IOUtils' `IOSerialize` and `IODeserialize`, which write and read TLC's
-  values in Java's form, as `-dumpTrace tlc` does: a check that calls
-  one stops there, saying so.
+- a model value in IOUtils' `IOSerialize` and `IODeserialize`: TLC
+  writes one as its index in the run's table of model values, which
+  another run does not share. A check that writes or reads one stops,
+  saying so; other values are written as TLC writes them.
 - TLC's checkpoints, which are its JVM's (Manyan's `-recover` reads its
   own), and distributed checking.
 - the checks of temporal properties during the search on a state space
