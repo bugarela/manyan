@@ -1181,6 +1181,12 @@ def refsError (m : Module) (known facts std : List String) : Option String :=
     else if k == 'h' && !facts.contains x then some s!"a HIDE of {x}, which no theorem or assumption names"
     else none
 
+/-- An error if a name `RECURSIVE` declares has no definition in `m` yet:
+SANY allows only definitions and the like until it has. -/
+def outsideRecursion (recursive : List String) (m : Module) (what : String) : P Unit := do
+  if recursive.any fun x => !m.defs.any (·.1 == x) then
+    throw s!"{rejected}{what} between a RECURSIVE declaration and its definition"
+
 /-- A module, and the modules inside it. A module inside another is
 named by the path to it, `A/B`, and seen, as SANY sees it, only from
 where it ends on, in the module around it and the modules inside that:
@@ -1222,11 +1228,13 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
       else let _ ← next
     | .id "EXTENDS" => let _ ← next; m := { m with extends_ := (← names).map fun x => (scope.lookup x).getD x }
     | .id "CONSTANT" | .id "CONSTANTS" =>
+      outsideRecursion recursive m "a CONSTANT declaration"
       let _ ← next
       let ds ← decls
       m := { m with consts := m.consts ++ ds.map (·.1), arities := m.arities ++ ds.filter (·.2 > 0),
                     declAt := m.declAt ++ ds.map (·.1, m.defs.length) }
     | .id "VARIABLE" | .id "VARIABLES" =>
+      outsideRecursion recursive m "a VARIABLE declaration"
       let _ ← next
       let xs ← names
       m := { m with vars := m.vars ++ xs, declAt := m.declAt ++ xs.map (·, m.defs.length) }
@@ -1242,6 +1250,7 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
         assumed := assumed ++ [(m.defs.length, e)]
         m := { m with assumes := m.assumes ++ [e] }
     | .id "THEOREM" | .id "LEMMA" | .id "PROPOSITION" | .id "COROLLARY" =>
+      outsideRecursion recursive m "a THEOREM"
       -- ref checks no proofs: the statement and its proof are skipped, up to a token
       -- no further in than the theorem that is not a step (<1>2) or of a proof
       let c0 := ((← peekToken).map (·.col)).getD 0
@@ -1269,8 +1278,7 @@ partial def moduleP (scope : List (String × String) := []) (path := "") : P (Mo
       -- checked, up to a token no further in than it
       let c0 := ((← peekToken).map (·.col)).getD 0
       let hide := (← next) == .id "HIDE"
-      if recursive.any fun x => !m.defs.any (·.1 == x) then
-        throw s!"{rejected}a USE or HIDE between a RECURSIVE declaration and its definition"
+      outsideRecursion recursive m "a USE or HIDE"
       let mut ts := #[]
       repeat
         let some t ← peekToken | break

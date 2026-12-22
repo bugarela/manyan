@@ -1,7 +1,6 @@
 """ref's parser against SANY's own: each case of tests/lint/sany with an
 expected .out, read by `ref print`, must be read where SANY parses it and
-not read where SANY does not (an .out of PARSE ERROR, or an error of a USE
-or HIDE), but for those
+not read where SANY does not (an .out of PARSE ERROR, or an error of REJECTED), but for those
 tests/ref/sany_differs lists, each with why. A listed case that agrees
 now fails too: the list says only what is so.
 
@@ -14,8 +13,8 @@ ref = os.path.abspath(sys.argv[1])
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint', 'sany')
 listed = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ref', 'sany_differs')
 
-USE_HIDE = ('The only expression allowed as a fact in a HIDE', 'Empty USE or HIDE statement',
-            'A USE or HIDE may not appear within a recursive definition section')
+REJECTED = ('The only expression allowed as a fact in a HIDE', 'Empty USE or HIDE statement',
+            'may not appear within a recursive definition section')
 
 cases = []
 for d, _, fs in os.walk(root):
@@ -44,8 +43,8 @@ with concurrent.futures.ThreadPoolExecutor(2) as ex:
 differ = {}
 for f in cases:
     exp = open(os.path.join(root, f[:-4] + '.out'), errors='replace').read()
-    # of what SANY rejects after parsing, its USE and HIDE errors are ref's too
-    sany = not exp.startswith('PARSE ERROR') and not any(why in exp for why in USE_HIDE)
+    # of what SANY rejects after parsing, some errors are ref's too
+    sany = not exp.startswith('PARSE ERROR') and not any(why in exp for why in REJECTED)
     if sany != (f not in unread):
         differ[f] = ('ref does not read: ' + unread[f]) if sany else 'ref reads it'
 

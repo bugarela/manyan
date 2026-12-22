@@ -607,3 +607,11 @@ E4294_Use_or_Hide_Test
 error: SANY rejects: a USE or HIDE between a RECURSIVE declaration and its definition
 E4357_Test
 error: SANY rejects: a HIDE of def, which no theorem or assumption names
+E4294_Constant_Test
+error: SANY rejects: a CONSTANT declaration between a RECURSIVE declaration and its definition
+E4294_Proof_Test
+error: SANY rejects: a THEOREM between a RECURSIVE declaration and its definition
+E4294_Theorem_Test
+error: SANY rejects: a THEOREM between a RECURSIVE declaration and its definition
+E4294_Variable_Test
+error: SANY rejects: a VARIABLE declaration between a RECURSIVE declaration and its definition

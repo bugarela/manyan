@@ -188,3 +188,7 @@ use_hide_modules
 E4200_Use_Test
 E4294_Use_or_Hide_Test
 E4357_Test
+E4294_Constant_Test
+E4294_Proof_Test
+E4294_Theorem_Test
+E4294_Variable_Test
