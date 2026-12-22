@@ -39244,7 +39244,7 @@ static int pem_violated(void) {
     if (f->op == TF_FALSE) return 0;
     Dnf d = tf_dnf(f);
     if (d.n < 0) {
-        refuse_general();   /* -strict: check_property's walk is not for actions anywhere */
+        if (strict) refuse_general();   /* check_property's walk is not for actions anywhere */
         return -1;
     }
     Pem *pems = NEWN(Pem, d.n + 1);
