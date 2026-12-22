@@ -1,0 +1,36 @@
+Warning: Declaring symmetry during liveness checking is dangerous. It might cause TLC to miss violations of the stated liveness properties. Please check liveness without symmetry defined.
+(Use the -nowarning option to disable this warning.)
+Finished computing initial states: 1 distinct state generated.
+Error: Temporal property P was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ n = 0
+/\ pc = (a :> 0 @@ b :> 0)
+
+State 2: <A(a) line 12, col 9 to line 12, col 57 of module symmetry_lasso_action>
+/\ n = 0
+/\ pc = (a :> 1 @@ b :> 0)
+
+State 3: <A(b) line 12, col 9 to line 12, col 57 of module symmetry_lasso_action>
+/\ n = 0
+/\ pc = (a :> 1 @@ b :> 1)
+
+State 4: <B(a) line 13, col 9 to line 13, col 61 of module symmetry_lasso_action>
+/\ n = 1
+/\ pc = (a :> 2 @@ b :> 1)
+
+State 5: <B(b) line 13, col 9 to line 13, col 61 of module symmetry_lasso_action>
+/\ n = 0
+/\ pc = (a :> 2 @@ b :> 2)
+
+State 6: <C(a) line 14, col 9 to line 14, col 57 of module symmetry_lasso_action>
+/\ n = 0
+/\ pc = (a :> 0 @@ b :> 2)
+
+Back to state 1: <C(b) line 14, col 9 to line 14, col 57 of module symmetry_lasso_action>
+
+25 states generated, 12 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 8.
+exit 13

@@ -28,6 +28,10 @@ Unreleased:
 - The configuration's `A <- Num`, Num a definition of an unnamed
   INSTANCE's module, is Num with the instance's substitutions; it was
   Num with none, an error for each constant parameter (Specular CR-5).
+- Under symmetry or a view, a temporal property's counterexample could
+  name a step by an action that does not take it, in its output and in
+  `-dumpTrace`: each step is now named by the action TLC finds replaying
+  it (Specular D-26).
 - A raw NUL byte in a string literal is a character of it, as in TLC;
   it ended the module before.
 - manyan-sem: with a constraint, a property that is a conjunction or a

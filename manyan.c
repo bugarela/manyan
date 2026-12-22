@@ -35492,19 +35492,24 @@ static Value **lasso_step(Value **from, int p, int s, int64_t level, int fair) {
 }
 
 /* TLC's replay of the step from `from`, of product node p, to s, to the
-   successor the lasso takes. */
-static void lasso_replay(Value **from, int p, int s, int64_t level, int fair) {
+   successor the lasso takes: the action that takes it, or -1. */
+static int lasso_replay(Value **from, int p, int s, int64_t level, int fair) {
     Value **st = lasso_nodes && from ? lasso_step(from, p, s, level, fair) : NULL;
     replay_key = st ? state_key(st) : 0;
-    replay(from, state_values(s), level);
+    int a = replay(from, state_values(s), level);
     replay_key = 0;
+    return replay_found ? a : -1;
 }
 
-static Value ***lasso_values(int *ls, int n) {
+/* The states, and in acts the actions TLC names the steps by, those of the
+   replay: under symmetry or a view the graph's may be of another step to
+   a state with the fingerprint. */
+static Value ***lasso_values(int *ls, int n, int *acts) {
     Value ***v = NEWN(Value **, n);
     for (int i = 0; i < n; i++) {
         if (simulating) { v[i] = sim_made[ls[i]]; continue; }
-        lasso_replay(i ? v[i - 1] : NULL, i && lasso_nodes ? lasso_nodes[i - 1] : -1, ls[i], i, i > lasso_entry);
+        int a = lasso_replay(i ? v[i - 1] : NULL, i && lasso_nodes ? lasso_nodes[i - 1] : -1, ls[i], i, i > lasso_entry);
+        if (i && a >= 0 && acts) acts[i] = a;
         v[i] = replay_match;
     }
     return v;
@@ -35704,7 +35709,7 @@ static int stutter_number;   /* TLC's number of the stuttering state, if not n +
 static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
     int stutter = entry < 0, number = stutter_number ? stutter_number : n + 1;
     stutter_number = 0;
-    Value ***v = lasso_values(ls, n);
+    Value ***v = lasso_values(ls, n, la);
     lasso_back = !stutter && lasso_nodes ? lasso_step(v[n - 1], lasso_nodes[n - 1], ls[entry], n, 1) : NULL;
     print_violated(v, n, cyc);
     message(2264, M_ERROR, "The following behavior constitutes a counter-example:\n\n");
@@ -35721,7 +35726,10 @@ static void print_lasso(int *ls, int *la, int n, int entry, int back, int cyc) {
         return;
     }
     replay_key = lasso_back ? state_key(lasso_back) : 0;
-    if (!simulating || strict) replay(v[n - 1], v[entry], n);   /* TLC's simulator takes it from the behavior */
+    if (!simulating || strict) {   /* TLC's simulator takes it from the behavior */
+        int a = replay(v[n - 1], v[entry], n);
+        if (replay_found && !simulating) back = a;
+    }
     replay_key = 0;
     lasso_back = NULL;
     te_end(entry + 1);
@@ -36008,7 +36016,7 @@ static void print_cut(int at) {
         ls[n] = s;
         act[n++] = (int)acts.v[i]->u.i;
     }
-    Value ***v = lasso_values(ls, n);
+    Value ***v = lasso_values(ls, n, act);
     int saved = live_expanded;
     live_expanded = live_cut;   /* TLCGet's counts as TLC stopped */
     print_violated(v, n, n - 1);
