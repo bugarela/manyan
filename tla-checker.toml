@@ -5,3 +5,13 @@ command = ["./manyan"]
 compatibility = "tlc"
 capabilities = ["invariant", "temporal", "fairness", "action", "deadlock", "constraint", "symmetry", "view", "alias", "postcondition", "workers"]
 
+[install.linux-arm64]
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.1/manyan-linux-arm64.tar.gz"
+sha256 = "f137c10d80be05814a647d30612f5c8565ee29ba48aa4b2ef9bef24c9f952dcb"
+strip = 1
+
+[install.linux-x86_64]
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.1/manyan-linux-x86_64.tar.gz"
+sha256 = "df114bfd1561d4c1ae4b6d28271552ba2e5e3e288bf3bf08f5ddf9b1cdfc2231"
+strip = 1
+
