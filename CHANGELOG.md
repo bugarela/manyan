@@ -1,5 +1,26 @@
 Unreleased:
 
+- The IR: `manyan.h`'s `manyan_ir_*` builds a model in memory, as the parser
+  builds it from text, and checks it in process, for frontends such as a
+  Quint translator (docs/frontend.md); Rust, Python and JavaScript have it too.
+- With -strict, temporal formulas past TLC's fragment are checked:
+  `<><<A>>_v` and `[][A]_v` nested anywhere (#151), and `F -+-> G` of safety
+  formulas (#152). Without -strict, TLC's errors stay.
+- With -strict, `\EE` and `\AA` of a safety formula over a small finite
+  domain of the hidden variable are checked (#154, Hidden variables in
+  docs/manual.md). manyan-sem does not decide `\EE` yet (#150).
+- `-strict -lint` warns where a specification may not be machine closed:
+  a fairness condition that adds safety (#153).
+- `-vacuity` warns, after a check that finds no error, of what may have
+  passed for want of anything to check: an action never enabled, an
+  implication whose antecedent never holds, `P ~> Q` with `P` unreachable, a
+  `WF` or `SF` whose action is never enabled (#161).
+- `-minimize` prints a shortest counterexample to a temporal property,
+  with, for each `WF` and `SF` conjunct, whether its action is taken in the
+  loop or why it need not be (#162).
+- The oracle: CommunityModules 202612160103, with TLC 1.8.0, now a release.
+  IOUtils' TXT Serialize and Deserialize differ from TLC where docs/std.md
+  says (#168).
 - Under a VIEW or symmetry, a temporal property's check kept what it made
   generating each state's successors again, for every state: etcd/raft's
   trace validation took 1 GB at 2,000 events and was killed on its whole
