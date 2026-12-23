@@ -1,4 +1,4 @@
-Unreleased:
+2026-12-23 0.35.0:
 
 - The IR: `manyan.h`'s `manyan_ir_*` builds a model in memory, as the parser
   builds it from text, and checks it in process, for frontends such as a
