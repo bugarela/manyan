@@ -2,7 +2,7 @@
 \* semantics: TLC cannot check \EE; h is 1 from x's first step, and x = 2 wants 0
 \* h is 0 at first and 1 after every step of x, as no step of h alone is allowed,
 \* so []P fails at x = 2, after two steps.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_violated ----
 EXTENDS Naturals
 VARIABLE x

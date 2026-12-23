@@ -93,9 +93,11 @@ those given, read and written in memory).
 | `-lint` | check syntax, semantics, levels and warnings as SANY does, without a configuration or model checking (exits 0 on success, 150 on error); with `-strict`, also warn where a specification may not be [machine closed](#machine-closure--strict--lint) |
 | `-fmt` | format the module to standard output in one canonical layout, preserving comments, proofs and meaning (exits 0 on success, 150 on parse error) |
 | `-allow-io` | let the spec run programs, read the environment, and read and write files, through CommunityModules' IOUtils, Json and CSV, as TLC does with them on its class path |
+| `-vacuity` | after a check that finds no error, warn of what may have passed for want of anything to check ([Vacuity](#vacuity--vacuity)) |
 | `-version`, `--version` | print the version and exit |
 | `-nowarning` | turn off TLC's warnings, such as that of an EXCEPT outside the domain |
 | `-strict` | where TLC's answer is not TLA⁺'s, give TLA⁺'s, as `manyan-sem` decides it ([TLA⁺ or TLC](#tla-or-tlc--strict)); without it, TLC's |
+| `-minimize` | print a shortest counterexample to a temporal property, not TLC's first: the fewest states of prefix and loop over all properties, with, for each `WF` and `SF` conjunct, whether its action is taken in the loop or why it need not be. The search runs after the state space is explored, so no earlier finite counterexample stops the run. Not with `-simulate`, `-symbolic` or `-dfid`; with `SYMMETRY`, `VIEW` or past its limits (more than 12 temporal subformulas in a negated property, or a product too large) it warns and TLC's counterexample follows |
 | `-messagesAsErrors CODES` | as TLC's: make the warnings of these message codes, comma-separated, errors, `-nowarning` or not. TLC stops as it starts, with `Error:` and the warning (exit 255); an EXCEPT outside the domain (2144) is an error where it is evaluated; the warnings after a stuttering counterexample (2257, 2259) are an exception (exit 1); SANY's, as 4800 of two extended modules' definitions alike, are printed as `Warning treated as error:`, and the parse fails (exit 150) |
 | `-suppressMessages CODES` | as TLC's: print no warning of these message codes, comma-separated, TLC's or SANY's (as 4800, which then is not counted either). TLC refuses a code of a SANY error, `-nowarning` beside it, and a code also given to `-messagesAsErrors`. A suppressed warning still counts as printed, so the next has no line on `-nowarning`. TLC also hides any other message of these codes; Manyan only its warnings |
 | `-continue` | go on after a violated invariant or action property, as TLC does: each new state's first violated invariant and each step's violated action property is reported, and the search ends with `No error has been found.`; a simulation ends the behavior and exits 255 at the end |
@@ -272,6 +274,32 @@ temporal properties are checked under.
 
 `Print`, `PrintT` and `Assert` behave as in TLC, including the extra
 output TLC produces when it reconstructs a trace.
+
+## Vacuity: -vacuity
+
+`No error has been found` is also what a model says that never does what
+its properties are about. With `-vacuity`, Manyan looks over the finished
+state graph and warns of
+
+- a disjunct of the next-state relation, or an action, that no state has a
+  step of;
+- an implication in an invariant, an action property or a temporal property
+  whose antecedent is never TRUE where it is evaluated (in `G => (A => B)`,
+  `A` is looked at only where `G` holds);
+- a `P ~> Q` whose `P` holds in no state;
+- a `WF` or `SF` condition whose action is never enabled.
+
+Each warning names the place. They change no exit status, and without
+`-vacuity` the output is TLC's. A disjunct reported dead can be replaced by
+`FALSE`, and any other part reported by `TRUE`, without changing the states
+or the verdict. Subformulas other than these are not looked at.
+
+It judges what it evaluates: an implication or disjunct that evaluation
+never reaches (after a `FALSE` conjunct, or in a part TLC evaluates as a
+formula once every variable has its value) is not warned of. The states are
+those checked: within the constraints, and with `SYMMETRY` or a `VIEW` one
+of each class. It takes a second pass over the states, and is for model
+checking only, not `-simulate`, `-symbolic` or `-dfid`.
 
 ## Simulation
 
@@ -947,6 +975,10 @@ Manyan answers as TLC does. Where TLC's answer is not what TLA⁺ defines,
 
 - `\EE`: TLC cannot check it; `-strict` does ([Hidden variables](#hidden-variables-ee)),
   by hand-derived expectations, as `manyan-sem` does not decide it yet.
+- a function not yet computed, compared with itself: TLC computes it to
+  compare it, so `LET S == {{F}} IN (IF S = S THEN <<TRUE>> ELSE
+  <<FALSE>>)[1]` fails where `F`'s body does, and so does Manyan; with
+  `-strict` a value equals itself.
 - an error in a bound's set after an empty one: `\A a \in {}, b \in S : P`
   is `TRUE`, `\E` `FALSE` and `{e : a \in {}, b \in S}` empty whatever `S`
   is, as their definitions say. TLC evaluates `S` first and reports its

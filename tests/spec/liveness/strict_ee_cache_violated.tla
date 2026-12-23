@@ -1,7 +1,7 @@
 \* options: -strict -noGenerateSpecTE
 \* semantics: TLC cannot check \EE; definitions over the hidden variable in an instance
 \* c = 1 initially fails ~Full at x = 0; c = 0 is 1 at x = 1 and 0 at x = 2, where Full is wanted.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_cache_violated ----
 EXTENDS Naturals
 VARIABLE x

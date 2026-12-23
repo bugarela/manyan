@@ -3,7 +3,7 @@
 \* Good: c counts 0, 1 in h-only steps and in steps with x: x changes when c = 1.
 \* Hist: h takes x's value at each step. Two: h and k swap, so stay different.
 \* Nest: h and k both take x's value at each step.
-\* By hand; recheck against manyan-sem once it decides \EE.
+\* By hand: manyan-sem does not decide \EE.
 ---- MODULE strict_ee_forms ----
 EXTENDS Naturals
 VARIABLE x

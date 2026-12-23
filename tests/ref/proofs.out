@@ -80,6 +80,26 @@ deadlock proved as written
 scope/Deep
 invariant Three proved as written
 deadlock proved as written
+localstd/LocalStd
+not proved: the override of IsFiniteSet is not of the fragment
+recprimed/RecFrame
+undefined: argument 1 of the recursive operator Frame is primed, which SANY rejects
+recprimed/RecCall
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecLetCall
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecLetRec
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecMutual
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecFair
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecInst
+undefined: argument 1 of the recursive operator R is primed, which SANY rejects
+recprimed/RecActionArg
+not proved: ENABLED A in the next-state action is not of the fragment
+recprimed/RecCaptured
+
 Assign
 invariant Inv proved as written
 Bag
@@ -581,3 +601,15 @@ invariant Inv proved as written
 deadlock proved as written
 RefineMap
 property Refines proved as written
+DefReplaced
+invariant Inv proved as written
+deadlock proved as written
+DefValueInst
+invariant Inv proved as written
+deadlock proved as written
+ClashSame
+deadlock proved
+ClashDiffer
+unknown: R, which modules ClashDiffer extends define differently, the later using its own
+ClashDecl
+undefined: R, which ClashDecl has as a definition and as a constant or variable

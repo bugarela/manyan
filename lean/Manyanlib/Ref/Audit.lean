@@ -1,6 +1,10 @@
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import Manyanlib.Ref.Check
+import Manyanlib.Ref.Spec.Induction
+import Manyanlib.Ref.Spec.Tla
+import Manyanlib.Ref.Spec.Liveness
+import Manyanlib.Ref.Spec.ProveFlat
 import Manyanlib.Ref.Sound
 import Manyanlib.Ref.Choice
 import Manyanlib.Ref.Canon
@@ -284,5 +288,25 @@ namespace Manyanlib.Ref
 #assert_axioms Spec.Model.law_angle Spec.Model.law_box_angle Spec.Model.law_enabled Spec.Model.law_step_enabled
 #assert_axioms Spec.Model.law_let_op Spec.Model.law_permutations Spec.Model.law_inst_op Spec.Model.law_inst_subst law_always law_eventually
 #assert_axioms law_always_now law_always_always law_leadsto law_leadsto_refl law_wf law_sf law_sf_wf
+
+-- The rule of invariance (INV1), for proofs of `Spec => []Safe`
+#assert_axioms Spec.Model.inv_rule Spec.Model.inv_rule_den Spec.Model.den_state Spec.Model.stateOkR?_sound
+#assert_axioms Spec.Model.preludeScope_state Spec.Model.modSem_flat
+#assert_axioms Spec.Model.spec_of_steps Spec.Model.constScope_eq Spec.Model.statePred_of_check
+#assert_axioms Spec.Model.update_apply Spec.Model.update_mem_FuncSet Spec.Model.holds_mem_intvl'
+#assert_axioms Spec.Model.record_apply Spec.Model.record_eq_iff Spec.Model.record_eq_false Spec.Model.record_ne_length
+#assert_axioms Spec.Model.holds_mem_recordSet Spec.Model.den_record Spec.Model.den_recordSet
+#assert_axioms Spec.Model.wf1_rule Spec.Model.wf1_den
+#assert_axioms Spec.Model.sf_wf Spec.Model.progress_rule Spec.Model.fair_wf Spec.Model.fair_sf
+#assert_axioms Spec.Model.progress_den Spec.Model.den_prim1 Spec.Model.den_prim2
+#assert_axioms Spec.Model.wf_sat Spec.Model.sf_sat Spec.Model.leadsTo_sat Spec.Model.box_sat Spec.Model.atom_sat
+#assert_axioms Spec.Model.holds_den_all Spec.Model.closeE_mp Spec.Model.closeE_imp_self
+#assert_axioms Spec.Model.holds_den_ex Spec.Model.closeE_pick
+#assert_axioms Spec.Model.progress_all Spec.Model.wf1_all Spec.Model.sf1_all Spec.Model.statePred_cons_of_check
+#assert_axioms Spec.Model.refine_rule Spec.Model.refine_den
+#assert_axioms flattenParts_unchecked flattenParts_unchecked' Spec.Model.modSem_flatOk Spec.Model.valScope_consts
+#assert_axioms Spec.Model.flatOk?_avoids Spec.Model.eq_ok_of_isOk
+#assert_axioms Spec.Model.not_eq_FALSE Spec.Model.conj_eq_FALSE Spec.Model.disj_eq_FALSE Spec.Model.imp_eq_FALSE
+#assert_axioms Spec.Model.eq_eq_FALSE
 
 end Manyanlib.Ref

@@ -324,7 +324,7 @@ def options(path, oracle=False):
     text = path.read_text()
     found = (oracle and re.search(r"^\\\* oracle options: (.*)$", text, flags=re.M)) or \
         re.search(r"^\\\* options: (.*)$", text, flags=re.M)
-    return [o for o in shlex.split(found.group(1)) if not (oracle and o == "-strict")] if found else []
+    return [o for o in shlex.split(found.group(1)) if not (oracle and o in ("-strict", "-minimize"))] if found else []
 
 
 def semantic(path):
@@ -354,6 +354,8 @@ def place(command, options):
 
 # Tests whose output through the IR differs, and why: none in a verdict, count or trace.
 IR_KNOWN = {
+    **{"minimize/%s.tla" % name: "-minimize names a fairness conjunct by its text, which the IR has none of"
+       for name in ("disabled", "fairness", "two_properties")},
     "checking/coverage.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
     "checking/coverage_values.tla": "coverage names an action by its header and a parenthesized part with its parentheses, which only text has",
     "parsing/set_enumeration_tuple_names_tlc.tla": "SANY reads {<<a, e>> \\in S} as a bound with no expression, which only text can be read as",

@@ -1,8 +1,12 @@
 Unreleased:
 
+- Under a VIEW or symmetry, a temporal property's check kept what it made
+  generating each state's successors again, for every state: etcd/raft's
+  trace validation took 1 GB at 2,000 events and was killed on its whole
+  log. It is dropped after each state, as the search drops it: the whole
+  log (4,888 events) checks in 1.3 GB, 2,000 events in 165 MB (#167).
 - `manyan -add`, `-remove`, `-lock` and `-sync` get TLA+ modules from git repositories
   (tlasm, docs/tlasm.md), and a check finds them in the project's `tlasm_modules/`.
-
 - With -strict, a module the user supplies with a standard module's name
   (their own FiniteSets.tla) means what it defines: its Cardinality, not
   TLC's Java one, which Manyan still gives without -strict, as TLC.
@@ -13,6 +17,63 @@ Unreleased:
   error in the initial predicate, a step, an invariant or the like.
   Liveness, action properties, constraints and some others still leave
   them out; tests/spec_runner.py's NESTED_KNOWN lists those tests.
+- A conjunct of a specification or property that TLC has the value of
+  before splitting it (a constant definition such as `Never == 1 < 1`, a
+  declared constant, a definition through an instance without parameters)
+  is that value: the spec is trivially false, or cannot be used, exit 151,
+  where Manyan reported a violation or passed
+  (tlaplus/model-checker-hardening manyan-038).
+- A lazy function compared with itself, or inside a value compared with
+  itself, is computed, and its error reported, as TLC does; `-strict`
+  still finds a value equal to itself (manyan-039).
+- manyan-sem: where two modules a module extends define one name
+  differently (SANY only warns, each keeping its own), ref gave the later
+  one's uses of its own definition the first's, and could say an invariant
+  holds that TLC and Manyan find violated. It now answers unknown there;
+  where the later one does not use it, it keeps the first as before. A
+  definition that another extended module has as a CONSTANT or VARIABLE,
+  which SANY rejects, is undefined (`tests/ref/Clash*`).
+- When the next-state action fails on a state and a temporal property or
+  fairness condition fails on it too, the exit status and report are
+  TLC's: an error TLC catches there ends the run without the next state's
+  call stack (exit 255), and one of a value it cannot fingerprint leaves
+  it (75); `WF` and actions are evaluated on the stuttering step and the
+  successors already found, and with `-continue` the next-state error is
+  reported again after the property's (hardening #673).
+
+2026-12-23 0.34.0:
+
+- manyan-sem prove (experimental): `manyan-sem prove M.tla` writes a Lean
+  file with a goal for each step of `M`'s `THEOREM`s, each proved where it
+  can be and left `sorry` where it cannot: INV1, WF1 and SF1 (fairness
+  under `\A` too), refinement, `ASSUME`/`PROVE`, `SUFFICES`, `CASE`,
+  `PICK`, `TAKE`, `HAVE`, `DEFINE`, and `grind` on the rest. A theorem
+  none of whose steps is left open is proved of the module as written; a
+  temporal one, of the formula the checker's verdicts read. What it reads
+  and writes may change in any release (`lean/README.md`).
+- manyan-sem prove: a generated file refuses a name it does not define
+  (`autoImplicit false`); Lean would take an undefined name as one more
+  hypothesis, and so assume what it should prove. No file this release
+  writes did; `tests/prove/check.sh` fails where a theorem's claim has
+  no `_steps` or `_holds`.
+- manyan-sem: a module that extends a file named as a standard module,
+  as SANY's VoteProof does, was refused with "undefined"; its operators
+  are now in scope (`tests/ref/localstd`).
+- manyan-sem: a parameter of a recursive operator primed (`a'`,
+  `UNCHANGED a`, a subscript, or passed to an operator that primes it)
+  is refused, as SANY refuses it (Specular CR-D-23, `tests/ref/recprimed`).
+- manyan-sem proof: a definition the configuration replaces, `D <- E` or
+  `D = e`, is proved as written: the module without it, `D` a constant
+  (`asWritten`). 13 lines of tests/spec gain "as written"
+  (`checking/invariant_leaves`, `config/definition_value`, `tlc/test23`).
+- Manyanlib.Types: the rules type `SelectSeq` (T94) and `EXCEPT` of any
+  path and any number of updates.
+- Parsing as SANY (#144): in its own definition, a function of a tuple
+  applied to two arguments, `f[x - 1, y]`, is accepted; a temporal
+  argument to a `RECURSIVE` operator is a level error; and an unbounded
+  quantifier over a tuple, `\A <<x, y>> : P`, is a parse error.
+- A value kept with a lazy one in the current state alone is not copied
+  with the state (#145): `walk` is back within 2% of 0.32.3, from 4%.
 
 2026-12-22 0.33.2:
 

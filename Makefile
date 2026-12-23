@@ -30,16 +30,15 @@ endif
 PREFIX ?= /usr/local
 OBJDIR = .obj
 
-# TLA+ tools 1.8.0, the oracle, pinned by checksum. 1.8.0 is a pre-release,
-# whose jar can be rebuilt under the same tag: this one is commit 7c00e6c4f31e
-# (its manifest's X-Git-Revision), built 2026-12-16.
+# TLA+ tools 1.8.0, the oracle, pinned by checksum: commit 7c00e6c4f31e (its
+# manifest's X-Git-Revision), released 2026-12-16.
 TLA_JAR = $(OBJDIR)/tla/tla2tools.jar
 TLA_URL = https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
 TLA_SHA256 = b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
 # CommunityModules on TLC's class path, as tlaplus/Examples' CI puts it,
 # give the modules of its names, such as IOUtils, their Java operators.
-COMMUNITY_REV = 202611060952
-COMMUNITY_SHA256 = a3b27c40f1fb5085f30c6ead37e918457f8cfc62c1e50a1dc668ef592ad2b5fb
+COMMUNITY_REV = 202612160103
+COMMUNITY_SHA256 = 60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8
 COMMUNITY = $(OBJDIR)/CommunityModules-$(COMMUNITY_REV)
 JAVA ?= $(firstword $(wildcard /opt/homebrew/opt/openjdk/bin/java) java)
 TLC_CP = $(abspath $(TLA_JAR)):$(abspath $(COMMUNITY)/modules.jar)
@@ -60,7 +59,7 @@ TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
 APALACHE_JAVA = $(JAVA) -cp $(abspath $(dir $(APALACHE))../lib/apalache.jar)
 
-.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-tlasm test-tlasm-net test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-ltl fuzz-while fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets
+.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-ltl fuzz-while fuzz-minimize fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets test-vacuity test-tlasm test-tlasm-net
 
 all: manyan
 
@@ -96,7 +95,7 @@ else
 	$(CC) $(CFLAGS) $(PGO_USE) $(LDFLAGS) $(SRC) $(LDLIBS) -o $@
 endif
 
-test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir test-tlasm
+test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir test-vacuity test-tlasm
 
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
@@ -241,6 +240,10 @@ bless-typecheck: manyan $(APALACHE)
 	python3 tests/typecheck_runner.py ./manyan --oracle "$(APALACHE_JAVA)" --bless $(if $(ONLY),--only $(ONLY))
 
 # -lint against SANY: syntax, semantics, levels and warnings in tests/lint.
+# -vacuity: a part it says no step comes of, replaced by FALSE, changes nothing.
+test-vacuity: manyan
+	python3 tests/vacuity_mutate.py ./manyan tests/spec/checking/vacuity*.tla --strict
+
 test-lint: manyan
 	python3 tests/lint_runner.py ./manyan --strict
 
@@ -293,8 +296,8 @@ $(OBJDIR)/manyan-sanitize: $(SRC) $(HDR)
 sanitize: $(OBJDIR)/manyan-sanitize
 	$(SANITIZE_ENV) python3 tests/spec_runner.py $(OBJDIR)/manyan-sanitize --strict
 	$(SYM_ENV) python3 tests/symbolic_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 4000   # ASan's shadow: MC_ERC20 is past 1000 MB
-	$(SANITIZE_ENV) python3 tests/typecheck_runner.py $(OBJDIR)/manyan-sanitize --strict
-	$(SANITIZE_ENV) python3 tests/lint_runner.py $(OBJDIR)/manyan-sanitize --strict
+	$(SANITIZE_ENV) python3 tests/typecheck_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 2000   # ASan's shadow
+	$(SANITIZE_ENV) python3 tests/lint_runner.py $(OBJDIR)/manyan-sanitize --strict --memory 2000   # ASan's shadow
 	$(SANITIZE_ENV) python3 tests/fmt_runner.py $(OBJDIR)/manyan-sanitize --strict
 
 # Mutated models must not crash the sanitized build; random expressions
@@ -384,6 +387,7 @@ test-sem: $(SEM) proofs-sem
 	python3 tests/ref_spec.py $(SEM)
 	python3 tests/ref_model_spec.py $(SEM)
 	python3 tests/ref_values_spec.py $(SEM)
+	tests/prove/check.sh $(SEM)
 
 # manyan-sem with a plausible bug in each mutant: tests/ref must catch each.
 mutants-sem: $(SEM)
@@ -444,6 +448,9 @@ fuzz-ltl: manyan $(SEM)
 
 fuzz-while: manyan
 	python3 tests/fuzz_while.py ./manyan $(RUNS)
+
+fuzz-minimize: manyan $(SEM)
+	python3 tests/fuzz_minimize.py ./manyan $(SEM) $(RUNS)
 
 # BASE, an older engine: what it checks as TLC and this one does not is told apart.
 fuzz-lets: manyan $(TLA_JAR) $(COMMUNITY)

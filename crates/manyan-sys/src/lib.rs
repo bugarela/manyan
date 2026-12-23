@@ -106,6 +106,7 @@ pub struct ManyanOptions {
     pub integers: c_int,
     pub validate_trace: *const c_char,
     pub strict: c_int,
+    pub minimize: c_int,
     pub timeout: c_double,
     pub memory: c_longlong,
     pub result: *mut ManyanResult,
