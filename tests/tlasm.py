@@ -314,6 +314,13 @@ def refused(manyan, base):
         p.fails("-sync", says=[says])
     # a package fetched over the network names no local one: here, one of an
     # https URL cannot be made, so the rule is read off the manifest's own check
+    # a lock, committed as a manifest is, names a file:// package only where
+    # the manifest has a file:// dependency, the one way to reach it
+    p = Project(manyan, base, "lockfile", {"a": {"git": "https://example.org/a", "version": "1"}})
+    lock = {"tlasm": 1, "requires": p.read("tlasm.json")["dependencies"],
+            "packages": {"a": {"git": repo.url, "commit": "0" * 40, "files": ["A.tla"], "hash": "sha256:" + "0" * 64}}}
+    (p.dir / "tlasm.lock").write_text(json.dumps(lock))
+    p.fails("-sync", says=["tlasm.lock: a is a file:// package"])
     p = Project(manyan, base, "nothing")
     p.run("-sync", status=255, says=["no tlasm.json"])
     p.run("-add", status=255, says=["usage"])

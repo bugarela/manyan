@@ -6851,20 +6851,24 @@ static char *monolith_module(const char *name) {
 /* The directory at or above dir ("" the current one, else ending in /) that
    has a tlasm.json: the project's, or NULL. */
 static char *tlasm_root(const char *dir) {
-    char *p = xstrdup(dir);
-    for (int up = 0; up < 64; up++) {
-        struct stat s;
+    for (char *p = xstrdup(dir);;) {
+        struct stat here, up;
         char *file = xmalloc(strlen(p) + 16);
         sprintf(file, "%stlasm.json", p);
-        int found = !stat(file, &s);
+        int found = !stat(file, &here);
+        sprintf(file, "%s.", p);
+        int top = stat(file, &here) || (sprintf(file, "%s..", p), stat(file, &up)) || (here.st_dev == up.st_dev && here.st_ino == up.st_ino);
         xfree(file);
         if (found) return p;
-        char *parent = xmalloc(strlen(p) + 4);   /* the root's is itself */
+        if (top) return xfree(p), NULL;   /* the file system's root is its own parent */
+        char *parent = xmalloc(strlen(p) + 4);
         sprintf(parent, "%s../", p);
+        xfree(p);
         p = parent;
     }
-    return NULL;
 }
+static char *tlasm_project;   /* the spec's, found once a check (tlasm_looked) */
+static int tlasm_looked;
 
 static int *prop(const char *key);
 
@@ -6896,7 +6900,8 @@ static Module *read_module(int name, Module *from) {
         d += n + !!d[n];
     }
     /* then the tlasm_modules of the project the spec is in (docs/tlasm.md) */
-    char *project = file || cur_ir ? NULL : tlasm_root(spec_dir);
+    if (!file && !cur_ir && !tlasm_looked) tlasm_looked = 1, tlasm_project = tlasm_root(spec_dir);
+    char *project = file || cur_ir ? NULL : tlasm_project;
     if (project) {
         path = xrealloc(path, strlen(project) + strlen(S(name)) + 32);
         sprintf(path, "%stlasm_modules/%s.tla", project, S(name));
@@ -48833,7 +48838,7 @@ static void reset_check(void) {
     Z(tz_depth); Z(tz_quant); Z(tz_define); Z(tz_expr); Z(tz_end); Z(tz_prev); Z(tz_start); Z(tz_at_line); Z(tz_at_col); Z(pc_gen_error); Z(pc_why); Z(pa_called_at); tz_delim = ""; Z(pp_ind); Z(pp_depth); Z(pa); Z(pst);
     Z(eof_tok); Z(unit_section); Z(binary_nesting); Z(cfg_depth); Z(fmt_comments); Z(nfmt_comments); Z(fmt_mode); Z(fmt_group); Z(symbolic_mode); Z(wide_ints); Z(sym_cinit_name); Z(modules);
     Z(first_error); Z(first_error_open); Z(first_error_expr); Z(ir_mod); Z(ir_section); Z(ir_depth); Z(ir_outside); Z(ir_proving);
-    Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
+    Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(tlasm_project); Z(tlasm_looked); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(lambdas_made); Z(cur_level); Z(depth_last); Z(read_text); Z(read_size); Z(prime_now); Z(primes);
@@ -51001,11 +51006,18 @@ static void tl_sync(const char *root, Json *manifest, int edited, int install, i
     char *lock_path = tl_cat("%stlasm.lock", root), *dir = tl_cat("%stlasm_modules", root);
     char *text = read_file(lock_path);
     Json *lock = text ? tl_parse(text, lock_path) : NULL;
-    TlPackages old = tl_locked(lock);
     Json *deps = json_get(manifest, "dependencies");
     if (!deps) deps = tl_json('o');
+    TlPackages old = tl_locked(lock);
     int current = lock && (frozen || tl_same(json_get(lock, "requires"), deps));
     if (frozen && !lock) tl_die("there is no tlasm.lock; run manyan -lock");
+    /* a lock is committed as a manifest is: one it is installed from names a
+       file:// package only where the manifest has a file:// dependency, the
+       one way to reach one */
+    int local = 0;
+    for (int i = 0; deps->kind == 'o' && i < deps->n; i++) local |= json_str(deps->v[i], "git") && !strncmp(json_str(deps->v[i], "git"), "file://", 7);
+    for (int i = 0; current && !local && i < old.n; i++)
+        if (!strncmp(old.v[i].git, "file://", 7)) tl_die("tlasm.lock: %s is a file:// package, which tlasm.json has no way to reach", old.v[i].name);
     if (locked && !current) tl_die(lock ? "tlasm.lock is out of date with tlasm.json; run manyan -lock" : "there is no tlasm.lock; run manyan -lock");
     if (current && (!install || tl_installed(dir, old))) {
         if (edited) tl_save_json(tl_cat("%stlasm.json", root), manifest);
