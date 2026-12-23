@@ -413,10 +413,11 @@ when no behavior of the spec matches. `manyan-sem validate` cross-checks it, and
 model-based testing drives an implementation from a spec with `mbt.replay` and
 `mbt.walk` ([manual](manual.md#trace-validation)). Event traces take a trace
 spec written in TLA⁺, as TLC's do. etcd/raft's own `Traceetcdraft.tla` and
-`example.ndjson` run unchanged on 0.33.2, with `-allow-io` and `-DTLA-Library`
-naming the CommunityModules jar: the first 2,000 events pass in 20 s with
-0.8 GB of memory. At 3,000 events the run ended abnormally after 30 s, at a
-peak footprint of 13 GB (one run on an Apple Silicon laptop; TLC not measured).
+`example.ndjson` run unchanged, with `-allow-io` and `-DTLA-Library` naming
+the CommunityModules jar. On 0.33.2 the run needed 13 GB at 3,000 events
+([#167](https://github.com/soasme/manyan/issues/167)). In 0.35.0 the whole log, 4,888 events, passes in
+8 m 43 s with 1.4 GB, where TLC 1.8.0 takes 40 m 32 s with 4.4 GB (one run
+each on a GitHub Linux runner).
 
 What is missing:
 
@@ -426,8 +427,9 @@ What is missing:
   Start by running etcd/raft's spec and log as a test, with their Apache-2.0
   licence.
 - **Long traces.** Validating thousands of events should take seconds and
-  memory in proportion to the trace. The 3,000-event run above is the first
-  case to fix ([#167](https://github.com/soasme/manyan/issues/167)).
+  memory in proportion to the trace. From 3,000 events to the whole log
+  above, Manyan takes 10 times as long for 1.6 times the events
+  ([#169](https://github.com/soasme/manyan/issues/169)).
 - **Traces from many nodes.** etcd needs every node on one machine, in one
   file. Read one file per node and merge them in order, by a timestamp or a
   logical clock the events carry, and say when two events cannot be ordered.
