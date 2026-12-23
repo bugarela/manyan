@@ -77,35 +77,51 @@ def ok (e : Expr) : Bool := true
 noncomputable def S {U : Type} (M : Model U) (c : Consts U) : Scope U :=
   M.scopeOf (κ M c ++ M.preludeScope) D
 
+/-- Each definition uses only what is defined before it, and no name twice:
+checked once, as each lemma below needs both. -/
+theorem D_later_8 : laterUses? (D.drop 8) = true := by decide +kernel
+theorem D_later_7 : laterUses? (D.drop 7) = true := laterUses?_at (by decide +kernel) D_later_8
+theorem D_later_6 : laterUses? (D.drop 6) = true := laterUses?_at (by decide +kernel) D_later_7
+theorem D_later_5 : laterUses? (D.drop 5) = true := laterUses?_at (by decide +kernel) D_later_6
+theorem D_later_4 : laterUses? (D.drop 4) = true := laterUses?_at (by decide +kernel) D_later_5
+theorem D_later_3 : laterUses? (D.drop 3) = true := laterUses?_at (by decide +kernel) D_later_4
+theorem D_later_2 : laterUses? (D.drop 2) = true := laterUses?_at (by decide +kernel) D_later_3
+theorem D_later_1 : laterUses? (D.drop 1) = true := laterUses?_at (by decide +kernel) D_later_2
+theorem D_later_0 : laterUses? (D.drop 0) = true := laterUses?_at (by decide +kernel) D_later_1
+
+theorem D_later : Later D := laterUses?_sound D_later_0
+
+theorem D_nodup : (D.map (·.1)).Nodup := nodup_of_keys (by decide +kernel)
+
 /-- The module as written means what its definitions do. -/
 theorem sem_eq {U : Type} (M : Model U) (c : Consts U) (e : Expr) (he : ok e = true) :
     sem M c e = M.den (S M c) e := by
-  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) (by decide +kernel) (scoped?_sound (by decide +kernel))
-    (laterUses?_sound (by decide +kernel)), Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [sem, M.modSem_flat (plain?_sound (by decide +kernel)) D_nodup (scoped?_sound (by rw [scoped?_fast]; decide +kernel))
+    D_later, show flatPlain mods (mods.length + 1) m = D from rfl, Model.sem, scopeRec_flat D_later]
   rfl
 
 /-- PTL == TRUE -/
 theorem «lookup_PTL» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "PTL" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 0) rfl)
     (by decide +kernel)
 
 /-- SMT == TRUE -/
 theorem «lookup_SMT» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "SMT" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 1) rfl)
     (by decide +kernel)
 
 /-- Zenon == TRUE -/
 theorem «lookup_Zenon» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Zenon" = some (.exp (M.den (S M c) (.bool true))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 2) rfl)
     (by decide +kernel)
 
 /-- Init == x = 0 -/
 theorem «lookup_Init» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Init" = some (.exp (M.den (S M c) (.op "=" [.name "x", .int 0]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 3) rfl)
     (by decide +kernel)
 
 /-- Next == x' = 0 \/ x' = 1 -/
@@ -118,7 +134,7 @@ theorem «lookup_Next» {U : Type} (M : Model U) (c : Consts U) :
    .op
      "="
      [.op "'" [.name "x"], .int 1]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 4) rfl)
     (by decide +kernel)
 
 /-- Spec == Init /\ [] [Next]_x -/
@@ -129,7 +145,7 @@ theorem «lookup_Spec» {U : Type} (M : Model U) (c : Consts U) :
    .op
      "[]"
      [.op "[A]_" [.name "Next", .name "x"]]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 5) rfl)
     (by decide +kernel)
 
 /-- Small == x \in {0, 1} -/
@@ -138,7 +154,7 @@ theorem «lookup_Small» {U : Type} (M : Model U) (c : Consts U) :
   "\\in"
   [.name "x",
    .op "{}" [.int 0, .int 1]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 6) rfl)
     (by decide +kernel)
 
 /-- Stays == Spec => [] Small -/
@@ -146,7 +162,7 @@ theorem «lookup_Stays» {U : Type} (M : Model U) (c : Consts U) :
     (S M c).lookup "Stays" = some (.exp (M.den (S M c) (.op
   "=>"
   [.name "Spec", .op "[]" [.name "Small"]]))) :=
-  lookup_flat (D := D) (ps := []) (laterUses?_sound (by decide +kernel)) (by decide +kernel) (hasDef?_sound (by decide +kernel))
+  lookup_flat (D := D) (ps := []) D_later D_nodup (List.mem_of_getElem? (i := 7) rfl)
     (by decide +kernel)
 
 
@@ -298,14 +314,16 @@ theorem self_imp {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a : Ex
   fun _ _ => closeE_imp_self (S_none M c "=>" (by decide +kernel)) (fun x s hm => by
     have := List.all_eq_true.1 hx _ hm; simpa using this) _
 
-/-- `PICK x \in s : p`, of a context `hs`. -/
-theorem pick {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (x : _root_.String) (s p g : Expr)
-    (hx : (hs.all fun | .new x _ => x != "=>" | .fact _ => true) = true) (hxx : (x != "=>") = true)
-    (hg : (allNames g).contains x = false)
-    (h1 : Valid M c (closeE hs (.bind .ex x s p))) (h2 : Valid M c (closeE hs (.bind .all x s (.op "=>" [p, g])))) :
+/-- `PICK xs : p`, of a context `hs`. -/
+theorem pick {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (xs : List (_root_.String × Expr)) (p g : Expr)
+    (hx : (hs.all fun | .new x _ => x != "=>" | .fact _ => true) = true)
+    (hxs : (xs.all fun q => q.1 != "=>" && !(allNames g).contains q.1) = true)
+    (h1 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .ex q.1 q.2 e) p)))
+    (h2 : Valid M c (closeE hs (xs.foldr (fun q e => .bind .all q.1 q.2 e) (.op "=>" [p, g])))) :
     Valid M c (closeE hs g) :=
   fun s' t => closeE_pick (S_none M c "=>" (by decide +kernel)) (fun x s hm => by
-    have := List.all_eq_true.1 hx _ hm; simpa using this) (by simpa using hxx) (by simpa using hg) _ (h1 s' t) (h2 s' t)
+    have := List.all_eq_true.1 hx _ hm; simpa using this) (fun q hq => by
+    simpa using List.all_eq_true.1 hxs q hq) _ (h1 s' t) (h2 s' t)
 
 /-- Modus ponens, of a context `hs`. -/
 theorem mp {U : Type} (M : Model U) (c : Consts U) (hs : List Hyp) (a g : Expr)
@@ -396,7 +414,7 @@ def claim_Stays_qed : Expr :=
 syntax "unfold_defs" " [" Lean.Parser.Tactic.simpLemma,* "]" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| unfold_defs [$ls,*] $[$loc]?) =>
-    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Stays_11, claim_Stays_12, claim_Stays_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
+    `(tactic| simp (config := { decide := true }) only [↓ Model.den_record, ↓ Model.den_recordSet, Valid, Model.den, Model.denList, Model.denArgs, List.lookup, List.map, String.reduceBEq, ite_true, ite_false, prim_other, actOps, free_var, free_Nat, free_Int, free_BOOLEAN, free_STRING, prim_prime, prim_unchanged, prim_box, prim_angle, prim_enabled, prime_step, Model.bindParams, List.zip, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.length_cons, List.length_nil, List.replicate_zero, List.cons_append, List.nil_append, List.append_nil, List.map_cons, List.map_nil, Nat.reduceAdd, Nat.reduceSub, Model.Arg.toExp, Model.denUpdates, List.foldl_cons, List.foldl_nil, claim_Stays_11, claim_Stays_12, claim_Stays_qed, none_1, none_2, none_3, none_4, none_5, none_6, none_7, none_8, none_9, none_10, tla_enum, tla_tuple, tla_product, tla_if, tla_not, tla_conj, tla_disj, tla_imp, tla_iff, tla_eq, tla_neq, tla_mem, tla_notin, tla_subseteq, tla_subset, tla_supseteq, tla_supset, tla_cup, tla_cap, tla_setminus, tla_SUBSET, tla_UNION, tla_DOMAIN, tla_app, tla_funcSet, tla_oneArg, tla_extend, tla_Seq, tla_Len, tla_add, tla_sub, tla_mul, tla_div, tla_mod, tla_neg, tla_le, tla_ge, tla_lt, tla_gt, tla_intvl, $ls,*] $[$loc]?)
 
 /-- A step's goal, and the steps it cites, unfolded (of the definitions
 given) and closed by `grind`. -/
@@ -462,7 +480,7 @@ theorem calm_world (Γ n states enabled) : CalmWorld (toLtlWorld Γ n states ena
 
 /-- The scope `atomIn` reads an expression in, of this module, is `S`. -/
 theorem sem_D {U : Type} (M : Model U) (c : Consts U) (e : Expr) : M.sem (κ M c) D e = M.den (S M c) e := by
-  rw [Model.sem, scopeRec_flat (laterUses?_sound (by decide +kernel))]
+  rw [Model.sem, scopeRec_flat D_later]
   rfl
 
 /-- Stays, of the formula `toLtl` writes of it in a context of the module's
@@ -515,7 +533,7 @@ theorem Stays_spec {U : Type} (M : Model U) (h : M.Axioms) (ι : _root_.String �
       ∀ k, M.holds (M.sem (M.constScope ι Γ) D (.name "Small") (M.moment ι (b k) (b k))) :=
   spec_of_steps (ρ := S M (⟨cOf M ι Γ, fun _ _ => M.default⟩))
     (by rw [constScope_eq (by rw [hΓ]; decide +kernel), hΓ]; rfl)
-    (laterUses?_sound (by decide +kernel)) (S_none M _ _ (by decide +kernel))
+    D_later (S_none M _ _ (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
     (by unfold S; exact statePred_of_scope (constsScope_state _ _ _) (by decide +kernel))
