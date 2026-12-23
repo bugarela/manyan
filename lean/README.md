@@ -1420,10 +1420,17 @@ where `inlines?` holds: what is extended is plain, no definition of it names
 one of a module it does not extend, and nothing is `LOCAL`;
 `tests/prove/Inline`). `sem` stays of the module as written.
 
-Not yet, so of TLAPS-Bench's twelve such modules only `Consensus/Voting` is
-read this way: one that extends a module with instances (`PaxosCommit_proof`,
-`etcd_raft`); one where the duplicates come of an unnamed `LOCAL INSTANCE`
-too, as `SequenceTheorems`' of `NaturalsInduction` (`tcp_proof`,
+A module whose first `EXTENDS` has instances (`X_proof` over `X`) is read
+with `X` written in its place (`splice`, `Spec/Splice.lean`; `modSem_splice`,
+where `splices?` holds: what `X` extends and instantiates is plain, neither
+module has anything `LOCAL`, `X`'s instances are named, and `X` mentions no
+name the module's other `EXTENDS` export; `tests/prove/Splice`). Not yet: an
+`X` with instances that is extended after another module.
+
+Not yet, so of TLAPS-Bench's twelve modules that would list a definition twice
+only `Consensus/Voting` is read whole: one where `X` also lists a definition
+twice (`PaxosCommit_proof`); one where the duplicates come of an unnamed
+`LOCAL INSTANCE`, as `SequenceTheorems`' of `NaturalsInduction` (`tcp_proof`,
 `SumSequence`, `OpenAddressing_proof`, `Quicksort`,
 `SchedulingAllocator_proof`, `bcastByz`, `BlockingQueueFair_proofs`); and an
 instance of a module with `ENABLED` whose variables it substitutes
