@@ -1,4 +1,4 @@
-# Run by hand, this builds manyan for Linux and publishes the version
+# Run by hand, this builds manyan for each platform and publishes the version
 # of tla-checker.toml as the release checker-v<version> of this fork. The
 # archives are built first, so the tagged commit holds their digests, and a
 # client of the TLA+ checker standard can install from the branch or the tag.
@@ -16,7 +16,11 @@ jobs:
         include:
           - { platform: linux-x86_64, runner: ubuntu-24.04, make: LDFLAGS=-static }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm, make: LDFLAGS=-static }
+          - { platform: macos-arm64, runner: macos-latest }
+          - { platform: macos-x86_64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

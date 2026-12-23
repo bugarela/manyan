@@ -1,6 +1,6 @@
 protocol = "0.1"
 name = "manyan"
-version = "0.35.0-checker.1"
+version = "0.35.0-checker.2"
 command = ["./manyan"]
 compatibility = "tlc"
 capabilities = ["invariant", "temporal", "fairness", "action", "deadlock", "constraint", "symmetry", "view", "alias", "postcondition", "workers"]
