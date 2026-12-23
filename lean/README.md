@@ -1289,7 +1289,10 @@ needed where `P` is `I`) is proved by `inv1`; any other is tried with `tla`, whi
 turns the model's sets and functions into Lean's propositions
 (`Spec/Tla.lean`) and calls `grind` on each conjunct of the goal, with a budget of 4000000
 heartbeats. Of sequences, `grind` has what `Seq(S)`, `Len`, `Head`, `Tail`,
-`Append` and `\o` give (`Spec/TlaSeq.lean`; `tests/prove/SeqFacts`). A step it cannot prove is left
+`Append` and `\o` give (`Spec/TlaSeq.lean`; `tests/prove/SeqFacts`). Where `grind` fails,
+integers of `Int`, `Nat` and `a..b` are taken as Lean's, with `+`, `-`,
+`*`, `\div` and `%` (by a literal divisor), the orders and `IF`, and
+closed by `omega` (`Spec/TlaArith.lean`; `tests/prove/Range`, `Parity`). A step it cannot prove is left
 `sorry`, so Lean names it ("declaration uses `sorry`"), and the theorem
 rests on `sorryAx`. As in TLAPS, a step unfolds only the definitions
 its `DEF` names, or a `USE DEF` before it does and no `HIDE DEF` since;
