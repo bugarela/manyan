@@ -187,11 +187,27 @@ def packages(manyan, base):
     check(p.read("tlasm.json")["x-note"] == ["kept", {"a": 1}], "unknown fields")
     p.fails("-remove", "graphs", says=["no dependency graphs"])
 
+    # an edit that brings tlasm.json back to the lock's is saved too
+    p.run("-add", util.url + "@v1.0.0")
+    deps = p.read("tlasm.json")["dependencies"]
+    p.manifest({**deps, "bad": {"git": util.url, "version": "9"}})
+    p.run("-sync", status=255)
+    p.run("-remove", "bad", says=["up to date"])
+    check(p.read("tlasm.json")["dependencies"] == deps, "-remove saves tlasm.json")
+    p.manifest({})
+    p.run("-add", util.url + "@v1.0.0")
+    check(p.read("tlasm.json")["dependencies"] == deps, "-add saves tlasm.json")
+
     # two packages that give one module name both
     nets = Repo(base, "nets")
     nets.commit({"Util.tla": module("Util")}, "1.0.0")
     r = Project(manyan, base, "r", {"util": {"git": util.url, "version": "1.0.0"}, "nets": {"git": nets.url, "version": "1.0.0"}})
     r.fails("-sync", says=["util and nets both give module file Util.tla"])
+    # one name to a file system that ignores case
+    lower = Repo(base, "lower")
+    lower.commit({"util.tla": module("util")}, "1.0.0")
+    r.manifest({"util": {"git": util.url, "version": "1.0.0"}, "lower": {"git": lower.url, "version": "1.0.0"}})
+    r.fails("-sync", says=["util and lower both give module file util.tla"])
 
 
 def sync(manyan, base):
@@ -269,7 +285,9 @@ def sync(manyan, base):
     # a tag that moved
     lib.commit({"Lib.tla": module("Lib", "One == 4")}, "v1.1.0")
     p.manifest({"lib": {"git": lib.url, "version": "^1.1.0"}})
-    p.fails("-sync", says=["tag v1.1.0 of", "moved from"])
+    p.fails("-sync", says=["tag v1.1.0 of", "moved from", "delete tlasm.lock"])
+    (p.dir / "tlasm.lock").unlink()
+    p.run("-sync", says=["+ lib v1.1.0"])
 
 
 def refused(manyan, base):

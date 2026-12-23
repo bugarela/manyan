@@ -30,7 +30,7 @@ file in the nearest directory at or above it that has a `tlasm.json`.
   "modules": ["spec/Paxos.tla", "spec/Quorums.tla"],
   "dependencies": {
     "CommunityModules": {"git": "https://github.com/tlaplus/CommunityModules", "version": ">=202612160103"},
-    "raft": {"git": "git@github.com:someone/raft-tla.git", "tag": "nightly"},
+    "raft": {"git": "git@github.com:someone/raft-tla.git", "tag": "paper-2024"},
     "bits": {"git": "https://example.org/bits.git", "commit": "0123456789abcdef0123456789abcdef01234567",
              "modules": ["src/Bits.tla"]}
   },
@@ -135,7 +135,8 @@ names are global.
    - otherwise the highest of the commits' versions is selected, and it
      must satisfy every range.
 4. The selected commits are the project's packages. Their files must not
-   include two modules of the same name.
+   include two modules of the same name, or of names that differ only in
+   case, which many file systems cannot hold side by side.
 
 A range is therefore a minimum: resolution never takes a newer version than
 some manifest asks for, and the result does not depend on the order of the
@@ -236,7 +237,7 @@ again for a dependency replaces it, which is how to upgrade.
 
 Locking resolves, fetches the files and records their hash. A tag that the
 old lock had at another commit, from the same source, is an error: a tag
-moved.
+moved. Deleting `tlasm.lock` and syncing accepts the move.
 
 ### Sync
 
@@ -310,16 +311,18 @@ them.
 
 Sam Boyer's [So you want to write a package
 manager](https://medium.com/@sdboyer/so-you-want-to-write-a-package-manager-4ae9c17d9527)
-describes four states: the project's code, the manifest, the lock and the
-dependency code. tlasm follows it here:
+describes a project's code, its manifest, its lock and the dependency code,
+with commands that each keep some of them in step. tlasm follows it here:
 
-- Each state is made from the one before. The lock comes only from the
-  manifests, and `tlasm_modules/` only from the lock.
-- The lock records what it was made from (`requires`), so a client can tell
-  that it is stale.
+- The lock is computed from the manifests, and `tlasm_modules/` holds the
+  code the lock names.
+- Each command has a narrow job: `lock` leaves the directory alone, and
+  `sync -frozen` leaves the manifest and the lock alone.
 - Commit the manifest and the lock, not `tlasm_modules/`.
-- Only manifests count in dependencies. Their lock files are ignored.
-- The lock pins commits and hashes, because tags can move.
+
+Choices of tlasm's own along the same lines: the lock records what it was
+made from (`requires`), dependencies' lock files are ignored, and the lock
+pins commits and hashes because tags can move.
 
 It differs here:
 

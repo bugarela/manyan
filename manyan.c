@@ -6818,15 +6818,14 @@ static char *monolith_module(const char *name) {
 static char *tlasm_root(const char *dir) {
     char *p = xstrdup(dir);
     for (int up = 0; up < 64; up++) {
-        struct stat here, above;
+        struct stat s;
         char *file = xmalloc(strlen(p) + 16);
         sprintf(file, "%stlasm.json", p);
-        int found = !stat(file, &here);
+        int found = !stat(file, &s);
         xfree(file);
         if (found) return p;
-        char *parent = xmalloc(strlen(p) + 4);
+        char *parent = xmalloc(strlen(p) + 4);   /* the root's is itself */
         sprintf(parent, "%s../", p);
-        if (stat(*p ? p : ".", &here) || stat(parent, &above) || (here.st_dev == above.st_dev && here.st_ino == above.st_ino)) return NULL;
         p = parent;
     }
     return NULL;
@@ -50366,6 +50365,7 @@ static void tl_sync(const char *root, Json *manifest, int edited, int install, i
     if (frozen && !lock) tl_die("there is no tlasm.lock; run manyan -lock");
     if (locked && !current) tl_die(lock ? "tlasm.lock is out of date with tlasm.json; run manyan -lock" : "there is no tlasm.lock; run manyan -lock");
     if (current && (!install || tl_installed(dir, old))) {
+        if (edited) tl_save_json(tl_cat("%stlasm.json", root), manifest);
         if (install) printf("tlasm: %d package%s up to date\n", old.n, old.n == 1 ? "" : "s");
         else printf("tlasm: tlasm.lock is up to date\n");
         return;
@@ -50375,19 +50375,21 @@ static void tl_sync(const char *root, Json *manifest, int edited, int install, i
         TlPackage *p = &ps.v[i];
         for (int k = 0; !current && k < old.n; k++)
             if (p->tag && old.v[k].tag && !strcmp(p->tag, old.v[k].tag) && !strcmp(tl_source(p->git), tl_source(old.v[k].git)) && strcmp(p->commit, old.v[k].commit))
-                tl_die("%s: tag %s of %s moved from %s to %s", p->name, p->tag, p->git, old.v[k].commit, p->commit);
+                tl_die("%s: tag %s of %s moved from %s to %s; to take it, delete tlasm.lock and run manyan -sync", p->name, p->tag, p->git, old.v[k].commit, p->commit);
         tl_read_blobs(p);
         char hash[72];
         tl_hash(p, hash);
         if (current && strcmp(hash, p->hash)) tl_die("%s: the files of %s at %s do not have tlasm.lock's hash %s, but %s", p->name, p->git, p->commit, p->hash, hash);
         strcpy(p->hash, hash);
-        for (int k = 0; k < i; k++)
+        /* one file name each, on a file system that ignores case too */
+        for (int k = 0; k <= i; k++)
             for (int a = 0; a < p->nfiles; a++)
-                for (int b = 0; b < ps.v[k].nfiles; b++)
-                    if (!strcmp(tl_module_file(p->files[a]), tl_module_file(ps.v[k].files[b])))
-                        tl_die("%s and %s both give module file %s", ps.v[k].name, p->name, tl_module_file(p->files[a]));
-        for (int a = 1; a < p->nfiles; a++)
-            if (!strcmp(tl_module_file(p->files[a]), tl_module_file(p->files[a - 1]))) tl_die("%s gives %s twice", p->name, tl_module_file(p->files[a]));
+                for (int b = 0; b < (k < i ? ps.v[k].nfiles : a); b++) {
+                    const char *file = tl_module_file(p->files[a]);
+                    if (strcasecmp(file, tl_module_file(ps.v[k].files[b]))) continue;
+                    if (k == i) tl_die("%s gives %s twice", p->name, file);
+                    tl_die("%s and %s both give module file %s", ps.v[k].name, p->name, file);
+                }
     }
     if (install) tl_install(dir, ps, old, current);
     if (!current) {
