@@ -1,5 +1,5 @@
 ---- MODULE PickBad ----
-\* open: Each_11 Each_11_qed Both_13
+\* open: Each_11 Both_13
 \* A PICK of what no pair meets leaves its step open, and a claim of the
 \* second name that the PICK does not give leaves that step. Both theorems
 \* are false.
