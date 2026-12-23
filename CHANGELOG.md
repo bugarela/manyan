@@ -1,3 +1,10 @@
+Unreleased:
+
+- `manyan check DIR` checks a job folder of the TLA⁺ checker standard: it
+  reads `request.json` and writes `result.json`, with each counterexample
+  in ITF under `traces`, its values written by their shapes.
+  `tla-checker.toml` is the manifest.
+
 2026-12-23 0.35.0:
 
 - With a Homebrew Clang, the profile-guided build took Apple's

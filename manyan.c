@@ -231,7 +231,11 @@ static inline void limit_poll(void) {
 typedef union Block { struct { union Block *prev, *next; } link; max_align_t align; } Block;
 static Block blocks = {{&blocks, &blocks}};
 
+static const char *false_name;   /* the name of the ASSUME or POSTCONDITION that is false, for check_verdict; NULL for one with none */
+static const char *limit;   /* the reason, in the checker standard's words, of a check that a limit of Manyan's ended */
+
 static _Noreturn void out_of_memory(void) {
+    limit = "memory";
     fputs("manyan: out of memory\n", stderr);
     stop(MANYAN_ERROR);
 }
@@ -778,7 +782,8 @@ static uint64_t hash_bytes(const void *p, size_t n, uint64_t h) {
 
 static int in_worker;   /* this process expands states for the search: it changes no shared data */
 static int as_worker;   /* expanding a state, as a worker of TLC: the search is worker 0, the process forked i is i + 1 */
-static int exit_requested;   /* TLCSet("exit", TRUE) */
+static volatile sig_atomic_t exit_requested;   /* TLCSet("exit", TRUE), or stopped */
+static volatile sig_atomic_t stopped;   /* the signal that stops the search of a job (check_job), 0 for none */
 static const char *dist_port;   /* -coordinator PORT: workers on other machines may join the search */
 static int dist_remote;         /* this process is such a worker (-join) */
 static int dist_workers;        /* there, the coordinator's -workers, which TLCGet("config").worker gives */
@@ -19371,13 +19376,13 @@ static int fp_full(void) { return fp_cap && (nstates - fp_spilled + 1) * 2 >= fp
 static void fp_insert(int idx) {
     if ((nworkers == 1 || !intern_frozen) && fp_full()) fp_spill();   /* not while workers read the table at a level */
     if ((nstates - fp_spilled + 1) * 2 >= fp_size) {
-        if (fp_size >= 1 << 30) { fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
+        if (fp_size >= 1 << 30) { limit = "state-limit"; fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
         int size = fp_size ? fp_size * 2 : 1 << 16;
         size_t bytes = sizeof(FpSlot) * (size_t)size;
         FpSlot *table;
         int was_mapped = fp_mapped;
         if (fp_region) {
-            if (fp_region_used + bytes > fp_region_size) { fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
+            if (fp_region_used + bytes > fp_region_size) { limit = "state-limit"; fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
             table = (FpSlot *)(fp_region + fp_region_used);
             fp_region_used += bytes;
             fp_mapped = 0;
@@ -19760,7 +19765,7 @@ static void edges_cover(int s) {
 /* A new state, encoded at off in the store. */
 static int add_record(size_t off, uint64_t fp, int parent, int action, int depth) {
     if (nstates == capstates) {
-        if (nworkers > 1 || states_mapped) { fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
+        if (nworkers > 1 || states_mapped) { limit = "state-limit"; fputs("manyan: too many states\n", stderr); stop(MANYAN_ERROR); }
         capstates = capstates ? capstates * 2 : 1024;
         states = xrealloc(states, sizeof(StateRec) * (size_t)capstates);
     }
@@ -20806,6 +20811,7 @@ static int check_posts(int after_error) {
             status = MANYAN_VIOLATION_ASSUMPTION;
         } else if (!v->u.i) {
             message(2404, M_ERROR, "Postcondition %s at %s is false.\n", S(posts[i].name), b.s);
+            false_name = S(posts[i].name);
             status = MANYAN_VIOLATION_ASSUMPTION;
         }
         xfree(b.s);
@@ -29166,6 +29172,7 @@ static size_t region_put(Buf *r, atomic_size_t *encoded, size_t *at, size_t *end
         size_t off = r->n;
         if (store_mapped && off + n + 1 > r->cap) {
             if (r == &vals) return SIZE_MAX;
+            limit = "state-limit";
             fputs("manyan: too many states\n", stderr);
             stop(MANYAN_ERROR);
         }
@@ -29843,7 +29850,7 @@ static int steal_batch(void) {
 }
 
 static int merge_level(int lo, int hi) {
-    for (int b = 0; b < control->nbatches; b++) {
+    for (int b = 0; b < control->nbatches && !stopped; b++) {
         while (!atomic_load(&batches[b].done))
             if (!steal_batch()) sched_yield(), workers_alive();
         progress();
@@ -31700,6 +31707,10 @@ static int search(void) {
         live_watch(lo);
         let_go(lo);
         checkpoint_due(lo);
+    }
+    if (stopped && expanded < nstates) {   /* no verdict: the properties are not checked on a part of the states */
+        print_counts(nstates - expanded);
+        return MANYAN_OK;
     }
     /* TLC evaluates the conditions of the properties on each state as it
        expands it: an error there comes before what they find. */
@@ -34953,6 +34964,7 @@ static int check_assumption(Unit *u) {
     arena_free(&made);
     if (!holds) {
         message(2104, M_ERROR, "Assumption %s is false.\n", loc_str(u->expr));
+        if (u->def) false_name = S(u->def->name);
         return MANYAN_VIOLATION_ASSUMPTION;
     }
     return 0;
@@ -47372,8 +47384,9 @@ static int sym_types(void) {
 
 /* Counterexamples in the Informal Trace Format, as Apalache writes them
    (its ADR-015), laid out as its JSON library does: each value by its
-   type, a sequence as a list, a tuple as #tup. A lasso's loop is the
-   ADR's "loop", not Apalache's own variables. */
+   type, a sequence as a list, a tuple as #tup; model checking, which has
+   no types, by its shape (itf_shape). A lasso's loop is the ADR's "loop",
+   not Apalache's own variables. */
 
 static void itf_item(Buf *b, int *count, int depth) {
     buf_printf(b, "%s\n%*s", (*count)++ ? "," : "", 2 * depth + 2, "");
@@ -47408,8 +47421,8 @@ static int itf_by_name(const void *a, const void *b) {
 static void itf_value(Buf *b, Value *v, Type *t, int depth);
 
 /* The elements of v, a set, a function or a tuple: {"tag": [...]}, or
-   with no tag a list; a function's as [key, value] pairs. */
-static void itf_elems(Buf *b, Value *v, const char *tag, Type *key, Type *val, int depth) {
+   with no tag a list; with pairs, a function's as [key, value]. */
+static void itf_elems(Buf *b, Value *v, const char *tag, int pairs, Type *key, Type *val, int depth) {
     int count = 0, d = depth + !!tag;
     if (tag) { buf_puts(b, "{"); itf_key(b, &count, depth, tag); }
     buf_puts(b, "[");
@@ -47418,7 +47431,7 @@ static void itf_elems(Buf *b, Value *v, const char *tag, Type *key, Type *val, i
         itf_item(b, &n, d);
         Value *k = v->kind == V_SET ? v->u.set.elems[i] : v->kind == V_TUPLE ? mk_int(i + 1) : v->u.fcn.keys[i];
         Value *x = v->kind == V_SET ? NULL : v->u.fcn.vals[i];
-        if (!key) { itf_value(b, x ? x : k, val, d); continue; }
+        if (!pairs) { itf_value(b, x ? x : k, val, d); continue; }
         int pair = 0;
         buf_puts(b, "[");
         itf_item(b, &pair, d + 1), itf_value(b, k, key, d + 2);
@@ -47429,11 +47442,28 @@ static void itf_elems(Buf *b, Value *v, const char *tag, Type *key, Type *val, i
     if (tag) itf_close(b, count, depth, '}');
 }
 
+/* The type an untyped value is written as, by its shape: a function on
+   1..n, <<>> too, as a sequence, one on strings as a record, any other as
+   a function; -1 for a value ITF has no form for. */
+static int itf_shape(Value *v) {
+    switch (v->kind) {
+    case V_INT: return TY_INT;
+    case V_BOOL: return TY_BOOL;
+    case V_STR: case V_MODEL: return TY_STR;
+    case V_SET: return TY_SET;
+    case V_TUPLE: case V_FCN: return !v->n || fcn_is_tuple(v) ? TY_SEQ : fcn_is_record(v) ? TY_REC : TY_FUN;
+    default: return -1;
+    }
+}
+
+/* v in ITF, by its type t, or with none (model checking has none) by its
+   shape. */
 static void itf_value(Buf *b, Value *v, Type *t, int depth) {
     v = realize(v);
-    if (v->kind == V_INTERVAL) v = enumerate(v);
+    if (v->kind != V_SET && enumerable(v)) v = enumerate(v);
     int fcn = v->kind == V_FCN || v->kind == V_TUPLE, count = 0;
-    switch (t ? (t = ty_zonk(t))->kind : -1) {
+    int kind = t ? (t = ty_zonk(t))->kind : itf_shape(v);
+    switch (kind) {
     case TY_INT:
         if (v->kind != V_INT && v->kind != V_BIG) break;
         buf_puts(b, "{");
@@ -47453,11 +47483,11 @@ static void itf_value(Buf *b, Value *v, Type *t, int depth) {
         return;
     case TY_SET:
         if (v->kind != V_SET) break;
-        itf_elems(b, v, "#set", NULL, t->args[0], depth);
+        itf_elems(b, v, "#set", 0, NULL, t ? t->args[0] : NULL, depth);
         return;
     case TY_SEQ: case TY_TUP:
-        if (v->kind != V_TUPLE) break;
-        if (t->kind == TY_SEQ) { itf_elems(b, v, NULL, NULL, t->args[0], depth); return; }
+        if (!fcn || (v->n && !fcn_is_tuple(v))) break;
+        if (kind == TY_SEQ) { itf_elems(b, v, NULL, 0, NULL, t ? t->args[0] : NULL, depth); return; }
         buf_puts(b, "{");
         itf_key(b, &count, depth, "#tup");
         buf_puts(b, "[");
@@ -47468,21 +47498,21 @@ static void itf_value(Buf *b, Value *v, Type *t, int depth) {
         return;
     case TY_FUN:
         if (!fcn) break;
-        itf_elems(b, v, "#map", t->args[0], t->args[1], depth);
+        itf_elems(b, v, "#map", 1, t ? t->args[0] : NULL, t ? t->args[1] : NULL, depth);
         return;
     case TY_REC: case TY_OLDREC: case TY_VARIANT: {
-        Type *row = t->kind == TY_OLDREC ? t : t->args[0];
-        if (!fcn_is_record(v) || (t->kind == TY_VARIANT && v->n != 1)) break;
+        Type *row = !t || kind == TY_OLDREC ? t : t->args[0];
+        if (!fcn_is_record(v) || (kind == TY_VARIANT && v->n != 1)) break;
         Value **keys = NEWN(Value *, v->n);
         memcpy(keys, v->u.fcn.keys, sizeof *keys * (size_t)v->n);
         qsort(keys, (size_t)v->n, sizeof *keys, itf_by_name);
         buf_puts(b, "{");
         for (int i = 0; i < v->n; i++) {
             Type *f = NULL;
-            for (int k = 0; k < row->n; k++) if (row->keys[k] == keys[i]->u.i) f = row->args[k];
+            for (int k = 0; row && k < row->n; k++) if (row->keys[k] == keys[i]->u.i) f = row->args[k];
             Value *x = v->u.fcn.vals[0];
             for (int k = 0; k < v->n; k++) if (v->u.fcn.keys[k] == keys[i]) x = v->u.fcn.vals[k];
-            if (t->kind == TY_VARIANT) {
+            if (kind == TY_VARIANT) {
                 itf_key(b, &count, depth, "tag");
                 itf_string(b, S(keys[i]->u.i));
                 itf_key(b, &count, depth, "value");
@@ -47500,31 +47530,39 @@ static void itf_value(Buf *b, Value *v, Type *t, int depth) {
     itf_close(b, count, depth, '}');
 }
 
-/* Writes the behavior of the n states s, a lasso back to state loop if
-   loop >= 0, as violation<index>.itf.json and violation.itf.json of the
-   run directory, as Apalache does. */
-static void itf_write(Value ***s, int n, int loop, int index) {
-    if (!sym_run_dir) return;
-    Buf b = {0};
-    int top = 0, meta = 0, types = 0;
-    buf_puts(&b, "{");
-    itf_key(&b, &top, 0, "#meta");
-    buf_puts(&b, "{");
-    itf_key(&b, &meta, 1, "format"), itf_string(&b, "ITF");
-    itf_key(&b, &meta, 1, "format-description"), itf_string(&b, "https://apalache-mc.org/docs/adr/015adr-trace.html");
-    itf_key(&b, &meta, 1, "description"), itf_string(&b, "Created by Manyan");
-    itf_key(&b, &meta, 1, "varTypes");
-    buf_puts(&b, "{");
-    for (int v = 0; v < nvars; v++) {
-        TEntry *t = tc_find(NULL, vars[v]);
-        itf_key(&b, &types, 2, S(vars[v]->name));
-        itf_string(&b, t ? ty_text(t->t) : "");
+/* The behavior of the n states s in ITF, a lasso back to state loop if
+   loop >= 0. Symbolic checking's has the variables' types and, in each
+   state, the constants, as Apalache's; model checking's, which has no
+   types, what it violates: its kind, and name if it has one. */
+static void itf_behavior(Buf *b, Value ***s, int n, int loop, const char *kind, const char *name) {
+    int top = 0, meta = 0, types = 0, violation = 0;
+    buf_puts(b, "{");
+    itf_key(b, &top, 0, "#meta");
+    buf_puts(b, "{");
+    itf_key(b, &meta, 1, "format"), itf_string(b, "ITF");
+    itf_key(b, &meta, 1, "format-description"), itf_string(b, "https://apalache-mc.org/docs/adr/015adr-trace.html");
+    itf_key(b, &meta, 1, "description"), itf_string(b, "Created by Manyan");
+    if (symbolic_mode) {
+        itf_key(b, &meta, 1, "varTypes");
+        buf_puts(b, "{");
+        for (int v = 0; v < nvars; v++) {
+            TEntry *t = tc_find(NULL, vars[v]);
+            itf_key(b, &types, 2, S(vars[v]->name));
+            itf_string(b, t ? ty_text(t->t) : "");
+        }
+        itf_close(b, types, 2, '}');
+    } else {
+        itf_key(b, &meta, 1, "source"), buf_printf(b, "\"%s.tla\"", S(root->name));
+        itf_key(b, &meta, 1, "violation");
+        buf_puts(b, "{");
+        itf_key(b, &violation, 2, "kind"), itf_string(b, kind);
+        if (name) itf_key(b, &violation, 2, "name"), itf_string(b, name);
+        itf_close(b, violation, 2, '}');
     }
-    itf_close(&b, types, 2, '}');
-    itf_close(&b, meta, 1, '}');
+    itf_close(b, meta, 1, '}');
     Def **names = NEWN(Def *, root->ndecls + nvars);   /* the constants with values, then the variables */
     int nconsts = 0, nnames, count = 0;
-    for (int i = 0; i < root->ndecls; i++) {
+    for (int i = 0; symbolic_mode && i < root->ndecls; i++) {
         Def *d = root->decls[i];
         if (d->kind == D_CONST && !d->arity && d->value) names[nconsts++] = d;
     }
@@ -47532,40 +47570,49 @@ static void itf_write(Value ***s, int n, int loop, int index) {
         int from = i ? nconsts : 0, to = i ? nconsts + nvars : nconsts;
         if (i) memcpy(names + nconsts, vars, sizeof *vars * (size_t)nvars);
         if (from == to) continue;
-        itf_key(&b, &top, 0, i ? "vars" : "params");
-        buf_puts(&b, "[");
+        itf_key(b, &top, 0, i ? "vars" : "params");
+        buf_puts(b, "[");
         count = 0;
-        for (int k = from; k < to; k++) itf_item(&b, &count, 1), itf_string(&b, S(names[k]->name));
-        itf_close(&b, count, 1, ']');
+        for (int k = from; k < to; k++) itf_item(b, &count, 1), itf_string(b, S(names[k]->name));
+        itf_close(b, count, 1, ']');
     }
     nnames = nconsts + nvars;
     for (int i = 1; i < nnames; i++)   /* a state's fields, by name */
         for (int j = i; j > 0 && strcmp(S(names[j - 1]->name), S(names[j]->name)) > 0; j--) { Def *t = names[j]; names[j] = names[j - 1]; names[j - 1] = t; }
-    itf_key(&b, &top, 0, "states");
-    buf_puts(&b, "[");
+    itf_key(b, &top, 0, "states");
+    buf_puts(b, "[");
     count = 0;
     for (int i = 0; i < n; i++) {
         int fields = 0, index_meta = 0;
-        itf_item(&b, &count, 1);
-        buf_puts(&b, "{");
-        itf_key(&b, &fields, 2, "#meta");
-        buf_puts(&b, "{");
-        itf_key(&b, &index_meta, 3, "index");
-        buf_printf(&b, "%d", i);
-        itf_close(&b, index_meta, 3, '}');
+        itf_item(b, &count, 1);
+        buf_puts(b, "{");
+        itf_key(b, &fields, 2, "#meta");
+        buf_puts(b, "{");
+        itf_key(b, &index_meta, 3, "index");
+        buf_printf(b, "%d", i);
+        itf_close(b, index_meta, 3, '}');
         for (int k = 0; k < nnames; k++) {
             Def *d = names[k];
             int v = d->kind == D_CONST ? -1 : 0;
             while (v >= 0 && vars[v] != d) v++;
-            TEntry *t = tc_find(NULL, d);
-            itf_key(&b, &fields, 2, S(d->name));
-            itf_value(&b, v < 0 ? d->value : s[i][v], t ? t->t : NULL, 3);
+            if (v >= 0 && !s[i][v]) continue;   /* a field that the ALIAS has in other states only */
+            TEntry *t = symbolic_mode ? tc_find(NULL, d) : NULL;
+            itf_key(b, &fields, 2, S(d->name));
+            itf_value(b, v < 0 ? d->value : s[i][v], t ? t->t : NULL, 3);
         }
-        itf_close(&b, fields, 2, '}');
+        itf_close(b, fields, 2, '}');
     }
-    itf_close(&b, count, 1, ']');
-    if (loop >= 0) itf_key(&b, &top, 0, "loop"), buf_printf(&b, "%d", loop);
-    itf_close(&b, top, 0, '}');
+    itf_close(b, count, 1, ']');
+    if (loop >= 0) itf_key(b, &top, 0, "loop"), buf_printf(b, "%d", loop);
+    itf_close(b, top, 0, '}');
+}
+
+/* Writes a behavior symbolic checking found as violation<index>.itf.json
+   and violation.itf.json of the run directory, as Apalache does. */
+static void itf_write(Value ***s, int n, int loop, int index) {
+    if (!sym_run_dir) return;
+    Buf b = {0};
+    itf_behavior(&b, s, n, loop, NULL, NULL);
     mkdir(sym_run_dir, 0777);
     for (int i = 0; i < 2; i++) {
         char *path = xmalloc(strlen(sym_run_dir) + 64);
@@ -48841,7 +48888,7 @@ static void reset_check(void) {
     if (dump_file) fclose(dump_file);
 #define Z(x) memset(&(x), 0, sizeof(x))
     Z(jit_nodes); Z(njit_nodes); Z(capjit_nodes); Z(jit_builds); Z(jit_last); Z(jit_looked); Z(jit_loads); Z(forked_jit); Z(perm_arena); Z(scratch_arena); Z(scratch_resets); Z(regions); Z(nregions); Z(strs); Z(nstrs);
-    Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(typed_models); Z(in_worker); Z(exit_requested); Z(handler);
+    Z(capstrs); Z(str_table); Z(str_table_size); Z(shared_nstrs); Z(str_chars); Z(str_chars_used); Z(str_chars_size); Z(str_atoms); Z(typed_models); Z(in_worker); exit_requested = 0; Z(handler);
     Z(error_message); Z(error_expr); Z(error_status); Z(error_module); Z(error_java); Z(stackless); Z(silent_errors);
     Z(parse_probe); Z(java_frames); Z(java_fp); Z(java_depth); Z(fp_trace); Z(fp_depth); Z(fp_frames); Z(nframes); Z(tracking);
     Z(frames); Z(frozen); Z(capframes); Z(small_ints); Z(root); Z(P); Z(stack_limit); Z(stack_floor); Z(breakpoint); Z(initial_count); Z(unassigned_read); Z(unchanged_enabled); Z(deciding); Z(decided); Z(replay_fps); Z(replay_fresh); Z(apalache_library);
@@ -50224,6 +50271,262 @@ static int mcp_serve(const char *self) {
     }
 }
 
+/* ---------------------------------------------------------------- check */
+
+/* `manyan check DIR`, the entry point of the TLA+ checker standard
+   (docs/manual.md, Checker standard): the model that DIR's request.json
+   names is checked in DIR, and what the check found is written there as
+   result.json, its counterexample in ITF under traces. */
+
+/* The first line of the text at from, a line's start, that begins with prefix; NULL if none. */
+static const char *check_line(const char *from, const char *prefix) {
+    for (const char *p = from; p; p = strchr(p, '\n'), p = p ? p + 1 : NULL)
+        if (!strncmp(p, prefix, strlen(prefix))) return p;
+    return NULL;
+}
+
+/* The error of a check that ended with status, as its report tells it:
+   the first it prints, up to the next or the line of the counts, or what
+   SANY says before a module fails to parse. */
+static void check_message(const char *report, int status, Buf *message) {
+    const char *from = check_line(report, "Error: "), *to = NULL;
+    if (status == MANYAN_ERROR_PARSE) {
+        from = !strncmp(report, "manyan version", 14) && strchr(report, '\n') ? strchr(report, '\n') + 1 : report;
+        to = check_line(from, "Error: Parsing or semantic analysis failed.");
+        if (to == from) to = NULL;
+    } else if (from) {
+        from += 7;
+        const char *counts = NULL;   /* a line that opens with a count: the error's text may hold the words */
+        for (const char *p = strchr(from, '\n'); p && !counts; p = strchr(p + 1, '\n'))
+            if (isdigit((unsigned char)p[1]) && !strncmp(p + 1 + strspn(p + 1, "0123456789,"), " states generated, ", 19)) counts = p + 1;
+        to = strchr(from, '\n') ? check_line(strchr(from, '\n') + 1, "Error: ") : NULL;
+        if (counts && (!to || counts < to)) to = counts;
+    }
+    size_t n = !from ? 0 : to ? (size_t)(to - from) : strlen(from);
+    while (n && isspace((unsigned char)from[n - 1])) n--;
+    if (n) buf_add(message, from, n);
+    else buf_printf(message, "Manyan ended with exit status %d; its standard error says why.", status);
+}
+
+/* Where an error's message places it, as SANY and TLC write a location:
+   1, or 0 for a message with none. */
+static int check_location(const char *message, int *line, int *column, char module[256]) {
+    for (const char *p = message; (p = strstr(p, "line ")); p++)
+        if (sscanf(p, "line %d, col %d to line %*d, col %*d of module %255[A-Za-z0-9_]", line, column, module) == 3 ||
+            sscanf(p, "line %d, column %d in %255[A-Za-z0-9_].tla", line, column, module) == 3) return 1;
+    return 0;
+}
+
+/* The rest of result.json for an error of kind, with the place its message gives. */
+static void check_error(Buf *b, const char *kind, const char *message) {
+    int line, column;
+    char module[256];
+    buf_printf(b, ",\"status\":\"error\",\"error\":{\"kind\":\"%s\",\"message\":", kind);
+    itf_string(b, message);
+    if (check_location(message, &line, &column, module))
+        buf_printf(b, ",\"location\":{\"module\":\"%s\",\"line\":%d,\"column\":%d}", module, line, column);
+    buf_puts(b, "}");
+}
+
+/* Writes the behavior the check found to path, in ITF, as the
+   counterexample of a violation of kind, and of name if it has one. Its
+   variables are the ALIAS's fields, if there is one. */
+static void check_trace(const char *path, const char *kind, const char *name) {
+    const ManyanResult *r = &main_result;
+    int n = (int)r->length, nstate_vars = nvars, room = 0;
+    Def **state_vars = vars;
+    Value ***states = NEWN(Value **, n + 1);
+    for (int i = 0; i < n; i++) {
+        states[i] = NEWN(Value *, nvars + 1);
+        for (int v = 0; v < nvars; v++) states[i][v] = manyan_field(r->states[i], S(vars[v]->name));
+    }
+    if (alias_name) {
+        states[n] = states[r->loop ? r->loop - 1 : r->length - 1];   /* the step from the last state, as TLC evaluates the ALIAS */
+        Value **record = NEWN(Value *, n);
+        for (int i = 0; i < n; i++) record[i] = post_state(states, n + 1, i, 1), room += record[i]->n;
+        Def **fields = NEWN(Def *, room + 1);
+        int nfields = 0;
+        for (int i = 0; i < n; i++)
+            for (int k = 0, f; k < record[i]->n; k++) {
+                int field = fcn_key(record[i], k)->u.i;
+                for (f = 0; f < nfields && fields[f]->name != field; f++) {}
+                if (f == nfields) fields[nfields] = NEWN(Def, 1), fields[nfields++]->name = field;
+            }
+        for (int i = 0; i < n; i++) {
+            states[i] = NEWN(Value *, nfields + 1);
+            for (int f = 0; f < nfields; f++) states[i][f] = manyan_field(record[i], S(fields[f]->name));
+        }
+        vars = fields, nvars = nfields;
+    }
+    Buf trace = {0};
+    itf_behavior(&trace, states, n, (int)r->loop - 1, kind, name);
+    vars = state_vars, nvars = nstate_vars;
+    mkdir("traces", 0777);
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(trace.s, 1, trace.n, f) != trace.n || fclose(f)) { perror(path); exit(MANYAN_ERROR); }
+    xfree(trace.s);
+}
+
+/* The name the configuration gives the check that TLC names violated:
+   TLC names a part of a PROPERTY that it checks as an invariant or an
+   action property for itself. An INVARIANT of that name comes first. */
+static const char *check_name(const char *violated) {
+    Check *lists[] = {invariants, implied_inits, action_props};
+    int n[] = {ninvariants, nimplied_inits, naction_props};
+    for (int l = 0; l < 3; l++)
+        for (int i = 0; i < n[l]; i++)
+            if (S(lists[l][i].name) == violated && lists[l][i].def) return S(lists[l][i].def->name);
+    return violated;
+}
+
+/* The rest of result.json for a check that ended with status, having
+   printed report: TLC's exit statuses (manyan.h) as the standard's
+   verdicts. A search that left states unexpanded, stopped by a signal or
+   by TLCSet("exit", TRUE), has no verdict, and neither has a check that a
+   limit of Manyan's ended. TLC's status
+   of a false assumption or postcondition is also that of one it cannot
+   evaluate, and of a _POSSIBLE, and its status of an error in the
+   spec also that of a failure of Manyan's own, which prints no error:
+   the report tells each pair apart. */
+static void check_verdict(Buf *b, int status, const char *report) {
+    const ManyanResult *r = &main_result;
+    const char *broken = check_line(report, "Error: Assumption ") ? "assumption" : check_line(report, "Error: Postcondition ") ? "postcondition" : NULL;
+    const char *kind = status == MANYAN_VIOLATION_ASSUMPTION ? broken : status == MANYAN_VIOLATION_DEADLOCK ? "deadlock"
+                     : r->loop ? "temporal" : status == MANYAN_VIOLATION_SAFETY || r->length < 2 ? "invariant" : "action";
+    const char *reason = status == MANYAN_ERROR ? limit : status != MANYAN_OK || r->left <= 0 ? NULL
+                       : stopped == SIGTERM ? "interrupted" : stopped ? "timeout" : "incomplete";
+    if (reason) buf_printf(b, ",\"status\":\"unknown\",\"reason\":\"%s\"", reason);
+    else if (status == MANYAN_OK) buf_puts(b, ",\"status\":\"ok\",\"search\":\"exhaustive\"");
+    else if (status == MANYAN_VIOLATION_ASSUMPTION ? !!broken : status >= MANYAN_VIOLATION_DEADLOCK && status <= MANYAN_VIOLATION_LIVENESS) {
+        buf_puts(b, ",\"status\":\"violation\",\"violations\":[");
+        size_t n = 0;
+        for (size_t i = 0; !i || (r->violated[i - 1] && r->violated[i]); i++) {   /* one of each name, or one with none */
+            const char *name = r->violated[i] ? check_name(r->violated[i]) : status == MANYAN_VIOLATION_ASSUMPTION ? false_name : NULL;
+            int named = 0;   /* by an earlier part of its property */
+            for (size_t k = 0; k < i; k++) named |= check_name(r->violated[k]) == name;
+            if (named) continue;
+            buf_printf(b, "%s{\"kind\":\"%s\"", n++ ? "," : "", kind);
+            if (name) buf_puts(b, ",\"name\":"), itf_string(b, name);
+            if (r->length) {   /* the one behavior, as each name's counterexample */
+                char path[64];
+                snprintf(path, sizeof path, "traces/violation%zu.itf.json", n);
+                check_trace(path, kind, name);
+                buf_printf(b, ",\"trace\":\"%s\"", path);
+            }
+            buf_puts(b, "}");
+        }
+        buf_puts(b, "]");
+    } else {
+        Buf message = {0};
+        check_message(report, status, &message);
+        check_error(b, status == MANYAN_ERROR_PARSE ? "parse" : status == MANYAN_ERROR_CONFIG ? "config"
+                       : status == MANYAN_ERROR_SYSTEM || !check_line(report, "Error: ") ? "internal" : "evaluation", message.s);
+        xfree(message.s);
+    }
+    const char *names[] = {"distinctStates", "generatedStates", "exploredTransitions", "depth"};
+    /* initials is 0 until each initial state is found: a check that ends before has taken no step */
+    int64_t counts[] = {r->distinct, r->generated, r->generated < 0 ? -1 : initials ? r->generated - initials : 0, r->depth};
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+        if (counts[i] >= 0) buf_printf(b, "%s\"%s\":%" PRId64, n++ ? "," : ",\"stats\":{", names[i], counts[i]);
+    if (n) buf_puts(b, "}");
+    const char *doubt = check_line(report, "Warning: Declaring symmetry during liveness checking");
+    if (doubt) {   /* TLC's: its verdict on the properties may be wrong */
+        Buf text = {0};
+        buf_add(&text, doubt + 9, strcspn(doubt + 9, "\n"));
+        buf_puts(b, ",\"warnings\":["), itf_string(b, text.s), buf_puts(b, "]");
+        xfree(text.s);
+    }
+}
+
+/* SIGTERM, or SIGALRM when the request's time limit has passed: the search
+   stops after the state it expands. */
+static void check_stop(int sig) {
+    stopped = sig;
+    exit_requested = 1;
+}
+
+/* Runs the job of the folder dir, which becomes the working directory:
+   checks the model its request.json names and writes result.json. The
+   exit status: 0 if result.json was written, which a run that died
+   leaves missing. */
+static int check_job(const char *dir) {
+    if (chdir(dir)) { fprintf(stderr, "manyan: cannot enter %s: %s\n", dir, strerror(errno)); return MANYAN_ERROR; }
+    remove("result.json");   /* a check that dies leaves none, not an older one */
+    char *text = read_file("request.json");
+    const char *p = text;
+    Json *q = text ? json_parse(&p, 0) : NULL, *workers = json_get(q, "workers");
+    Json *requires = json_get(q, "requires"), *options = json_get(q, "options"), *seconds = json_get(q, "timeLimit");
+    const char *protocol = json_str(q, "protocol"), *module = json_str(q, "module");
+    int auto_workers = !workers || (workers->kind == 's' && !strcmp(workers->s, "auto"));
+    Buf b = {0}, lacks = {0};   /* lacks: what the request asks for that Manyan has not */
+    if (options && options->kind == 'o' && options->n) buf_printf(&lacks, "Manyan has no option %s.", options->keys[0]);
+    if (json_get(q, "input") && !lacks.n) buf_puts(&lacks, "Manyan reads only TLA+, and the request has an input in another format.");
+    for (int i = 0; requires && requires->kind == 'a' && i < requires->n && !lacks.n; i++) {
+        const char *known[] = {"invariant", "temporal", "fairness", "action", "deadlock", "constraint", "symmetry", "view", "alias", "postcondition", "workers"}, *name = requires->v[i]->s;
+        int k = 0;
+        while (k < 11 && (requires->v[i]->kind != 's' || strcmp(name, known[k]))) k++;
+        if (k == 11) buf_printf(&lacks, "Manyan does not know the capability %s.", requires->v[i]->kind == 's' ? name : "of the request");
+    }
+    buf_puts(&b, "{\"protocol\":\"0.1\",\"checker\":{\"name\":\"manyan\",\"version\":\"" MANYAN_VERSION "\"}");
+    if (!protocol || !module) check_error(&b, "protocol", "request.json is not a request: an object with a protocol and a module.");
+    else if (!isdigit((unsigned char)*protocol) || atoi(protocol) != 0) {
+        Buf message = {0};
+        buf_printf(&message, "Manyan speaks protocol 0.1 of the TLA+ checker standard, not %s.", protocol);
+        check_error(&b, "protocol", message.s);
+    } else if (!auto_workers && (workers->kind != 'n' || workers->num < 1 || workers->num != (int)workers->num))
+        check_error(&b, "protocol", "The request's workers are a positive integer or \"auto\".");
+    else if (lacks.n) check_error(&b, "unsupported", lacks.s);
+    else {
+        ManyanOptions o = {.spec = module, .config = json_str(q, "config"), .no_te_spec = 1, .result = &main_result};
+        o.check_deadlock = json_get(q, "checkDeadlock") && json_get(q, "checkDeadlock")->kind == 't';
+        o.workers = auto_workers ? (int)sysconf(_SC_NPROCESSORS_ONLN) : (int)workers->num;
+        /* The report is the errors' only text, so it is kept in a file. A
+           process of its own prints it as it comes, so that a check that
+           is stopped has printed what it found; a build that cannot fork
+           prints it once the check ends. */
+        signal(SIGTERM, check_stop);   /* before the fork, whose process then prints to the report's end */
+#ifdef SIGALRM
+        if (seconds && seconds->kind == 'n' && seconds->num >= 1 && seconds->num < UINT_MAX) signal(SIGALRM, check_stop), alarm((unsigned)seconds->num);
+#endif
+        fflush(stdout);
+        FILE *report = tmpfile();
+        int out = dup(1), fd[2];
+        if (!report || out < 0 || pipe(fd)) { perror("manyan: check"); return MANYAN_ERROR; }
+        int tee = fork();
+        if (!tee) {
+            close(fd[1]);
+            char chunk[4096];
+            for (ssize_t n; (n = read(fd[0], chunk, sizeof chunk)) > 0;) {
+                fwrite(chunk, 1, (size_t)n, report);
+                for (ssize_t at = 0, w; at < n && (w = write(out, chunk + at, (size_t)(n - at))) > 0;) at += w;
+            }
+            fflush(report);
+            _exit(0);
+        }
+        dup2(tee < 0 ? fileno(report) : fd[1], 1), close(fd[0]), close(fd[1]);
+        int status = manyan_check(&o);
+        fflush(stdout);
+        dup2(out, 1), close(out);   /* the pipe's last writer, of a check whose workers are gone */
+        if (tee > 0) waitpid(tee, NULL, 0);
+        Buf printed = {0};
+        char chunk[1 << 16];
+        buf_puts(&printed, "");
+        rewind(report);
+        for (size_t n; (n = fread(chunk, 1, sizeof chunk, report)) > 0;) buf_add(&printed, chunk, n);
+        fclose(report);
+        if (tee < 0) fwrite(printed.s, 1, printed.n, stdout);
+        check_verdict(&b, status, printed.s);
+    }
+    buf_puts(&b, "}\n");
+    FILE *f = fopen("result.json.part", "wb");   /* result.json appears whole */
+    if (!f || fwrite(b.s, 1, b.n, f) != b.n || fclose(f) || rename("result.json.part", "result.json")) {
+        perror("manyan: result.json");
+        return MANYAN_ERROR;
+    }
+    return MANYAN_OK;
+}
+
 /* The options of the command line argv into o: -1, or the exit status of
    one that checks nothing, as a usage error. */
 static int command_options(int argc, char **argv, ManyanOptions *o) {
@@ -51179,6 +51482,7 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY), _setmode(_fileno(stderr), _O_BINARY);   /* lines end in \n, as elsewhere */
 #endif
+    if (argc == 3 && !strcmp(argv[1], "check")) return check_job(argv[2]);   /* before the natives: the job's modules keep their definitions */
     if (manyan_std_init()) { fprintf(stderr, "manyan: out of memory\n"); return MANYAN_ERROR; }
     if (argc == 2 && !strcmp(argv[1], "-mcp")) return mcp_serve(argv[0]);
     if (argc >= 2 && !strcmp(argv[1], "-join")) return dist_join(argc, argv);

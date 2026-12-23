@@ -123,6 +123,7 @@ those given, read and written in memory).
 | `-loadTrace json FILE` | check only the behavior FILE holds, as `-dumpTrace json` or the trace spec writes it, as TLC's: the states found must be its states, level by level, through `_JsonTrace`'s constraint, and its view, unless the configuration has a `VIEW`; a lasso's last state is told apart from the one it returns to by that view, so the property it violates is violated again |
 | `-validateTrace FILE` | check that the spec has a behavior whose states are the trace's in FILE, ndJSON or ITF, each naming some variables ([trace validation](#trace-validation)) |
 | `-mcp` | serve the Model Context Protocol over standard input and output, alone on the command line ([MCP](#mcp)) |
+| `check DIR` | check the job folder `DIR` as the TLA⁺ checker standard asks, alone on the command line ([Checker standard](#checker-standard)) |
 | `-maxSetSize N` | fail to build a set of more than N elements (10^6), as TLC: `Attempted to construct a set with too many elements (>N).`, where TLC builds the set, enumerating it; a set it only counts or tests, as an interval or `SUBSET S` compared, is not bounded. Rebuilding a trace, an action with more than N successors from one of its states fails as TLC's does, `Too many possible next states for the last state in the trace.` |
 | `-coverage N` | print TLC's coverage statistics every N minutes, the first 3 seconds in, and as the check ends (with `-tool` each line a message): each variable's distinct values, as TLC's HyperLogLog estimates them; for `Init` and each action the states generated and found; and for them, the invariants, the constraints and the implied properties, how often each operator application in them was evaluated, a definition's body under each call, indented as TLC nests them. The counts are TLC's, but for the second count of a line within (`N:M`), what TLC's values cost as it enumerates them: Manyan's are a function's constructor, a set written out and `[S -> T]` enumerated, and where TLC has other costs it prints the lines below that Manyan leaves folded. At an error the counts are those up to it: TLC's also count its search for the behavior's steps. With workers, each counts what it evaluates and Manyan sums the counts as each level ends, so they are the same for every N, but for one worker with `SYMMETRY`, `VIEW` or `-continue`; simulating, the variables are not counted, as TLC; the symbolic checker has none |
 | `-fp N` | take TLC's fingerprints with its Nth polynomial, 0 to 130 (0 without it, where TLC picks one at random): they order a state's successors in a temporal property's check, and so its counterexample, seed the draws of `RandomElement` and the Randomization module when model checking, and are `TLCFP`'s values |
@@ -407,6 +408,131 @@ directory it runs in; what checking prints goes to standard error.
 ```json
 {"mcpServers": {"manyan": {"command": "manyan", "args": ["-mcp"]}}}
 ```
+
+## Checker standard
+
+`manyan check DIR` is Manyan's entry point for the TLA⁺ checker standard. A
+client of the standard, such as Quint, writes a job folder and reads one
+result file, so the client needs no code for Manyan. The manifest
+`tla-checker.toml` at the root of the repository describes Manyan to a
+client. Here's a job that breaks an invariant:
+
+```sh
+$ ls job
+Counter.cfg  Counter.tla  request.json
+$ cat job/request.json
+{"protocol": "0.1", "module": "Counter", "checkDeadlock": false, "workers": "auto"}
+$ manyan check job
+$ cat job/result.json
+{"protocol":"0.1","checker":{"name":"manyan","version":"0.30.1"},"status":"violation","violations":[{"kind":"invariant","name":"Inv","trace":"traces/violation1.itf.json"}],"stats":{"distinctStates":4,"generatedStates":4,"exploredTransitions":3,"depth":4}}
+```
+
+Manyan checks the model in `DIR` with the model checker, and it prints TLC's
+report while the check runs. A check that is stopped has therefore printed
+what it found until then. A build that cannot fork, such as the build for
+Windows, prints the report once the check ends. The exit status is 0 whenever
+`result.json` was written, whatever the verdict is. Manyan honors every
+field of the request except `maxTraces` and `options`. Manyan stops at the
+first violation, so `maxTraces` changes nothing.
+
+Manyan answers with an error of kind `unsupported` in two cases. The first
+case is a capability in `requires` that the manifest does not list. The second
+case is any key in `options`, because the manifest declares no option.
+
+The search is always exhaustive, so a result with the status `ok` has the
+search `exhaustive`. A search that stops before it expanded every state has
+the status `unknown`, and the `reason` tells why:
+
+| `reason` | The search stopped because |
+|---|---|
+| `timeout` | the `timeLimit` of the request passed |
+| `interrupted` | the client sent `SIGTERM` |
+| `memory` | Manyan ran out of memory |
+| `state-limit` | the model has more states than Manyan can hold |
+| `incomplete` | the model called `TLCSet("exit", TRUE)` |
+
+Manyan notices `SIGTERM` and the time limit after each state that it expands.
+It then stops its workers, writes the result with the counts so far and exits
+with status 0. A violation that Manyan found before it stopped is still the
+verdict. Manyan does not notice either of them while it computes the initial
+states or checks the temporal properties, which come after the search. For
+example, a request with `"timeLimit": 60` on a model that needs an hour gets
+this result after a minute:
+
+```json
+{"protocol":"0.1","checker":{"name":"manyan","version":"0.30.1"},"status":"unknown","reason":"timeout","stats":{"distinctStates":48210113,"generatedStates":96420225,"exploredTransitions":96420224,"depth":6944}}
+```
+
+The `stats` are the counts of TLC's report. `distinctStates` and
+`generatedStates` are the two numbers of the line "states generated, distinct
+states found". `exploredTransitions` leaves the initial states out of the
+states generated, and `depth` is the depth of the state graph.
+
+TLC warns that a check of temporal properties with `SYMMETRY` may miss a
+violation. The result repeats that warning in `warnings`, because the warning
+casts doubt on the verdict.
+
+TLC's exit statuses ([Exit statuses](#exit-statuses)) become the verdicts of
+the standard:
+
+| Exit status | `status` | `kind` |
+|---:|---|---|
+| 0 | `ok` | |
+| 0, with states left on the queue | `unknown` | |
+| 10, with a false assumption | `violation` | `assumption`, without a trace, and with the name of an `ASSUME Name == ...` |
+| 10, with a false postcondition | `violation` | `postcondition`, without a trace |
+| 10, with any other error | `error` | `evaluation` |
+| 11 | `violation` | `deadlock` |
+| 12 | `violation` | `invariant` |
+| 13 | `violation` | `temporal` for a lasso, `action` for a behavior that ends, and `invariant` for a behavior of one state |
+| 150 | `error` | `parse` |
+| 151 | `error` | `config` |
+| 1 | `error` | `internal` |
+| any other, with an error in the report | `error` | `evaluation` |
+| 255, out of memory or with too many states | `unknown` | |
+| any other, with no error in the report | `error` | `internal` |
+
+TLC gives exit status 10 to a false assumption or postcondition, but also to
+one that cannot be evaluated and to a `_POSSIBLE`. Only a false assumption or
+postcondition is a violation. Manyan gives exit status 255 to its own
+failures as well, such as a worker that died. Manyan prints the cause of
+a failure of its own on standard error only, so the report has no error and
+the kind is `internal`.
+
+TLC checks a part `[]P` of a property as an invariant, and it reports the
+part by the name `P`. The result gives the name that the configuration file
+gives the property. For example, with `PROPERTY AlwaysSmall` and `AlwaysSmall
+== []Small`, TLC prints that the invariant `Small` is violated, and the
+violation in `result.json` has the name `AlwaysSmall`.
+
+A request that is missing or malformed is an error of kind `protocol`, and
+so is a request of another major protocol version. The `message` of an error
+is the first error of the report. For a module that does not parse, the
+`message` is what SANY says. The `location` is given when the message names a
+line.
+
+Each violation has a trace in ITF under `traces`. A behavior that violates
+two temporal properties is written twice, once for each property. The model
+checker has no types, so every value is written by its shape:
+
+| Value | ITF |
+|---|---|
+| integer | `{"#bigint": "7"}` |
+| Boolean, string | itself |
+| model value | its name as a string |
+| set | `{"#set": [...]}` |
+| function on `1..n`, `<<>>` too | a list |
+| function on strings | an object |
+| any other function | `{"#map": [[key, value], ...]}` |
+| any other value, such as `Nat` | `{"#unserializable": text}` |
+
+A lasso has `"loop"`, the index from 0 of the state that follows the last
+state. A behavior that stutters forever has the index of its last state there.
+
+With an `ALIAS`, the variables of the trace are the fields of the alias.
+
+A module in the job folder is computed from its definitions, CommunityModules'
+too.
 
 ## Symbolic checking (experimental)
 
@@ -795,6 +921,7 @@ own, as std.md shows. `make lib` builds the two as `libmanyan.so`
 
 ```sh
 make test              # tests/spec with 1 and with 4 workers, also checking each result against its report and each second check in a process against a first; recovery from checkpoints; a worker killed; the Python package
+make test-check        # manyan check: a job folder for each verdict, its result.json and its ITF
 make test-javascript   # tests/spec with the WebAssembly build, but for IOExec, and its result in JavaScript (needs emcc and node)
 make site              # docs/ as the site's HTML pages, with the playground, in .obj/site (needs Python-Markdown)
 make test-spec-oracle  # also runs TLC on every test (downloads tla2tools 1.8.0)
