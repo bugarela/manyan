@@ -134,6 +134,7 @@ those given, read and written in memory).
 | `-timeout SECONDS` | stop the check once it has run so long, a fraction too, with its counts so far and exit status 124 ([limits](#limits)) |
 | `-memory SIZE` | stop the check once it and its workers hold SIZE bytes, or with `K`, `M` or `G` that many KiB, MiB or GiB, with its counts so far and exit status 125 ([limits](#limits)) |
 | `-fpbits N`, `-cleanup`, `-lncheck WHEN` | accepted for TLC's command lines, and ignored: Manyan checks liveness once the states are found, as `-lncheck final` |
+| `-add URL[@TAG]`, `-remove NAME`, `-lock`, `-sync` | manage the project's packages, each alone on the command line ([tlasm](#packages-tlasm)) |
 | `-h` | print the usage and exit |
 
 A run prints TLC's report on standard output: the initial states, then
@@ -171,13 +172,53 @@ for it, the first of:
    one after it;
 2. its file beside the spec, then in each directory, `.jar` or `.zip`
    of `-DTLA-Library`;
-3. a standard module;
-4. a module after the spec's own in the spec's file.
+3. its file in the `tlasm_modules/` of the spec's
+   [project](#packages-tlasm), if the spec is in one;
+4. a standard module;
+5. a module after the spec's own in the spec's file.
+
+The third is Manyan's and not TLC's, which would say that the module is
+missing; TLC finds it with `-DTLA-Library=tlasm_modules`. Without a
+`tlasm.json` at or above the spec's directory, Manyan looks where TLC does.
 
 So a file `Counter.tla` beside the spec is read before a module
 `Counter` after the spec in its file. Every binding (C, Python, Rust,
 JavaScript, whose files are a directory in memory) finds modules so, and
-so does `lean/`'s `manyan-sem` (`tests/ref/scope`).
+so does `lean/`'s `manyan-sem` (`tests/ref/scope`), but for
+`tlasm_modules/`, which it takes as `-DTLA-Library=tlasm_modules`.
+
+## Packages: tlasm
+
+tlasm takes TLA+ modules from git repositories, at their tags, into a
+project's `tlasm_modules/`. [tlasm.md](tlasm.md) is the standard, for this
+and any other tool.
+
+```sh
+manyan -add https://github.com/tlaplus/CommunityModules   # its latest version tag
+manyan -add git@example.org:me/raft.git@v1.2.0            # or a tag, or a commit
+manyan -sync                                              # install what tlasm.lock pins
+manyan -remove CommunityModules
+manyan -lock                                              # write tlasm.lock, install nothing
+```
+
+`-add` writes the dependency into `tlasm.json`, making one in the current
+directory if there is none here or above, locks and syncs. `-sync` first
+rewrites a lock that is out of date with `tlasm.json`; `-sync -locked` fails
+instead, and `-sync -frozen` installs the lock as it is. `tlasm_modules/`
+holds exactly what the lock pins: a sync undoes an edit in it and deletes
+other `.tla` files there, naming them. Commit
+`tlasm.json` and `tlasm.lock`, not `tlasm_modules/`. A check of a spec at or
+below the project's directory then finds the modules.
+
+Two packages that give a module of the same name cannot be used together:
+`tlasm: graphs and nets both give module file Utils.tla`.
+
+The commands run the `git` program, so private repositories work as they do
+with `git`. A sync of an unchanged, installed project needs no network. CI
+tests them on macOS and Linux, not yet on Windows. The
+commands are the executable's alone: the library and its bindings have none,
+and the WebAssembly and native Windows builds, which cannot run a program,
+only find the modules.
 
 ## Model configuration
 

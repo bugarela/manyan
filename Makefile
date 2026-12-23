@@ -30,16 +30,15 @@ endif
 PREFIX ?= /usr/local
 OBJDIR = .obj
 
-# TLA+ tools 1.8.0, the oracle, pinned by checksum. 1.8.0 is a pre-release,
-# whose jar can be rebuilt under the same tag: this one is commit 7c00e6c4f31e
-# (its manifest's X-Git-Revision), built 2026-12-16.
+# TLA+ tools 1.8.0, the oracle, pinned by checksum: commit 7c00e6c4f31e (its
+# manifest's X-Git-Revision), released 2026-12-16.
 TLA_JAR = $(OBJDIR)/tla/tla2tools.jar
 TLA_URL = https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
 TLA_SHA256 = b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
 # CommunityModules on TLC's class path, as tlaplus/Examples' CI puts it,
 # give the modules of its names, such as IOUtils, their Java operators.
-COMMUNITY_REV = 202611060952
-COMMUNITY_SHA256 = a3b27c40f1fb5085f30c6ead37e918457f8cfc62c1e50a1dc668ef592ad2b5fb
+COMMUNITY_REV = 202612160103
+COMMUNITY_SHA256 = 60d010f11a2711cd9848d52add7cee0493e235e6b67f00b078c594626cf48eb8
 COMMUNITY = $(OBJDIR)/CommunityModules-$(COMMUNITY_REV)
 JAVA ?= $(firstword $(wildcard /opt/homebrew/opt/openjdk/bin/java) java)
 TLC_CP = $(abspath $(TLA_JAR)):$(abspath $(COMMUNITY)/modules.jar)
@@ -60,7 +59,7 @@ TLAPS = $(OBJDIR)/tlaps-1.6.0-pre/tlapm/bin/tlapm
 APALACHE_RUN = env $(if $(findstring /,$(JAVA)),JAVA_HOME=$(abspath $(dir $(JAVA))..)) JVM_ARGS=-Xmx2g $(abspath $(APALACHE))
 APALACHE_JAVA = $(JAVA) -cp $(abspath $(dir $(APALACHE))../lib/apalache.jar)
 
-.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-ltl fuzz-while fuzz-minimize fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets test-vacuity
+.PHONY: all lib test test-ir fuzz-ir test-spec test-jit test-worker-death test-limits test-again test-claims test-recover test-mcp test-spec-oracle bless test-symbolic test-symbolic-oracle bless-symbolic test-typecheck test-typecheck-oracle bless-typecheck test-lint test-lint-oracle bless-lint test-fmt test-fmt-oracle bless-fmt test-tla test-tla-slow tla-tools wasm test-javascript test-rust site sanitize sanitize-linux fuzz fuzz-fmt fuzz-fmt-oracle fuzz-lint fuzz-lint-oracle fuzz-typecheck fuzz-sym fuzz-workers fuzz-oracle fuzz-sim fuzz-check fuzz-live fuzz-ltl fuzz-while fuzz-minimize fuzz-prove test-sem proofs-sem mutants-sem mutants-spec fuzz-sem fuzz-grid fuzz-model fuzz-model-simulate fuzz-model-symbolic fuzz-modules fuzz-layout fuzz-notation fuzz-config fuzz-traces fuzz-itf bench full-bench full-bench-symbolic etcd-bench install clean lint lint-fix fuzz-types fuzz-lets test-vacuity test-tlasm test-tlasm-net
 
 all: manyan
 
@@ -96,7 +95,7 @@ else
 	$(CC) $(CFLAGS) $(PGO_USE) $(LDFLAGS) $(SRC) $(LDLIBS) -o $@
 endif
 
-test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir test-vacuity
+test: test-spec test-result test-again test-claims test-recover test-worker-death test-limits test-value-semantics test-mcp test-python test-symbolic test-typecheck test-lint test-fmt test-tla test-ir test-vacuity test-tlasm
 
 test-spec: manyan
 	python3 tests/spec_runner.py ./manyan --strict
@@ -192,6 +191,14 @@ test-value-semantics: manyan
 
 test-mcp: manyan
 	python3 tests/mcp.py ./manyan
+
+# tlasm's -add, -remove, -lock and -sync (docs/tlasm.md), on git repositories the
+# test makes; test-tlasm-net also CommunityModules from GitHub.
+test-tlasm: manyan $(COMMUNITY)
+	python3 tests/tlasm.py ./manyan --community $(COMMUNITY)
+
+test-tlasm-net: manyan
+	python3 tests/tlasm.py ./manyan --net
 
 # The Python package's run(), on this executable, and its check(), on this library.
 test-python: manyan $(LIB)

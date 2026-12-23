@@ -6848,6 +6848,28 @@ static char *monolith_module(const char *name) {
     return start ? xstrdup(start) : NULL;
 }
 
+/* The directory at or above dir ("" the current one, else ending in /) that
+   has a tlasm.json: the project's, or NULL. */
+static char *tlasm_root(const char *dir) {
+    for (char *p = xstrdup(dir);;) {
+        struct stat here, up;
+        char *file = xmalloc(strlen(p) + 16);
+        sprintf(file, "%stlasm.json", p);
+        int found = !stat(file, &here);
+        sprintf(file, "%s.", p);
+        int top = stat(file, &here) || (sprintf(file, "%s..", p), stat(file, &up)) || (here.st_dev == up.st_dev && here.st_ino == up.st_ino);
+        xfree(file);
+        if (found) return p;
+        if (top) return xfree(p), NULL;   /* the file system's root is its own parent */
+        char *parent = xmalloc(strlen(p) + 4);
+        sprintf(parent, "%s../", p);
+        xfree(p);
+        p = parent;
+    }
+}
+static char *tlasm_project;   /* the spec's, found once a check (tlasm_looked) */
+static int tlasm_looked;
+
 static int *prop(const char *key);
 
 /* The module named name, from its file beside the spec, of -DTLA-Library,
@@ -6876,6 +6898,14 @@ static Module *read_module(int name, Module *from) {
         sprintf(path, "%.*s/%s.tla", n ? (int)n : 1, n ? d : ".", S(name));
         file = n > 4 && (!strncmp(d + n - 4, ".jar", 4) || !strncmp(d + n - 4, ".zip", 4)) ? read_jar(path, n) : read_file(path);
         d += n + !!d[n];
+    }
+    /* then the tlasm_modules of the project the spec is in (docs/tlasm.md) */
+    if (!file && !cur_ir && !tlasm_looked) tlasm_looked = 1, tlasm_project = tlasm_root(spec_dir);
+    char *project = file || cur_ir ? NULL : tlasm_project;
+    if (project) {
+        path = xrealloc(path, strlen(project) + strlen(S(name)) + 32);
+        sprintf(path, "%stlasm_modules/%s.tla", project, S(name));
+        file = read_file(path);
     }
     int standard = 0, supplied = file != NULL;
     if (file) text = file;
@@ -36609,6 +36639,7 @@ static Successors *real_successors(int s) {
     }
     region_close(region);
     arena = saved;
+    if (arena != &scratch_arena) arena_reset(&scratch_arena);   /* what a kept value held, as holds_in drops it */
     *r = (Successors){n, fp, holds, fair};
     return r;
 }
@@ -48807,7 +48838,7 @@ static void reset_check(void) {
     Z(tz_depth); Z(tz_quant); Z(tz_define); Z(tz_expr); Z(tz_end); Z(tz_prev); Z(tz_start); Z(tz_at_line); Z(tz_at_col); Z(pc_gen_error); Z(pc_why); Z(pa_called_at); tz_delim = ""; Z(pp_ind); Z(pp_depth); Z(pa); Z(pst);
     Z(eof_tok); Z(unit_section); Z(binary_nesting); Z(cfg_depth); Z(fmt_comments); Z(nfmt_comments); Z(fmt_mode); Z(fmt_group); Z(symbolic_mode); Z(wide_ints); Z(sym_cinit_name); Z(modules);
     Z(first_error); Z(first_error_open); Z(first_error_expr); Z(ir_mod); Z(ir_section); Z(ir_depth); Z(ir_outside); Z(ir_proving);
-    Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(root_text); Z(config_text); Z(cur_module);
+    Z(nmodules); Z(ahead); Z(nahead); Z(sany_stamp); Z(finished); Z(nfinished); Z(spec_dir); Z(tlasm_project); Z(tlasm_looked); Z(root_text); Z(config_text); Z(cur_module);
     Z(warnings); Z(nwarnings); Z(raised_warnings); Z(nraised); Z(warning_keys); Z(pc_opt); Z(pc_warnings); Z(pc_raised); Z(npc_warnings); Z(semantic_found); Z(nsemantic_found); Z(semantic_keys); Z(fcn_again); Z(open_defs); Z(nopen_defs); Z(except_fcn); Z(in_proof_expr); Z(fact_now); Z(in_def_body); Z(label_bounds); Z(lint); Z(level_probe); Z(every_argument); Z(leibniz_busy); Z(nleibniz_busy);
     Z(level_walks); Z(param_probe); Z(scan_acts); Z(scan_stack); Z(capscan_stack); Z(nvars); Z(vars); Z(cur_state); Z(next_state); Z(gen_target);
     Z(shifted); Z(gen_init); Z(state_reads); Z(moving_reads); Z(lazies_made); Z(at_value); Z(keep_lazy); Z(lambdas_made); Z(cur_level); Z(depth_last); Z(read_text); Z(read_size); Z(prime_now); Z(primes);
@@ -50012,17 +50043,20 @@ static char **mcp_argv(Json *a, const char *const *before) {
     return argv;
 }
 
-/* What the command line printed, its standard output and error, in out:
-   its exit status. */
-static int mcp_run(char **argv, Buf *out) {
 #if FORKS
+/* argv run as a process of its own, no shell: its standard output in out,
+   and its errors there too (errors 1), where this one's go (-1) or nowhere
+   (0); its exit status. */
+static int run_program(char **argv, Buf *out, int errors) {
     int fd[2];
     if (pipe(fd)) return MANYAN_ERROR;
     fflush(NULL);
     pid_t pid = fork();
     if (!pid) {
-        dup2(fd[1], 1), dup2(fd[1], 2), close(fd[0]), close(fd[1]);
+        dup2(fd[1], 1), close(fd[0]), close(fd[1]);
+        if (errors >= 0) dup2(errors ? 1 : open("/dev/null", O_WRONLY), 2);
         execvp(argv[0], argv);
+        fprintf(stderr, "manyan: cannot run %s\n", argv[0]);
         _exit(MANYAN_ERROR);
     }
     close(fd[1]);
@@ -50032,6 +50066,14 @@ static int mcp_run(char **argv, Buf *out) {
     int status = 0;
     if (pid < 0 || waitpid(pid, &status, 0) < 0) return MANYAN_ERROR;
     return WIFEXITED(status) ? WEXITSTATUS(status) : MANYAN_ERROR;
+}
+#endif
+
+/* What the command line printed, its standard output and error, in out:
+   its exit status. */
+static int mcp_run(char **argv, Buf *out) {
+#if FORKS
+    return run_program(argv, out, 1);
 #else
     (void)argv;
     buf_puts(out, "manyan: -mcp runs a check as a process of its own, which this build cannot\n");
@@ -50186,7 +50228,8 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
     o->properties = properties;
     o->invariants = invariants;
     o->postconditions = postconditions;
-    const char *usage = "usage: manyan [-config FILE] [-deadlock] [-workers N|auto] [-dump dot FILE] SPEC\n";
+    const char *usage = "usage: manyan [-config FILE] [-deadlock] [-workers N|auto] [-dump dot FILE] SPEC\n"
+                        "       manyan -add URL[@TAG] | -remove NAME | -lock [-locked] | -sync [-locked | -frozen]\n";
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-config") == 0 && i + 1 < argc) o->config = argv[++i];
         else if (strcmp(argv[i], "-deadlock") == 0) o->check_deadlock = 0;
@@ -50362,6 +50405,765 @@ static int command_options(int argc, char **argv, ManyanOptions *o) {
     return -1;
 }
 
+/* ------------------------------------------------------------------- tlasm */
+/* manyan -add, -remove, -lock and -sync: the TLA+ spec manager of docs/tlasm.md.
+   git does the fetching, into bare repositories in a temporary directory.
+   Every command resolves, fetches and checks before it writes; an error
+   exits there, the project unchanged. */
+
+#if FORKS
+#include <dirent.h>
+
+static char *tl_tmp;   /* the fetched repositories' */
+
+static void tl_die(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("tlasm: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    exit(MANYAN_ERROR);
+}
+
+static char *tl_cat(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    char *s = xmalloc((size_t)n + 1);
+    va_start(ap, fmt);
+    vsnprintf(s, (size_t)n + 1, fmt, ap);
+    va_end(ap);
+    return s;
+}
+
+/* SHA-256 (FIPS 180-4) of n bytes, in hexadecimal. */
+static void tl_sha256(const char *data, size_t n, char hex[65]) {
+    static const uint32_t K[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    size_t total = (n + 9 + 63) / 64 * 64;   /* the data, a 1 bit and its length */
+    for (size_t at = 0; at < total; at += 64) {
+        unsigned char block[64] = {0};
+        if (at < n) memcpy(block, data + at, n - at < 64 ? n - at : 64);
+        if (n >= at && n < at + 64) block[n - at] = 0x80;
+        if (at + 64 == total) for (int i = 0; i < 8; i++) block[63 - i] = (unsigned char)((uint64_t)n * 8 >> 8 * i);
+        uint32_t w[64], s[8];
+        for (int i = 0; i < 64; i++) {
+            if (i < 16) w[i] = (uint32_t)block[4 * i] << 24 | (uint32_t)block[4 * i + 1] << 16 | (uint32_t)block[4 * i + 2] << 8 | block[4 * i + 3];
+            else {
+                uint32_t a = w[i - 15], b = w[i - 2];
+                w[i] = w[i - 16] + w[i - 7] + ((a >> 7 | a << 25) ^ (a >> 18 | a << 14) ^ a >> 3) + ((b >> 17 | b << 15) ^ (b >> 19 | b << 13) ^ b >> 10);
+            }
+        }
+        memcpy(s, h, sizeof s);
+        for (int i = 0; i < 64; i++) {
+            uint32_t a = s[0], e = s[4];
+            uint32_t t1 = s[7] + ((e >> 6 | e << 26) ^ (e >> 11 | e << 21) ^ (e >> 25 | e << 7)) + ((e & s[5]) ^ (~e & s[6])) + K[i] + w[i];
+            uint32_t t2 = ((a >> 2 | a << 30) ^ (a >> 13 | a << 19) ^ (a >> 22 | a << 10)) + ((a & s[1]) ^ (a & s[2]) ^ (s[1] & s[2]));
+            memmove(s + 1, s, 7 * sizeof *s);
+            s[4] += t1, s[0] = t1 + t2;
+        }
+        for (int i = 0; i < 8; i++) h[i] += s[i];
+    }
+    for (int i = 0; i < 8; i++) sprintf(hex + 8 * i, "%08x", h[i]);
+}
+
+/* git with argv, its standard output in out, if given; its errors dropped if
+   quiet. */
+static int tl_git(Buf *out, int quiet, const char *const *argv) {
+    Buf none = {0};
+    if (!out) out = &none;
+    int status = run_program((char **)argv, out, quiet ? 0 : -1);
+    buf_add(out, "", 0);
+    return status;
+}
+
+#define TL_GIT(out, quiet, ...) tl_git(out, quiet, (const char *const[]){"git", __VA_ARGS__, NULL})
+
+static void tl_clean(void) {
+    Buf out = {0};
+    if (tl_tmp) run_program((char *[]){"rm", "-rf", "--", tl_tmp, NULL}, &out, -1);
+}
+
+typedef struct TlRepo { const char *url; char *dir, *tags; struct TlRepo *next; } TlRepo;
+
+static TlRepo *tl_repo(const char *url) {
+    static TlRepo *repos;
+    static int n;
+    for (TlRepo *r = repos; r; r = r->next) if (!strcmp(r->url, url)) return r;
+    if (!tl_tmp) {
+        const char *t = getenv("TMPDIR");
+        tl_tmp = tl_cat("%s/tlasm-XXXXXX", t && *t ? t : "/tmp");
+        if (!mkdtemp(tl_tmp)) tl_die("cannot make a temporary directory %s", tl_tmp);
+        atexit(tl_clean);
+    }
+    TlRepo *r = xcalloc(1, sizeof *r);
+    r->url = url, r->dir = tl_cat("%s/%d", tl_tmp, n++);
+    if (TL_GIT(NULL, 0, "init", "-q", "--bare", "--", r->dir)) tl_die("git init failed");
+    r->next = repos;
+    return repos = r;
+}
+
+/* The repository's tags, a line "object\trefs/tags/name" each; an annotated
+   tag has a second, "name^{}", with its commit. */
+static const char *tl_tags(TlRepo *r) {
+    if (!r->tags) {
+        Buf b = {0};
+        if (TL_GIT(&b, 0, "ls-remote", "--tags", "--", r->url)) tl_die("cannot read %s", r->url);
+        r->tags = b.s;
+    }
+    return r->tags;
+}
+
+/* The next tag of at's lines: its name and commit; 0 past the last. */
+static int tl_next_tag(const char **at, char **name, char **commit) {
+    while (**at) {
+        const char *line = *at, *end = line + strcspn(line, "\n"), *tab = memchr(line, '\t', (size_t)(end - line));
+        *at = *end ? end + 1 : end;
+        if (!tab || strncmp(tab + 1, "refs/tags/", 10)) continue;
+        const char *tag = tab + 11;
+        if (end - tag > 3 && !strncmp(end - 3, "^{}", 3)) continue;
+        *name = xstrndup(tag, (size_t)(end - tag)), *commit = xstrndup(line, (size_t)(tab - line));
+        if (!strncmp(*at + strcspn(*at, "\t\n"), tl_cat("\trefs/tags/%s^{}", *name), 11 + strlen(*name) + 3)) {
+            *commit = xstrndup(*at, strcspn(*at, "\t"));
+            *at += strcspn(*at, "\n"), *at += **at == '\n';
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static char *tl_tag_commit(TlRepo *r, const char *tag) {
+    char *name, *commit;
+    for (const char *at = tl_tags(r); tl_next_tag(&at, &name, &commit);) if (!strcmp(name, tag)) return commit;
+    return NULL;
+}
+
+/* commit's objects in r, fetched once. */
+static void tl_fetch(TlRepo *r, const char *commit) {
+    char *git = tl_cat("--git-dir=%s", r->dir), *object = tl_cat("%s^{commit}", commit);
+    if (!TL_GIT(NULL, 1, git, "cat-file", "-e", object)) return;
+    if (TL_GIT(NULL, 1, git, "fetch", "-q", "--no-tags", "--depth=1", "--", r->url, commit) || TL_GIT(NULL, 1, git, "cat-file", "-e", object))
+        /* a server that gives no commit by name: all its branches and tags */
+        TL_GIT(NULL, 0, git, "fetch", "-q", "--tags", "--", r->url, "+refs/heads/*:refs/heads/*");
+    if (TL_GIT(NULL, 1, git, "cat-file", "-e", object)) tl_die("%s has no commit %s", r->url, commit);
+}
+
+/* The regular file at path of commit, or NULL if there is none. */
+static int tl_blob(TlRepo *r, const char *commit, const char *path, Buf *out) {
+    char *git = tl_cat("--git-dir=%s", r->dir);
+    Buf entry = {0};
+    tl_fetch(r, commit);
+    if (TL_GIT(&entry, 0, git, "--literal-pathspecs", "ls-tree", commit, "--", path)) tl_die("cannot read %s of %s", path, r->url);
+    if (!entry.n) return 0;
+    if (strncmp(entry.s, "100644 blob ", 12) && strncmp(entry.s, "100755 blob ", 12)) tl_die("%s of %s is not a regular file", path, r->url);
+    if (TL_GIT(out, 0, git, "cat-file", "blob", tl_cat("%s:%s", commit, path))) tl_die("cannot read %s of %s", path, r->url);
+    return 1;
+}
+
+static Json *tl_json(char kind) {
+    Json *j = xcalloc(1, sizeof *j);
+    j->kind = kind;
+    return j;
+}
+
+static Json *tl_string(const char *s) {
+    Json *j = tl_json('s');
+    j->s = xstrdup(s);
+    return j;
+}
+
+/* Object or array j with v at key (NULL in an array), in place of key's. */
+static void tl_set(Json *j, const char *key, Json *v) {
+    for (int i = 0; key && i < j->n; i++) if (!strcmp(j->keys[i], key)) { j->v[i] = v; return; }
+    j->v = xrealloc(j->v, sizeof *j->v * (size_t)(j->n + 1));
+    j->keys = xrealloc(j->keys, sizeof *j->keys * (size_t)(j->n + 1));
+    j->keys[j->n] = key ? xstrdup(key) : NULL;
+    j->v[j->n++] = v;
+}
+
+/* Whether a and b are the same JSON, in any order of keys. */
+static int tl_same(Json *a, Json *b) {
+    if (!a || !b || a->kind != b->kind || a->n != b->n) return 0;
+    if (a->kind == 's') return !strcmp(a->s, b->s);
+    if (a->kind == 'n') return a->num == b->num;
+    for (int i = 0; i < a->n; i++) if (!tl_same(a->v[i], a->kind == 'o' ? json_get(b, a->keys[i]) : b->v[i])) return 0;
+    return 1;
+}
+
+/* j on lines of their own, but an array of strings on one. */
+static void tl_write(Buf *b, Json *j, int depth) {
+    int flat = 1;
+    for (int i = 0; j && j->kind == 'a' && i < j->n; i++) flat &= j->v[i]->kind != 'a' && j->v[i]->kind != 'o';
+    if (!j || (j->kind != 'o' && j->kind != 'a') || !j->n || (j->kind == 'a' && flat)) { json_write(b, j); return; }
+    buf_puts(b, j->kind == 'o' ? "{" : "[");
+    for (int i = 0; i < j->n; i++) {
+        buf_printf(b, "%s\n%*s", i ? "," : "", 2 * depth + 2, "");
+        if (j->kind == 'o') itf_string(b, j->keys[i]), buf_puts(b, ": ");
+        tl_write(b, j->v[i], depth + 1);
+    }
+    buf_printf(b, "\n%*s%s", 2 * depth, "", j->kind == 'o' ? "}" : "]");
+}
+
+/* A manifest or lock from text, checked for the standard's version. */
+static Json *tl_parse(const char *text, const char *what) {
+    const char *p = text;
+    Json *j = json_parse(&p, 0);
+    if (j) p += strspn(p, " \t\r\n");
+    if (!j || *p || j->kind != 'o') tl_die("%s is not a JSON object", what);
+    Json *v = json_get(j, "tlasm");
+    if (!v || v->kind != 'n' || v->num < 1) tl_die("%s has no \"tlasm\": 1", what);
+    if (v->num != 1) tl_die("%s is of tlasm %g, newer than this manyan's 1", what, v->num);
+    return j;
+}
+
+static void tl_save(const char *path, const char *text, size_t n) {
+    char *tmp = tl_cat("%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f || fwrite(text, 1, n, f) != n || fclose(f) || rename(tmp, path)) tl_die("cannot write %s", path);
+}
+
+static void tl_save_json(const char *path, Json *j) {
+    Buf b = {0};
+    tl_write(&b, j, 0);
+    buf_puts(&b, "\n");
+    tl_save(path, b.s, b.n);
+}
+
+/* A module path's file name, or NULL if the path is not one. */
+static const char *tl_module_file(const char *path) {
+    const char *name = path;
+    for (const char *p = path;; p++) {
+        if (*p && *p != '/') continue;
+        size_t n = (size_t)(p - name);
+        if (!n || *name == '-' || (name[0] == '.' && (n == 1 || (n == 2 && name[1] == '.'))) || memchr(name, '\\', n)) return NULL;
+        if (!*p) break;
+        name = p + 1;
+    }
+    size_t n = strlen(name);
+    if (n < 5 || strcmp(name + n - 4, ".tla")) return NULL;
+    int letter = 0;
+    for (size_t i = 0; i < n - 4; i++) {
+        if (!isalnum((unsigned char)name[i]) && name[i] != '_') return NULL;
+        letter |= isalpha((unsigned char)name[i]);
+    }
+    return letter ? name : NULL;
+}
+
+/* A version tag: v?N(.N(.N)?)? */
+static int tl_version(const char *s, long long v[3]) {
+    v[0] = v[1] = v[2] = 0;
+    s += *s == 'v';
+    for (int i = 0; i < 3; i++) {
+        size_t n = strspn(s, "0123456789");
+        if (!n || n > 18) return 0;
+        v[i] = strtoll(s, NULL, 10);
+        s += n;
+        if (!*s) return 1;
+        if (*s++ != '.') return 0;
+    }
+    return 0;
+}
+
+static int tl_compare(const long long a[3], const long long b[3]) {
+    for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+/* Whether v satisfies every comparator of range. */
+static int tl_in_range(const char *range, const long long v[3]) {
+    int in = 1, lower = 0;
+    for (const char *p = range + strspn(range, " "); *p; p += strspn(p, " ")) {
+        char *word = xstrndup(p, strcspn(p, " "));
+        p += strlen(word);
+        size_t nop = strspn(word, "^<>=");
+        char *op = xstrndup(word, nop);
+        long long x[3];
+        if (!tl_version(word + nop, x)) tl_die("not a version range: \"%s\"", range);
+        int c = tl_compare(v, x);
+        if (!strcmp(op, "^")) {
+            long long up[3] = {x[0] ? x[0] + 1 : 0, x[0] ? 0 : x[1] + 1, 0};
+            in &= c >= 0 && tl_compare(v, up) < 0, lower = 1;
+        } else if (!*op) in &= !c, lower = 1;
+        else if (!strcmp(op, ">=")) in &= c >= 0, lower = 1;
+        else if (!strcmp(op, "<")) in &= c < 0;
+        else tl_die("not a version range: \"%s\"", range);
+    }
+    if (!lower) tl_die("a version range needs a lower bound, ^, >= or a version: \"%s\"", range);
+    return in;
+}
+
+/* The source a URL names, the same for its https, ssh and user@host: forms. */
+static char *tl_source(const char *url) {
+    const char *scheme = strstr(url, "://"), *p = scheme ? scheme + 3 : url;
+    if (!strncmp(url, "file:", 5)) p = url;
+    else if (strcspn(p, "@") < strcspn(p, "/:")) p = strchr(p, '@') + 1;
+    char *s = xstrdup(p), *colon = scheme ? NULL : strchr(s, ':');
+    if (colon) *colon = '/';
+    size_t n = strlen(s);
+    while (n && s[n - 1] == '/') s[--n] = 0;
+    if (n > 4 && !strcmp(s + n - 4, ".git")) s[n - 4] = 0;
+    return s;
+}
+
+/* Whether a part of s, split at /, : and @, starts with -, which git or ssh
+   would take as an option. */
+static int tl_dashed(const char *s) {
+    for (const char *p = s;; p++) {
+        if (*p == '-' && (p == s || strchr("/:@", p[-1]))) return 1;
+        if (!*p) return 0;
+    }
+}
+
+/* An https://, ssh:// or user@host:path URL, or a file:// one from a file. */
+static int tl_url(const char *url, int local) {
+    if (tl_dashed(url) || strchr(url, ' ') || strstr(url, "::")) return 0;
+    if (!strncmp(url, "https://", 8) || !strncmp(url, "ssh://", 6)) return 1;
+    if (!strncmp(url, "file://", 7)) return local;
+    const char *colon = strchr(url, ':'), *at = strchr(url, '@');
+    return colon && at && at < colon && !strstr(url, "://") && !memchr(url, '/', (size_t)(colon - url));
+}
+
+typedef struct {
+    const char *name, *git, *how, *spec, *by;   /* how: version, tag or commit */
+    Json *files;                                  /* the dependency's "modules" */
+    char *commit, *tag;
+    long long version[3];
+} TlReq;
+
+typedef struct { TlReq *v; int n; } TlReqs;
+
+/* The requirement of dependency name, checked. */
+static TlReq tl_dependency(const char *name, Json *d, const char *by, int local) {
+    TlReq r = {.name = name, .by = by, .git = json_str(d, "git"), .files = json_get(d, "modules")};
+    if (!isalnum((unsigned char)*name) || name[strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")])
+        tl_die("%s requires a package of a bad name: %s", by, name);
+    const char *how[] = {"version", "tag", "commit"};
+    int n = 0;
+    for (int i = 0; i < 3; i++) if (json_get(d, how[i])) r.how = how[i], r.spec = json_str(d, how[i]), n++;
+    if (!r.git || n != 1 || !r.spec) tl_die("%s: %s takes \"git\" and one of \"version\", \"tag\" and \"commit\"", by, name);
+    if (!tl_url(r.git, local)) tl_die("%s: %s: not an https://, ssh:// or user@host:path URL: %s", by, name, r.git);
+    size_t len = strlen(r.spec);
+    if (!strcmp(r.how, "tag") && (!len || tl_dashed(r.spec) || strpbrk(r.spec, " \t\n:"))) tl_die("%s: %s: not a tag: %s", by, name, r.spec);
+    if (!strcmp(r.how, "commit") && ((len != 40 && len != 64) || strspn(r.spec, "0123456789abcdef") != len))
+        tl_die("%s: %s: not a commit's full name: %s", by, name, r.spec);
+    return r;
+}
+
+static void tl_require(TlReqs *q, Json *manifest, const char *by, int local) {
+    Json *deps = json_get(manifest, "dependencies");
+    if (deps && deps->kind != 'o') tl_die("%s: \"dependencies\" is not an object", by);
+    for (int i = 0; deps && i < deps->n; i++) {
+        q->v = xrealloc(q->v, sizeof *q->v * (size_t)(q->n + 1));
+        q->v[q->n++] = tl_dependency(deps->keys[i], deps->v[i], by, local);
+    }
+}
+
+/* The manifest at commit, or NULL. */
+static Json *tl_manifest(TlRepo *r, const char *commit) {
+    Buf b = {0};
+    return tl_blob(r, commit, "tlasm.json", &b) ? tl_parse(b.s, tl_cat("tlasm.json of %s", r->url)) : NULL;
+}
+
+/* q's commit: a range's lowest version tag, a tag's or itself. */
+static void tl_take(TlReq *q) {
+    TlRepo *r = tl_repo(q->git);
+    if (!strcmp(q->how, "commit")) q->commit = xstrdup(q->spec);
+    else if (!strcmp(q->how, "tag")) {
+        if (!(q->commit = tl_tag_commit(r, q->spec))) tl_die("%s: no tag %s in %s", q->name, q->spec, q->git);
+        q->tag = xstrdup(q->spec);
+        tl_version(q->tag, q->version);
+    } else {
+        char *tag, *commit;
+        long long v[3];
+        for (const char *at = tl_tags(r); tl_next_tag(&at, &tag, &commit);) {
+            if (!tl_version(tag, v) || !tl_in_range(q->spec, v)) continue;
+            int c = q->tag ? tl_compare(v, q->version) : -1;
+            /* of two tags of a version, the one with a v, then the first in byte order */
+            if (!c && !(c = (*q->tag == 'v') - (*tag == 'v'))) c = strcmp(tag, q->tag);
+            if (c < 0) q->tag = tag, q->commit = commit, memcpy(q->version, v, sizeof v);
+        }
+        if (!q->tag) tl_die("%s: no version tag of %s satisfies %s", q->name, q->git, q->spec);
+    }
+}
+
+typedef struct { const char *name, *git; char *commit, *tag; char **files; int nfiles; char hash[72]; Buf *text; } TlPackage;
+
+typedef struct { TlPackage *v; int n; } TlPackages;
+
+static void tl_conflict(const TlReqs *q, const char *name) {
+    fprintf(stderr, "tlasm: conflicting requirements for %s:\n", name);
+    for (int i = 0; i < q->n; i++)
+        if (!strcmp(q->v[i].name, name)) fprintf(stderr, "  %s requires %s %s of %s\n", q->v[i].by, q->v[i].how, q->v[i].spec, q->v[i].git);
+    exit(MANYAN_ERROR);
+}
+
+static int tl_by_name(const void *a, const void *b) {
+    return strcmp(tl_module_file(*(char *const *)a), tl_module_file(*(char *const *)b));
+}
+
+static void tl_add_file(TlPackage *p, const char *path) {
+    if (!tl_module_file(path)) tl_die("%s: not a module's path: %s", p->name, path);
+    p->files = xrealloc(p->files, sizeof *p->files * (size_t)(p->nfiles + 1));
+    p->files[p->nfiles++] = xstrdup(path);
+}
+
+/* The files p gives: the dependency's "modules", its manifest's, or those
+   of its modules/ directory or else its root. */
+static void tl_files(TlPackage *p, Json *given) {
+    TlRepo *r = tl_repo(p->git);
+    Json *m = given ? NULL : tl_manifest(r, p->commit);
+    if (!given) given = json_get(m, "modules");
+    if (given) {
+        for (int i = 0; given->kind == 'a' && i < given->n; i++) tl_add_file(p, given->v[i]->kind == 's' ? given->v[i]->s : "");
+    } else {
+        char *git = tl_cat("--git-dir=%s", r->dir);
+        Buf b = {0};
+        const char *dir = "modules/";
+        if (TL_GIT(&b, 1, git, "ls-tree", "-z", tl_cat("%s:modules", p->commit))) {
+            dir = "", b.n = 0;
+            if (TL_GIT(&b, 0, git, "ls-tree", "-z", p->commit)) tl_die("cannot list %s", p->git);
+        }
+        for (const char *e = b.s; e < b.s + b.n; e += strlen(e) + 1) {
+            const char *tab = strchr(e, '\t');
+            size_t n = tab ? strlen(tab + 1) : 0;
+            if (n > 4 && !strcmp(tab + n - 3, ".tla") && !strncmp(e, "100", 3) && tl_module_file(tab + 1)) tl_add_file(p, tl_cat("%s%s", dir, tab + 1));
+        }
+    }
+    if (!p->nfiles) tl_die("%s: %s gives no module: no \"modules\", and no .tla file in modules/ or its root", p->name, p->git);
+    qsort(p->files, (size_t)p->nfiles, sizeof *p->files, tl_by_name);
+}
+
+/* The standard's hash of p's files' text. */
+static void tl_hash(TlPackage *p, char hash[72]) {
+    Buf lines = {0};
+    buf_puts(&lines, "");
+    for (int i = 0; i < p->nfiles; i++) {
+        char hex[65];
+        tl_sha256(p->text[i].s, p->text[i].n, hex);
+        buf_printf(&lines, "%s  %s\n", hex, tl_module_file(p->files[i]));
+    }
+    strcpy(hash, "sha256:");
+    tl_sha256(lines.s, lines.n, hash + 7);
+}
+
+static void tl_read_blobs(TlPackage *p) {
+    TlRepo *r = tl_repo(p->git);
+    p->text = xcalloc((size_t)p->nfiles, sizeof *p->text);
+    for (int i = 0; i < p->nfiles; i++)
+        if (!tl_blob(r, p->commit, p->files[i], &p->text[i])) tl_die("%s: %s is not in %s at %s", p->name, p->files[i], p->git, p->commit);
+}
+
+/* The packages the manifest's dependencies take (docs/tlasm.md, Resolution). */
+static TlPackages tl_resolve(Json *manifest) {
+    TlReqs q = {0};
+    tl_require(&q, manifest, "the project", 1);
+    int nroot = q.n;
+    for (int i = 0; i < q.n; i++) {
+        TlReq *a = &q.v[i];
+        for (int k = 0; k < i; k++)
+            if (!strcmp(q.v[k].name, a->name) && strcmp(tl_source(q.v[k].git), tl_source(a->git))) tl_conflict(&q, a->name);
+        tl_take(a);
+        int seen = 0;
+        for (int k = 0; k < i; k++) seen |= !strcmp(q.v[k].name, a->name) && !strcmp(q.v[k].commit, a->commit);
+        if (seen) continue;
+        Json *m = tl_manifest(tl_repo(a->git), a->commit);
+        const char *name = json_str(m, "name");
+        if (name && strcmp(name, a->name)) tl_die("%s requires %s of %s, whose tlasm.json names it %s", a->by, a->name, a->git, name);
+        if (m) tl_require(&q, m, tl_cat("%s %.*s", a->name, a->tag ? 64 : 12, a->tag ? a->tag : a->commit), !strncmp(a->git, "file://", 7));
+    }
+    TlPackages ps = {0};
+    for (int i = 0; i < q.n; i++) {
+        const char *name = q.v[i].name;
+        int first = 1;
+        for (int k = 0; k < i; k++) first &= !!strcmp(q.v[k].name, name);
+        if (!first) continue;
+        TlReq *pin = NULL, *top = NULL;
+        Json *files = NULL;
+        for (int k = i; k < q.n; k++) {
+            TlReq *a = &q.v[k];
+            if (strcmp(a->name, name)) continue;
+            if (strcmp(a->how, "version")) {
+                if (pin && strcmp(pin->commit, a->commit)) tl_conflict(&q, name);
+                if (!pin) pin = a;
+            } else if (!top || tl_compare(a->version, top->version) > 0) top = a;
+            if (a->files && !files) files = a->files;
+            else if (a->files && k >= nroot && !tl_same(a->files, files) && !(i < nroot && q.v[i].files)) tl_conflict(&q, name);
+        }
+        TlReq *s = pin ? pin : top;
+        char *tag = s->tag;
+        if (pin && top) {   /* a version tag of the pinned commit that satisfies every range */
+            char *t, *commit;
+            const char *at = tl_tags(tl_repo(pin->git));
+            tag = NULL;
+            while (!tag && tl_next_tag(&at, &t, &commit)) {
+                long long v[3];
+                if (strcmp(commit, pin->commit) || !tl_version(t, v) || (pin->tag && strcmp(pin->tag, t))) continue;
+                int in = 1;
+                for (int k = i; k < q.n; k++) if (!strcmp(q.v[k].name, name) && !strcmp(q.v[k].how, "version")) in &= tl_in_range(q.v[k].spec, v);
+                if (in) tag = t;
+            }
+            if (!tag) tl_conflict(&q, name);
+        } else
+            for (int k = i; top && k < q.n; k++)
+                if (!strcmp(q.v[k].name, name) && !tl_in_range(q.v[k].spec, top->version)) tl_conflict(&q, name);
+        ps.v = xrealloc(ps.v, sizeof *ps.v * (size_t)(ps.n + 1));
+        TlPackage *p = &ps.v[ps.n++];
+        *p = (TlPackage){.name = name, .git = s->git, .commit = s->commit, .tag = tag};
+        tl_files(p, files);
+    }
+    return ps;
+}
+
+static TlPackages tl_locked(Json *lock) {
+    TlPackages ps = {0};
+    Json *all = json_get(lock, "packages");
+    for (int i = 0; all && all->kind == 'o' && i < all->n; i++) {
+        Json *j = all->v[i], *files = json_get(j, "files");
+        const char *git = json_str(j, "git"), *commit = json_str(j, "commit"), *hash = json_str(j, "hash");
+        if (!git || !commit || !hash || !files || files->kind != 'a' || !tl_url(git, 1) || strlen(commit) < 40 ||
+            commit[strspn(commit, "0123456789abcdef")] || strlen(hash) != 71) tl_die("tlasm.lock: a bad entry for %s", all->keys[i]);
+        ps.v = xrealloc(ps.v, sizeof *ps.v * (size_t)(ps.n + 1));
+        TlPackage *p = &ps.v[ps.n++];
+        *p = (TlPackage){.name = all->keys[i], .git = git, .commit = xstrdup(commit), .tag = json_str(j, "tag") ? xstrdup(json_str(j, "tag")) : NULL};
+        for (int k = 0; k < files->n; k++) tl_add_file(p, files->v[k]->kind == 's' ? files->v[k]->s : "");
+        strcpy(p->hash, hash);
+    }
+    return ps;
+}
+
+static int tl_listed(TlPackages ps, const char *file) {
+    for (int i = 0; i < ps.n; i++) for (int k = 0; k < ps.v[i].nfiles; k++) if (!strcmp(tl_module_file(ps.v[i].files[k]), file)) return 1;
+    return 0;
+}
+
+/* The next .tla file of d. */
+static const char *tl_next_module(DIR *d) {
+    for (struct dirent *e; d && (e = readdir(d));) {
+        size_t n = strlen(e->d_name);
+        if (n > 4 && !strcmp(e->d_name + n - 4, ".tla")) return e->d_name;
+    }
+    return NULL;
+}
+
+/* Whether tlasm_modules holds ps's files, each package's of its hash, and
+   no other .tla file. */
+static int tl_installed(const char *dir, TlPackages ps) {
+    DIR *d = opendir(dir);
+    int same = 1;
+    for (const char *file; same && (file = tl_next_module(d));) same = tl_listed(ps, file);
+    if (d) closedir(d);
+    for (int i = 0; same && i < ps.n; i++) {
+        TlPackage p = ps.v[i];
+        p.text = xcalloc((size_t)p.nfiles, sizeof *p.text);
+        for (int k = 0; same && k < p.nfiles; k++) {
+            if ((p.text[k].s = read_file(tl_cat("%s/%s", dir, tl_module_file(p.files[k]))))) p.text[k].n = read_size;
+            else same = 0;
+        }
+        char hash[72];
+        if (same) tl_hash(&p, hash), same = !strcmp(hash, p.hash);
+    }
+    return same;
+}
+
+/* Makes dir's .tla files those of ps. A file the lock already pinned that
+   had other contents, or one of no package, is told. */
+static void tl_install(const char *dir, TlPackages ps, TlPackages old, int current) {
+    if (mkdir(dir, 0777) && errno != EEXIST) tl_die("cannot make %s", dir);
+    for (int i = 0; i < ps.n; i++)
+        for (int k = 0; k < ps.v[i].nfiles; k++) {
+            char *path = tl_cat("%s/%s", dir, tl_module_file(ps.v[i].files[k]));
+            Buf *text = &ps.v[i].text[k];
+            char *had = read_file(path);
+            if (had && read_size == text->n && !memcmp(had, text->s, text->n)) continue;
+            if (current && had) printf("tlasm: restored %s, which did not match tlasm.lock\n", path);
+            tl_save(path, text->s, text->n);
+        }
+    DIR *d = opendir(dir);
+    for (const char *file; (file = tl_next_module(d));) {
+        if (tl_listed(ps, file)) continue;
+        if (current || !tl_listed(old, file)) printf("tlasm: removed %s/%s, which is not in tlasm.lock\n", dir, file);
+        remove(tl_cat("%s/%s", dir, file));
+    }
+    if (d) closedir(d);
+}
+
+/* A line of what a new lock adds or drops. */
+static void tl_change(char sign, const TlPackage *p, TlPackages other) {
+    for (int i = 0; i < other.n; i++) if (!strcmp(other.v[i].name, p->name) && !strcmp(other.v[i].commit, p->commit)) return;
+    printf(" %c %s %.*s\n", sign, p->name, p->tag ? 64 : 12, p->tag ? p->tag : p->commit);
+}
+
+/* docs/tlasm.md, Commands: writes the lock if it is not of the manifest's
+   dependencies (never if frozen, an error if locked), then, to install,
+   makes tlasm_modules match it; and the manifest, if edited. */
+static void tl_sync(const char *root, Json *manifest, int edited, int install, int locked, int frozen) {
+    char *lock_path = tl_cat("%stlasm.lock", root), *dir = tl_cat("%stlasm_modules", root);
+    char *text = read_file(lock_path);
+    Json *lock = text ? tl_parse(text, lock_path) : NULL;
+    Json *deps = json_get(manifest, "dependencies");
+    if (!deps) deps = tl_json('o');
+    TlPackages old = tl_locked(lock);
+    int current = lock && (frozen || tl_same(json_get(lock, "requires"), deps));
+    if (frozen && !lock) tl_die("there is no tlasm.lock; run manyan -lock");
+    /* a lock is committed as a manifest is: one it is installed from names a
+       file:// package only where the manifest has a file:// dependency, the
+       one way to reach one */
+    int local = 0;
+    for (int i = 0; deps->kind == 'o' && i < deps->n; i++) local |= json_str(deps->v[i], "git") && !strncmp(json_str(deps->v[i], "git"), "file://", 7);
+    for (int i = 0; current && !local && i < old.n; i++)
+        if (!strncmp(old.v[i].git, "file://", 7)) tl_die("tlasm.lock: %s is a file:// package, which tlasm.json has no way to reach", old.v[i].name);
+    if (locked && !current) tl_die(lock ? "tlasm.lock is out of date with tlasm.json; run manyan -lock" : "there is no tlasm.lock; run manyan -lock");
+    if (current && (!install || tl_installed(dir, old))) {
+        if (edited) tl_save_json(tl_cat("%stlasm.json", root), manifest);
+        if (install) printf("tlasm: %d package%s up to date\n", old.n, old.n == 1 ? "" : "s");
+        else printf("tlasm: tlasm.lock is up to date\n");
+        return;
+    }
+    TlPackages ps = current ? old : tl_resolve(manifest);
+    for (int i = 0; i < ps.n; i++) {
+        TlPackage *p = &ps.v[i];
+        for (int k = 0; !current && k < old.n; k++)
+            if (p->tag && old.v[k].tag && !strcmp(p->tag, old.v[k].tag) && !strcmp(tl_source(p->git), tl_source(old.v[k].git)) && strcmp(p->commit, old.v[k].commit))
+                tl_die("%s: tag %s of %s moved from %s to %s; to take it, delete tlasm.lock and run manyan -sync", p->name, p->tag, p->git, old.v[k].commit, p->commit);
+        tl_read_blobs(p);
+        char hash[72];
+        tl_hash(p, hash);
+        if (current && strcmp(hash, p->hash)) tl_die("%s: the files of %s at %s do not have tlasm.lock's hash %s, but %s", p->name, p->git, p->commit, p->hash, hash);
+        strcpy(p->hash, hash);
+        /* one file name each, on a file system that ignores case too */
+        for (int k = 0; k <= i; k++)
+            for (int a = 0; a < p->nfiles; a++)
+                for (int b = 0; b < (k < i ? ps.v[k].nfiles : a); b++) {
+                    const char *file = tl_module_file(p->files[a]);
+                    if (strcasecmp(file, tl_module_file(ps.v[k].files[b]))) continue;
+                    if (k == i) tl_die("%s gives %s twice", p->name, file);
+                    tl_die("%s and %s both give module file %s", ps.v[k].name, p->name, file);
+                }
+    }
+    if (install) tl_install(dir, ps, old, current);
+    if (!current) {
+        Json *out = tl_json('o'), *packages = tl_json('o'), *one = tl_json('n');
+        one->num = 1;
+        tl_set(out, "tlasm", one);
+        tl_set(out, "requires", deps);
+        tl_set(out, "packages", packages);
+        for (int i = 0; i < ps.n; i++) {
+            TlPackage *p = &ps.v[i];
+            Json *j = tl_json('o'), *files = tl_json('a');
+            for (int k = 0; k < p->nfiles; k++) tl_set(files, NULL, tl_string(p->files[k]));
+            tl_set(j, "git", tl_string(p->git));
+            tl_set(j, "commit", tl_string(p->commit));
+            if (p->tag) tl_set(j, "tag", tl_string(p->tag));
+            tl_set(j, "files", files);
+            tl_set(j, "hash", tl_string(p->hash));
+            tl_set(packages, p->name, j);
+        }
+        tl_save_json(lock_path, out);
+    }
+    if (edited) tl_save_json(tl_cat("%stlasm.json", root), manifest);
+    printf("tlasm: %s %d package%s\n", install ? "installed" : "locked", ps.n, ps.n == 1 ? "" : "s");
+    for (int i = 0; !current && i < old.n; i++) tl_change('-', &old.v[i], ps);
+    /* what the lock gains, or all of a current one's, as it is installed */
+    for (int i = 0; i < ps.n; i++) tl_change('+', &ps.v[i], current ? (TlPackages){0} : old);
+}
+/* The dependency -add writes for url, at tag if given: a version tag's
+   range, another tag, or a commit; and its name, the package's own or the
+   URL's last part. */
+static Json *tl_new_dependency(const char *url, const char *tag, const char **name) {
+    if (!tl_url(url, 1)) tl_die("not an https://, ssh://, file:// or user@host:path URL: %s", url);
+    TlRepo *r = tl_repo(url);
+    Json *d = tl_json('o');
+    tl_set(d, "git", tl_string(url));
+    char *commit = NULL, *found = NULL, *t, *c;
+    long long v[3], best[3];
+    size_t len = tag ? strlen(tag) : 0;
+    if (tag && (len == 40 || len == 64) && strspn(tag, "0123456789abcdef") == len) commit = xstrdup(tag), tag = NULL;
+    else if (tag) {
+        if (!(commit = tl_tag_commit(r, tag))) tl_die("no tag %s in %s", tag, url);
+        found = xstrdup(tag);
+    } else
+        for (const char *at = tl_tags(r); tl_next_tag(&at, &t, &c);)
+            if (tl_version(t, v) && (!found || tl_compare(v, best) > 0)) found = t, commit = c, memcpy(best, v, sizeof v);
+    if (!commit) {
+        Buf head = {0};
+        if (TL_GIT(&head, 0, "ls-remote", "--", url, "HEAD") || head.n < 40) tl_die("cannot read %s", url);
+        commit = xstrndup(head.s, strcspn(head.s, "\t"));
+    }
+    if (found && tl_version(found, v)) {
+        const char *digits = found + (*found == 'v');
+        tl_set(d, "version", tl_string(tl_cat("%s%s", strchr(digits, '.') && strchr(strchr(digits, '.') + 1, '.') ? "^" : ">=", digits)));
+    } else if (found) tl_set(d, "tag", tl_string(found));
+    else tl_set(d, "commit", tl_string(commit));
+    *name = json_str(tl_manifest(r, commit), "name");
+    if (!*name) {
+        char *u = xstrdup(url);
+        size_t n = strlen(u);
+        while (n && u[n - 1] == '/') u[--n] = 0;
+        if (n > 4 && !strcmp(u + n - 4, ".git")) u[n - 4] = 0;
+        char *p = u + strlen(u);
+        while (p > u && p[-1] != '/' && p[-1] != ':') p--;
+        *name = p;
+    }
+    return d;
+}
+#endif
+
+/* manyan -add URL[@TAG], -remove NAME, -lock [-locked] and -sync
+   [-locked | -frozen], in the current directory's project. */
+static int tlasm_command(int argc, char **argv) {
+#if FORKS
+    int add = !strcmp(argv[1], "-add"), removing = !strcmp(argv[1], "-remove"), sync = !strcmp(argv[1], "-sync");
+    int flag = !add && !removing && argc == 3;
+    int locked = flag && !strcmp(argv[2], "-locked"), frozen = flag && sync && !strcmp(argv[2], "-frozen");
+    if (argc != 2 + (add || removing) + (locked || frozen)) {
+        fprintf(stderr, "usage: manyan -add URL[@TAG] | -remove NAME | -lock [-locked] | -sync [-locked | -frozen]\n");
+        return MANYAN_ERROR;
+    }
+    /* for git: no transport that runs a command, and no repository of the
+       caller's, as in a git hook */
+    setenv("GIT_ALLOW_PROTOCOL", "file:https:ssh", 1);
+    unsetenv("GIT_DIR"), unsetenv("GIT_WORK_TREE"), unsetenv("GIT_INDEX_FILE"), unsetenv("GIT_OBJECT_DIRECTORY");
+    char *root = tlasm_root("");
+    if (!root && !add) tl_die("no tlasm.json here or above");
+    if (!root) root = "";
+    char *path = tl_cat("%stlasm.json", root), *text = read_file(path);
+    Json *manifest = text ? tl_parse(text, path) : tl_parse("{\"tlasm\": 1}", path);
+    Json *deps = json_get(manifest, "dependencies");
+    if (!deps) deps = tl_json('o'), tl_set(manifest, "dependencies", deps);
+    if (deps->kind != 'o') tl_die("%s: \"dependencies\" is not an object", path);
+    if (add) {
+        /* an @ past the URL's host starts the tag */
+        char *url = xstrdup(argv[2]), *colon = strstr(url, "://");
+        colon = colon ? strchr(colon + 3, '/') : strchr(url, ':');
+        char *at = colon ? strchr(colon, '@') : NULL;
+        if (at) *at++ = 0;
+        const char *name;
+        Json *d = tl_new_dependency(url, at, &name), *files = json_get(json_get(deps, name), "modules");
+        if (files) tl_set(d, "modules", files);
+        tl_set(deps, name, d);
+    } else if (removing) {
+        int k = 0;
+        while (k < deps->n && strcmp(deps->keys[k], argv[2])) k++;
+        if (k == deps->n) tl_die("%s: no dependency %s", path, argv[2]);
+        deps->n--;
+        memmove(deps->v + k, deps->v + k + 1, sizeof *deps->v * (size_t)(deps->n - k));
+        memmove(deps->keys + k, deps->keys + k + 1, sizeof *deps->keys * (size_t)(deps->n - k));
+    }
+    tl_sync(root, manifest, add || removing, strcmp(argv[1], "-lock") != 0, locked, frozen);
+    return 0;
+#else
+    (void)argc;
+    fprintf(stderr, "manyan: %s needs a system with fork, which this build's has not\n", argv[1]);
+    return MANYAN_ERROR;
+#endif
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY), _setmode(_fileno(stderr), _O_BINARY);   /* lines end in \n, as elsewhere */
@@ -50369,6 +51171,7 @@ int main(int argc, char **argv) {
     if (manyan_std_init()) { fprintf(stderr, "manyan: out of memory\n"); return MANYAN_ERROR; }
     if (argc == 2 && !strcmp(argv[1], "-mcp")) return mcp_serve(argv[0]);
     if (argc >= 2 && !strcmp(argv[1], "-join")) return dist_join(argc, argv);
+    if (argc >= 2 && (!strcmp(argv[1], "-add") || !strcmp(argv[1], "-remove") || !strcmp(argv[1], "-lock") || !strcmp(argv[1], "-sync"))) return tlasm_command(argc, argv);
     ManyanOptions o;
     int status = command_options(argc, argv, &o);
     if (status >= 0) return status;

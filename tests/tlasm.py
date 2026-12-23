@@ -1,0 +1,419 @@
+"""The TLA+ spec manager, manyan -add, -remove, -lock and -sync (docs/tlasm.md),
+on git repositories made here and reached by file://.
+
+usage: tlasm.py MANYAN [--community DIR] [--net]
+
+With --community, also CommunityModules, from the module files in DIR.
+With --net, also CommunityModules from GitHub at its tag NET_TAG: the one
+test that needs the network, so not part of `make test`.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NET_TAG = "202611060952"
+ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+           GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.org",
+           GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.org")
+
+
+def check(cond, what):
+    if not cond:
+        sys.exit(f"tlasm.py: FAILED: {what}")
+
+
+def module(name, body="", extends="Naturals"):
+    return f"---- MODULE {name} ----\nEXTENDS {extends}\n{body}\n====\n"
+
+
+class Repo:
+    """A bare repository, and the clone its commits are made in."""
+
+    def __init__(self, base, name):
+        self.work, self.bare = base / "work" / name, base / f"{name}.git"
+        self.url = f"file://{self.bare}"
+        self.git("init", "-q", "--bare", str(self.bare), cwd=base)
+        self.work.mkdir(parents=True)
+        self.git("init", "-q")
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.work, env=ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files, tag=None, deps=None, annotated=False, **manifest):
+        for path, text in files.items():
+            (self.work / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.work / path).write_text(text)
+        if deps is not None or manifest:
+            m = {"tlasm": 1, **manifest, **({"dependencies": deps} if deps else {})}
+            (self.work / "tlasm.json").write_text(json.dumps(m))
+        self.git("add", "-A")
+        self.git("commit", "-qm", tag or "c", "--allow-empty")
+        if tag:
+            self.git("tag", "-f", *(["-a", "-m", tag] if annotated else []), tag)
+        self.git("push", "-qf", str(self.bare), "HEAD:refs/heads/main", "--tags")
+        return self.git("rev-parse", "HEAD")
+
+
+class Project:
+    def __init__(self, manyan, base, name, deps=None):
+        self.manyan, self.dir = manyan, base / name
+        self.dir.mkdir()
+        if deps is not None:
+            self.manifest(deps)
+
+    def manifest(self, deps):
+        (self.dir / "tlasm.json").write_text(json.dumps({"tlasm": 1, "dependencies": deps}))
+
+    def run(self, *args, status=0, says=(), cwd=None):
+        p = subprocess.run([self.manyan, *args], cwd=cwd or self.dir, env=ENV, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        check(p.returncode == status, f"{args}: exit {p.returncode}, not {status}:\n{out}")
+        for s in says:
+            check(s in out, f"{args}: no {s!r} in:\n{out}")
+        return out
+
+    def fails(self, *args, says):
+        """args fail saying says, and change nothing."""
+        before = self.files()
+        self.run(*args, status=255, says=says)
+        check(self.files() == before, f"{args} failed but changed the project")
+
+    def files(self):
+        return {str(p.relative_to(self.dir)): p.read_bytes() for p in sorted(self.dir.rglob("*")) if p.is_file()}
+
+    def read(self, name):
+        return json.loads((self.dir / name).read_text())
+
+    def installed(self):
+        return sorted(p.name for p in (self.dir / "tlasm_modules").glob("*.tla"))
+
+
+def sha(directory, names):
+    lines = "".join(f"{hashlib.sha256((directory / n).read_bytes()).hexdigest()}  {n}\n" for n in names)
+    return "sha256:" + hashlib.sha256(lines.encode()).hexdigest()
+
+
+def standard_example(tmp):
+    """The hash the standard works out."""
+    for n in "AB":
+        (tmp / f"{n}.tla").write_text(f"---- MODULE {n} ----\n====\n")
+    doc = (ROOT / "docs/tlasm.md").read_text()
+    check(sha(tmp, ["A.tla", "B.tla"]) == re.search(r'"hash": "(sha256:\w+)"', doc)[1], "docs/tlasm.md's hash example")
+    for block in re.findall(r"```json\n(.*?)```", doc, re.S):   # but the one line of a dependency
+        json.loads(block if block.startswith("{") else "{" + block + "}")
+
+
+def packages(manyan, base):
+    base.mkdir()
+    util = Repo(base, "util")
+    util.commit({"Util.tla": module("Util", "Twice(x) == 2 * x")}, "v1.0.0")
+    util.commit({"Util.tla": module("Util", "Twice(x) == x + x")}, "v1.2.0", annotated=True)
+    old = util.git("rev-parse", "v1.0.0")
+    util.commit({"Util.tla": module("Util", "Twice(x) == x + x + 0")}, "v2.0.0")
+    graphs = Repo(base, "graphs")
+    graphs.commit({"modules/Graphs.tla": module("Graphs", "Four == Twice(2)", "Naturals, Util"),
+                   "other/No.tla": module("No")}, "v0.1.0",
+                  deps={"util": {"git": util.url, "version": "^1.0.0"}}, name="graphs")
+
+    # -add takes the highest version tag, ^ for three numbers
+    p = Project(manyan, base, "p")
+    p.run("-add", util.url + "@v1.0.0", says=["util v1.0.0"])
+    check(p.read("tlasm.json")["dependencies"]["util"] == {"git": util.url, "version": "^1.0.0"}, "-add URL@TAG")
+    lock = p.read("tlasm.lock")["packages"]["util"]
+    check(lock["commit"] == old and lock["tag"] == "v1.0.0" and lock["files"] == ["Util.tla"], lock)
+    check(lock["hash"] == sha(p.dir / "tlasm_modules", ["Util.tla"]), "the lock's hash")
+
+    # a transitive dependency; the highest minimum wins
+    p.run("-add", graphs.url, says=["graphs v0.1.0"])
+    check(p.installed() == ["Graphs.tla", "Util.tla"], p.installed())
+    check(p.read("tlasm.lock")["packages"]["util"]["tag"] == "v1.0.0", "a minimum is not the latest")
+    p.run("-add", util.url + "@v1.2.0", says=["util v1.2.0"])
+    check("x + x }" not in (p.dir / "tlasm_modules/Util.tla").read_text(), "v1.2.0")
+
+    # a check finds the modules, from a directory below the project too,
+    # and -DTLA-Library comes first
+    spec = p.dir / "specs" / "deep"
+    spec.mkdir(parents=True)
+    (spec / "S.tla").write_text(module("S", "ASSUME PrintT(Four)", "Naturals, TLC, Graphs"))
+    (spec / "S.cfg").write_text("")
+    p.run("S", cwd=spec, says=["4\n"])
+    p.run(str(spec / "S.tla"), cwd=base, says=["4\n"])
+    (p.dir / "mine").mkdir()
+    (p.dir / "mine/Graphs.tla").write_text(module("Graphs", "Four == 5"))
+    p.run(f"-DTLA-Library={p.dir / 'mine'}", "S", cwd=spec, says=["5\n"])
+    bare = base / "bare"
+    bare.mkdir()
+    shutil.copy(spec / "S.tla", bare)
+    shutil.copy(spec / "S.cfg", bare)
+    shutil.copytree(p.dir / "tlasm_modules", bare / "tlasm_modules")
+    p.run("S", cwd=bare, status=150, says=["Cannot find source file for module Graphs"])
+
+    # a conflict names every requirer; a missing tag and a range none has
+    p.fails("-add", util.url + "@v2.0.0", says=["conflicting requirements for util:",
+                                               "the project requires version ^2.0.0", "graphs v0.1.0 requires version ^1.0.0"])
+    p.fails("-add", util.url + "@v9.9.9", says=["no tag v9.9.9 in"])
+    q = Project(manyan, base, "q", {"util": {"git": util.url, "version": ">=3.0.0"}})
+    q.fails("-sync", says=["no version tag of", "satisfies >=3.0.0"])
+    # a pin must satisfy the ranges
+    q.manifest({"graphs": {"git": graphs.url, "tag": "v0.1.0"}, "util": {"git": util.url, "tag": "v2.0.0"}})
+    q.fails("-sync", says=["conflicting requirements for util", "the project requires tag v2.0.0"])
+    q.manifest({"graphs": {"git": graphs.url, "tag": "v0.1.0"}, "util": {"git": util.url, "commit": old}})
+    q.run("-sync")
+    check(q.read("tlasm.lock")["packages"]["util"]["commit"] == old, "a commit pin")
+    # no range: a pinned commit needs no version tag
+    loose = util.commit({"Util.tla": module("Util", "Twice(x) == 2 * x")})
+    q.manifest({"util": {"git": util.url, "commit": loose}})
+    shutil.rmtree(q.dir / "tlasm_modules")
+    q.run("-sync")
+
+    # -remove prunes what only the removed one needed; unknown fields stay
+    m = p.read("tlasm.json")
+    m["name"], m["x-note"] = "p", ["kept", {"a": 1}]
+    m["dependencies"].pop("util")
+    (p.dir / "tlasm.json").write_text(json.dumps(m))
+    p.run("-sync")
+    check(p.installed() == ["Graphs.tla", "Util.tla"], "util is graphs'")
+    p.run("-remove", "graphs")
+    check(p.installed() == [] and p.read("tlasm.lock")["packages"] == {}, "-remove prunes")
+    check(p.read("tlasm.json")["x-note"] == ["kept", {"a": 1}], "unknown fields")
+    p.fails("-remove", "graphs", says=["no dependency graphs"])
+
+    # an edit that brings tlasm.json back to the lock's is saved too
+    p.run("-add", util.url + "@v1.0.0")
+    deps = p.read("tlasm.json")["dependencies"]
+    p.manifest({**deps, "bad": {"git": util.url, "version": "9"}})
+    p.run("-sync", status=255)
+    p.run("-remove", "bad", says=["up to date"])
+    check(p.read("tlasm.json")["dependencies"] == deps, "-remove saves tlasm.json")
+    p.manifest({})
+    p.run("-add", util.url + "@v1.0.0")
+    check(p.read("tlasm.json")["dependencies"] == deps, "-add saves tlasm.json")
+
+    # two packages that give one module name both
+    nets = Repo(base, "nets")
+    nets.commit({"Util.tla": module("Util")}, "1.0.0")
+    r = Project(manyan, base, "r", {"util": {"git": util.url, "version": "1.0.0"}, "nets": {"git": nets.url, "version": "1.0.0"}})
+    r.fails("-sync", says=["util and nets both give module file Util.tla"])
+    # one name to a file system that ignores case
+    lower = Repo(base, "lower")
+    lower.commit({"util.tla": module("util")}, "1.0.0")
+    r.manifest({"util": {"git": util.url, "version": "1.0.0"}, "lower": {"git": lower.url, "version": "1.0.0"}})
+    r.fails("-sync", says=["util and lower both give module file util.tla"])
+
+
+def sync(manyan, base):
+    """A lock, and a sync to it."""
+    base.mkdir()
+    lib = Repo(base, "lib")
+    lib.commit({"Lib.tla": module("Lib", "One == 1"), "More.tla": module("More")}, "v1.0.0")
+    p = Project(manyan, base, "p")
+    p.run("-add", lib.url)
+    lock, installed = p.read("tlasm.lock"), p.files()
+
+    # from the lock alone, whatever the repository has gained since
+    lib.commit({"Lib.tla": module("Lib", "One == 2")}, "v1.1.0")
+    shutil.rmtree(p.dir / "tlasm_modules")
+    p.run("-sync", says=["lib v1.0.0"])
+    check(p.files() == installed, "a sync from the lock")
+
+    # current and matching: no repository needed, as offline
+    lib.bare.rename(base / "away")
+    p.run("-sync", says=["1 package up to date"])
+    shutil.rmtree(p.dir / "tlasm_modules")
+    p.fails("-sync", says=["tlasm: "])
+    (base / "away").rename(lib.bare)
+    p.run("-sync")
+
+    # an edited, a stray and a missing file: a sync restores the lock's, and says so
+    for path, text, says in [("Lib.tla", module("Lib", "One == 3"), "restored tlasm_modules/Lib.tla"),
+                             ("Stray.tla", module("Stray"), "removed tlasm_modules/Stray.tla"),
+                             ("Lib.tla", None, "1 package")]:
+        f = p.dir / "tlasm_modules" / path
+        f.unlink() if text is None else f.write_text(text)
+        p.run("-sync", says=[says])
+        check(p.files() == installed, f"a sync over {path}")
+
+    # -locked fails on a stale lock, -frozen installs it; -lock installs nothing
+    p.run("-lock", "-locked", says=["tlasm.lock is up to date"])
+    p.manifest({"lib": {"git": lib.url, "version": ">=1.1.0"}})
+    p.fails("-sync", "-locked", says=["out of date with tlasm.json"])
+    p.fails("-lock", "-locked", says=["out of date"])
+    shutil.rmtree(p.dir / "tlasm_modules")
+    p.run("-sync", "-frozen", says=[" 1 package"])
+    check(p.read("tlasm.lock") == lock and p.installed() == ["Lib.tla", "More.tla"], "-frozen")
+    before = (p.dir / "tlasm_modules/Lib.tla").read_text()
+    p.run("-lock", says=["locked 1 package", " - lib v1.0.0", " + lib v1.1.0"])
+    check((p.dir / "tlasm_modules/Lib.tla").read_text() == before and p.read("tlasm.lock") != lock, "-lock")
+    p.run("-sync", "-locked")
+    check((p.dir / "tlasm_modules/Lib.tla").read_text() != before, "-sync after -lock")
+    p.run("-lock", "-frozen", status=255, says=["usage"])
+    p.manifest({"lib": {"git": lib.url, "version": "^1.0.0"}})
+    p.run("-sync")
+    check(p.read("tlasm.lock") == lock, "the first lock again")
+    (p.dir / "tlasm.lock").unlink()
+    p.fails("-sync", "-frozen", says=["there is no tlasm.lock"])
+    p.fails("-sync", "-locked", says=["there is no tlasm.lock"])
+    p.run("-sync")
+
+    # a lock whose hash is not the commit's
+    bad = json.loads(json.dumps(lock))
+    bad["packages"]["lib"]["hash"] = "sha256:" + "0" * 64
+    (p.dir / "tlasm.lock").write_text(json.dumps(bad))
+    p.fails("-sync", says=["do not have tlasm.lock's hash"])
+    shutil.rmtree(p.dir / "tlasm_modules")
+    p.fails("-sync", says=["do not have tlasm.lock's hash"])
+    (p.dir / "tlasm.lock").write_text(json.dumps(lock))
+    p.run("-sync")
+
+    # a lock taken from elsewhere, as by git pull: the older install is replaced
+    q = Project(manyan, base, "q", {"lib": {"git": lib.url, "version": ">=1.1.0"}})
+    q.run("-sync")
+    shutil.copy(q.dir / "tlasm.json", p.dir)
+    shutil.copy(q.dir / "tlasm.lock", p.dir)
+    p.run("-sync", says=["restored tlasm_modules/Lib.tla"])
+    check(p.files() == q.files(), "another lock's install")
+
+    # a tag that moved
+    lib.commit({"Lib.tla": module("Lib", "One == 4")}, "v1.1.0")
+    p.manifest({"lib": {"git": lib.url, "version": "^1.1.0"}})
+    p.fails("-sync", says=["tag v1.1.0 of", "moved from", "delete tlasm.lock"])
+    (p.dir / "tlasm.lock").unlink()
+    p.run("-sync", says=["+ lib v1.1.0"])
+
+
+def refused(manyan, base):
+    """What a manifest cannot make git or the file system do."""
+    base.mkdir()
+    for url in ["-oProxyCommand=x@host:path", "git@-oProxyCommand=x:path", "git@host:-path", "ssh://-oProxyCommand=x/p",
+                "https://host/-p", "ext::sh -c x", "http://host/p", "/local/path", "git://host/p"]:
+        p = Project(manyan, base, f"u{len(list(base.iterdir()))}", {"a": {"git": url, "version": "1"}})
+        p.fails("-sync", says=["not an https://, ssh:// or user@host:path URL"])
+    for i, (dep, says) in enumerate([({"tag": "-x"}, "not a tag"), ({"commit": "-x"}, "not a commit"),
+                                     ({"tag": "a", "version": "1"}, "one of"), ({"version": "<2"}, "lower bound"), ({"version": ">1"}, "not a version range")]):
+        repo = Repo(base, f"r{i}")
+        repo.commit({"A.tla": module("A")}, "v1.0.0")
+        p = Project(manyan, base, f"d{i}", {"a": {"git": repo.url, **dep}})
+        p.fails("-sync", says=[says])
+    repo = Repo(base, "files")
+    repo.commit({"A.tla": module("A")}, "v1.0.0")
+    os.symlink("A.tla", repo.work / "L.tla")
+    repo.commit({}, "v2.0.0")
+    for i, (files, says) in enumerate([(["../A.tla"], "not a module's path"), (["-A.tla"], "not a module's path"),
+                                       (["/etc/A.tla"], "not a module's path"), (["B.tla"], "is not in"),
+                                       (["L.tla"], "not a regular file")]):
+        p = Project(manyan, base, f"f{i}", {"a": {"git": repo.url, "version": "2.0.0", "modules": files}})
+        p.fails("-sync", says=[says])
+    # a package fetched over the network names no local one: here, one of an
+    # https URL cannot be made, so the rule is read off the manifest's own check
+    # a lock, committed as a manifest is, names a file:// package only where
+    # the manifest has a file:// dependency, the one way to reach it
+    p = Project(manyan, base, "lockfile", {"a": {"git": "https://example.org/a", "version": "1"}})
+    lock = {"tlasm": 1, "requires": p.read("tlasm.json")["dependencies"],
+            "packages": {"a": {"git": repo.url, "commit": "0" * 40, "files": ["A.tla"], "hash": "sha256:" + "0" * 64}}}
+    (p.dir / "tlasm.lock").write_text(json.dumps(lock))
+    p.fails("-sync", says=["tlasm.lock: a is a file:// package"])
+    p = Project(manyan, base, "nothing")
+    p.run("-sync", status=255, says=["no tlasm.json"])
+    p.run("-add", status=255, says=["usage"])
+
+
+def standard_name(manyan, base):
+    """A package's module of a standard name is a file the user supplies."""
+    base.mkdir()
+    repo = Repo(base, "sets")
+    repo.commit({"FiniteSets.tla": "---- MODULE FiniteSets ----\nCardinality(S) == 42\n====\n"}, "v1.0.0")
+    p = Project(manyan, base, "p")
+    p.run("-add", repo.url)
+    (p.dir / "S.tla").write_text(module("S", "ASSUME PrintT(<<Cardinality({1, 2})>>)", "FiniteSets, TLC"))
+    (p.dir / "S.cfg").write_text("")
+    p.run("S", says=["<<2>>"])
+    p.run("-strict", "S", says=["<<42>>"])
+
+
+# What CommunityModules' operators give through tlasm: those TLC overrides in
+# Java and Manyan computes, IOUtils' with -allow-io. A module per line, as
+# Graphs and UndirectedGraphs both define IsStronglyConnected.
+COMMUNITY_SPECS = {
+    "S": (r"""Integers, Sequences, TLC, SequencesExt, FiniteSetsExt, Functions, BagsExt, Bitwise, Combinatorics,
+        Graphs, Json, IOUtils, Folds, Statistics""",
+          r"""ASSUME PrintT(<<SetToSeq({2, 1}), FoldSet(LAMBDA a, b : a + b, 0, {1, 2}), IsInjective(<<1, 2>>),
+                6 & 3, choose(4, 2), ToJson([a |-> 1]), atoi("42")>>)
+ASSUME PrintT(<<IsPrefix(<<1>>, <<1, 2>>), IsStronglyConnected([node |-> {1}, edge |-> {}])>>)""",
+          ['<<<<1, 2>>, 3, TRUE, 2, 6, "{\\"a\\":1}", 42>>', "<<TRUE, TRUE>>"]),
+    "U": ("Integers, TLC, UndirectedGraphs", "ASSUME PrintT(ConnectedComponents([node |-> {1, 2}, edge |-> {}]))", ["{{1}, {2}}"]),
+    "I": ("TLC, IOUtils", r"""ASSUME PrintT(IOExec(<<"echo", "hi">>).stdout)""", ['"hi\\n"']),
+}
+
+
+def community(p, installed_of):
+    check(set(installed_of) <= set(p.installed()) and "SequencesExt.tla" in installed_of, p.installed())
+    for name, (extends, body, says) in COMMUNITY_SPECS.items():
+        (p.dir / f"{name}.tla").write_text(module(name, body, extends))
+        (p.dir / f"{name}.cfg").write_text("")
+        if name == "I":   # a program run takes -allow-io
+            p.run(name, status=10, says=["only with -allow-io"])
+            p.run("-allow-io", name, says=says)
+        else:
+            p.run(name, says=says)
+    # every module parses and checks its levels, but the theorem modules,
+    # which want the TLAPS library's
+    for name in p.installed():
+        name = name[:-4]
+        (p.dir / f"L_{name}.tla").write_text(module(f"L_{name}", extends=name))
+        out = subprocess.run([p.manyan, "-lint", f"L_{name}"], cwd=p.dir, capture_output=True, text=True)
+        theorems = name.endswith(("Theorems", "_proofs")) and "Cannot find source file for module" in out.stdout
+        check(out.returncode == 0 or theorems, f"-lint of CommunityModules' {name}:\n{out.stdout}")
+
+
+def community_local(manyan, base, files):
+    """CommunityModules as its repository lays it out, from files."""
+    base.mkdir()
+    repo = Repo(base, "CommunityModules")
+    tree = {f"modules/{f.name}": f.read_text() for f in sorted(Path(files).glob("*.tla"))}
+    repo.commit({**tree, "README.md": "x\n", "tests/T.tla": module("T")}, "202501010000")
+    repo.commit({}, NET_TAG)
+    p = Project(manyan, base, "p")
+    p.run("-add", repo.url, says=[f"CommunityModules {NET_TAG}"])
+    check(p.read("tlasm.json")["dependencies"]["CommunityModules"]["version"] == f">={NET_TAG}", "a date tag's range")
+    community(p, [Path(f).name for f in tree])
+
+
+def community_net(manyan, base):
+    base.mkdir()
+    p = Project(manyan, base, "p")
+    url = "https://github.com/tlaplus/CommunityModules"
+    p.run("-add", f"{url}@{NET_TAG}", says=[f"CommunityModules {NET_TAG}"])
+    community(p, p.installed())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("manyan")
+    ap.add_argument("--community")
+    ap.add_argument("--net", action="store_true")
+    args = ap.parse_args()
+    manyan = str(Path(args.manyan).resolve())
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        standard_example(tmp)
+        tests = [packages, sync, refused, standard_name]
+        for test in tests:
+            test(manyan, tmp / test.__name__)
+        if args.community:
+            community_local(manyan, tmp / "community", args.community)
+        if args.net:
+            community_net(manyan, tmp / "net")
+    print("tlasm.py: passed")
+
+
+if __name__ == "__main__":
+    main()
