@@ -7,7 +7,8 @@
   `D <- [M] E` does in TLC: a replacement that calls the definition it
   replaces through an instance (`LET B == INSTANCE M IN B!D`) recursed until
   a StackOverflowError, as in tlaplus/Examples'
-  MCCheckpointCoordinationFailure (since 0.33.0).
+  MCCheckpointCoordinationFailure (since 0.33.0). A definition an unnamed
+  INSTANCE brings is the root module's, which `D <- E` replaces (#224).
 - The IR: `manyan.h`'s `manyan_ir_*` builds a model in memory, as the parser
   builds it from text, and checks it in process, for frontends such as a
   Quint translator (docs/frontend.md); Rust, Python and JavaScript have it too.
