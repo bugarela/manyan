@@ -1,5 +1,8 @@
 2026-12-23 0.35.0:
 
+- With a Homebrew Clang, the profile-guided build took Apple's
+  `llvm-profdata`, which refuses the newer Clang's profiles. It asks the
+  selected Clang for its own (#179, by Zhiting Zhu).
 - A configuration's `D <- E` made `I!D` a call of `E` too, where only
   `D <- [M] E` does in TLC: a replacement that calls the definition it
   replaces through an instance (`LET B == INSTANCE M IN B!D`) recursed until
