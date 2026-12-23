@@ -1,5 +1,10 @@
 Unreleased:
 
+- Under a VIEW or symmetry, a temporal property's check kept what it made
+  generating each state's successors again, for every state: etcd/raft's
+  trace validation took 1 GB at 2,000 events and was killed on its whole
+  log. It is dropped after each state, as the search drops it: the whole
+  log (4,888 events) checks in 1.3 GB, 2,000 events in 165 MB (#167).
 - With -strict, a module the user supplies with a standard module's name
   (their own FiniteSets.tla) means what it defines: its Cardinality, not
   TLC's Java one, which Manyan still gives without -strict, as TLC.

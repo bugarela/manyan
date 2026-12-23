@@ -36609,6 +36609,7 @@ static Successors *real_successors(int s) {
     }
     region_close(region);
     arena = saved;
+    if (arena != &scratch_arena) arena_reset(&scratch_arena);   /* what a kept value held, as holds_in drops it */
     *r = (Successors){n, fp, holds, fair};
     return r;
 }
