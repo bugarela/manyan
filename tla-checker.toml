@@ -6,12 +6,22 @@ compatibility = "tlc"
 capabilities = ["invariant", "temporal", "fairness", "action", "deadlock", "constraint", "symmetry", "view", "alias", "postcondition", "workers"]
 
 [install.linux-arm64]
-url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.1/manyan-linux-arm64.tar.gz"
-sha256 = "f137c10d80be05814a647d30612f5c8565ee29ba48aa4b2ef9bef24c9f952dcb"
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.2/manyan-linux-arm64.tar.gz"
+sha256 = "fee467815f3b6eed48b17a4eee1c021ef23b22a67d333dc78155eb584bdb9fa9"
 strip = 1
 
 [install.linux-x86_64]
-url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.1/manyan-linux-x86_64.tar.gz"
-sha256 = "df114bfd1561d4c1ae4b6d28271552ba2e5e3e288bf3bf08f5ddf9b1cdfc2231"
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.2/manyan-linux-x86_64.tar.gz"
+sha256 = "62b522162e60d017e8b4025abc4215f1bf0ba4fd6238f300c7397e2b10e61127"
+strip = 1
+
+[install.macos-arm64]
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.2/manyan-macos-arm64.tar.gz"
+sha256 = "a265b4867e1440789d1df0db263b708283e4f1150bdd58c3431d3c913643dd72"
+strip = 1
+
+[install.macos-x86_64]
+url = "https://github.com/bugarela/manyan/releases/download/checker-v0.35.0-checker.2/manyan-macos-x86_64.tar.gz"
+sha256 = "24fc25eb54ff58f75aa85e72d535d104bda1fd3400bf16c6e1222d9c8fb445a7"
 strip = 1
 
