@@ -61,6 +61,23 @@
   it (75); `WF` and actions are evaluated on the stuttering step and the
   successors already found, and with `-continue` the next-state error is
   reported again after the property's (hardening #673).
+- manyan-sem: a property `F -+-> G` of safety formulas F and G gets a
+  verdict, proved against the meaning of `-+->` (#150).
+- manyan-sem: a module that SANY refuses is refused: a USE or HIDE outside a
+  proof that names nothing the module has, LOCAL USE or LOCAL HIDE, a
+  declaration or theorem between RECURSIVE and its definition, or a bound set
+  that names a variable it binds.
+- manyan-sem prove: `tla` closes more steps: integer `\div`, `%`, `<`, `>` and
+  `IF` (by omega, within a budget), facts of sets and sequences, and `Nat`,
+  `Int`, `BOOLEAN` and `STRING` written out.
+- manyan-sem prove: more modules are read: one that extends a module with
+  INSTANCEs (its ASSUMEs become hypotheses), one reached twice by EXTENDS,
+  PICK of several variables, WITNESS, and NEW VARIABLE in ASSUME.
+- manyan-sem prove: INV1 of two steps, where the invariant proved is the
+  property.
+- manyan-sem prove: `<Thm>_spec` is stated over a constant set, a range
+  `a..b`, or a set the module defines.
+- manyan-sem prove: an error goes to stderr with exit 1.
 
 2026-12-23 0.34.0:
 
